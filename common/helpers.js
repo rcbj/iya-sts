@@ -10157,6 +10157,55 @@ function urlOf(req, path) {
   return base + String(path || '');
 }
 
+/**
+ * The absolute URL of a fixed path on the pinned public issuer (#1342).
+ * `Host`, `X-Forwarded-Host`, a request parameter and any URL stored on a
+ * handoff row are not inputs. Empty when neither `global.publicBaseUrl`
+ * nor `oauth2.issuer` is a URL, so a caller fails closed rather than
+ * building a Location from the request.
+ *
+ * @param path - a root-relative path, a query included when there is one,
+ *   without the realm prefix
+ * @param fragment - a server-minted fragment without the leading '#', or ''
+ * @returns the URL, the realm prefix included, or '' when nothing is pinned
+ */
+function pinnedPublicUrl(path, fragment) {
+  log.debug("Entering pinnedPublicUrl().");
+  const pub = String(config.value('global.publicBaseUrl') || '')
+    .trim().replace(/\/+$/, '');
+  let origin = '';
+  if (pub) {
+    try {
+      origin = new URL(pub).origin;
+    } catch (e) {
+      // A pin that is not a URL is not a Location. The write rule refuses
+      // storing the mutual-TLS base beside one; a value already in force
+      // still must not be replaced by the request's Host.
+      log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+      origin = '';
+    }
+  }
+  if (!origin) {
+    const issuer = String(config.value('oauth2.issuer') || '').trim();
+    if (issuer) {
+      try {
+        origin = new URL(issuer).origin;
+      } catch (e) {
+        log.debug("Caught in pinnedPublicUrl(): " +
+                  ((e && e.message) || e));
+        origin = '';
+      }
+    }
+  }
+  if (!origin) {
+    log.debug("Leaving pinnedPublicUrl(). Nothing pinned.");
+    return '';
+  }
+  const frag = fragment ? '#' + String(fragment) : '';
+  log.debug("Leaving pinnedPublicUrl().");
+  return origin + realms.currentPrefix() + String(path || '') + frag;
+}
+
 // ---------------------------------------------------------------------------
 // THE ADDRESS A LISTENER BINDS, AND THE ADDRESS THIS PROCESS DIALS ITSELF ON.
 //
@@ -10648,6 +10697,7 @@ module.exports = {
   pinnedBaseUrl: pinnedBaseUrl,
   applicationOf: applicationOf,
   urlOf: urlOf,
+  pinnedPublicUrl: pinnedPublicUrl,
   rebaseTo: rebaseTo,
   // The sign-on session's cookie Domain (#472, `authn.cookieDomain`), as a
   // Set-Cookie attribute: `common/listener_map.js`'s.

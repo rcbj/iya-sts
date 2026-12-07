@@ -94,6 +94,7 @@ const SERVICE_LEASE = 'service';
  */
 const AGREEMENT_SETTINGS = [
   'global.mode', 'global.https', 'global.publicBaseUrl',
+  'global.mtlsBaseUrl',
   'persistence.mode', 'keys.source', 'keys.kidFormat',
   'oauth2.rfc9700', 'oauth2.oauth21', 'spiffe.trustDomain',
   'krb5.realm', 'krb5.krbtgtPassword', 'krb5.servicePassword',

@@ -33,8 +33,10 @@
 //      never fetched.
 //   7. THE PORTAL: the same switch, abort (the owner token's request too)
 //      and subject check, and `?accounts=another` from another page becomes
-//      its authorization request with `prompt=login`; the device page names
-//      the account an approval is, with more than one signed in.
+//      its authorization request with `prompt=login`; a `login_hint` on the
+//      address is that request's hint, ahead of the stored account, and
+//      leaves the address; the device page names the account an approval
+//      is, with more than one signed in.
 //   8. A STATIC SURFACE: the control is drawn beside the chooser with the
 //      setting on — its words fetched only then — never under
 //      `/authn/spnego` or on the picker, and a change an act made is
@@ -559,6 +561,13 @@ async function consoleChecks(t) {
             .indexOf('data-account-key="urn:uuid:bob"') > 0,
           '6. off, the console\'s frame is the one it was; on, its menu ' +
           'offers the other account');
+  t.check(WebShell.frame(shell, page)
+            .indexOf('href="/portal?login_hint=alice"') > 0 &&
+          WebShell.portalAccountHref('/portal', '') === '/portal' &&
+          WebShell.portalAccountHref(
+            'https://localhost:8081/portal?x=1', 'a b') ===
+            'https://localhost:8081/portal?x=1&login_hint=a%20b',
+          '6. the portal link names the person the menu is showing');
   // THE SHELL SAYS OFF, so the list is never asked for — not even of a
   // server that would answer it on: no extra request on any page load.
   const quiet = await consoleTab({ list: listOf([ALICE, BOB]),
@@ -672,6 +681,34 @@ async function portalChecks(t) {
           !('sts-portal-account' in offB.env.sessionStorage.store),
           '6. off, accounts=another is dropped and the sign-in is today\'s',
           ou && ou.toString());
+  // THE CONSOLE'S ACCOUNT, named on the address, ahead of this tab's.
+  const hintedStore = storageOf({ 'sts-portal-account':
+    JSON.stringify({ sub: 'urn:uuid:old', username: 'oldname' }) });
+  const hinted = browser('/portal', hintedStore, { list: listOf([ALICE]) });
+  hinted.location.search = '?notice=1&login_hint=alice';
+  const hrt = new PortalRuntime(hinted.env);
+  await hrt.route();
+  const hu = lastAuthorize(hinted);
+  const hintedBack = JSON.parse(hinted.env.sessionStorage
+    .store['sts-portal-signin']).returnTo;
+  t.check(hu && hu.searchParams.get('login_hint') === 'alice' &&
+          hu.searchParams.get('prompt') === null &&
+          hinted.location.search === '?notice=1' &&
+          hintedBack === '/portal?notice=1',
+          '7. a login_hint on the address is the authorize hint, ahead of ' +
+          'the stored account, and leaves the address',
+          hu && hu.toString());
+  const blank = browser('/portal', storageOf({ 'sts-portal-account':
+    JSON.stringify({ sub: 'urn:uuid:alice', username: 'alice' }) }),
+    { list: listOf([ALICE]) });
+  blank.location.search = '?login_hint=';
+  const brt = new PortalRuntime(blank.env);
+  await brt.route();
+  const bu = lastAuthorize(blank);
+  t.check(bu && bu.searchParams.get('login_hint') === null &&
+          blank.location.search === '',
+          '7. an empty login_hint sends none, ahead of the stored account',
+          bu && bu.toString());
   // The frame, off and on.
   const T = { html: function (k) { return k; }, text: function (k) {
     return k; }, has: function () { return true; }, locale: 'en' };

@@ -948,8 +948,8 @@
     "text": "Registro de claves de firma XML por debajo del mínimo RSA"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "Una vez por dominio, registra las claves RSA de menos de 2048 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
+    "en": "339f59277049741e",
+    "text": "Una vez por dominio, registra las claves RSA de menos de 3072 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

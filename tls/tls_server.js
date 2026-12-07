@@ -7506,6 +7506,117 @@ function observeConnectionsOn(server, label) {
 // a top-level navigation, typed by the person (`none`) or from this origin; a
 // link from another site, an iframe or an image starts nothing. A program sends
 // no Sec-Fetch-* and holds the certificate itself, and is unaffected.
+// A top-level document navigation, as Sec-Fetch-Dest and Sec-Fetch-Mode
+// name it. A program that sends neither is not one.
+function documentNavigation(req) {
+  log.debug('Entering documentNavigation().');
+  const dest = String((req.headers && req.headers['sec-fetch-dest']) || '')
+    .toLowerCase();
+  const mode = String((req.headers && req.headers['sec-fetch-mode']) || '')
+    .toLowerCase();
+  const nav = dest === 'document' && mode === 'navigate';
+  log.debug('Leaving documentNavigation(). ' + nav);
+  return nav;
+}
+
+// The mutual-TLS base with no trailing slash, or ''.
+function mtlsDirectBase() {
+  log.debug('Entering mtlsDirectBase().');
+  const base = String(config.value('global.mtlsBaseUrl') || '')
+    .trim().replace(/\/+$/, '');
+  log.debug('Leaving mtlsDirectBase(). ' + (base ? 'Set.' : 'Empty.'));
+  return base;
+}
+
+// Whether the socket is presenting a certificate. An edge peer's empty view
+// answers no.
+function certificatePresented(req) {
+  log.debug('Entering certificatePresented().');
+  let presented = false;
+  try {
+    const cert = req.socket && req.socket.getPeerCertificate &&
+      req.socket.getPeerCertificate();
+    presented = !!(cert && cert.raw && cert.raw.length);
+  } catch (e) {
+    // A socket that cannot be read is no certificate, which is the
+    // navigation this door sends to the public sign-in screen.
+    log.debug('Caught in certificatePresented(): ' +
+              ((e && e.message) || e));
+    presented = false;
+  }
+  log.debug('Leaving certificatePresented(). ' + presented);
+  return presented;
+}
+
+// 303 to the pinned public sign-in screen. The fragment is empty for a
+// navigation that presented no certificate. False when nothing is pinned.
+function redirectToPublicLogin(res, fragment) {
+  log.debug('Entering redirectToPublicLogin().');
+  const loc = helpers.pinnedPublicUrl('/authn/login', fragment || '');
+  if (!loc) {
+    errorCodes.mark(res, 'STS-TLS-0091');
+    res.set('Cache-Control', 'no-store');
+    res.status(500).type('text/plain')
+       .send('This name has no pinned public issuer.\n');
+    log.debug('Leaving redirectToPublicLogin(). No pin.');
+    return false;
+  }
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.redirect(303, loc);
+  log.debug('Leaving redirectToPublicLogin().');
+  return true;
+}
+
+// A session that started on the direct name goes back as certxfer, never
+// as a navigation token on this response.
+function redirectCertificateTransfer(res, session) {
+  log.debug('Entering redirectCertificateTransfer().');
+  let minted = null;
+  try {
+    minted = require('./certificate_handoff').beginDirectTransfer(
+      session.id, session.username);
+  } catch (e) {
+    log.debug('Caught in redirectCertificateTransfer(): ' +
+              ((e && e.message) || e));
+    minted = null;
+  }
+  if (!minted) {
+    errorCodes.mark(res, 'STS-TLS-0095');
+    res.set('Cache-Control', 'no-store');
+    res.status(500).type('text/plain')
+       .send('This certificate sign-in could not be completed.\n');
+    log.debug('Leaving redirectCertificateTransfer(). None.');
+    return;
+  }
+  const fragment = 'certxfer=' + encodeURIComponent(minted.continuation) +
+    '&h=' + encodeURIComponent(minted.id);
+  redirectToPublicLogin(res, fragment);
+  log.debug('Leaving redirectCertificateTransfer().');
+}
+
+// The navigation token is single-use on the cell that answers. A session
+// that did not start releases the claim.
+function finishNavigationClaim(req, started) {
+  log.debug('Entering finishNavigationClaim().');
+  if (!req.stsNavToken || !req.stsNavClaim) {
+    log.debug('Leaving finishNavigationClaim(). None.');
+    return;
+  }
+  const handoff = require('./certificate_handoff');
+  if (started) {
+    const done = handoff.completeNavigation(req.stsNavToken,
+                                            req.stsNavClaim);
+    if (!done) {
+      log.info('tls: a navigation token was claimed and the session ' +
+               'started, and the claim was no longer this request\'s.');
+    }
+    log.debug('Leaving finishNavigationClaim(). Used.');
+    return;
+  }
+  handoff.releaseNavigation(req.stsNavToken, req.stsNavClaim);
+  log.debug('Leaving finishNavigationClaim(). Released.');
+}
+
 function foreignCertificateSignIn(req) {
   log.debug('Entering foreignCertificateSignIn().');
   const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
@@ -7530,6 +7641,17 @@ app.get('/tls/sign-in', function (req, res) {
     log.debug('Leaving GET /tls/sign-in. Not a navigation from here.');
     return;
   }
+  // A document navigation that brought no certificate, while a direct name
+  // is configured, goes to the pinned sign-in screen with an empty query
+  // and an empty fragment (#1342). No session starts. A presented
+  // certificate, verified or not, keeps today's answer.
+  if (documentNavigation(req) && !certificatePresented(req) &&
+      mtlsDirectBase()) {
+    redirectToPublicLogin(res, '');
+    log.debug('Leaving GET /tls/sign-in. No certificate, the public ' +
+              'screen.');
+    return;
+  }
   // WHICH CELL SIGNS THE HOLDER IN (#98 D10), BEFORE the revocation check,
   // the identity gate and the session: a session is started where its person
   // is homed. `placeCertificateSignIn()` argues it; single-cell mode answers
@@ -7541,6 +7663,48 @@ app.get('/tls/sign-in', function (req, res) {
     }
     answerCertificateSignIn(req, res);
     log.debug('Leaving GET /tls/sign-in.');
+  });
+});
+
+// THE NAVIGATION TOKEN (#1342). HMAC in the body, single-use on the cell
+// that answers, refused from an edge peer. Sec-Fetch is not consulted: a
+// form post is the ceremony. The handler placement row is unchanged.
+app.post('/tls/sign-in', function (req, res) {
+  log.debug('Entering POST /tls/sign-in.');
+  if (clientAddress.peerInEdgeProxies(req)) {
+    errorCodes.mark(res, 'STS-TLS-0094');
+    res.set('Cache-Control', 'no-store');
+    res.status(403).json({ signedIn: false, error: 'access_denied' });
+    log.debug('Leaving POST /tls/sign-in. An edge.');
+    return;
+  }
+  const token = String((req.body && req.body.navigationToken) || '');
+  const handoff = require('./certificate_handoff');
+  if (!handoff.navigationLive(token)) {
+    errorCodes.mark(res, 'STS-TLS-0095');
+    res.set('Cache-Control', 'no-store');
+    res.status(400).json({ signedIn: false, error: 'access_denied' });
+    log.debug('Leaving POST /tls/sign-in. A dead token.');
+    return;
+  }
+  placeCertificateSignIn(req, res).then(function (relayed) {
+    if (relayed) {
+      log.debug('Leaving POST /tls/sign-in. Relayed to the home cell.');
+      return;
+    }
+    const claimId = handoff.claimNavigation(token);
+    if (!claimId) {
+      errorCodes.mark(res, 'STS-TLS-0095');
+      res.set('Cache-Control', 'no-store');
+      res.status(400).json({ signedIn: false, error: 'access_denied' });
+      log.debug('Leaving POST /tls/sign-in. Already claimed.');
+      return;
+    }
+    req.stsMtlsPosted = true;
+    req.stsNavToken = token;
+    req.stsNavClaim = claimId;
+    answerCertificateSignIn(req, res);
+    log.debug('Leaving POST /tls/sign-in.');
   });
 });
 
@@ -7701,14 +7865,27 @@ function answerCertificateSignIn(req, res) {
       // the sign-in screen with a session in its cookie
       // (`sts_console_bootstrap_product` in single-node). With nothing started
       // there is nothing to wait for.
+      const direct = mtlsDirectBase();
+      if (direct) {
+        answer.mtls_sign_in = direct + realms.currentPrefix() +
+          '/tls/sign-in';
+      }
       const send = function () {
+        if (session.started &&
+            (documentNavigation(req) || req.stsMtlsPosted)) {
+          redirectCertificateTransfer(res, session);
+          log.debug('Leaving GET /tls/sign-in. The public screen.');
+          return;
+        }
         res.status(200).type('application/json').send(JSON.stringify(answer));
         log.debug('Leaving GET /tls/sign-in. signedIn=' + answer.signedIn);
       };
       if (!session.started) {
+        finishNavigationClaim(req, false);
         send();
         return;
       }
+      finishNavigationClaim(req, true);
       const persistence = require('../persistence/persistence');
       const flushAndSend = function () {
         Promise.all([persistence.flush(), persistence.flushMinted()])

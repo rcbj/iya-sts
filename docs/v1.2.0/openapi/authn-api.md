@@ -7122,6 +7122,81 @@ An empty object.
 | `passkey.unknownCredential` | string |  |  |
 | `step` | string |  |  |
 
+## GET /authn-api/pending
+
+`getNoStep`
+
+**The sign-in shell when no pending sign-in is named**
+
+Answered only when `global.mtlsBaseUrl` is set (#1342). The arrival session is required. `navigationToken` and `signInAction` are present only when that base is set and `certSignIn.handoff` is on; otherwise the answer is `ok`, `csrf` and `view`, and neither field. `navigationToken` is not a member of `view`.
+
+The door of `GET /authn/login` with no `authn` query.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+| `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |
+| `X-Step-Query` | header | string |  | The `authn`, `mfa` and `enrol` query values a page took off the address (#1454), as a query string. Read as if they were in the query. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `csrf` | string |  |  |
+| `navigationToken` | string |  |  |
+| `ok` | boolean |  |  |
+| `signInAction` | string |  |  |
+| `view` | object |  |  |
+| `view.certificate` | object |  |  |
+| `view.certificate.handoff` | string |  | Where `certSignIn.handoff` is on and no certificate has arrived yet (#2012): the link to the listener that asks for a smart card or certificate, `/authn/certificate/continue?h=…`, with `name` empty. |
+| `view.certificate.handoffAction` | string |  | Where the certificate listener is another host (#1342): the POST action on that host. The proof is the body, not the URL. |
+| `view.certificate.mfaNote` | boolean |  |  |
+| `view.certificate.name` | string |  |  |
+| `view.certificate.proof` | string |  | The cross-host handoff proof, posted to `handoffAction` (#1342). Absent on the same-host link. |
+| `view.certificate.refused` | string |  | What that listener refused last, in English, or empty (#2012). |
+| `view.certificate.signInAction` | string |  | Where the sign-in shell has no pending id and `certSignIn.handoff` is on (#1342): the direct name's `POST /tls/sign-in`. The navigation token is not a member of this object. |
+| `view.screen` | boolean |  |  |
+
+**400**: Refused: the mutual-TLS base is empty, so a missing id is still a missing id.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `refused` |  |  |
+| `ok` | boolean |  |  |
+
+**403**: Refused: no arrival session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `refused` |  |  |
+| `ok` | boolean |  |  |
+
 ## GET /authn-api/pending/{id}
 
 `getScreen`
@@ -7157,9 +7232,12 @@ The door of the sign-in surface's `GET /authn/login`.
 | `view.base` | string |  |  |
 | `view.certificate` | object |  |  |
 | `view.certificate.handoff` | string |  | Where `certSignIn.handoff` is on and no certificate has arrived yet (#2012): the link to the listener that asks for a smart card or certificate, `/authn/certificate/continue?h=…`, with `name` empty. |
+| `view.certificate.handoffAction` | string |  | Where the certificate listener is another host (#1342): the POST action on that host. The proof is the body, not the URL. |
 | `view.certificate.mfaNote` | boolean |  |  |
 | `view.certificate.name` | string |  |  |
+| `view.certificate.proof` | string |  | The cross-host handoff proof, posted to `handoffAction` (#1342). Absent on the same-host link. |
 | `view.certificate.refused` | string |  | What that listener refused last, in English, or empty (#2012). |
+| `view.certificate.signInAction` | string |  | Where the sign-in shell has no pending id and `certSignIn.handoff` is on (#1342): the direct name's `POST /tls/sign-in`. The navigation token is not a member of this object. |
 | `view.chooseRoles` | boolean |  |  |
 | `view.clientDisplay` | object |  |  |
 | `view.clientDisplay.logo` | string |  |  |

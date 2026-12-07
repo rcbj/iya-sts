@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6343** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6350** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 90
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 97
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -902,7 +902,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0252` | OpenSSL's secure heap is on but NOT locked in memory: mlock(2) was refused, because RLIMIT_MEMLOCK is below keys.secureHeapBytes (Docker's default is 8 MiB). The arena still keeps private keys apart, guard-paged, out of a core dump and zeroed when freed, but its pages may be swapped. Raise the locked-memory limit to at least the arena's size, or lower keys.secureHeapBytes (ASVS 5.0.0 11.7.2). | a warning log line at start |
 | `STS-KEYS-0253` | A certificate authority key held sealed in this process's memory did not open when a certificate, CRL or OCSP answer needed it (ASVS 5.0.0 11.7.2). Nothing was signed with it; the request that needed it fails as a signing failure. | an error log line; the signing fails as it would for any unusable key |
 | `STS-KEYS-0254` | A value stored sealed under a data encryption key, or a data encryption key wrapped under the key-encryption key, carries an AES-GCM authentication tag that is not 128 bits, and was refused before it was deciphered (ASVS 5.0.0 11.3.3). This service writes only 128-bit tags, so the stored value was altered or was not written here. | a warning log line; the read fails as it would for a value that does not open |
-| `STS-KEYS-0255` | An XML signature (SAML, WS-Federation, WS-Trust, the Redirect binding, an RFC 7522 assertion) was made with an RSA key smaller than saml.xmlSignatureMinRsaBits (2048 in product), and the key is not listed in saml.xmlSignatureRsaExemptKeys. It was refused before any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the certificate's subject and the key digest that exempts it. | the caller's refusal of a signature it cannot check; a warning log line, once per key |
+| `STS-KEYS-0255` | An XML signature (SAML, WS-Federation, WS-Trust, the Redirect binding, an RFC 7522 assertion) was made with an RSA key smaller than saml.xmlSignatureMinRsaBits (3072 in product), and the key is not listed in saml.xmlSignatureRsaExemptKeys. It was refused before any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the certificate's subject and the key digest that exempts it. | the caller's refusal of a signature it cannot check; a warning log line, once per key |
 | `STS-KEYS-0256` | A certificate registered to verify XML signatures (a service provider's signing or metadata certificate, an RFC 7522 issuer's oauthSamlAssertionSigningCertificate, a federation relationship's fedSigningCertificate) has an RSA key smaller than saml.xmlSignatureMinRsaBits and is not listed in saml.xmlSignatureRsaExemptKeys (or grandfathered for that same entry), so every signature it made would be refused (STS-KEYS-0255). Nothing was written (ASVS 5.0.0 11.2.3). | a refusal on the console and in the /admin-api answer, naming both settings and the key digest that exempts it |
 | `STS-KEYS-0257` | A value written to saml.xmlSignatureRsaExemptKeys has an entry that is not the hex SHA-256 of a SubjectPublicKeyInfo (64 hexadecimal characters once colons are removed). The setting was not changed. | the settings write refused with a sentence |
 | `STS-KEYS-0258` | A caller asked the shared JWT verifier (`verifyJws()` or `verifyJwsAsync()`) to verify a token without naming the algorithms it accepts. Nothing was verified: the list may never come from the token itself (RFC 8725 section 3.1). A defect in the caller. | the verification fails as an invalid token would |
@@ -2882,8 +2882,8 @@ Raised from: saml/.
 | `STS-SAML-0119` | A passive SAML 2.0 request was answered NoPassive: the person has not agreed to sign in to the service provider, and a passive request cannot ask (ASVS 5.0.0 7.6.2). | NoPassive |
 | `STS-SAML-0120` | A SAML sign-in was refused because the person declined, on the consent screen, to sign in to the application (ASVS 5.0.0 7.6.2). | RequestDenied (SAML 2.0); a page (SAML 1.1) |
 | `STS-SAML-0121` | A SAML message or metadata document this service built does not match its model in models/saml/ (#1579): its root, an attribute, a fixed value, or a child element or its order. The document is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
-| `STS-SAML-0122` | An XML signature by an RSA key under saml.xmlSignatureMinRsaBits was ACCEPTED because the key was registered in this realm before 1.2.0 (grandfathered, #2404) and saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key per process, and once when a realm's keys are recorded. The key stops verifying in 1.3.0 unless its digest is added to saml.xmlSignatureRsaExemptKeys. | none (a warning; the signature verifies) |
-| `STS-SAML-0123` | The one-time record of the RSA keys under 2048 bits a realm had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather job) could not be made: a directory read failed. Nothing was recorded, so those keys are refused until a later run records them. | none (the job fails and runs again) |
+| `STS-SAML-0122` | An XML signature by an RSA key under saml.xmlSignatureMinRsaBits was ACCEPTED because the key was already registered when that floor was first recorded (grandfathered, #2404, #2461) and saml.xmlSignatureRsaHonourGrandfathered is on. A key under 2048 bits was recorded when 1.2.0 first ran; a key under 3072 bits was recorded when that floor first ran. Logged once per key per process, and once when a realm's keys are recorded. The key stops verifying in 1.3.0 unless its digest is added to saml.xmlSignatureRsaExemptKeys. | none (a warning; the signature verifies) |
+| `STS-SAML-0123` | The one-time record of the RSA keys under the XML signature floor a realm had already registered (the saml.xml-rsa-grandfather job, first the keys under 2048 bits and then the keys under 3072) could not be made: a directory read failed. Nothing of that pass was recorded, so those keys are refused until a later run records them. | none (the job fails and runs again) |
 | `STS-SAML-0124` | A configured SAML metadata trust anchor (saml2.metadataTrustAnchors, or the saml-metadata-signer truststore) is not used: its key makes no XML signature this service verifies, or is an RSA key under saml.xmlSignatureMinRsaBits that is neither exempted nor grandfathered. A document that only it could verify is refused. Logged once per anchor per process. | none (a log line; the anchor is left out) |
 
 ## STS-WSTRUST
@@ -4260,6 +4260,13 @@ Raised from: tls/.
 | `STS-TLS-0088` | A write of the outbound TLS profiles, rules or default was refused because a profile carrying a client certificate is the default or is named by a domain suffix or a CIDR rule: it would be sent to servers no rule names one by one. Such a profile is named only by exact hosts, addresses or URL prefixes. | 400; nothing is written |
 | `STS-TLS-0089` | Outbound TLS connections under a profile are refused because the dialer names its own cipher list (an SDK's, such as GRPC_SSL_CIPHER_SUITES) and it shares no suite with the profile's: the intersection is offered, and here it is empty. Logged once per change of state. | a warning log line; the dialer's own failure |
 | `STS-TLS-0090` | Outbound TLS connections under a profile are refused because the dialer's own maxVersion is below the profile's minVersion (a dialer held to TLS 1.2 against a profile with disableTls12): they could complete no handshake. Logged once per change of state. | a warning log line; the dialer's own failure |
+| `STS-TLS-0091` | A write of global.mtlsBaseUrl was refused: not an https origin with a host and no path, query or userinfo (the default port 443 omitted), the same host as the pinned public issuer, a host absent from tls.hostnames, the public issuer not yet pinned, or the main port does not ask for a client certificate and no custom listener does (#1342). Nothing is stored. | — |
+| `STS-TLS-0092` | global.edgeProxies is set, global.mtlsBaseUrl is empty and no custom listener asks for a client certificate, so mutual TLS is not advertised: the two RFC 8705 methods leave the three auth-method lists and tls_client_certificate_bound_access_tokens is omitted (#1342). Logged once per process when that state begins. | none (logged) |
+| `STS-TLS-0093` | A cross-host certificate handoff arrived with no proof, or with a proof that does not match the one minted for that handoff (#1342). The row is not consumed. | HTTP 400 |
+| `STS-TLS-0094` | A certificate handoff continue, or POST /tls/sign-in, arrived from an address in global.edgeProxies. The certificate on that connection is the edge's, not a viewer's (#1342). | HTTP 403 |
+| `STS-TLS-0095` | A navigation token or a continuation named nothing this service minted: unknown, expired or already used, and it was never a handoff id (#1342). A handoff row that is no longer issued stays STS-TLS-0074. A direct-name transfer that could not be minted is the same code. | HTTP 400; HTTP 500 when the transfer cannot be minted; the code is not in the body |
+| `STS-TLS-0096` | An address in global.edgeProxies is also pinned as an RFC 9440 trusted proxy, so a forwarded client certificate from that peer is not adopted (#1342). Logged once per process. An edge peer is never that proxy. | none (logged) |
+| `STS-TLS-0097` | POST /authn/certificate/holder or POST /authn/certificate/accept arrived with no Origin, an Origin other than the pinned public issuer, or an X-CSRF-Token that is not the arrival session's (#1342). Nothing is written. | HTTP 403; the code is not in the body |
 
 ## STS-VC
 

@@ -404,7 +404,7 @@
     "text": "Une clé RSA de moins de 2048 bits (RFC 7518 section 3.3, RFC 8230 section 5 pour COSE) et une clé HMAC plus courte que la sortie de son hachage (RFC 7518 section 3.2) — un client_secret court sous client_secret_jwt — se vérifient encore, afin qu’un client qui en détient une puisse être exercé. PLUS FAIBLE QUE LA SPÉCIFICATION : les deux sont des MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
+    "en": "8b12ac348a51bb5b",
     "text": "Les deux sont refusées lors de la vérification de signature, dans le vérificateur partagé, dans verifyJws() et (RSA) pour une clé WebAuthn. Un client_secret créé fait 48 octets aléatoires par défaut (oauth2.registeredSecretBytes), assez long pour HS512. Dans LES DEUX modes, une clé HMAC vide, un exposant RSA inférieur à 3 ou pair (une falsification, pas une clé faible), un module RSA présentant l’empreinte ROCA (CVE-2017-15361), une JWK dont use n’est pas \"sig\" ou dont key_ops ne contient pas \"verify\", et un segment qui n’est pas du base64url canonique sont refusés."
   },
   "mode.requirements.unapproved-curves.what": {
@@ -1584,7 +1584,7 @@
     "text": "Aucun plancher (saml.xmlSignatureMinRsaBits vaut 0) : un partenaire détenant une clé de 1024 bits peut donc être testé."
   },
   "mode.requirements.xml-rsa-floor.product": {
-    "en": "c247aba28f522ebb",
-    "text": "Une clé RSA de moins de 2048 bits est refusée (STS-KEYS-0255) et un certificat qui en porte une n’est pas enregistré (STS-KEYS-0256), sauf si son empreinte figure dans saml.xmlSignatureRsaExemptKeys. Une clé enregistrée avant la 1.2.0 continue de vérifier pendant la 1.2.x tant que saml.xmlSignatureRsaHonourGrandfathered est activé ; chacune est listée ci-dessous."
+    "en": "ff5ca754c3f0f442",
+    "text": "Une clé RSA de moins de 3072 bits est refusée (STS-KEYS-0255) et un certificat qui en porte une n’est pas enregistré (STS-KEYS-0256), sauf si son empreinte figure dans saml.xmlSignatureRsaExemptKeys. Une clé enregistrée avant la 1.2.0 continue de vérifier pendant la 1.2.x tant que saml.xmlSignatureRsaHonourGrandfathered est activé ; chacune est listée ci-dessous."
   }
 }

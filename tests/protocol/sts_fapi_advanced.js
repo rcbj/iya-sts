@@ -562,10 +562,15 @@ async function test() {
                                                      : "only over TLS"),
         function () {
     if (tls) {
-      assert.strictEqual(disco.mtls_endpoint_aliases.token_endpoint,
-                         disco.token_endpoint);
-      assert.strictEqual(disco.mtls_endpoint_aliases.userinfo_endpoint,
-                         disco.userinfo_endpoint);
+      // An empty global.mtlsBaseUrl keeps the self-alias (#1342). A set
+      // base publishes the direct name: a different host, still https.
+      const alias = disco.mtls_endpoint_aliases.token_endpoint;
+      const userinfo = disco.mtls_endpoint_aliases.userinfo_endpoint;
+      assert.ok(/^https:/.test(alias));
+      if (new URL(alias).host === new URL(disco.token_endpoint).host) {
+        assert.strictEqual(alias, disco.token_endpoint);
+        assert.strictEqual(userinfo, disco.userinfo_endpoint);
+      }
     } else {
       assert.strictEqual(disco.mtls_endpoint_aliases, undefined);
     }

@@ -496,6 +496,10 @@ run "testidp_behind_cloudfront" {
     condition     = strcontains(local.pki_public_url, "direct.test-idp.iyasec.io")
     error_message = "The plain-HTTP revocation listener cannot be reached through CloudFront."
   }
+  assert {
+    condition     = local.node_environment.STS_MTLS_BASE_URL == "https://direct.test-idp.iyasec.io"
+    error_message = "Mutual TLS is advertised at the direct name."
+  }
 }
 
 run "no_cloudfront_by_default" {
@@ -513,7 +517,7 @@ run "no_cloudfront_by_default" {
     } }
   }
   assert {
-    condition     = length(aws_cloudfront_distribution.main) == 0 && aws_route53_record.public[0].type == "CNAME" && local.node_environment.STS_TRUST_PROXY == "false"
+    condition     = length(aws_cloudfront_distribution.main) == 0 && aws_route53_record.public[0].type == "CNAME" && local.node_environment.STS_TRUST_PROXY == "false" && local.node_environment.STS_MTLS_BASE_URL == ""
     error_message = "Nothing changes without cloudfront_enabled."
   }
 }
@@ -604,7 +608,7 @@ run "globalidp_cell_behind_cloudfront" {
     error_message = "The pins are at the direct name."
   }
   assert {
-    condition     = length(aws_security_group.nlb_cloudfront) == 1 && local.node_environment.STS_TRUST_PROXY == "true" && local.node_environment.STS_EDGE_PROXIES == "192.0.2.0/24"
+    condition     = length(aws_security_group.nlb_cloudfront) == 1 && local.node_environment.STS_TRUST_PROXY == "true" && local.node_environment.STS_EDGE_PROXIES == "192.0.2.0/24" && local.node_environment.STS_MTLS_BASE_URL == "https://direct.global-idp.iyasec.io"
     error_message = "Every cell admits and believes the edges."
   }
   assert {

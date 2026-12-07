@@ -95,7 +95,10 @@ after the join. A bare hash in a database row would be a dictionary attack on
 `krb5.krbtgtPassword`. `AGREEMENT_SETTINGS` is the list; `global.port` is
 deliberately NOT on it (it is per host, and a local two-node test binds two).
 `realms.maxCount` is on it (#368), so every node holds the same cap;
-`common/CLAUDE.md` argues the cap.
+`common/CLAUDE.md` argues the cap. `global.mtlsBaseUrl` is on it for the
+same reason as `global.publicBaseUrl` (#1342): two nodes that disagree
+publish two alias hosts for one issuer. `agree()` does not re-run on a
+later runtime write, the same hole `global.publicBaseUrl` already has.
 
 ### Two bugs the first real run found, both mine
 
@@ -1219,7 +1222,7 @@ row's body runs on a request worker except those marked **front**:
 | `signing.retire` | cluster, realm; hourly | `common/signing_rotation.ts` (#42) |
 | `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue | `common/signing_rotation.ts` (#48) |
 | `krb5.krbtgt-rotate` | cluster, realm; hourly, deciding per realm from the krbtgt key's own age (`krb5.krbtgtRotationIntervalDays`, 180) and never while the version the last rotation kept is inside its window; off in development and with `krb5.retainedKeyVersions` 0; makes a product realm's first key | `kerberos/krb5_krbtgt_rotation.ts` (#169), `kerberos/CLAUDE.md` |
-| `saml.xml-rsa-grandfather` | cluster, realm; every five minutes until both records are made, off where minted state does not persist — records the RSA keys under 2048 bits the realm's configuration holds (global tier) and, per cell, its people's stored certificates (cell tier, paged from a cursor under a two-minute budget); one record per step under a claim (#2404) | `common/xml_rsa_grandfathered.js`, `common/CLAUDE.md` |
+| `saml.xml-rsa-grandfather` | cluster, realm; every five minutes until each generation's configuration and people records are made, off where minted state does not persist — records the RSA keys under 3072 bits, a 2048-bit pass and then a 3072-bit pass (the second also stored `jwks` and `assertion_jwks`), that the realm's configuration holds (global tier) and, per cell, its people's stored certificates (cell tier, paged from a cursor under a two-minute budget); one record per step under a claim (#2404, #2461) | `common/xml_rsa_grandfathered.js`, `common/CLAUDE.md` |
 | `krb5.keytab-export-backfill` | cluster, realm; every five minutes until done, off with a development KDC — marks the people whose keytab exported before 1.2.0 still holds their current kvno, from the realm's retained `krb5.keytab.person` audit rows, a hundred a slice, and records the audit horizon (#2404) | `kerberos/krb5_keytab_backfill.js`, `kerberos/CLAUDE.md` |
 | `krb5.krbtgt-rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/kerberos/principals` and `POST /admin-api/kerberos/principals/{rotate-krbtgt,rotate-krbtgt-invalidate}` queue; `params.invalidate` keeps nothing | `kerberos/krb5_krbtgt_rotation.ts` (#169) |
 | `krb5.service-key-rotate` | cluster, realm; hourly, off in development and with `krb5.retainedKeyVersions` 0 — the key this service made for its own acceptor replaced once it is `krb5.serviceKeyRotationIntervalDays` old, never while the version the last rotation kept is in its window; a key whose keytab was handed out is reported as due in the run's result, not rotated (#2220) | `kerberos/krb5_krbtgt_rotation.ts`, `kerberos/CLAUDE.md` |

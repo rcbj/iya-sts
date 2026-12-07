@@ -10,11 +10,23 @@
 // PARTNER KEYS UNDER THE XML RSA FLOOR THAT WERE REGISTERED BEFORE IT (#2404).
 //
 // rcbj's decision on the review of #2408: `saml.xmlSignatureMinRsaBits` is
-// 2048 in product from 1.2.0, and a partner whose key was ALREADY registered
-// under it keeps verifying for one release line, 1.2.x, with a warning. A
-// key registered afterwards is refused as before (STS-KEYS-0256). So this
-// module answers one question for `common/crypto.js` — was this key
-// registered before the floor — and keeps the record that answers it.
+// 3072 in product from #2461 (it was 2048 from 1.2.0), and a partner whose
+// key was ALREADY registered under the floor keeps verifying for one release
+// line, 1.2.x, with a warning. A key registered afterwards is refused as
+// before (STS-KEYS-0256). So this module answers one question for
+// `common/crypto.js` — was this key registered before the floor — and keeps
+// the record that answers it.
+//
+// **TWO GENERATIONS, SO THE FIRST PASS IS NOT REOPENED.** The first pass
+// records keys under 2048 bits and then writes `@recorded`. Raising the live
+// floor does not clear that mark, so a second pass records keys under 3072
+// bits (2048-bit keys that were legal, and anything the first pass already
+// held) under `@recorded-3072`, with its own cursor and its own claim.
+// A realm created after this code is marked empty for both. A realm whose
+// first pass already finished runs only the second. The second pass also
+// records stored `oauthJwks` and `oauthAssertionJwks`; an unstored
+// `jwks_uri` is a new key. JOSE and certificates waive a recorded key only
+// when it is still at least 2048 bits.
 //
 // **"BEFORE THE UPGRADE" MEANS "BEFORE THE JOB'S FIRST RUN IN THE REALM".**
 // `saml.xml-rsa-grandfather` (cluster, realm scope) reads what the realm
@@ -77,6 +89,7 @@
 // applications, relationships and anchors and only counts people).
 // ===========================================================================
 
+const nodeCrypto = require('crypto');
 const realms = require('./realms');
 const errorCodes = require('./error_codes');
 const stsCrypto = require('./crypto');
@@ -90,14 +103,40 @@ const log = require('bunyan').createLogger({
 const JOB = 'saml.xml-rsa-grandfather';
 // How often a realm that has not been recorded is tried.
 const EVERY_MS = 5 * 60 * 1000;
-// The size every key is held to here, whatever the realm's floor says now:
-// the floor 1.2.0 sets in product. A realm in development records the same
-// keys, so switching it to product later keeps what it had.
-const FLOOR_BITS = 2048;
-// The row that says a store was recorded, and the people scan's cursor. A
-// digest is 64 hex characters, so no key can be either.
-const MARK = '@recorded';
-const CURSOR = '@cursor';
+// The size every key is held to here, whatever the realm's floor says now.
+// The first generation is the floor 1.2.0 set. The second is the 3072-bit
+// floor (#2461). A realm in development records the same keys, so switching
+// it to product later keeps what it had. Each generation has its own mark
+// and cursor, so finishing the first does not skip the second.
+const GEN_2048 = {
+  floor: 2048, mark: '@recorded', cursor: '@cursor',
+  claim: 'global', peopleClaim: 'people', jwks: false
+};
+const GEN_3072 = {
+  floor: 3072, mark: '@recorded-3072', cursor: '@cursor-3072',
+  claim: 'global-3072', peopleClaim: 'people-3072', jwks: true
+};
+const FLOOR_BITS = GEN_2048.floor;
+// The row that says the first store was recorded, and that scan's cursor. A
+// digest is 64 hex characters, so no key can be either. The second
+// generation's names are reserved the same way.
+const MARK = GEN_2048.mark;
+const CURSOR = GEN_2048.cursor;
+
+function isMarkKey(key) {
+  log.debug("Entering isMarkKey().");
+  const reserved = key === GEN_2048.mark || key === GEN_2048.cursor ||
+    key === GEN_3072.mark || key === GEN_3072.cursor;
+  log.debug("Leaving isMarkKey(). " + reserved);
+  return reserved;
+}
+
+function markRow(target, mark) {
+  log.debug("Entering markRow().");
+  const row = target.get(mark) || null;
+  log.debug("Leaving markRow().");
+  return row && row.at ? row : null;
+}
 // How long a step's claim is held, and how long the people scan reads
 // before it stops for this run.
 const CLAIM_MS = 10 * 60 * 1000;
@@ -148,9 +187,9 @@ function isGrandfathered(thumbprint, partner) {
  */
 function recorded() {
   log.debug("Entering recorded().");
-  const mark = store.get(MARK) || null;
+  const mark = markRow(store, MARK);
   log.debug("Leaving recorded().");
-  return mark && mark.at ? mark : null;
+  return mark;
 }
 
 /**
@@ -160,9 +199,9 @@ function recorded() {
  */
 function recordedPeople() {
   log.debug("Entering recordedPeople().");
-  const mark = peopleStore.get(MARK) || null;
+  const mark = markRow(peopleStore, MARK);
   log.debug("Leaving recordedPeople().");
-  return mark && mark.at ? mark : null;
+  return mark;
 }
 
 /**
@@ -191,16 +230,18 @@ function durableHere() {
  * @param rows - the rows by digest
  * @param certificate - the certificate, PEM or base64 DER
  * @param partner - `{ kind, name }`
+ * @param floor - the generation's floor; the first pass when omitted
  */
-function consider(rows, certificate, partner) {
+function consider(rows, certificate, partner, floor) {
   log.debug("Entering consider().");
   const text = String(certificate || '').trim();
+  const limit = floor || FLOOR_BITS;
   if (!text) {
     log.debug("Leaving consider(). Empty.");
     return;
   }
   const facts = stsCrypto.xmlRsaKeyFacts(text);
-  if (!facts || !(facts.bits > 0) || facts.bits >= FLOOR_BITS) {
+  if (!facts || !(facts.bits > 0) || facts.bits >= limit) {
     log.debug("Leaving consider(). Not under the floor.");
     return;
   }
@@ -239,23 +280,89 @@ function valuesOf(attributes, names) {
 }
 
 /**
+ * Adds the RSA keys of a stored JWKS that are under the floor. A set that
+ * is not JSON is skipped: it signs nothing until it parses.
+ *
+ * @param rows - the rows by digest
+ * @param text - the JWKS, a `{ keys }` object or a bare array
+ * @param partner - `{ kind, name }`
+ * @param floor - the generation's floor
+ */
+function considerJwkSet(rows, text, partner, floor) {
+  log.debug("Entering considerJwkSet().");
+  const raw = String(text || '').trim();
+  if (!raw) {
+    log.debug("Leaving considerJwkSet(). Empty.");
+    return;
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    log.debug("Caught in considerJwkSet(): " + ((e && e.message) || e));
+    log.debug("Leaving considerJwkSet(). Not JSON.");
+    return;
+  }
+  const keys = Array.isArray(parsed) ? parsed
+    : (parsed && Array.isArray(parsed.keys) ? parsed.keys : []);
+  keys.forEach(function (jwk) {
+    if (!jwk || jwk.kty !== 'RSA') {
+      return;
+    }
+    let key = null;
+    try {
+      key = nodeCrypto.createPublicKey({ key: jwk, format: 'jwk' });
+    } catch (e) {
+      log.debug("Caught in considerJwkSet(): " + ((e && e.message) || e));
+      return;
+    }
+    const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
+    if (!(bits > 0) || bits >= floor) {
+      return;
+    }
+    const thumbprint = stsCrypto.xmlRsaThumbprint(key);
+    const row = rows.get(thumbprint) ||
+      { thumbprint: thumbprint, bits: bits, partners: [] };
+    if (!row.partners.some(function (one) {
+      return one.kind === partner.kind && one.name === partner.name;
+    })) {
+      row.partners.push(partner);
+    }
+    rows.set(thumbprint, row);
+  });
+  log.debug("Leaving considerJwkSet().");
+}
+
+/**
  * Reads the ambient realm's configured XML signers — applications,
  * federation relationships, SAML metadata trust anchors — and answers the
- * RSA keys under the floor, by digest.
+ * RSA keys under the generation's floor, by digest. Stored JWKS are read
+ * only for the 3072-bit pass, so a realm that has not run the first pass
+ * yet still records the same certificate set it always did.
  *
+ * @param generation - the pass; the 2048-bit one when omitted
  * @returns a Map of digest to `{ thumbprint, bits, partners }`
  */
-function collectConfigured() {
+function collectConfigured(generation) {
   log.debug("Entering collectConfigured().");
+  const spec = generation || GEN_2048;
   const rows = new Map();
   const applications = require('./applications');
   applications.xmlSigningCertificatesOfRealm().forEach(function (one) {
-    consider(rows, one.value, { kind: 'application', name: one.identifier });
+    consider(rows, one.value, { kind: 'application', name: one.identifier },
+             spec.floor);
   });
+  if (spec.jwks) {
+    applications.storedJwksOfRealm().forEach(function (one) {
+      considerJwkSet(rows, one.value,
+                     { kind: 'application', name: one.identifier }, spec.floor);
+    });
+  }
   const federation = require('../federation/federation');
   federation.list().forEach(function (record) {
     consider(rows, record.fedSigningCertificate,
-             { kind: 'federation', name: String(record.fedId || '') });
+             { kind: 'federation', name: String(record.fedId || '') },
+             spec.floor);
   });
   let anchors = [];
   try {
@@ -268,7 +375,8 @@ function collectConfigured() {
   }
   anchors.forEach(function (value, i) {
     consider(rows, value, { kind: 'anchor',
-                            name: 'SAML metadata trust anchor ' + (i + 1) });
+                            name: 'SAML metadata trust anchor ' + (i + 1) },
+             spec.floor);
   });
   log.debug("Leaving collectConfigured(). " + rows.size + " key(s).");
   return rows;
@@ -332,42 +440,72 @@ function releaseStep(won) {
 }
 
 /**
- * The global step: the realm's configured signers, once.
+ * The partners and sizes a warning names. The 3072-bit pass names only keys
+ * of at least 2048 bits: a smaller key was already named by the first pass,
+ * and naming it again would log the same code twice for one key.
+ *
+ * @param rows - the rows this step wrote
+ * @param generation - the pass
+ * @returns the rows the warning lists
+ */
+function notableRows(rows, generation) {
+  log.debug("Entering notableRows().");
+  const listed = generation.mark === GEN_2048.mark
+    ? Array.from(rows.values())
+    : Array.from(rows.values()).filter(function (row) {
+      return row.bits >= GEN_2048.floor;
+    });
+  log.debug("Leaving notableRows(). " + listed.length);
+  return listed;
+}
+
+/**
+ * The global step: the realm's configured signers, once per generation.
  *
  * @param realmId - for the log
+ * @param generation - the pass; the 2048-bit one when omitted
  * @returns a promise of `{ recorded, count }`, `{ already }` or `{ busy }`
  */
-async function recordConfigured(realmId) {
+async function recordConfigured(realmId, generation) {
   log.debug("Entering recordConfigured().");
-  if (recorded()) {
+  const spec = generation || GEN_2048;
+  const held = function () {
+    log.debug("Entering held().");
+    log.debug("Leaving held().");
+    return markRow(store, spec.mark);
+  };
+  if (held()) {
     log.debug("Leaving recordConfigured(). Already.");
-    return { already: true, count: recorded().count };
+    return { already: true, count: held().count };
   }
-  const won = await claimStep('global');
+  const won = await claimStep(spec.claim);
   if (!won || !won.ok) {
     log.debug("Leaving recordConfigured(). Busy.");
     return { busy: true };
   }
   try {
-    if (recorded()) {
+    if (held()) {
       log.debug("Leaving recordConfigured(). Recorded meanwhile.");
-      return { already: true, count: recorded().count };
+      return { already: true, count: held().count };
     }
-    const rows = collectConfigured();
+    const rows = collectConfigured(spec);
     const at = new Date().toISOString();
     writeRows(store, rows, at);
-    store.set(MARK, { at: at, count: rows.size });
-    if (rows.size) {
-      log.warn(errorCodes.tag('STS-SAML-0122') + 'saml: ' + rows.size +
-               ' configured RSA key(s) under 2048 bits were registered in ' +
-               'realm ' + realmId + ' before 1.2.0 and keep verifying XML ' +
-               'signatures through 1.2.x (' + Array.from(rows.values())
-                 .map(function (row) {
-                   return row.partners.map(function (one) {
-                     return one.kind + ' ' + one.name;
-                   }).join(', ') + ': ' + row.bits + ' bits, ' +
-                     row.thumbprint;
-                 }).join('; ') + '). They stop verifying in 1.3.0 unless ' +
+    store.set(spec.mark, { at: at, count: rows.size });
+    const listed = notableRows(rows, spec);
+    if (listed.length) {
+      const when = spec.mark === GEN_2048.mark
+        ? 'under 2048 bits were registered in realm ' + realmId +
+          ' before 1.2.0'
+        : 'of at least 2048 and under 3072 bits were registered in realm ' +
+          realmId + ' before the 3072-bit floor';
+      log.warn(errorCodes.tag('STS-SAML-0122') + 'saml: ' + listed.length +
+               ' configured RSA key(s) ' + when + ' and keep verifying XML ' +
+               'signatures through 1.2.x (' + listed.map(function (row) {
+                 return row.partners.map(function (one) {
+                   return one.kind + ' ' + one.name;
+                 }).join(', ') + ': ' + row.bits + ' bits, ' + row.thumbprint;
+               }).join('; ') + '). They stop verifying in 1.3.0 unless ' +
                'added to saml.xmlSignatureRsaExemptKeys.');
     }
     log.debug("Leaving recordConfigured(). " + rows.size);
@@ -382,16 +520,23 @@ async function recordConfigured(realmId) {
  * cursor and stopped at a budget; the mark only when the scan is done.
  *
  * @param realmId - for the log
+ * @param generation - the pass; the 2048-bit one when omitted
  * @returns a promise of `{ recorded, count }`, `{ partial }`, `{ already }`
  *   or `{ busy }`
  */
-async function recordPeople(realmId) {
+async function recordPeople(realmId, generation) {
   log.debug("Entering recordPeople().");
-  if (recordedPeople()) {
+  const spec = generation || GEN_2048;
+  const held = function () {
+    log.debug("Entering held().");
+    log.debug("Leaving held().");
+    return markRow(peopleStore, spec.mark);
+  };
+  if (held()) {
     log.debug("Leaving recordPeople(). Already.");
-    return { already: true, count: recordedPeople().count };
+    return { already: true, count: held().count };
   }
-  const won = await claimStep('people');
+  const won = await claimStep(spec.peopleClaim);
   if (!won || !won.ok) {
     log.debug("Leaving recordPeople(). Busy.");
     return { busy: true };
@@ -405,16 +550,16 @@ async function recordPeople(realmId) {
       if (done) {
         break;
       }
-      const cursorRow = peopleStore.get(CURSOR) || {};
+      const cursorRow = peopleStore.get(spec.cursor) || {};
       if (cursorRow.done && cursorRow.done[attribute]) {
         continue;
       }
       let after = String((cursorRow.after || {})[attribute] || '');
       let finished = false;
       while (!finished && Date.now() < deadline) {
-        if (recordedPeople()) {
+        if (held()) {
           log.debug("Leaving recordPeople(). Recorded meanwhile.");
-          return { already: true, count: recordedPeople().count };
+          return { already: true, count: held().count };
         }
         const rows = new Map();
         const page = await ldap.passkeyScanAsync({
@@ -427,25 +572,25 @@ async function recordPeople(realmId) {
             const attrs = row.stored.attributes || {};
             const name = String((attrs.uid || [])[0] || row.stored.dn);
             valuesOf(attrs, PERSON_CERTIFICATE_NAMES).forEach(function (v) {
-              consider(rows, v, { kind: 'person', name: name });
+              consider(rows, v, { kind: 'person', name: name }, spec.floor);
             });
             return false;
           }
         });
-        if (recordedPeople()) {
+        if (held()) {
           log.debug("Leaving recordPeople(). Recorded meanwhile.");
-          return { already: true, count: recordedPeople().count };
+          return { already: true, count: held().count };
         }
         writeRows(peopleStore, rows, new Date().toISOString());
         found += rows.size;
         after = String(page.next || after);
         finished = !!page.done || !page.read;
         const next = Object.assign({ after: {}, done: {} },
-                                   peopleStore.get(CURSOR) || {});
+                                   peopleStore.get(spec.cursor) || {});
         next.after = Object.assign({}, next.after, { [attribute]: after });
         next.done = Object.assign({}, next.done,
                                   finished ? { [attribute]: true } : {});
-        peopleStore.set(CURSOR, next);
+        peopleStore.set(spec.cursor, next);
       }
       if (!finished) {
         log.debug("Leaving recordPeople(). Budget spent.");
@@ -453,20 +598,31 @@ async function recordPeople(realmId) {
       }
     }
     let count = 0;
+    let notable = 0;
     peopleStore.forEach(function (row, key) {
-      if (key !== MARK && key !== CURSOR && row && row.thumbprint) {
+      if (!isMarkKey(key) && row && row.thumbprint) {
         count += 1;
+        if (spec.mark === GEN_2048.mark || row.bits >= GEN_2048.floor) {
+          notable += 1;
+        }
       }
     });
     const at = new Date().toISOString();
-    peopleStore.delete(CURSOR);
-    peopleStore.set(MARK, { at: at, count: count });
-    if (count) {
+    peopleStore.delete(spec.cursor);
+    peopleStore.set(spec.mark, { at: at, count: count });
+    if (spec.mark === GEN_2048.mark ? count : notable) {
       // The people are COUNTED, never named, in a line every log sink gets.
-      log.warn(errorCodes.tag('STS-SAML-0122') + 'saml: ' + count + ' RSA ' +
-               'key(s) under 2048 bits stored on people in realm ' + realmId +
-               ' were registered before 1.2.0 and keep verifying XML ' +
-               'signatures through 1.2.x; /admin/users shows each person\'s.');
+      // The second pass counts only keys the first pass did not already
+      // warn about.
+      const warned = spec.mark === GEN_2048.mark ? count : notable;
+      const when = spec.mark === GEN_2048.mark
+        ? 'under 2048 bits stored on people in realm ' + realmId +
+          ' were registered before 1.2.0'
+        : 'of at least 2048 and under 3072 bits stored on people in realm ' +
+          realmId + ' were registered before the 3072-bit floor';
+      log.warn(errorCodes.tag('STS-SAML-0122') + 'saml: ' + warned + ' RSA ' +
+               'key(s) ' + when + ' and keep verifying XML signatures ' +
+               'through 1.2.x; /admin/users shows each person\'s.');
     }
     log.debug("Leaving recordPeople(). " + count);
     return { recorded: true, count: count, at: at };
@@ -493,9 +649,13 @@ async function recordOnce(options) {
   }
   let configured;
   let people;
+  let configured3072;
+  let people3072;
   try {
-    configured = await recordConfigured(realmId);
-    people = await recordPeople(realmId);
+    configured = await recordConfigured(realmId, GEN_2048);
+    people = await recordPeople(realmId, GEN_2048);
+    configured3072 = await recordConfigured(realmId, GEN_3072);
+    people3072 = await recordPeople(realmId, GEN_3072);
   } catch (e) {
     log.error(errorCodes.tag('STS-SAML-0123') + 'saml: the record of RSA ' +
               'keys registered under the XML signature floor could not be ' +
@@ -505,15 +665,20 @@ async function recordOnce(options) {
     throw e;
   }
   const out = {
-    recorded: !!(configured.recorded || people.recorded),
-    already: !!(configured.already && people.already),
-    busy: !!(configured.busy || people.busy),
-    partial: !!people.partial,
+    recorded: !!(configured.recorded || people.recorded ||
+                 configured3072.recorded || people3072.recorded),
+    already: !!(configured.already && people.already &&
+                configured3072.already && people3072.already),
+    busy: !!(configured.busy || people.busy ||
+             configured3072.busy || people3072.busy),
+    partial: !!(people.partial || people3072.partial),
     count: Number(configured.count || 0) + Number(people.count || 0),
     configured: configured, people: people
   };
-  if (out.recorded && !out.count && !out.partial) {
-    log.info('saml: no RSA key under 2048 bits is registered in realm ' +
+  const second = Number(configured3072.count || 0) +
+    Number(people3072.count || 0);
+  if (out.recorded && !out.count && !second && !out.partial) {
+    log.info('saml: no RSA key under 3072 bits is registered in realm ' +
              realmId + ', so none is grandfathered.');
   }
   log.debug("Leaving recordOnce(). " + out.count + " key(s).");
@@ -537,12 +702,14 @@ function markNewRealm(id, realm, origin) {
   }
   realms.run(realm, function () {
     const at = new Date().toISOString();
-    if (!recorded()) {
-      store.set(MARK, { at: at, count: 0, created: true });
-    }
-    if (!recordedPeople()) {
-      peopleStore.set(MARK, { at: at, count: 0, created: true });
-    }
+    [GEN_2048, GEN_3072].forEach(function (spec) {
+      if (!markRow(store, spec.mark)) {
+        store.set(spec.mark, { at: at, count: 0, created: true });
+      }
+      if (!markRow(peopleStore, spec.mark)) {
+        peopleStore.set(spec.mark, { at: at, count: 0, created: true });
+      }
+    });
   });
   log.debug("Leaving markNewRealm().");
 }
@@ -563,7 +730,7 @@ function view(kind) {
   const keys = [];
   const source = kind === 'person' ? peopleStore : store;
   source.forEach(function (row, key) {
-    if (key === MARK || key === CURSOR || !row || !row.thumbprint) {
+    if (isMarkKey(key) || !row || !row.thumbprint) {
       return;
     }
     const partners = (row.partners || []).filter(function (one) {
@@ -584,7 +751,7 @@ function view(kind) {
   });
   let people = 0;
   peopleStore.forEach(function (row, key) {
-    if (key !== MARK && key !== CURSOR && row && row.thumbprint) {
+    if (!isMarkKey(key) && row && row.thumbprint) {
       people += 1;
     }
   });
@@ -614,13 +781,19 @@ function offReason(realmId) {
   }
   const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
   const marks = realms.run(realm, function () {
-    return { configured: recorded(), people: recordedPeople() };
+    return {
+      configured: recorded(), people: recordedPeople(),
+      configured3072: markRow(store, GEN_3072.mark),
+      people3072: markRow(peopleStore, GEN_3072.mark)
+    };
   });
   log.debug("Leaving offReason().");
-  return marks.configured && marks.people
-    ? 'recorded on ' + marks.configured.at + ' (' +
+  return marks.configured && marks.people &&
+         marks.configured3072 && marks.people3072
+    ? 'recorded on ' + marks.configured3072.at + ' (' +
       (Number(marks.configured.count) + Number(marks.people.count)) +
-      ' key(s) grandfathered)' : '';
+      ' key(s) under 2048, and the 3072-bit pass on ' +
+      marks.configured3072.at + ')' : '';
 }
 
 /**
@@ -667,7 +840,7 @@ function install(schedulerInstance) {
   scheduler.register({
     id: JOB,
     title: 'XML signature keys under the RSA floor recorded',
-    describe: 'Once per realm, records the RSA keys under 2048 bits that ' +
+    describe: 'Once per realm, records the RSA keys under 3072 bits that ' +
               'its SAML applications, federation partners and stored ' +
               'certificates hold, so they keep verifying XML signatures ' +
               'through 1.2.x while saml.xmlSignatureRsaHonourGrandfathered ' +

@@ -15444,10 +15444,18 @@ class Authn {
       record.certificateHandoff = link.id;
       pending.set(record.id, record);
     }
+    const refused = handed && !handed.ok ? String(handed.why) : '';
+    // A cross-host door posts the proof; the same-host door stays a link.
+    // The proof is not logged.
+    if (link.proof) {
+      log.debug("Leaving Authn.certificateOption(). A cross-host handoff.");
+      return { name: '', mfaNote: !!record.forceMfa,
+               handoffAction: String(link.handoffAction || ''),
+               proof: String(link.proof), refused: refused };
+    }
     log.debug("Leaving Authn.certificateOption(). The handoff is offered.");
     return { name: '', mfaNote: !!record.forceMfa, handoff: link.href,
-             // What the listener refused last, for the screen to say.
-             refused: handed && !handed.ok ? String(handed.why) : '' };
+             refused: refused };
   }
 
   // THE ACT (#1051): the first factor the screen offered, checked again in
@@ -15573,6 +15581,104 @@ class Authn {
     log.debug("Leaving Authn.certificateSignIn(). " + username +
               " continued with a certificate.");
     return undefined;
+  }
+
+  /**
+   * The CSRF token of the arrival session, for the certificate continuation
+   * on the public host (#1342). Empty when this browser holds no session.
+   *
+   * @param req - the request
+   * @returns the token, or ''
+   */
+  sessionCsrf(req): string {
+    const { log, websecurity } = this.deps;
+    log.debug("Entering Authn.sessionCsrf().");
+    const found = this.cookieSession(req, SESSION_COOKIE);
+    const token = found && found.id ? websecurity.tokenFor(found.id) : '';
+    log.debug("Leaving Authn.sessionCsrf(). " +
+              (token ? 'A session.' : 'None.'));
+    return token;
+  }
+
+  /**
+   * Replaces `sts_session` with a new handle for a session that already
+   * exists — the direct-name session a certificate sign-in started (#1342).
+   * Does not call `startSession()`.
+   *
+   * @param req - the request, unread
+   * @param res - the response the cookie is written on
+   * @param sid - that session's id
+   * @returns whether the cookie was written
+   */
+  adoptDirectNameSession(req, res, sid): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.adoptDirectNameSession().");
+    void req;
+    const session = sessions.get(String(sid || ''));
+    if (!session || !session.id) {
+      log.debug("Leaving Authn.adoptDirectNameSession(). None.");
+      return false;
+    }
+    const value = this.mintSessionHandle(session);
+    sessions.set(session.id, session);
+    this.setCookieHeader(res, this.sessionCookieLine(SESSION_COOKIE, value));
+    log.debug("Leaving Authn.adoptDirectNameSession(). " + session.id);
+    return true;
+  }
+
+  /**
+   * Completes a pending sign-in from a presented certificate handoff
+   * (#1342). The accept door has already checked the continuation and the
+   * browser; this is `certificateSignIn()`, which consumes the handoff.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param pendingId - the pending sign-in
+   */
+  async completeCertificateHandoff(req, res, pendingId): Promise<void> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Authn.completeCertificateHandoff().");
+    const record = this.pendingFor(String(pendingId || ''));
+    if (!record) {
+      errorCodes.mark(res, 'STS-AUTHN-0003');
+      log.debug("Leaving Authn.completeCertificateHandoff(). " +
+                "Nothing pending.");
+      return;
+    }
+    await this.certificateSignIn(req, res, '', record);
+    log.debug("Leaving Authn.completeCertificateHandoff().");
+  }
+
+  /**
+   * What `GET /authn-api/pending` adds when the mutual-TLS base is set and
+   * `certSignIn.handoff` is on (#1342): a navigation token and the form
+   * action on the direct name. Either condition alone adds nothing. The
+   * token is not a view member.
+   *
+   * @returns `{ view }` and, when offered, `navigationToken` and
+   *   `signInAction`
+   */
+  certificateNavigation(): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.certificateNavigation().");
+    const base = String(config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const handoff = this.deps.certificateHandoff();
+    const on = !!(handoff && handoff.enabled && handoff.enabled());
+    const view: any = { screen: false };
+    if (!base || !on) {
+      log.debug("Leaving Authn.certificateNavigation(). No control.");
+      return { view: view };
+    }
+    const token = String(handoff.issueNavigationToken() || '');
+    if (!token) {
+      log.debug("Leaving Authn.certificateNavigation(). No token.");
+      return { view: view };
+    }
+    const action = base + realms.currentPrefix() + '/tls/sign-in';
+    view.certificate = { name: '', signInAction: action };
+    log.debug("Leaving Authn.certificateNavigation(). Offered.");
+    return { view: view, navigationToken: token, signInAction: action };
   }
 
   // Is a self-service password reset offered in this realm (#63)? Asked of
@@ -22074,6 +22180,18 @@ class Authn {
     // interrupted waits.
     app.get(LOGIN_PATH, (req, res) => {
       log.debug("Entering the authentication screen.");
+      // A mutual-TLS base means the sign-in shell is the page a direct-name
+      // navigation returns to, including in development, where a missing
+      // `authn` would otherwise be refused (#1342). An `authn` query keeps
+      // today's pending-id path. An empty base keeps it too.
+      const mtlsBase = String(config.value('global.mtlsBaseUrl') || '')
+        .trim();
+      if (mtlsBase && !(req.query && req.query.authn)) {
+        this.signInShell(req, res, '', '');
+        log.debug("Leaving the authentication screen. The mutual-TLS " +
+                  "shell.");
+        return;
+      }
       const asked = validation.check(req, 'query', PENDING_ID_QUERY);
       if (!asked.ok) {
         errorCodes.mark(res, 'STS-AUTHN-0001');
@@ -22476,6 +22594,10 @@ export = {
   deviceBindingOf: deviceBound.bindingOf,
   registeredDeviceOf: slot.forward('registeredDeviceOf'),
   cookieSession: slot.forward('cookieSession'),
+  sessionCsrf: slot.forward('sessionCsrf'),
+  adoptDirectNameSession: slot.forward('adoptDirectNameSession'),
+  completeCertificateHandoff: slot.forward('completeCertificateHandoff'),
+  certificateNavigation: slot.forward('certificateNavigation'),
   MAX_SESSION_EVENTS: MAX_SESSION_EVENTS,
   startArrivalSession: slot.forward('startArrivalSession'),
   ANONYMOUS_USERNAME: ANONYMOUS_USERNAME,

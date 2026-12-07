@@ -4397,7 +4397,7 @@ const CODES = [
   { code: 'STS-KEYS-0255',
     summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
       'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
-      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'than saml.xmlSignatureMinRsaBits (3072 in product), and the key is ' +
       'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
       'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
       'certificate\'s subject and the key digest that exempts it.',
@@ -13841,17 +13841,22 @@ const CODES = [
   { code: 'STS-SAML-0122',
     summary: 'An XML signature by an RSA key under ' +
       'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
-      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
-      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
-      'per process, and once when a realm\'s keys are recorded. The key ' +
-      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'already registered when that floor was first recorded ' +
+      '(grandfathered, #2404, #2461) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. A key under 2048 ' +
+      'bits was recorded when 1.2.0 first ran; a key under 3072 bits was ' +
+      'recorded when that floor first ran. Logged once per key per ' +
+      'process, and once when a realm\'s keys are recorded. The key stops ' +
+      'verifying in 1.3.0 unless its digest is added to ' +
       'saml.xmlSignatureRsaExemptKeys.',
     spec: 'none (a warning; the signature verifies)' },
   { code: 'STS-SAML-0123',
-    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
-      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
-      'job) could not be made: a directory read failed. Nothing was ' +
-      'recorded, so those keys are refused until a later run records them.',
+    summary: 'The one-time record of the RSA keys under the XML signature ' +
+      'floor a realm had already registered (the saml.xml-rsa-grandfather ' +
+      'job, first the keys under 2048 bits and then the keys under 3072) ' +
+      'could not be made: a directory read failed. Nothing of that pass ' +
+      'was recorded, so those keys are refused until a later run records ' +
+      'them.',
     spec: 'none (the job fails and runs again)' },
   { code: 'STS-SAML-0124',
     summary: 'A configured SAML metadata trust anchor ' +
@@ -20106,6 +20111,51 @@ const CODES = [
       '(a dialer held to TLS 1.2 against a profile with disableTls12): ' +
       'they could complete no handshake. Logged once per change of state.',
     spec: 'a warning log line; the dialer\'s own failure' },
+  { code: 'STS-TLS-0091',
+    summary: 'A write of global.mtlsBaseUrl was refused: not an https ' +
+      'origin with a host and no path, query or userinfo (the default ' +
+      'port 443 omitted), the same host as the pinned public issuer, a ' +
+      'host absent from tls.hostnames, the public issuer not yet pinned, ' +
+      'or the main port does not ask for a client certificate and no ' +
+      'custom listener does (#1342). Nothing is stored.',
+    spec: '' },
+  { code: 'STS-TLS-0092',
+    summary: 'global.edgeProxies is set, global.mtlsBaseUrl is empty and ' +
+      'no custom listener asks for a client certificate, so mutual TLS is ' +
+      'not advertised: the two RFC 8705 methods leave the three ' +
+      'auth-method lists and tls_client_certificate_bound_access_tokens ' +
+      'is omitted (#1342). Logged once per process when that state begins.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0093',
+    summary: 'A cross-host certificate handoff arrived with no proof, or ' +
+      'with a proof that does not match the one minted for that handoff ' +
+      '(#1342). The row is not consumed.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TLS-0094',
+    summary: 'A certificate handoff continue, or POST /tls/sign-in, ' +
+      'arrived from an address in global.edgeProxies. The certificate on ' +
+      'that connection is the edge\'s, not a viewer\'s (#1342).',
+    spec: 'HTTP 403' },
+  { code: 'STS-TLS-0095',
+    summary: 'A navigation token or a continuation named nothing this ' +
+      'service minted: unknown, expired or already used, and it was never ' +
+      'a handoff id (#1342). A handoff row that is no longer issued stays ' +
+      'STS-TLS-0074. A direct-name transfer that could not be minted is ' +
+      'the same code.',
+    spec: 'HTTP 400; HTTP 500 when the transfer cannot be minted; the ' +
+      'code is not in the body' },
+  { code: 'STS-TLS-0096',
+    summary: 'An address in global.edgeProxies is also pinned as an RFC ' +
+      '9440 trusted proxy, so a forwarded client certificate from that ' +
+      'peer is not adopted (#1342). Logged once per process. An edge peer ' +
+      'is never that proxy.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0097',
+    summary: 'POST /authn/certificate/holder or POST ' +
+      '/authn/certificate/accept arrived with no Origin, an Origin other ' +
+      'than the pinned public issuer, or an X-CSRF-Token that is not the ' +
+      'arrival session\'s (#1342). Nothing is written.',
+    spec: 'HTTP 403; the code is not in the body' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

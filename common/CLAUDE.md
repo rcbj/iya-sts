@@ -480,22 +480,34 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    section 5 (COSE) say 2048 MUST; refused in PRODUCT
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
    accepted in development so a client holding one can be exercised. The
-   raw proofs have no floor. **XMLDSig has one since 2026-12-01** (ASVS
-   5.0.0 11.2.3, rcbj): `saml.xmlSignatureMinRsaBits` (2048 in product, 0
-   in development, per realm), asked by `xmlRsaFloorProblem()` where each
-   XML verifier resolves its key, so the refusal is its own code
-   (`STS-KEYS-0255`, logged once per key with the subject and the key
-   digest) and never "does not verify". One partner is let through by its
-   key's SPKI SHA-256 in `saml.xmlSignatureRsaExemptKeys`, not by an
-   attribute per entry kind: a key is what every XML path (service
-   provider, federation relationship, WS-Trust, WS-Federation, RFC 7522)
-   has in hand. **A key REGISTERED before 1.2.0 is grandfathered** (rcbj's
-   decision on the review of #2408): `xml_rsa_grandfathered.js`'s one-time
-   per-realm job records the digests of the sub-2048 keys the realm's SAML
-   applications, federation partners and stored certificates hold, in a
-   per-realm minted store (not a setting: the default realm's settings are
-   every realm's defaults), and hands `crypto.js` the question through
-   `setXmlRsaGrandfathered()` (this file is a leaf). `xmlRsaFloorVerdict()`
+   raw proofs have no floor. **Since #2461 a new peer RSA key is held to
+   3072 bits in product** (ASVS 5.0.0 11.2.3: NIST SP 800-57's about-128
+   size; 2048 is about 112): `peerRsaFloorBits()` at the JOSE doors
+   (`verifyBytes`, `verifyCoseSignature`, `httpsigCheckKey`) and in
+   `certificateKeyStrengthProblem()`. A recorded key of at least 2048 bits
+   keeps verifying while `saml.xmlSignatureRsaHonourGrandfathered` is on;
+   a key under 2048 is never waived there. PKINIT in product drops RFC
+   3526 group 14 at call time (`pkinitAcceptedGroups()`); development
+   still offers it. Groups 15 to 18 and P-256, P-384 and P-521 stay.
+   **XMLDSig has had a floor since 2026-12-01** (the same requirement):
+   `saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development, per
+   realm), asked by `xmlRsaFloorProblem()` where each XML verifier
+   resolves its key, so the refusal is its own code (`STS-KEYS-0255`,
+   logged once per key with the subject and the key digest) and never
+   "does not verify". One partner is let through by its key's SPKI SHA-256
+   in `saml.xmlSignatureRsaExemptKeys`, not by an attribute per entry
+   kind: a key is what every XML path (service provider, federation
+   relationship, WS-Trust, WS-Federation, RFC 7522) has in hand. That
+   list changes only XML. **A key already registered when a floor was
+   first recorded is grandfathered** (rcbj's decision on the review of
+   #2408, extended by #2461): `xml_rsa_grandfathered.js`'s one-time
+   per-realm job records two passes, keys under 2048 bits and then keys
+   under 3072 bits (the second also the `jwks` and `assertion_jwks` an
+   application stores), of the realm's SAML applications, federation
+   partners and stored certificates, in a per-realm minted store (not a
+   setting: the default realm's settings are every realm's defaults), and
+   hands `crypto.js` the question through `setXmlRsaGrandfathered()`
+   (this file is a leaf). `xmlRsaFloorVerdict()`
    accepts a recorded key while `saml.xmlSignatureRsaHonourGrandfathered`
    is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
    off. A registration under the floor is refused at its door
@@ -893,7 +905,8 @@ introspection. OID4VCI's response checks it directly.
   check is made by `mlkemCheckEncapsulationKey()` here whatever the primitive
   does.
 * Curves, AES-GCM, ChaCha20-Poly1305, HKDF and SHA-3 are node's OpenSSL.
-  KMAC256 and TurboSHAKE are `@noble/hashes`.
+  KMAC256 is too, through `crypto.createMac('kmac256')` (#2459).
+  TurboSHAKE stays `@noble/hashes`: OpenSSL 3.5 has none.
 * **Not the worker pool, and that was measured.** One encrypt+decrypt costs
   RSA-OAEP-256 0.5 ms, ML-KEM-768 1.3 ms, X-Wing 3.4 ms, and
   ML-KEM-1024+P-384 7.4 ms. The pool is for SLH-DSA's seconds.

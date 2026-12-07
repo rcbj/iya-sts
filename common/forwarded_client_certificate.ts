@@ -110,6 +110,9 @@ interface ForwardedClientCertificateDeps {
  */
 class ForwardedClientCertificate {
   private lastRecorded = 0;
+  // Once per process, not once a minute: an edge pinned as an RFC 9440
+  // proxy is a configuration, and it does not change per request (#1342).
+  private edgePinNoted = false;
   private lastHalfConfigured = 0;
   private rangesText = '';
   private ranges: Json = null;
@@ -545,6 +548,42 @@ class ForwardedClientCertificate {
       }
     };
     helpers.log.debug("Leaving ForwardedClientCertificate.viewOf().");
+    return ForwardedClientCertificate.proxyOf(socket, own);
+  }
+
+  /**
+   * A view that answers no client certificate (#1342). Installed on a
+   * request whose peer is in `global.edgeProxies`, so an edge's own
+   * handshake certificate is not a viewer's. Not marked as a forwarded
+   * certificate: nothing was presented.
+   *
+   * @param socket - the real socket
+   * @returns the view
+   */
+  static emptyView(socket: Json): Json {
+    helpers.log.debug("Entering ForwardedClientCertificate.emptyView().");
+    const own: Json = {
+      authorized: false,
+      getPeerCertificate: function (): Json {
+        return {};
+      },
+      getPeerX509Certificate: function (): undefined {
+        return undefined;
+      },
+      isSessionReused: function (): boolean {
+        return false;
+      }
+    };
+    helpers.log.debug("Leaving ForwardedClientCertificate.emptyView().");
+    return ForwardedClientCertificate.proxyOf(socket, own);
+  }
+
+  // The Proxy both views share. Methods on `own` shadow the socket; every
+  // other read is the real socket, and a function is bound to it so `this`
+  // stays the socket (remoteAddress, the TLS details a door still needs).
+  private static proxyOf(socket: Json, own: Json): Json {
+    helpers.log.debug("Entering ForwardedClientCertificate.proxyOf().");
+    helpers.log.debug("Leaving ForwardedClientCertificate.proxyOf().");
     return new Proxy(socket, {
       get: function (target: Json, name: string | symbol): Json {
         if (typeof name === 'string' &&
@@ -591,6 +630,26 @@ class ForwardedClientCertificate {
   }
 
   /**
+   * Records, once per process, that an edge range was also pinned as an
+   * RFC 9440 proxy (#1342). Distinct from STS-TLS-0072 and STS-TLS-0076.
+   */
+  private recordEdgePinned(): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.recordEdgePinned().");
+    if (this.edgePinNoted) {
+      log.debug("Leaving ForwardedClientCertificate.recordEdgePinned(). " +
+                "Already noted.");
+      return;
+    }
+    this.edgePinNoted = true;
+    log.error(codes.tag('STS-TLS-0096') + 'forwarded_client_certificate: ' +
+              'an address in global.edgeProxies is also pinned as an RFC ' +
+              '9440 trusted proxy. A forwarded certificate from that peer ' +
+              'is not adopted.');
+    log.debug("Leaving ForwardedClientCertificate.recordEdgePinned().");
+  }
+
+  /**
    * The middleware `common/app.js` installs (header).
    *
    * @returns `(req, res, next)`
@@ -607,6 +666,38 @@ class ForwardedClientCertificate {
       const headers = (req && req.headers) || {};
       const sent = headers[CERT_HEADER] !== undefined ||
                    headers[CHAIN_HEADER] !== undefined;
+      // AN EDGE IS NEVER THE PINNED PROXY (#1342), including a mis-pin that
+      // would have matched both pins. Checked before a view is installed,
+      // so fromTrustedProxy still sees the real socket certificate. The
+      // empty-certificate view is a later middleware.
+      let edge = false;
+      try {
+        edge = !!(req && self.deps.clientAddress.peerInEdgeProxies(req));
+      } catch (e) {
+        // A peer that cannot be classified is not adopted as a proxy.
+        log.debug("Caught in forwardedClientCertificate(): " +
+                  ((e && e.message) || e));
+        edge = false;
+      }
+      if (edge) {
+        delete headers[CERT_HEADER];
+        delete headers[CHAIN_HEADER];
+        let wouldTrust = false;
+        try {
+          wouldTrust = self.fromTrustedProxy(req);
+        } catch (e) {
+          log.debug("Caught in forwardedClientCertificate(): " +
+                    ((e && e.message) || e));
+          wouldTrust = false;
+        }
+        if (wouldTrust) {
+          self.recordEdgePinned();
+        } else if (sent) {
+          self.recordUntrusted(req);
+        }
+        next();
+        return;
+      }
       let trusted = false;
       try {
         trusted = self.fromTrustedProxy(req);
@@ -693,6 +784,7 @@ export = {
   pinOf: ForwardedClientCertificate.pinOf,
   writeRule: ForwardedClientCertificate.writeRule,
   viewOf: ForwardedClientCertificate.viewOf,
+  emptyView: ForwardedClientCertificate.emptyView,
   installInstance: (instance: ForwardedClientCertificate): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),

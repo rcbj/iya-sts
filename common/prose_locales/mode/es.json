@@ -404,7 +404,7 @@
     "text": "Una clave RSA de menos de 2048 bits (RFC 7518 sección 3.3, RFC 8230 sección 5 para COSE) y una clave HMAC más corta que la salida de su hash (RFC 7518 sección 3.2) — un client_secret corto con client_secret_jwt — siguen verificándose, de modo que puede ejercitarse un cliente que tenga una. MÁS DÉBIL QUE LA ESPECIFICACIÓN: ambos son obligatorios (MUST)."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
+    "en": "8b12ac348a51bb5b",
     "text": "Ambas se rechazan en la comprobación de firma, en el verificador compartido, en verifyJws() y (RSA) para una clave WebAuthn. Un client_secret generado tiene 48 bytes aleatorios de forma predeterminada (oauth2.registeredSecretBytes), lo bastante para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA inferior a 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyos key_ops no incluyen \"verify\", y un segmento que no es base64url canónico."
   },
   "mode.requirements.unapproved-curves.what": {
@@ -1584,7 +1584,7 @@
     "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
   },
   "mode.requirements.xml-rsa-floor.product": {
-    "en": "c247aba28f522ebb",
-    "text": "Una clave RSA de menos de 2048 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
+    "en": "ff5ca754c3f0f442",
+    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   }
 }

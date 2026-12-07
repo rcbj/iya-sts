@@ -716,7 +716,9 @@ so must `admin-ui/admin.ts`.
      is ignored and the detached signature is only whole with it;
    * a sender-constrained token or no token at all (`0583`), asked above the
      grant switch, with `mtls_endpoint_aliases` published wherever the main
-     port asks for a certificate (every endpoint is its own alias);
+     port asks for a certificate (every endpoint is its own alias), or on
+     `global.mtlsBaseUrl` when that is set, and omitted behind an edge that
+     has neither (3an, #1342);
    * `tls_client_auth`, `self_signed_tls_client_auth` or `private_key_jwt`,
      no `client_secret_jwt` and no public client (`0580`, `STS-REG-0174`);
    * registration's response types (`STS-REG-0178`) and algorithms
@@ -1103,10 +1105,42 @@ so must `admin-ui/admin.ts`.
    before the rule or before the declaration is refused too. In every mode,
    for `declaredRefusal()`'s reason. `tests/rfc8705_mtls.js` section m.
 
-   **NOT DONE**: `mtls_endpoint_aliases`; a certificate from a proxy header (3f);
-   the debugger listener does not ask for a client certificate, so a bound token
-   is refused there rather than usable. `tests/rfc8705_mtls.js` holds it — 72
-   assertions over real handshakes, 27 mutants all caught.
+   **NOT DONE**: the debugger listener does not ask for a client certificate,
+   so a bound token is refused there rather than usable. A certificate from
+   a proxy header is 3f, and an edge peer is never that proxy (`tls/CLAUDE.md`).
+   `tests/rfc8705_mtls.js` holds the bindings.
+
+   **THE DIRECT NAME (#1342).** `global.mtlsBaseUrl` (`STS_MTLS_BASE_URL`,
+   empty, runtime, group Global) is the https origin a client presents a
+   certificate on. The write rule is `STS-TLS-0091` and stores nothing on a
+   refusal: an https origin, no path, query or userinfo, the default port
+   443 omitted, a host other than the pinned public issuer
+   (`global.publicBaseUrl`, else `oauth2.issuer`), a host listed in
+   `tls.hostnames`, and the main port asks for a certificate or a custom
+   `oauth-oidc` listener does. It joins the cluster agreement settings
+   beside `global.publicBaseUrl`.
+
+   Empty keeps today's self-alias — `mtls_endpoint_aliases` equal the
+   canonical endpoints — unless `global.edgeProxies` is non-empty and the
+   base is empty and no custom listener asks for a certificate. Then
+   `tls_client_auth` and `self_signed_tls_client_auth` leave the three
+   `*_auth_methods_supported` lists and
+   `tls_client_certificate_bound_access_tokens` is omitted, before
+   `fapi.applyToMetadata`. Logged once as `STS-TLS-0092`.
+   `global.trustedProxies` alone does not omit. A custom listener that asks
+   still wins over the base for the alias host.
+
+   The issuer stays the public origin. Five aliases rewrite onto the direct
+   base plus the realm prefix: token, revocation, introspection, PAR and
+   userinfo. Discovery fetched on the direct host (`Host` equals that host;
+   `X-Forwarded-Host` is not read) answers 303 through
+   `helpers.pinnedPublicUrl` of the same path, `Cache-Control: no-store`.
+   `Location` is never built from `Host`. A bound token presented at the
+   public name is still `STS-OAUTH-0091`. The cross-host handoff and the
+   empty edge certificate view are `tls/CLAUDE.md`. AuthZEN's
+   `access_evaluation_endpoint` uses the direct base only when caller
+   authentication is mutual TLS (empty or `mtls`) and the base is set;
+   bearer stays public, and `policy_decision_point` stays public.
 
 3j. **`authorization_servers.ts` makes one process BE several authorization
    servers, and the document is the server rather than a description of one.**
@@ -1979,11 +2013,11 @@ so must `admin-ui/admin.ts`.
    (`pushedRedirectRelaxed()`): it holds only if the push used it on a verified
    credential AND the setting still says so.
 
-   **WHAT IS NOT DONE, SAID**: the debugger's client side; RFC 8705's
-   `mtls_endpoint_aliases` (this service publishes none for any endpoint); and
-   the section 2.4 relaxation has no prefix or query-only restriction beyond the
-   URI's shape. `tests/par.js` holds the library, the registry check and the
-   endpoints in a child process; its mutation record is in its header.
+   **WHAT IS NOT DONE, SAID**: the debugger's client side, and the section
+   2.4 relaxation has no prefix or query-only restriction beyond the URI's
+   shape. The aliases are published (3an, #1342). `tests/par.js` holds
+   the library, the registry check and the endpoints in a child process;
+   its mutation record is in its header.
 
 3am. **`authorization_details.ts` IS RFC 9396, AND A TYPE BELONGS TO THE
    RESOURCE THAT DECLARES IT (2026-09-13).** A library (rule 3): it requires

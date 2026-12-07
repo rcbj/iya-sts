@@ -1268,11 +1268,13 @@ const SETTINGS = [
                  'choose what this service thinks its own issuer and ' +
                  'endpoints are. Monitoring → TLS connection shows what a ' +
                  'request ' +
-                 'actually carried and what was believed of it. NOTE that ' +
-                 'this service never reads a client certificate out of a ' +
-                 'header (X-Client-Cert and its relatives) in either mode — ' +
-                 'a forwarded certificate is a certificate anybody can ' +
-                 'forge.' },
+                 'actually carried and what was believed of it. A client ' +
+                 'certificate is read from the TLS connection. RFC 9440\'s ' +
+                 'forwarded certificate is read only from a proxy pinned by ' +
+                 'BOTH tls.trustedProxyCertificates and ' +
+                 'tls.trustedProxyAddresses. An address in ' +
+                 'global.edgeProxies is never that proxy: a certificate ' +
+                 'header from a CDN edge is not a client certificate.' },
 
   // Added 2026-11-05 (#1336): `common/client_address.js` argues both.
   { key: 'global.edgeProxies', group: 'Global', label: 'CDN edge addresses',
@@ -1482,6 +1484,30 @@ const SETTINGS = [
                  'deployed identity provider wants, and it also beats ' +
                  'global.trustProxy. A trust realm\'s path prefix is still ' +
                  'appended.' },
+
+  // Added 2026-12-06 (#1342). The public name stays the issuer.
+  // `oauth-oidc/CLAUDE.md` and `tls/CLAUDE.md` argue the aliases and the
+  // browser handoff. Empty is today's self-alias, except behind an edge
+  // list, which stops advertising mutual TLS rather than pointing it at
+  // a name that cannot see a viewer certificate.
+  { key: 'global.mtlsBaseUrl', group: 'Global',
+    label: 'Mutual TLS base URL',
+    env: 'STS_MTLS_BASE_URL', type: 'string', dflt: '', runtime: true,
+    description: 'The https origin — scheme and host, no path, the ' +
+                 'default port 443 omitted — where a client presents a ' +
+                 'certificate. Empty (the default) leaves RFC 8705\'s ' +
+                 'mtls_endpoint_aliases on the public issuer, which is ' +
+                 'right when that issuer\'s handshake asks for a ' +
+                 'certificate and wrong behind a CDN that terminates TLS. ' +
+                 'Set, the token, revocation, introspection, PAR and ' +
+                 'userinfo aliases use this origin plus the realm prefix. ' +
+                 'The issuer stays global.publicBaseUrl (or the pinned ' +
+                 'oauth2.issuer). A custom listener that asks for a ' +
+                 'certificate still wins. The host must differ from the ' +
+                 'public issuer, be listed in tls.hostnames, and be a ' +
+                 'door that asks for a certificate. It does not widen the ' +
+                 'sign-on cookie. The browser certificate control still ' +
+                 'requires certSignIn.handoff.' },
 
   // Added 2026-09-13 with the CORS allowlist (`common/cors.js`). An origin
   // listed here is one this DEPLOYMENT calls its own — exactly as the main
@@ -12763,14 +12789,15 @@ const SETTINGS = [
                  'where it is read (logged once, STS-CORE-0106) and turning ' +
                  'it on is refused (STS-CORE-0103).' },
 
-  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01): XML signatures had no RSA floor.
-  // Product holds them to JOSE's 2048; development keeps none, so a partner
-  // on any key can be exercised, as the XML ECDSA curve rule does.
-  // `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
+  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01; the floor moved to 3072 in #2461).
+  // Product holds a new XML signature to 3072 bits, the same floor a new
+  // peer key meets in JOSE, certificates and PKINIT. Development keeps
+  // none, so a partner on any key can be exercised, as the XML ECDSA curve
+  // rule does. `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
   { key: 'saml.xmlSignatureMinRsaBits', group: 'SAML',
     label: 'Smallest RSA key an XML signature is accepted from (bits)',
     env: 'STS_SAML_XML_SIGNATURE_MIN_RSA_BITS', type: 'int',
-    dflt: strongerInProduct(2048, 0), derived: true,
+    dflt: strongerInProduct(3072, 0), derived: true,
     min: 0, max: 16384, runtime: true,
     description: 'An XML signature this service VERIFIES — a SAML service ' +
                  'provider\'s request or metadata, a federation partner\'s ' +
@@ -12779,7 +12806,7 @@ const SETTINGS = [
                  'this is refused before any cryptography (STS-KEYS-0255), ' +
                  'and logged once per key naming the certificate\'s subject ' +
                  'and the key digest to exempt it with. Product mode ' +
-                 'defaults to 2048, the floor JOSE, certificates and PKINIT ' +
+                 'defaults to 3072, the floor JOSE, certificates and PKINIT ' +
                  'already hold; development to 0, no floor. To accept one ' +
                  'old partner, list its key in ' +
                  'saml.xmlSignatureRsaExemptKeys rather than lowering this ' +
@@ -25810,6 +25837,151 @@ function addWriteRule(fn) {
   }
   log.debug("Leaving addWriteRule(). " + writeRules.length);
 }
+
+// The host of an origin-shaped setting, or '' when it is not a URL. Brackets
+// around an IPv6 literal are already gone: URL.hostname strips them.
+function originHostOf(text) {
+  log.debug("Entering originHostOf().");
+  try {
+    const host = new URL(String(text || '')).hostname.toLowerCase();
+    log.debug("Leaving originHostOf().");
+    return host;
+  } catch (e) {
+    // Not a URL. The caller refuses rather than guessing a host out of it.
+    log.debug("Caught in originHostOf(): " + ((e && e.message) || e));
+    log.debug("Leaving originHostOf(). Not a URL.");
+    return '';
+  }
+}
+
+/**
+ * The write rule of `global.mtlsBaseUrl` (#1342). Empty is stored. A
+ * non-empty value is an https origin whose host is not the pinned public
+ * issuer, is named by `tls.hostnames`, and — when the main port does not
+ * ask — is backed by a custom listener that does.
+ *
+ * @param key - the setting being written
+ * @param parsed - its value, parsed
+ * @param inRealm - true for a realm override; the rule is the same
+ * @param beside - a companion setting as this write leaves it
+ * @returns `{ problem, code }`, or null
+ */
+function mtlsBaseUrlWriteRule(key, parsed, inRealm, beside) {
+  log.debug("Entering mtlsBaseUrlWriteRule(). " + key);
+  if (key !== 'global.mtlsBaseUrl') {
+    log.debug("Leaving mtlsBaseUrlWriteRule().");
+    return null;
+  }
+  const raw = String(parsed === undefined || parsed === null ? '' : parsed)
+    .trim();
+  if (!raw) {
+    log.debug("Leaving mtlsBaseUrlWriteRule(). Empty.");
+    return null;
+  }
+  const read = typeof beside === 'function' ? beside : function () {
+    return '';
+  };
+  const problem = mtlsBaseUrlProblem(raw, read);
+  if (problem) {
+    log.debug("Leaving mtlsBaseUrlWriteRule(). Refused.");
+    return { problem: problem, code: 'STS-TLS-0091' };
+  }
+  log.debug("Leaving mtlsBaseUrlWriteRule().");
+  return null;
+}
+
+// The sentence a non-empty mutual-TLS base is refused for, or ''.
+function mtlsBaseUrlProblem(raw, beside) {
+  log.debug("Entering mtlsBaseUrlProblem().");
+  let parsed = null;
+  try {
+    parsed = new URL(raw);
+  } catch (e) {
+    log.debug("Caught in mtlsBaseUrlProblem(): " + ((e && e.message) || e));
+    log.debug("Leaving mtlsBaseUrlProblem(). Not a URL.");
+    return 'global.mtlsBaseUrl must be an https origin.';
+  }
+  if (parsed.protocol !== 'https:' || !parsed.hostname) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not https.");
+    return 'global.mtlsBaseUrl must be an https origin with a host.';
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash ||
+      (parsed.pathname && parsed.pathname !== '/')) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not an origin.");
+    return 'global.mtlsBaseUrl is an origin: no path, query or userinfo.';
+  }
+  // Two strings for one origin. `https://host` and `https://host:443` must
+  // not both be storable. WHATWG URL drops the default port, so
+  // `parsed.port` is empty for both and cannot tell them apart; the raw
+  // authority still ends in `:443`. An explicit other port is a custom
+  // listener. `:4433` does not match.
+  const authority = String(raw).replace(/^https:\/\//i, '')
+    .split(/[/?#]/)[0];
+  if (/:443$/i.test(authority)) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Explicit 443.");
+    return 'global.mtlsBaseUrl omits the default port 443.';
+  }
+  const pub = String(beside('global.publicBaseUrl') || '').trim();
+  const issuer = String(beside('oauth2.issuer') || '').trim();
+  const pinHost = pub ? originHostOf(pub) : originHostOf(issuer);
+  if (issuer && !originHostOf(issuer)) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Issuer is not a URL.");
+    return 'oauth2.issuer is set and is not a URL, so the mutual-TLS ' +
+           'host cannot be checked against the issuer.';
+  }
+  if (!pinHost) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Nothing pinned.");
+    return 'Pin global.publicBaseUrl or oauth2.issuer before ' +
+           'global.mtlsBaseUrl. The direct name is not a second issuer.';
+  }
+  if (parsed.hostname.toLowerCase() === pinHost) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Same host as the issuer.");
+    return 'global.mtlsBaseUrl must name a different host from the ' +
+           'pinned public issuer.';
+  }
+  const names = beside('tls.hostnames');
+  const list = (Array.isArray(names) ? names :
+                String(names || '').split(',')).map(function (one) {
+    return String(one || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  });
+  if (list.indexOf(parsed.hostname.toLowerCase()) < 0) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not in tls.hostnames.");
+    return 'global.mtlsBaseUrl\'s host must be listed in tls.hostnames, ' +
+           'so the listener certificate matches the name a client dials.';
+  }
+  if (beside('tls.mainPortDisableOptionalClientCertificate') === true &&
+      !mtlsDoorAsks()) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Nothing asks.");
+    return 'The main port does not ask for a client certificate, and no ' +
+           'custom listener does. global.mtlsBaseUrl would advertise a ' +
+           'name that cannot see one.';
+  }
+  log.debug("Leaving mtlsBaseUrlProblem().");
+  return '';
+}
+
+// A custom oauth-oidc listener with a base that asks for a certificate.
+// Required lazily: listener_map requires this module.
+function mtlsDoorAsks() {
+  log.debug("Entering mtlsDoorAsks().");
+  let map = null;
+  try {
+    map = require('./listener_map');
+  } catch (e) {
+    // A map that cannot be loaded is not a door that asks. The write is
+    // refused rather than stored on a guess.
+    log.debug("Caught in mtlsDoorAsks(): " + ((e && e.message) || e));
+    log.debug("Leaving mtlsDoorAsks(). No map.");
+    return false;
+  }
+  const found = map.alternatives('oauth-oidc').some(function (one) {
+    return !!(one && one.base && one.clientAuth &&
+              one.clientAuth !== 'none');
+  });
+  log.debug("Leaving mtlsDoorAsks(). " + found);
+  return found;
+}
+addWriteRule(mtlsBaseUrlWriteRule);
 
 // ---------------------------------------------------------------------------
 // THE OTHER VALUES OF ONE WRITE (#1114). `set-many` checks every posted

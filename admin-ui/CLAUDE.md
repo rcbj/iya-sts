@@ -4132,6 +4132,16 @@ in `tests/protocol/sts_admin_console.js` asserts it in the realm that run
 creates — and asserts that **Refresh beside it still carries the prefix**, so
 the check cannot pass because the rewrite stopped working.
 
+**THE LINK NAMES THE PERSON THIS MENU IS SHOWING.** The href is `portalHref`
+plus `?login_hint=<gate.username>` (`WebShell.portalAccountHref()`), and `&`
+when that address already has a query. The portal keeps a different tab
+account (`sts-portal-account`) and sends that name on every authorize request
+it starts. A hint that matches no live session is the sign-in screen
+(`STS-AUTHN-0341`) even while this console's sign-on session is that person,
+which is what a stale portal account did. The query is what the portal
+prefers over its stored account. `AdminConsole.portalHref()` stays the bare
+address, and an empty username adds nothing.
+
 **ONE MEASUREMENT IS WORTH KEEPING, BECAUSE THE OBVIOUS ASSERTION IS WRONG.** A
 closed `<details>` in Chrome does not hide its children with `display:none` — it
 uses `content-visibility:hidden` — so the panel of a CLOSED menu reports a

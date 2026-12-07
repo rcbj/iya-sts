@@ -2385,11 +2385,63 @@ requirement; what is this directory's:
   host the cookie does not reach. The rows are `tls.certificateHandoffs`, a
   `realms.map()` kept and expiring like `authn.pending` (five minutes), cell
   tier with it.
+* **A DIRECT NAME DOES NOT WIDEN THE COOKIE (#1342).** `global.mtlsBaseUrl`
+  is another host. The session cookie stays host-only: nothing here sets
+  `authn.cookieDomain`, and a `__Host-` cookie cannot carry a `Domain`.
+  The browser certificate control is offered only when `certSignIn.handoff`
+  is also on. The base alone publishes the aliases (`oauth-oidc/CLAUDE.md`,
+  3an) and does not show the control. The switch's default stays false.
+* **CROSS-HOST, TWO FLOWS, THE SAME STORE.** The store stays
+  `tls.certificateHandoffs`. No new timer. Cell placement gains artifact
+  rows for continue, accept and holder (query `h`, `browser` false). The
+  `POST /tls/sign-in` handler row is unchanged.
+* **FLOW A.** The pending view carries `handoffAction` and a proof
+  (`Cache-Control: no-store`). `POST /authn/certificate/continue?h=` takes
+  the proof in the body and no cookie. The claim is taken before any
+  await. The 303's fragment is `certcont` and `h` (product also `authn=`).
+  Never fragment keys `c` or `t`. A proof that does not match is HTTP 400
+  `STS-TLS-0093` and the row is not consumed. A continue from an address in
+  `global.edgeProxies` is HTTP 403 `STS-TLS-0094`. A lost handoff stays
+  `STS-TLS-0074`. Accept uses `resultFor` (the cookie's `sid` and the
+  pending id).
+* **FLOW B.** `navigationToken` is never on `GET /tls/sign-in`. It is on
+  `GET /authn-api/pending` with no id only when the base is set and
+  `certSignIn.handoff` is on. It is an HMAC, not cell-stamped. A
+  same-origin fetch of `GET /tls/sign-in` stays `STS-TLS-0059`. A client
+  that omits `Sec-Fetch-*` is answered `mtls_sign_in` and no token when
+  the base is set. A document navigation with no certificate, while the
+  base is set, answers 303 to the pinned `/authn/login` with an empty
+  query and an empty fragment. A document navigation with a verified
+  certificate starts the session on the direct host and answers 303 with
+  fragment `certxfer` and `h`. `POST /tls/sign-in` takes the navigation
+  token. A dead token is HTTP 400 `STS-TLS-0095` (the code is not in the
+  body). An edge peer is 403 `STS-TLS-0094`.
+* **HOLDER AND ACCEPT.** `POST /authn/certificate/holder?h=` returns
+  `{ name }` and does not consume the row. `POST /authn/certificate/accept?h=`
+  completes it. An Origin other than the pinned public issuer, or a CSRF
+  token that is not the arrival session's, is HTTP 403 `STS-TLS-0097`.
+  Flow B's `certxfer` row names the direct-name session in `sid`. Accept
+  refuses when that `sid` is the arrival session; otherwise it replaces
+  `sts_session` with a new handle for that session and calls
+  `setAffinityOnAnswer` on the same response. It does not call
+  `startSession()` on the arrival row. The script strips `certcont`,
+  `certxfer` and `h` with `replaceState` before `pageQuery`. Nothing is
+  redeemed on arrival. `certxfer` wins over `navigationToken`.
+* **AN EDGE PEER PRESENTS NO CERTIFICATE.** A request whose peer is in
+  `global.edgeProxies` gets an empty client-certificate view:
+  `req.socket.getPeerCertificate` answers empty. `common/app.js` installs
+  it after the RFC 9440 adopter and before the request pool, so the
+  snapshot a worker is handed is already empty. `global.trustedProxies`
+  alone does not. An edge is not an RFC 9440 adopter. A pin that would
+  have matched is logged once as `STS-TLS-0096`. No `Client-Cert` header
+  is trusted through CloudFront. A bound token presented at the public
+  name is still `STS-OAUTH-0091`.
 * **RFC 9440, `common/forwarded_client_certificate.ts`.** From a proxy named by
   its certificate AND its address, the request's `req.socket` is a view of the
   real one answering the forwarded certificate, so every door here —
   `/tls/sign-in`, the screen, RFC 8705, SCIM, XACML — reads it without a line
-  changed, and none can read the PROXY's certificate as a person's. Installed
+  changed, and none can read the PROXY's certificate as a person's. An
+  address in `global.edgeProxies` is never that proxy (#1342). Installed
   in `common/app.js` above the request pool, so `request_pool.js`'s `peerOf()`
   hands a worker the forwarded leaf and its built chain.
 * **THE REVOCATION REQUIREMENT** is in `certificateRefusal()`, after the
