@@ -41,7 +41,7 @@
 // against a server here; tests/transaction_registry.js holds it on the map.
 // ===========================================================================
 
-const crypto = require('crypto');
+const crypto = require('../common/crypto');
 const log = require('bunyan').createLogger({
   name: 'transaction_registry_sql',
   level: process.env.LOG_LEVEL || 'info' });
@@ -55,8 +55,7 @@ const RACERS = 16;
 function hashOf(secret) {
   log.debug("Entering hashOf().");
   log.debug("Leaving hashOf().");
-  return crypto.createHash('sha256').update(String(secret))
-    .digest('base64url');
+  return crypto.digest('sha256', String(secret), 'base64url');
 }
 
 // A gate every racer awaits, opened once all of them are queued on it.

@@ -22,7 +22,7 @@ const log = require('bunyan').createLogger({
   name: 'transaction_registry',
   level: process.env.LOG_LEVEL || 'info' });
 
-const crypto = require('crypto');
+const crypto = require('../common/crypto');
 const Transactions = require('../common/transactions').Transactions;
 
 const PROBE = 'postTransactionsProbe';
