@@ -364,6 +364,7 @@
   "endpoints.route./admin-api/csp-reports.name": "CSP violation reports",
   "endpoints.route./admin-api/account-review.name": "Account review",
   "endpoints.route./admin-api/malware-scanning.name": "Malware scanning",
+  "endpoints.route./admin-api/portal-pages.name": "Portal pages",
   "endpoints.route./admin-api/malware-scanning/:action.name": "Test the malware scanner",
   "endpoints.route./admin-api/listeners/:action.name": "Define custom listeners, or map applications to them",
   "endpoints.route./admin-api/config-dump.name": "Configuration dump",

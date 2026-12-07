@@ -607,5 +607,6 @@
 "step.cancel": "Abbrechen",
 "step.refused": "Die Berechtigung für diese Änderung wurde nicht erteilt: ",
 "step.other": "Diese Anmeldung gehörte zu einem anderen Konto, daher wurde nichts gesendet.",
-"step.failed": "Die Berechtigung für diese Änderung konnte nicht eingeholt werden."
+"step.failed": "Die Berechtigung für diese Änderung konnte nicht eingeholt werden.",
+"page.turnedOff": "Diese Seite ist für diesen Bereich ausgeschaltet."
 }

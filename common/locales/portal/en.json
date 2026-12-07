@@ -607,5 +607,6 @@
 "step.cancel": "Cancel",
 "step.refused": "Permission to make this change was not given: ",
 "step.other": "That sign-in was another account, so nothing was sent.",
-"step.failed": "Permission to make this change could not be had."
+"step.failed": "Permission to make this change could not be had.",
+"page.turnedOff": "This page is turned off for this realm."
 }

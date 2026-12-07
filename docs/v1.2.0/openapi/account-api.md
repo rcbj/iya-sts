@@ -7992,7 +7992,7 @@ Scope: `account:manage`.
 | `masking.attributes[]` | string |  |  |
 | `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
-| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one. Absent, the portal draws the whole column. |
+| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column. |
 | `offers.cards` | object |  |  |
 | `offers.cards.acme` | boolean |  |  |
 | `offers.cards.alfa` | boolean |  |  |
@@ -8020,19 +8020,34 @@ Scope: `account:manage`.
 | `offers.pages.accessRequest` | boolean |  |  |
 | `offers.pages.accessRequests` | boolean |  |  |
 | `offers.pages.appPasswords` | boolean |  |  |
+| `offers.pages.applications` | boolean |  |  |
+| `offers.pages.certificates` | boolean |  |  |
 | `offers.pages.ciba` | boolean |  |  |
+| `offers.pages.claimLanguages` | boolean |  |  |
 | `offers.pages.claimSources` | boolean |  |  |
 | `offers.pages.connectedAccounts` | boolean |  |  |
+| `offers.pages.consents` | boolean |  |  |
 | `offers.pages.delegate` | boolean |  |  |
 | `offers.pages.device` | boolean |  |  |
+| `offers.pages.devices` | boolean |  |  |
+| `offers.pages.email` | boolean |  |  |
 | `offers.pages.gnap` | boolean |  |  |
 | `offers.pages.kerberos` | boolean |  |  |
 | `offers.pages.keys` | boolean |  |  |
+| `offers.pages.mfa` | boolean |  |  |
+| `offers.pages.overview` | boolean |  |  |
+| `offers.pages.ownedApplications` | boolean |  |  |
+| `offers.pages.ownedGroups` | boolean |  |  |
+| `offers.pages.ownedRoles` | boolean |  |  |
+| `offers.pages.ownedServiceAccounts` | boolean |  |  |
+| `offers.pages.password` | boolean |  |  |
+| `offers.pages.pseudonyms` | boolean |  |  |
 | `offers.pages.selfIssued` | boolean |  |  |
 | `offers.pages.shared` | boolean |  |  |
 | `offers.pages.sharedWithMe` | boolean |  |  |
 | `offers.pages.signIns` | boolean |  |  |
 | `offers.pages.signals` | boolean |  |  |
+| `offers.pages.signingKey` | boolean |  |  |
 | `offers.pages.tokensAndKeys` | boolean |  |  |
 | `offers.pages.wallet` | boolean |  |  |
 | `offers.tabs` | object |  |  |

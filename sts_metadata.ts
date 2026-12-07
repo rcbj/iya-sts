@@ -7995,6 +7995,11 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#1501). GET /admin/malware-scanning over JSON: ' +
           'whether uploaded files are scanned and the ICAP service that ' +
           'scans them. It changes nothing.' },
+  { path: '/admin-api/portal-pages', group: 'Management API',
+    name: 'Portal pages',
+    specs: ['openapi'],
+    what: 'NON-SPEC (#2452). GET /admin/portal-pages over JSON: which ' +
+          'pages of the user portal this realm shows. It changes nothing.' },
   { path: '/admin-api/malware-scanning/:action', group: 'Management API',
     name: 'Test the malware scanner',
     specs: ['openapi'],

@@ -607,5 +607,6 @@
 "step.cancel": "Kanselahin",
 "step.refused": "Hindi naibigay ang pahintulot na gawin ang pagbabagong ito: ",
 "step.other": "Ibang account ang nag-sign in na iyon, kaya walang ipinadala.",
-"step.failed": "Hindi nakuha ang pahintulot na gawin ang pagbabagong ito."
+"step.failed": "Hindi nakuha ang pahintulot na gawin ang pagbabagong ito.",
+"page.turnedOff": "Naka-off ang pahinang ito para sa realm na ito."
 }

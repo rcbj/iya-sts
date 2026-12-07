@@ -607,5 +607,6 @@
 "step.cancel": "Annuler",
 "step.refused": "L’autorisation d’effectuer cette modification n’a pas été accordée : ",
 "step.other": "Cette connexion concernait un autre compte, donc rien n’a été envoyé.",
-"step.failed": "L’autorisation d’effectuer cette modification n’a pas pu être obtenue."
+"step.failed": "L’autorisation d’effectuer cette modification n’a pas pu être obtenue.",
+"page.turnedOff": "Cette page est désactivée pour ce domaine."
 }

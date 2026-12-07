@@ -362,8 +362,15 @@ class OverviewPages {
         : t.html('portal.overview.requiredCode'));
     const offerPages = ctx && ctx.me && ctx.me.offers && ctx.me.offers.pages;
     const offerCards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
-    // A row the realm does not offer is omitted (#2446). Absent offers
-    // draw both, so a caller with no `me` is unchanged.
+    // A row or a link the realm does not offer is omitted (#2446, #2452).
+    // Absent offers draw them, so a caller with no `me` is unchanged.
+    const pageLink = function (key: string, href: string,
+                               text: string): string {
+      if (offerPages && offerPages[key] === false) {
+        return '';
+      }
+      return ' — <a href="' + esc(href) + '">' + text + '</a>';
+    };
     const deviceBoundRow = (!offerCards ||
                             offerCards.deviceBound !== false)
       ? '<tr><th>' + t.html('portal.overview.deviceBound') + '</th><td>' +
@@ -375,10 +382,14 @@ class OverviewPages {
                      { alg: signOn.deviceBound.alg || '' })
             : t.html('portal.overview.deviceBoundNo'))) + '</td></tr>'
       : '';
-    const keysLink = (!offerPages || offerPages.keys !== false)
-      ? ' — <a href="' + esc(BASE + '/keys') + '">' +
-        t.html('portal.overview.seeThem') + '</a>'
-      : '';
+    const keysLink = pageLink('keys', BASE + '/keys',
+      t.html('portal.overview.seeThem'));
+    const passwordLink = pageLink('password', BASE + '/password',
+      t.html('portal.overview.changeIt'));
+    const mfaSetupLink = pageLink('mfa', BASE + '/mfa',
+      t.html('portal.overview.setItUp'));
+    const mfaSeeLink = pageLink('mfa', BASE + '/mfa',
+      t.html('portal.overview.seeThem'));
     return '<div class="card"><h2>' + t.html('portal.overview.you') +
       '</h2><p class="sub">' + t.html('portal.overview.youSub') +
       '</p><table><tr><th>' + t.html('portal.overview.username') +
@@ -419,8 +430,7 @@ class OverviewPages {
       '</th><td>' +
       (m.password ? t.html('portal.overview.set')
                   : '<em>' + t.html('portal.overview.noneSet') + '</em>') +
-      ' — <a href="' + esc(BASE + '/password') + '">' +
-      t.html('portal.overview.changeIt') + '</a></td></tr><tr><th>' +
+      passwordLink + '</td></tr><tr><th>' +
       t.html('portal.overview.passkeys') + '</th><td>' +
       (m.keys ? t.html('portal.overview.registered', { n: m.keys })
               : '<em>' + t.html('portal.overview.noneYet') + '</em>') +
@@ -430,8 +440,7 @@ class OverviewPages {
         ? (m.totpUsable ? t.html('portal.overview.enrolled')
                         : t.html('portal.overview.unreadable'))
         : '<em>' + t.html('portal.overview.notSetUp') + '</em>') +
-      ' — <a href="' + esc(BASE + '/mfa') + '">' +
-      t.html('portal.overview.setItUp') + '</a></td></tr>' +
+      mfaSetupLink + '</td></tr>' +
       // THE WAY BACK, as a COUNT: a set is never topped up, so *3 of 10
       // left* is an instruction and *issued* is not.
       '<tr><th>' + t.html('portal.overview.recoveryCodes') + '</th><td>' +
@@ -441,8 +450,7 @@ class OverviewPages {
                      { remaining: backup.remaining, total: backup.total })
             : t.html('portal.overview.issuedUnreadable'))
         : '<em>' + t.html('portal.overview.noneIssued') + '</em>') +
-      ' — <a href="' + esc(BASE + '/mfa') + '">' +
-      t.html('portal.overview.seeThem') + '</a></td></tr><tr><th>' +
+      mfaSeeLink + '</td></tr><tr><th>' +
       t.html('portal.overview.secondFactor') + '</th><td>' + secondFactor +
       '</td></tr></table></div>' +
 

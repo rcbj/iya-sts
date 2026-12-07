@@ -1459,6 +1459,10 @@
     "en": "48adceb89b5e59c8",
     "text": "惡意軟體掃描"
   },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "入口網站頁面"
+  },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
     "text": "測試惡意軟體掃描器"

@@ -172,6 +172,16 @@ that way as you move between portal pages in that tab. The section holding
 the page you are on is marked by a rule down its left even while it is
 collapsed.
 
+### Hiding a portal page
+
+An administrator can hide any page in that column, at Server configuration →
+**Portal pages** (`/admin/portal-pages`). Off leaves the page out of the
+column, and opening its address draws none of it, even when you already hold
+the credential that page is for. On does not bring back a page whose protocol
+is turned off. Activation, a password reset, address verification, the
+language chooser and Sign out stay. Hiding a page does not turn its protocol
+off.
+
 **Switch user**, with [several accounts in one browser](multiple-accounts.md)
 on in the realm (the default), is a menu in the header beside Sign out: it lists
 the other accounts signed in to this browser — choosing one draws this tab

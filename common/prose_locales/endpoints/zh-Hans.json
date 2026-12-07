@@ -1459,6 +1459,10 @@
     "en": "48adceb89b5e59c8",
     "text": "恶意软件扫描"
   },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "门户页面"
+  },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
     "text": "测试恶意软件扫描器"

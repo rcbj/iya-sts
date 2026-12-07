@@ -1938,6 +1938,43 @@ var config = {
     jobRetentionS: 604800              // How long a report job row is kept (seconds)
   },
 
+  // --- Portal pages ----------------------------------------------------
+  portalPages: {
+    overview: true,             // Show Overview
+    applications: true,         // Show Applications
+    signals: true,              // Show Security activity
+    signIns: true,              // Show Recent sign-ins
+    consents: true,             // Show Consents
+    gnap: true,                 // Show GNAP grants
+    email: true,                // Show Email
+    pseudonyms: true,           // Show Sign-in names
+    claimLanguages: true,       // Show Claim languages
+    ownedRoles: true,           // Show Roles you own
+    ownedGroups: true,          // Show Groups you own
+    ownedServiceAccounts: true, // Show Service accounts you own
+    ownedApplications: true,    // Show Applications you own
+    shared: true,               // Show What I share
+    sharedWithMe: true,         // Show Shared with me
+    password: true,             // Show Password
+    keys: true,                 // Show Passkeys
+    tokensAndKeys: true,        // Show Tokens and keys
+    mfa: true,                  // Show Authenticator app
+    signingKey: true,           // Show Signing keys
+    certificates: true,         // Show Certificates
+    appPasswords: true,         // Show App passwords
+    kerberos: true,             // Show Kerberos
+    delegate: true,             // Show Who may act for you
+    selfIssued: true,           // Show Self-issued IDs
+    wallet: true,               // Show Add to your wallet
+    devices: true,              // Show Devices
+    ciba: true,                 // Show Sign-in requests
+    accessRequests: true,       // Show Access requests
+    accessRequest: true,        // Show Your access requests
+    device: true,               // Show Sign in a device
+    claimSources: true,         // Show Claim sources
+    connectedAccounts: true     // Show Connected accounts
+  },
+
   // --- Listener: Main port ---------------------------------------------
   listenerMain: {
     minVersion: "inherit",                    // Main port: minimum TLS version; restart to apply

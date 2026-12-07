@@ -4143,6 +4143,17 @@ class AdminApi {
           log.debug("Leaving the management API malware scanning endpoint.");
         } },
 
+      // PORTAL PAGES (#2452).
+      { method: 'GET', path: BASE + '/portal-pages', tag: 'Service',
+        operationId: 'getPortalPages',
+        mirrors: 'GET /admin/portal-pages',
+        handler: function (req, res) {
+          log.debug("Entering the management API portal pages endpoint.");
+          self.sendJson(res, 200, require('../admin-ui/portal_pages_admin')
+            .view());
+          log.debug("Leaving the management API portal pages endpoint.");
+        } },
+
       ApiRows.actions({ method: 'POST',
         route: BASE + '/malware-scanning/:action',
         tag: 'Service', mirrors: 'POST /admin/malware-scanning',

@@ -389,21 +389,36 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
     }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
     @js(#{
-      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one. Absent, the portal draws the whole column."
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column."
     }) `offers`?: {
       `pages`?: {
+        `overview`?: boolean;
+        `applications`?: boolean;
         `signals`?: boolean;
         `signIns`?: boolean;
+        `consents`?: boolean;
         `gnap`?: boolean;
+        `email`?: boolean;
+        `pseudonyms`?: boolean;
+        `claimLanguages`?: boolean;
+        `ownedRoles`?: boolean;
+        `ownedGroups`?: boolean;
+        `ownedServiceAccounts`?: boolean;
+        `ownedApplications`?: boolean;
         `shared`?: boolean;
         `sharedWithMe`?: boolean;
+        `password`?: boolean;
         `keys`?: boolean;
         `tokensAndKeys`?: boolean;
+        `mfa`?: boolean;
+        `signingKey`?: boolean;
+        `certificates`?: boolean;
         `appPasswords`?: boolean;
         `kerberos`?: boolean;
         `delegate`?: boolean;
         `selfIssued`?: boolean;
         `wallet`?: boolean;
+        `devices`?: boolean;
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;

@@ -6,7 +6,7 @@
 // File: portal_offers.ts
 //
 // ---------------------------------------------------------------------------
-// WHICH PAGES, TABS AND CARDS THE USER PORTAL DRAWS (#2446).
+// WHICH PAGES, TABS AND CARDS THE USER PORTAL DRAWS (#2446, #2452).
 //
 // The column is a static list (`portal/web_portal_kit.ts`'s `NAV`) and the
 // bundle cannot know a realm's settings or what one person holds. `GET
@@ -14,6 +14,11 @@
 // `pages` member is false, then a section that has nothing left. A member
 // that is absent is drawn, so a caller from before this answer, and a test
 // that draws the shell with no `offers`, still gets the whole column.
+//
+// AN ADMINISTRATOR'S `portalPages.<key>` FALSE HIDES THAT PAGE even when
+// the protocol would show it and even when the person holds the credential.
+// True does not bring back a page the protocol offer has turned off.
+// Hiding the page does not turn the protocol off.
 //
 // A switch that stops a NEW credential and leaves one already held is the
 // page's way of removing it (`webauthn.enabled`'s own words). The page or
@@ -51,6 +56,23 @@ class PortalOffers {
     log.debug("Entering PortalOffers.on(). " + key);
     const out = require('../common/config').value(key) !== false;
     log.debug("Leaving PortalOffers.on(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether the portal may show a page. The protocol offer is ANDed with
+   * the administrator's `portalPages.<key>` switch (#2452). Off hides the
+   * page even when the person holds the credential. On does not bring a
+   * page back that the protocol offer has already turned off.
+   *
+   * @param key - the `offers.pages` member
+   * @param offered - whether the protocol offer would show it
+   * @returns whether the page is shown
+   */
+  private static pageOn(key: string, offered: boolean): boolean {
+    log.debug("Entering PortalOffers.pageOn(). " + key);
+    const out = !!offered && PortalOffers.on('portalPages.' + key);
+    log.debug("Leaving PortalOffers.pageOn(). " + out);
     return out;
   }
 
@@ -333,27 +355,51 @@ class PortalOffers {
     const anyTab = tabs.hardware || tabs.oath || tabs.yubiotp || tabs.piv ||
       tabs.ssh || tabs.openpgp;
     const pages = {
-      signals: PortalOffers.on('ssf.enabled'),
-      signIns: PortalOffers.on('risk.assessSignIns'),
-      gnap: gnap,
-      shared: uma,
-      sharedWithMe: uma,
-      keys: passkey || !!h.passkey,
-      tokensAndKeys: anyTab,
-      appPasswords: PortalOffers.on('appPasswords.enabled') ||
-        !!h.appPassword,
-      kerberos: PortalOffers.on('krb5.enabled'),
-      delegate: PortalOffers.delegationOn(),
-      selfIssued: PortalOffers.isTrue('oid4vp.signInSelfIssued') ||
-        PortalOffers.isTrue('did.personPublishing') || !!h.selfIssued,
-      wallet: PortalOffers.walletOn(),
-      ciba: ciba || gnap,
-      accessRequests: authzen,
-      accessRequest: authzen &&
-        PortalOffers.isTrue('authzen.accessRequestForm'),
-      device: PortalOffers.truthy('oauth2.deviceAuthorization'),
-      claimSources: PortalOffers.claimsLinkOn(),
-      connectedAccounts: PortalOffers.truthy('federation.enabled')
+      overview: PortalOffers.pageOn('overview', true),
+      applications: PortalOffers.pageOn('applications', true),
+      signals: PortalOffers.pageOn('signals',
+        PortalOffers.on('ssf.enabled')),
+      signIns: PortalOffers.pageOn('signIns',
+        PortalOffers.on('risk.assessSignIns')),
+      consents: PortalOffers.pageOn('consents', true),
+      gnap: PortalOffers.pageOn('gnap', gnap),
+      email: PortalOffers.pageOn('email', true),
+      pseudonyms: PortalOffers.pageOn('pseudonyms', true),
+      claimLanguages: PortalOffers.pageOn('claimLanguages', true),
+      ownedRoles: PortalOffers.pageOn('ownedRoles', true),
+      ownedGroups: PortalOffers.pageOn('ownedGroups', true),
+      ownedServiceAccounts: PortalOffers.pageOn(
+        'ownedServiceAccounts', true),
+      ownedApplications: PortalOffers.pageOn('ownedApplications', true),
+      shared: PortalOffers.pageOn('shared', uma),
+      sharedWithMe: PortalOffers.pageOn('sharedWithMe', uma),
+      password: PortalOffers.pageOn('password', true),
+      keys: PortalOffers.pageOn('keys', passkey || !!h.passkey),
+      tokensAndKeys: PortalOffers.pageOn('tokensAndKeys', anyTab),
+      mfa: PortalOffers.pageOn('mfa', true),
+      signingKey: PortalOffers.pageOn('signingKey', true),
+      certificates: PortalOffers.pageOn('certificates', true),
+      appPasswords: PortalOffers.pageOn('appPasswords',
+        PortalOffers.on('appPasswords.enabled') || !!h.appPassword),
+      kerberos: PortalOffers.pageOn('kerberos',
+        PortalOffers.on('krb5.enabled')),
+      delegate: PortalOffers.pageOn('delegate',
+        PortalOffers.delegationOn()),
+      selfIssued: PortalOffers.pageOn('selfIssued',
+        PortalOffers.isTrue('oid4vp.signInSelfIssued') ||
+        PortalOffers.isTrue('did.personPublishing') || !!h.selfIssued),
+      wallet: PortalOffers.pageOn('wallet', PortalOffers.walletOn()),
+      devices: PortalOffers.pageOn('devices', true),
+      ciba: PortalOffers.pageOn('ciba', ciba || gnap),
+      accessRequests: PortalOffers.pageOn('accessRequests', authzen),
+      accessRequest: PortalOffers.pageOn('accessRequest', authzen &&
+        PortalOffers.isTrue('authzen.accessRequestForm')),
+      device: PortalOffers.pageOn('device',
+        PortalOffers.truthy('oauth2.deviceAuthorization')),
+      claimSources: PortalOffers.pageOn('claimSources',
+        PortalOffers.claimsLinkOn()),
+      connectedAccounts: PortalOffers.pageOn('connectedAccounts',
+        PortalOffers.truthy('federation.enabled'))
     };
     const cards = {
       deviceBound: PortalOffers.isTrue('authn.deviceBoundSessions'),

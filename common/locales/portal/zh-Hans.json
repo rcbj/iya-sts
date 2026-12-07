@@ -607,5 +607,6 @@
 "step.cancel": "取消",
 "step.refused": "未获得进行此更改的权限：",
 "step.other": "该登录属于另一个账户，因此未发送任何内容。",
-"step.failed": "无法获得进行此更改的权限。"
+"step.failed": "无法获得进行此更改的权限。",
+"page.turnedOff": "此页面已在此领域中关闭。"
 }

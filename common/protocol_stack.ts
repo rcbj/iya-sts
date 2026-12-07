@@ -1618,6 +1618,15 @@ class ProtocolStack {
                require('../admin-ui/malware_scan_admin'), 'MalwareScanAdmin');
     this.register(app, require('../admin-ui/malware_scan_admin'),
                   'admin-ui/malware_scan_admin');
+    // 18k-v. PORTAL PAGES (#2452): which column pages of the user portal
+    // this realm shows. 18a's placement and reason: the console's shell is
+    // here, the page is settings only, and `mgmt-api/admin_api` requires
+    // it when the page is drawn. registerRoutes() is empty, for malware's
+    // reason: the management API draws the page.
+    this.build('admin-ui/portal_pages_admin',
+               require('../admin-ui/portal_pages_admin'), 'PortalPagesAdmin');
+    this.register(app, require('../admin-ui/portal_pages_admin'),
+                  'admin-ui/portal_pages_admin');
     // 18k-ii. CELLS (#98, 2026-09-28). `/admin/cells` — the cell map, the
     // store's tiers, the channel, the Cells settings and another cell's
     // residents. 18a's placement and 18a's reason: the console's shell and

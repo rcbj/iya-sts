@@ -51195,6 +51195,30 @@ op `getMalwareScanning`(`responses/200/content/application~1json/schema`: {
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
+@endpoint("/admin-api/portal-pages",
+  "get",
+  #{
+    `operationId`:"getPortalPages",
+    `summary`:"Which pages of the user portal this realm shows",
+    `description`:"The Portal pages settings. Each one on, the default, lets the user portal show that page. Off leaves it out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page a protocol switch has turned off. The form posts to the configuration endpoint. It changes nothing by being read.",
+    `tags`:#["Service"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The portal pages view.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getPortalPages`(`responses/200/content/application~1json/schema`: {
+    `settings`?: `SettingsPageDrawsDescribedSame`
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 @endpoint("/admin-api/malware-scanning/test",
   "post",
   #{

@@ -727,6 +727,14 @@ override map — with a hidden `from` naming the page to return to.
 escaping it, because it ends up in a `Location` header; an unrecognised `from`
 is not an error, it is `/admin/config`.
 
+**`/admin/portal-pages` (#2452)** is Server configuration → Portal pages, one
+checkbox per column page of the user portal. The group is `Portal pages`.
+Off hides that page even when the person holds a credential that would keep
+it. On does not bring back a page a protocol switch has turned off, and
+hiding the page does not turn the protocol off. The page is the settings
+form and nothing else; `portal/CLAUDE.md` says what the portal does with the
+value.
+
 So the rule `/admin/token-lifetimes` argued when it was the FIRST page to take
 config rows onto a page of its own is the rule this follows twenty-one times: a
 second DOOR onto one value is fine, a second PLACE THE VALUE LIVES is not.

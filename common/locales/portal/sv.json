@@ -607,5 +607,6 @@
 "step.cancel": "Avbryt",
 "step.refused": "Behörighet att göra den här ändringen gavs inte: ",
 "step.other": "Den inloggningen gällde ett annat konto, så inget skickades.",
-"step.failed": "Behörighet att göra den här ändringen kunde inte fås."
+"step.failed": "Behörighet att göra den här ändringen kunde inte fås.",
+"page.turnedOff": "Den här sidan är avstängd för den här domänen."
 }

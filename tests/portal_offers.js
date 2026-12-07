@@ -13,6 +13,8 @@
 // page drawn from it have to move together. A credential already held
 // keeps the page or the tab that removes it, and the enrolment does not.
 // SSH has no such exception. Absent offers still draw the whole column.
+// An administrator's portalPages switch hides a column page even then
+// (#2452), and on does not bring a protocol-off page back.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -117,10 +119,26 @@ async function run(t) {
     sharing.items.length === 2,
     'A1. a false page leaves the column, an empty section follows, ' +
     'and NAV itself stays whole');
-  t.check(PortalShell.offerKeyOf('/portal') === '' &&
+  const noOverview = PortalShell.navBar('/portal/applications', T,
+    'account', { pages: { overview: false } });
+  t.check(noOverview.indexOf('href="/portal"') < 0 &&
+    noOverview.indexOf('href="/portal/password"') >= 0,
+    'A1b. overview leaves the column when its page is off');
+  t.check(PortalShell.offerKeyOf('/portal') === 'overview' &&
     PortalShell.offerKeyOf('/portal/wallet') === 'wallet' &&
-    PortalShell.offerKeyOf('/portal/claim-sources') === 'claimSources',
-    'A2. the overview has no offer key; the others map to pages members');
+    PortalShell.offerKeyOf('/portal/claim-sources') === 'claimSources' &&
+    PortalShell.offerKeyOf('/portal/owned/roles') === 'ownedRoles' &&
+    PortalShell.offerKeyOf('/portal/signing-key') === 'signingKey' &&
+    PortalShell.offerKeyOf('/portal/claim-languages') === 'claimLanguages',
+    'A2. overview and the hyphenated paths map to pages members');
+  t.check(PortalShell.pageHidden('/portal',
+      { pages: { overview: false } }) === true &&
+    PortalShell.pageHidden('/portal/activate',
+      { pages: { overview: false } }) === false &&
+    PortalShell.pageHidden('/portal', null) === false &&
+    PortalShell.turnedOff(T).indexOf('portal.page.turnedOff') >= 0,
+    'A2b. a false page is hidden, a page outside the column is not, ' +
+    'and absent offers hide nothing');
 
   const overviewView = {
     username: 'a', sub: 'urn:uuid:a', sessionEnds: 1,
@@ -139,6 +157,15 @@ async function run(t) {
     overviewAll.indexOf('/portal/keys') >= 0,
     'A3. overview drops the device-bound row and the keys link, and ' +
     'draws both when offers are absent');
+  const noLinks = Overview.overview(overviewView, { t: T, me: { offers: {
+    pages: { password: false, mfa: false } } } });
+  t.check(noLinks.indexOf('/portal/password') < 0 &&
+    noLinks.indexOf('/portal/mfa') < 0 &&
+    noLinks.indexOf('portal.overview.password') >= 0 &&
+    overviewAll.indexOf('/portal/password') >= 0 &&
+    overviewAll.indexOf('/portal/mfa') >= 0,
+    'A3b. overview drops the password and authenticator links when ' +
+    'those pages are hidden, and draws them when offers are absent');
 
   const walletOff = WalletPages.render({ enabled: false, ok: true,
     configurations: [], modes: [] }, render);
@@ -249,6 +276,40 @@ async function run(t) {
   try {
     await realms.run(made.realm, async function () {
       ldap.createUser(user, { invent: false });
+      const heldAll = {
+        passkey: true, appPassword: true, hardware: true, hotp: true,
+        yubiotp: true, piv: true, openpgp: true, smime: true,
+        selfIssued: true
+      };
+      const beforeHide = Offers.decide(heldAll);
+      let hiddenOk = true;
+      const hiddenBad = [];
+      PortalKit.NAV.forEach(function (section) {
+        section.items.forEach(function (item) {
+          const key = PortalShell.offerKeyOf(item.path);
+          set('portalPages.' + key, false);
+          const off = Offers.decide(heldAll);
+          if (!off.pages || off.pages[key] !== false) {
+            hiddenOk = false;
+            hiddenBad.push(key + '=' + (off.pages && off.pages[key]));
+          }
+          config.clearOverride('portalPages.' + key);
+        });
+      });
+      t.check(hiddenOk && beforeHide.pages.overview === true &&
+        beforeHide.pages.password === true,
+        'D1. an administrator off hides every column page, even when ' +
+        'held, and on shows the pages the protocol still offers',
+        hiddenBad.join(', '));
+      set('uma.enabled', true);
+      set('portalPages.shared', true);
+      const bothOn = Offers.decide({});
+      set('uma.enabled', false);
+      const protoOff = Offers.decide({});
+      t.check(bothOn.pages.shared === true &&
+        protoOff.pages.shared === false,
+        'D2. an administrator on does not bring back a page the ' +
+        'protocol has turned off');
       const caller = { username: user, realm: id,
         sub: 'urn:uuid:00000000-0000-4000-8000-000000000099' };
       const wallet = new walletMod.PortalWallet(
@@ -751,6 +812,7 @@ async function run(t) {
 module.exports = {
   name: 'portal_offers',
   describe: 'user-portal pages, tabs and enrolment follow each protocol ' +
-    'switch, and a credential already held can still be removed (#2446)',
+    'switch, a held credential can still be removed, and an administrator ' +
+    'can hide any column page (#2446, #2452)',
   run: run
 };

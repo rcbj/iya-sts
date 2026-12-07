@@ -145,14 +145,19 @@ behind. `tests/protocol/sts_portal_sessions.js` asserts, for the first four
 (Overview, Applications, Password, Security keys), that its own entry is marked
 `aria-current="page"`.
 
-**THE COLUMN IS FILTERED AT DRAW TIME (#2446).** `GET /account-api/me`
+**THE COLUMN IS FILTERED AT DRAW TIME (#2446, #2452).** `GET /account-api/me`
 answers `offers`, and `navBar()` drops a page whose `pages` member is false,
 then a section with nothing left. `NAV` itself stays the whole list:
 `sectionKeyOf()` and `paths()` still read it, so a bookmarked page the column
 omits still knows its section. Absent `offers`, the column is the whole list.
 A tab of Tokens and keys and an enrolment form follow `offers.tabs` and
 `offers.cards` the same way. `portal/portal_offers.ts` is where a switch, and
-a credential the person already holds, become those booleans.
+a credential the person already holds, become those booleans. An
+administrator's `portalPages.*` false hides that page even when the person
+holds the credential; true does not bring back a page the protocol switch
+has turned off. Overview's offer key is `overview`. A direct visit of a
+hidden page keeps the shell and draws none of the page. Hiding the page does
+not turn the protocol off.
 
 **THE COLUMN BEHAVES AS THE CONSOLE'S SIDEBAR SINCE #1229** (rcbj: "update
 the menu in the User Portal (/portal) to behave the same way as the Admin

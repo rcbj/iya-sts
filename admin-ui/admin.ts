@@ -2623,6 +2623,16 @@ const SECTIONS = [
                'a value NOWHERE stops the service from starting rather than ' +
                'defaulting quietly. Like every writing page here, it writes ' +
                'the realm it is read IN.' },
+      // PORTAL PAGES (#2452), beside Configuration: which pages of the
+      // user portal this realm shows. Drawn by
+      // `admin-ui/portal_pages_admin.ts`. The form writes the realm it
+      // is read in, like Configuration.
+      { path: '/admin/portal-pages', label: 'Portal pages',
+        blurb: 'Which pages of the user portal this realm shows. Off ' +
+               'leaves a page out of the column, and a direct visit ' +
+               'draws none of it, even when the person holds a ' +
+               'credential that would otherwise keep the page. On does ' +
+               'not bring back a page whose protocol is off.' },
       // BESIDE Configuration, because it answers the question that page's
       // `global.mode` row raises: what does the mode change? It is drawn by
       // `admin-ui/mode_admin.ts` (#181) and changes nothing — the setting is
@@ -8901,6 +8911,7 @@ const SETTING_HOMES = [
   // certificate, and so did the realm listener's rows (#99).
   { group: 'Listeners', pages: ['/admin/listeners'] },
   { group: 'Malware scanning', pages: ['/admin/malware-scanning'] },
+  { group: 'Portal pages', pages: ['/admin/portal-pages'] },
   { group: 'CSP reports', pages: ['/admin/csp-reports'] },
   { group: 'Account review', pages: ['/admin/account-review'] },
   // ONE GROUP PER TLS LISTENER (#429): its own rows, generated in

@@ -1459,6 +1459,10 @@
     "en": "48adceb89b5e59c8",
     "text": "मैलवेयर स्कैनिंग"
   },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "पोर्टल पृष्ठ"
+  },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
     "text": "मैलवेयर स्कैनर का परीक्षण करें"

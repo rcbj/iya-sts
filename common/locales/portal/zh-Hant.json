@@ -607,5 +607,6 @@
 "step.cancel": "取消",
 "step.refused": "未獲得進行此變更的權限：",
 "step.other": "該登入屬於另一個帳戶，因此未傳送任何內容。",
-"step.failed": "無法取得進行此變更的權限。"
+"step.failed": "無法取得進行此變更的權限。",
+"page.turnedOff": "此頁面已在此領域中關閉。"
 }

@@ -607,5 +607,6 @@
 "step.cancel": "Cancelar",
 "step.refused": "No se concedió permiso para hacer este cambio: ",
 "step.other": "Ese inicio de sesión era de otra cuenta, así que no se envió nada.",
-"step.failed": "No se pudo obtener permiso para hacer este cambio."
+"step.failed": "No se pudo obtener permiso para hacer este cambio.",
+"page.turnedOff": "Esta página está desactivada para este dominio."
 }

@@ -2355,6 +2355,53 @@ defaults did not change.
 | `tls.trustedProxyCertificates` | `STS_TLS_TRUSTED_PROXY_CERTIFICATES` | *(empty)* | yes | The SHA-256 fingerprints of the client certificates a TLS-terminating proxy presents when it connects here, in hex (colons and a `sha256:` prefix allowed). `spki:` before the same hex pins the SHA-256 of the certificate's SubjectPublicKeyInfo instead, which a renewal under the same key keeps; a malformed entry is refused (`STS-TLS-0077`). A request on such a connection, from an address in `tls.trustedProxyAddresses`, has its RFC 9440 `Client-Cert` and `Client-Cert-Chain` verified against the client truststore, and that certificate stands for the handshake's at every door. Both settings are required; from any other sender the two headers are removed (`STS-TLS-0072`). |
 | `tls.trustedProxyAddresses` | `STS_TLS_TRUSTED_PROXY_ADDRESSES` | *(empty)* | yes | The addresses or CIDR ranges a proxy in `tls.trustedProxyCertificates` connects from (`10.0.0.0/8`, `fd00::/8`). A value that is not an address or a range is ignored and logged. |
 
+### Portal pages
+
+One checkbox per page of the user portal's column, drawn at Server
+configuration → **Portal pages** (`/admin/portal-pages`). On, the default,
+the portal may show the page. Off leaves it out of the column, and a
+direct visit draws none of it, even when the person holds a credential
+that would otherwise keep the page. On does not bring back a page a
+protocol switch has turned off, and hiding the page does not turn that
+protocol off. See
+[Hiding a portal page](user-facing-pages.md#hiding-a-portal-page).
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `portalPages.overview` | `STS_PORTAL_PAGES_OVERVIEW` | `true` | yes | Whether the user portal shows Overview. |
+| `portalPages.applications` | `STS_PORTAL_PAGES_APPLICATIONS` | `true` | yes | Whether the user portal shows Applications. |
+| `portalPages.signals` | `STS_PORTAL_PAGES_SIGNALS` | `true` | yes | Whether the user portal shows Security activity. |
+| `portalPages.signIns` | `STS_PORTAL_PAGES_SIGN_INS` | `true` | yes | Whether the user portal shows Recent sign-ins. |
+| `portalPages.consents` | `STS_PORTAL_PAGES_CONSENTS` | `true` | yes | Whether the user portal shows Consents. |
+| `portalPages.gnap` | `STS_PORTAL_PAGES_GNAP` | `true` | yes | Whether the user portal shows GNAP grants. |
+| `portalPages.email` | `STS_PORTAL_PAGES_EMAIL` | `true` | yes | Whether the user portal shows Email. |
+| `portalPages.pseudonyms` | `STS_PORTAL_PAGES_PSEUDONYMS` | `true` | yes | Whether the user portal shows Sign-in names. |
+| `portalPages.claimLanguages` | `STS_PORTAL_PAGES_CLAIM_LANGUAGES` | `true` | yes | Whether the user portal shows Claim languages. |
+| `portalPages.ownedRoles` | `STS_PORTAL_PAGES_OWNED_ROLES` | `true` | yes | Whether the user portal shows Roles you own. |
+| `portalPages.ownedGroups` | `STS_PORTAL_PAGES_OWNED_GROUPS` | `true` | yes | Whether the user portal shows Groups you own. |
+| `portalPages.ownedServiceAccounts` | `STS_PORTAL_PAGES_OWNED_SERVICE_ACCOUNTS` | `true` | yes | Whether the user portal shows Service accounts you own. |
+| `portalPages.ownedApplications` | `STS_PORTAL_PAGES_OWNED_APPLICATIONS` | `true` | yes | Whether the user portal shows Applications you own. |
+| `portalPages.shared` | `STS_PORTAL_PAGES_SHARED` | `true` | yes | Whether the user portal shows What I share. |
+| `portalPages.sharedWithMe` | `STS_PORTAL_PAGES_SHARED_WITH_ME` | `true` | yes | Whether the user portal shows Shared with me. |
+| `portalPages.password` | `STS_PORTAL_PAGES_PASSWORD` | `true` | yes | Whether the user portal shows Password. |
+| `portalPages.keys` | `STS_PORTAL_PAGES_KEYS` | `true` | yes | Whether the user portal shows Passkeys. |
+| `portalPages.tokensAndKeys` | `STS_PORTAL_PAGES_TOKENS_AND_KEYS` | `true` | yes | Whether the user portal shows Tokens and keys. |
+| `portalPages.mfa` | `STS_PORTAL_PAGES_MFA` | `true` | yes | Whether the user portal shows Authenticator app. |
+| `portalPages.signingKey` | `STS_PORTAL_PAGES_SIGNING_KEY` | `true` | yes | Whether the user portal shows Signing keys. |
+| `portalPages.certificates` | `STS_PORTAL_PAGES_CERTIFICATES` | `true` | yes | Whether the user portal shows Certificates. |
+| `portalPages.appPasswords` | `STS_PORTAL_PAGES_APP_PASSWORDS` | `true` | yes | Whether the user portal shows App passwords. |
+| `portalPages.kerberos` | `STS_PORTAL_PAGES_KERBEROS` | `true` | yes | Whether the user portal shows Kerberos. |
+| `portalPages.delegate` | `STS_PORTAL_PAGES_DELEGATE` | `true` | yes | Whether the user portal shows Who may act for you. |
+| `portalPages.selfIssued` | `STS_PORTAL_PAGES_SELF_ISSUED` | `true` | yes | Whether the user portal shows Self-issued IDs. |
+| `portalPages.wallet` | `STS_PORTAL_PAGES_WALLET` | `true` | yes | Whether the user portal shows Add to your wallet. |
+| `portalPages.devices` | `STS_PORTAL_PAGES_DEVICES` | `true` | yes | Whether the user portal shows Devices. |
+| `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
+| `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
+| `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
+| `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
+| `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
+| `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
+
 ### OID4VCI
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
