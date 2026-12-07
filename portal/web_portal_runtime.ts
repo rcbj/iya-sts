@@ -1065,8 +1065,23 @@ class PortalRuntime extends SpaClient {
     // being fetched leaves it undrawn.
     const identity = this.identity;
     if (!forNobody && !this.accessToken) {
-      await this.beginSignIn(this.here() + String(this.env.location.hash ||
-                                                  ''));
+      // THE CONSOLE'S ACCOUNT. The account menu names the person that
+      // console is showing as `login_hint`. It wins over this tab's
+      // `sts-portal-account`, which can name an account with no live
+      // session (STS-AUTHN-0341) while the sign-on cookie is still this
+      // person's. An empty value means no hint. The marker leaves the
+      // address, the way `accounts=another` does.
+      let back = this.here() + String(this.env.location.hash || '');
+      if (Object.prototype.hasOwnProperty.call(query, 'login_hint')) {
+        const hinted = String(query.login_hint);
+        delete query.login_hint;
+        back = path + kit.queryOf(query) +
+          String(this.env.location.hash || '');
+        this.env.history.replaceState(null, '', this.prefix + back);
+        await this.beginSignIn(back, { login_hint: hinted });
+        return;
+      }
+      await this.beginSignIn(back);
       return;
     }
     if (forNobody && !this.me) {
