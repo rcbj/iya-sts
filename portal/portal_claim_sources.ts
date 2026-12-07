@@ -193,9 +193,10 @@ class PortalClaimSources {
                                 stale: !!link.stale }
                             : null };
       });
+    const enabled = require('./portal_offers').claimsLinkOn();
     log.debug("Leaving PortalClaimSources.view(). Page " + at + " of " +
               pages + ", " + providers.length + " of " + all.length + ".");
-    return { providers: providers,
+    return { providers: providers, enabled: enabled,
              paging: { page: at, pages: pages, per: PER_PAGE,
                        total: all.length },
              // How many of the realm's providers this person has linked,
@@ -233,6 +234,11 @@ class PortalClaimSources {
       return ctx.json(res, 200, { ok: true,
         message: ctx.translatorFor(who)
           .text('portalClaimSources.doneUnlinked') });
+    }
+    if (!require('./portal_offers').claimsLinkOn()) {
+      log.debug("Leaving PortalClaimSources.act(). Not offered.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Claim sources are not offered (oauth2.claimsAggregation).');
     }
     // THE CALLBACK WILL ASK FOR THIS SIGN-ON SESSION (the file's header): a
     // token the registry no longer places on one cannot start a link that

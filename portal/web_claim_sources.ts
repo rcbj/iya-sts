@@ -56,6 +56,10 @@ class ClaimSourcesPages {
   static render(view: Json, ctx: Json): string {
     const t = ctx.t;
     const form = ClaimSourcesPages.form;
+    // A new link is refused where the switch is off or the realm has no
+    // provider (#2446). Unlink stays. An answer that omits `enabled`
+    // still draws Link.
+    const linkOff = view.enabled === false;
     const rows = (view.providers || []).map(function (p: Json): string {
       const link = p.link;
       // THE SENTENCE IS SPLIT AROUND THE LIST OF CLAIMS (#539): each claim
@@ -76,10 +80,11 @@ class ClaimSourcesPages {
                        { when: t.date(link.linkedAt) })
               : t.html('portalClaimSources.linked',
                        { when: t.date(link.linkedAt) })) + '</p>' +
-            (link.stale ? form('link', p.id,
+            (link.stale && !linkOff ? form('link', p.id,
               t.html('portalClaimSources.linkAgain'), false) : '') +
             form('unlink', p.id, t.html('portalClaimSources.unlink'), true)
-          : form('link', p.id, t.html('portalClaimSources.link'), false)) +
+          : (linkOff ? '' : form('link', p.id,
+              t.html('portalClaimSources.link'), false))) +
         '</div>';
     });
     return (view.problem ? '<div class="err">' + kit.esc(view.problem) +

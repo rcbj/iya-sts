@@ -387,7 +387,63 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `version`?: WithVersionBuildInfo;
     @js(#{
       `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
-    }) `masking`?: {`on`: boolean; `attributes`: (string)[]}
+    }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
+    @js(#{
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one. Absent, the portal draws the whole column."
+    }) `offers`?: {
+      `pages`?: {
+        `signals`?: boolean;
+        `signIns`?: boolean;
+        `gnap`?: boolean;
+        `shared`?: boolean;
+        `sharedWithMe`?: boolean;
+        `keys`?: boolean;
+        `tokensAndKeys`?: boolean;
+        `appPasswords`?: boolean;
+        `kerberos`?: boolean;
+        `delegate`?: boolean;
+        `selfIssued`?: boolean;
+        `wallet`?: boolean;
+        `ciba`?: boolean;
+        `accessRequests`?: boolean;
+        `accessRequest`?: boolean;
+        `device`?: boolean;
+        `claimSources`?: boolean;
+        `connectedAccounts`?: boolean
+      };
+      `tabs`?: {
+        `hardware`?: boolean;
+        `oath`?: boolean;
+        `yubiotp`?: boolean;
+        `piv`?: boolean;
+        `ssh`?: boolean;
+        `openpgp`?: boolean
+      };
+      `cards`?: {
+        `deviceBound`?: boolean;
+        `risc`?: boolean;
+        `caep`?: boolean;
+        `alfa`?: boolean;
+        `acme`?: boolean;
+        `est`?: boolean;
+        `scep`?: boolean;
+        `ciba`?: boolean;
+        `gnap`?: boolean;
+        `rememberBrowser`?: boolean;
+        `photoUpload`?: boolean;
+        `passkeyEnrol`?: boolean;
+        `totpEnrol`?: boolean;
+        `recoveryEnrol`?: boolean;
+        `hotp`?: boolean;
+        `yubiotpEnrol`?: boolean;
+        `emailFactor`?: boolean;
+        `appPasswordCreate`?: boolean;
+        `signingKeyGenerate`?: boolean;
+        `smime`?: boolean;
+        `openpgpEnrol`?: boolean;
+        `pivEnrol`?: boolean
+      }
+    }
   },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."

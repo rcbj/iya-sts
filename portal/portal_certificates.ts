@@ -154,8 +154,10 @@ class PortalCertificates {
   enabled(ctx: AccountContext, family: string): boolean {
     const { log } = this.deps;
     log.debug("Entering PortalCertificates.enabled(). family=" + family);
-    log.debug("Leaving PortalCertificates.enabled().");
-    return ctx.config.value(family + '.enabled') !== false;
+    const on = ctx.config.value(family + '.enabled') !== false &&
+      (family !== 'scep' || require('../common/mode').answersScep());
+    log.debug("Leaving PortalCertificates.enabled(). " + on);
+    return on;
   }
 
   // THE PAGE'S VIEW: everything the server-drawn page read while it drew —

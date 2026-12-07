@@ -3360,6 +3360,7 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `enabled` | boolean |  | Whether a new claim-source link may be started: oauth2.claimsAggregation is on and the realm has a provider (#2446). Unlink stays available. |
 | `linked` | integer |  |  |
 | `notice` | string |  |  |
 | `paging` | object |  |  |
@@ -3477,6 +3478,7 @@ Scope: `account:manage`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 | `view` | object |  |  |
+| `view.enabled` | boolean |  | Whether a new claim-source link may be started: oauth2.claimsAggregation is on and the realm has a provider (#2446). Unlink stays available. |
 | `view.linked` | integer |  |  |
 | `view.notice` | string |  |  |
 | `view.paging` | object |  |  |
@@ -3977,6 +3979,7 @@ Scope: `account:manage`.
 | `configurations[].signingAlgs[].alg` | string |  |  |
 | `configurations[].signingAlgs[].spec` | string |  |  |
 | `configurations[].signingAlgs[].what` | string |  |  |
+| `enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `issued` | list |  |  |
 | `issued[].configurationId` | string, or null |  |  |
 | `issued[].copies` | list |  |  |
@@ -4172,6 +4175,7 @@ Scope: `account:manage`.
 | `view.configurations[].signingAlgs[].alg` | string |  |  |
 | `view.configurations[].signingAlgs[].spec` | string |  |  |
 | `view.configurations[].signingAlgs[].what` | string |  |  |
+| `view.enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `view.issued` | list |  |  |
 | `view.issued[].configurationId` | string, or null |  |  |
 | `view.issued[].copies` | list |  |  |
@@ -4256,6 +4260,7 @@ Scope: `account:manage`.
 | `view.configurations[].signingAlgs[].alg` | string |  |  |
 | `view.configurations[].signingAlgs[].spec` | string |  |  |
 | `view.configurations[].signingAlgs[].what` | string |  |  |
+| `view.enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `view.issued` | list |  |  |
 | `view.issued[].configurationId` | string, or null |  |  |
 | `view.issued[].copies` | list |  |  |
@@ -4358,6 +4363,7 @@ Scope: `account:manage`.
 | `view.configurations[].signingAlgs[].alg` | string |  |  |
 | `view.configurations[].signingAlgs[].spec` | string |  |  |
 | `view.configurations[].signingAlgs[].what` | string |  |  |
+| `view.enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `view.issued` | list |  |  |
 | `view.issued[].configurationId` | string, or null |  |  |
 | `view.issued[].copies` | list |  |  |
@@ -4469,6 +4475,7 @@ Scope: `account:manage`.
 | `view.configurations[].signingAlgs[].alg` | string |  |  |
 | `view.configurations[].signingAlgs[].spec` | string |  |  |
 | `view.configurations[].signingAlgs[].what` | string |  |  |
+| `view.enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `view.issued` | list |  |  |
 | `view.issued[].configurationId` | string, or null |  |  |
 | `view.issued[].copies` | list |  |  |
@@ -4553,6 +4560,7 @@ Scope: `account:manage`.
 | `view.configurations[].signingAlgs[].alg` | string |  |  |
 | `view.configurations[].signingAlgs[].spec` | string |  |  |
 | `view.configurations[].signingAlgs[].what` | string |  |  |
+| `view.enabled` | boolean |  | Whether Add to your wallet is offered (oid4vci.enabled, #2446). |
 | `view.issued` | list |  |  |
 | `view.issued[].configurationId` | string, or null |  |  |
 | `view.issued[].copies` | list |  |  |
@@ -4678,6 +4686,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `delegate` | object |  |  |
 | `delegate.kind` | string |  |  |
+| `enabled` | boolean |  | Whether Who may act for you is offered (delegation.enabled, #2446). |
 | `mayAct` | string |  |  |
 | `notDelegated` | boolean |  |  |
 
@@ -4780,6 +4789,7 @@ Scope: `account:manage`.
 | `view` | object |  |  |
 | `view.delegate` | object |  |  |
 | `view.delegate.kind` | string |  |  |
+| `view.enabled` | boolean |  | Whether Who may act for you is offered (delegation.enabled, #2446). |
 | `view.mayAct` | string |  |  |
 | `view.notDelegated` | boolean |  |  |
 
@@ -7982,6 +7992,56 @@ Scope: `account:manage`.
 | `masking.attributes[]` | string |  |  |
 | `masking.on` | boolean | yes |  |
 | `mode` | string |  |  |
+| `offers` | object |  | Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one. Absent, the portal draws the whole column. |
+| `offers.cards` | object |  |  |
+| `offers.cards.acme` | boolean |  |  |
+| `offers.cards.alfa` | boolean |  |  |
+| `offers.cards.appPasswordCreate` | boolean |  |  |
+| `offers.cards.caep` | boolean |  |  |
+| `offers.cards.ciba` | boolean |  |  |
+| `offers.cards.deviceBound` | boolean |  |  |
+| `offers.cards.emailFactor` | boolean |  |  |
+| `offers.cards.est` | boolean |  |  |
+| `offers.cards.gnap` | boolean |  |  |
+| `offers.cards.hotp` | boolean |  |  |
+| `offers.cards.openpgpEnrol` | boolean |  |  |
+| `offers.cards.passkeyEnrol` | boolean |  |  |
+| `offers.cards.photoUpload` | boolean |  |  |
+| `offers.cards.pivEnrol` | boolean |  |  |
+| `offers.cards.recoveryEnrol` | boolean |  |  |
+| `offers.cards.rememberBrowser` | boolean |  |  |
+| `offers.cards.risc` | boolean |  |  |
+| `offers.cards.scep` | boolean |  |  |
+| `offers.cards.signingKeyGenerate` | boolean |  |  |
+| `offers.cards.smime` | boolean |  |  |
+| `offers.cards.totpEnrol` | boolean |  |  |
+| `offers.cards.yubiotpEnrol` | boolean |  |  |
+| `offers.pages` | object |  |  |
+| `offers.pages.accessRequest` | boolean |  |  |
+| `offers.pages.accessRequests` | boolean |  |  |
+| `offers.pages.appPasswords` | boolean |  |  |
+| `offers.pages.ciba` | boolean |  |  |
+| `offers.pages.claimSources` | boolean |  |  |
+| `offers.pages.connectedAccounts` | boolean |  |  |
+| `offers.pages.delegate` | boolean |  |  |
+| `offers.pages.device` | boolean |  |  |
+| `offers.pages.gnap` | boolean |  |  |
+| `offers.pages.kerberos` | boolean |  |  |
+| `offers.pages.keys` | boolean |  |  |
+| `offers.pages.selfIssued` | boolean |  |  |
+| `offers.pages.shared` | boolean |  |  |
+| `offers.pages.sharedWithMe` | boolean |  |  |
+| `offers.pages.signIns` | boolean |  |  |
+| `offers.pages.signals` | boolean |  |  |
+| `offers.pages.tokensAndKeys` | boolean |  |  |
+| `offers.pages.wallet` | boolean |  |  |
+| `offers.tabs` | object |  |  |
+| `offers.tabs.hardware` | boolean |  |  |
+| `offers.tabs.oath` | boolean |  |  |
+| `offers.tabs.openpgp` | boolean |  |  |
+| `offers.tabs.piv` | boolean |  |  |
+| `offers.tabs.ssh` | boolean |  |  |
+| `offers.tabs.yubiotp` | boolean |  |  |
 | `realm` | object |  |  |
 | `realm.id` | string |  |  |
 | `realm.prefix` | string |  |  |

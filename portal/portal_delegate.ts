@@ -102,11 +102,13 @@ class PortalDelegate {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.view().");
     const facts = credentials.delegationFactsFor(username) || {};
+    const enabled = require('./portal_offers').delegationOn();
     log.debug("Leaving PortalDelegate.view().");
     return { mayAct: String(facts.mayAct || ''),
              delegate: facts.delegate
                ? { kind: String(facts.delegate.kind || '') } : null,
-             notDelegated: !!facts.notDelegated };
+             notDelegated: !!facts.notDelegated,
+             enabled: enabled };
   }
 
   /**
@@ -123,6 +125,11 @@ class PortalDelegate {
          body: Json): unknown {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.change().");
+    if (!require('./portal_offers').delegationOn()) {
+      log.debug("Leaving PortalDelegate.change(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Who may act for you is turned off (delegation.enabled).');
+    }
     const who = caller.username;
     const named = String(body.action) === 'clear'
       ? '' : String(body.delegate || '').trim();
@@ -171,6 +178,11 @@ class PortalDelegate {
                caller: AccountCaller, query: Json): Promise<unknown> {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.search().");
+    if (!require('./portal_offers').delegationOn()) {
+      log.debug("Leaving PortalDelegate.search(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Who may act for you is turned off (delegation.enabled).');
+    }
     const who = caller.username;
     const typed = String(query.q || '').trim();
     const t = ctx.translatorFor(who);

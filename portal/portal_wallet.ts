@@ -424,6 +424,7 @@ class PortalWallet {
                             statusIndex: c.statusIndex };
                  }) };
       });
+    const enabled = require('./portal_offers').walletOn();
     log.debug("Leaving PortalWallet.view(). " + rows.length + ", page " +
               page + " of " + pages + " of " + all.length + " issued.");
     return { configurations: rows, modes: MODES.slice(0),
@@ -432,7 +433,8 @@ class PortalWallet {
              batchSize: Math.max(1, Number(configs.vciBatchSize()) || 1),
              issued: issued,
              paging: { page: page, pages: pages, per: PER_PAGE,
-                       total: all.length } };
+                       total: all.length },
+             enabled: enabled };
   }
 
   /**
@@ -452,6 +454,11 @@ class PortalWallet {
          body: Json): unknown {
     const { log, loadIssued } = this.deps;
     log.debug("Entering PortalWallet.remove().");
+    if (!require('./portal_offers').walletOn()) {
+      log.debug("Leaving PortalWallet.remove(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Add to your wallet is turned off (oid4vci.enabled).');
+    }
     const refused = this.refuseDisagreement(ctx, res, caller,
                                             'portal.vc.remove');
     if (refused) {
@@ -515,6 +522,11 @@ class PortalWallet {
         body: Json): unknown {
     const { log, userFor, loadOffers, loadConfigs } = this.deps;
     log.debug("Entering PortalWallet.offer().");
+    if (!require('./portal_offers').walletOn()) {
+      log.debug("Leaving PortalWallet.offer(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Add to your wallet is turned off (oid4vci.enabled).');
+    }
     const refused = this.refuseDisagreement(ctx, res, caller,
                                             'portal.vc.offer');
     if (refused) {

@@ -177,10 +177,12 @@ class PortalShared {
       log.debug("Caught in PortalShared.view(): " + ((e && e.message) || e));
       enabled = false;
     }
+    const alfaEditing = !!doc.alfaEditing &&
+      require('../common/config').value('xacml.enabled') !== false;
     log.debug("Leaving PortalShared.view(). " + resources.length);
     return { ok: true, enabled: enabled, resources: paged.rows,
              paging: paged.paging, custom: doc.custom, pending: pending,
-             alfaEditing: doc.alfaEditing, alfa: doc.alfa,
+             alfaEditing: alfaEditing, alfa: doc.alfa,
              version: doc.version, recipients: ['person', 'group', 'realm',
                                                 'claim'] };
   }

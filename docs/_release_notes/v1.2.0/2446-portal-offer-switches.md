@@ -18,5 +18,7 @@ portal it has today.
 | `delegation.enabled` | Who may act for you. The audit cap stays `delegation.maxRecords`. |
 | `oauth2.claimsAggregation` | Connected claim sources. |
 
+Where a switch is off, the portal column drops that page and Tokens and keys drops that tab, and the account API refuses a new enrolment. A hardware token, a PIV certificate or an OpenPGP key already held can still be removed: that tab stays until the person holds none. An SSH certificate already issued stays valid until it expires; the SSH tab does not stay for it.
+
 Each is drawn with the settings of that protocol. See
 [Every setting](configuration.md).

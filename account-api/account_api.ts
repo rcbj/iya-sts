@@ -68,6 +68,8 @@ import ProfilePhoto = require('../common/profile_photo');
 // Which directory values the portal draws masked (ASVS 5.0.0 14.2.6). A
 // library: the attribute register is reached lazily, at a request.
 import SensitiveValues = require('../common/sensitive_values');
+// Which pages, tabs and cards the portal draws for this person (#2446).
+import PortalOffers = require('../portal/portal_offers');
 // What a request may name and hold (#1483): a leaf that registers nothing.
 import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
@@ -660,8 +662,8 @@ class AccountApi {
       // NOT A PAGE'S DOOR, so it mirrors nothing: the Overview's is
       // `/account-api/overview`, and a lookup by `mirrors` must find one.
       { method: 'GET', path: BASE + '/me', operationId: 'getMe', access: 'person',
-        handler: function (req, res,
-                           caller: AccountCaller | null): unknown {
+        handler: async function (req, res,
+                           caller: AccountCaller | null): Promise<unknown> {
           const who = caller as AccountCaller;
           return self.json(res, 200, {
             user: { username: who.username, sub: who.sub,
@@ -678,7 +680,11 @@ class AccountApi {
             // this realm: read once, before any page is drawn, by
             // `common/web_mask.ts`. Every page's answer still carries the
             // whole value; the person sees their own on Show.
-            masking: SensitiveValues.policy() });
+            masking: SensitiveValues.policy(),
+            // WHICH PAGES, TABS AND CARDS TO DRAW (#2446). The column is
+            // static; this is how a realm's switches, and a credential the
+            // person already holds, reach the browser.
+            offers: await PortalOffers.forPerson(who.username) });
         } },
       // AN ANNOUNCEMENT (#1086), collected by every open portal tab. NOT A
       // PAGE'S DOOR either: the banner it feeds is drawn over every page.

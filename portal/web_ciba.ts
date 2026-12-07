@@ -165,32 +165,55 @@ class CibaPages {
    */
   static render(view: Json, ctx: Json): string {
     const t = ctx.t;
+    const cards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
+    // Absent offers draw both families, so a caller with no `me` is
+    // unchanged. A web_ module logs nothing.
+    const cibaOn = !cards || cards.ciba !== false;
+    const gnapOn = !cards || cards.gnap !== false;
     const requests: Json[] = view.requests || [];
-    return '<div class="card"><h2>' +
-      t.html('portalCiba.requests.heading') + '</h2>' +
-      '<p class="sub">' + t.html('portalCiba.requests.intro') +
-      (view.enabled ? '' : ' ' + t.html('portalCiba.requests.off')) +
-      '</p>' +
-      (requests.length ? requests.map(function (one: Json): string {
-        return CibaPages.request(one, t);
-      }).join('') : '<p id="ciba-none">' +
-        t.html('portalCiba.requests.none') + '</p>') + '</div>' +
-      '<div class="card"><h2>' + t.html('portalCiba.code.heading') +
-      '</h2><p class="sub">' + t.html('portalCiba.code.intro') + ' ' +
-      (view.hasCode ? t.html('portalCiba.code.isSet')
-                    : t.html('portalCiba.code.notSet')) + '</p>' +
-      '<form method="post" action="' + PATH + '">' +
-      '<input type="hidden" name="action" value="set-code">' +
-      '<label>' + t.html('portalCiba.code.new') +
-      ' <input type="password" name="code" minlength="4" maxlength="64" ' +
-      'required autocomplete="off"></label> ' +
-      '<button type="submit" id="ciba-set-code">' +
-      t.html('portalCiba.code.set') + '</button></form>' +
-      (view.hasCode ? '<form method="post" action="' + PATH + '">' +
-        '<input type="hidden" name="action" value="clear-code">' +
-        '<button class="danger" type="submit">' +
-        t.html('portalCiba.code.clear') + '</button></form>' : '') +
-      '</div>' + CibaPages.gnap(view.gnap, t);
+    const ciba = cibaOn
+      ? '<div class="card"><h2>' +
+        t.html('portalCiba.requests.heading') + '</h2>' +
+        '<p class="sub">' + t.html('portalCiba.requests.intro') +
+        (view.enabled ? '' : ' ' + t.html('portalCiba.requests.off')) +
+        '</p>' +
+        (requests.length ? requests.map(function (one: Json): string {
+          return CibaPages.request(one, t);
+        }).join('') : '<p id="ciba-none">' +
+          t.html('portalCiba.requests.none') + '</p>') + '</div>' +
+        '<div class="card"><h2>' + t.html('portalCiba.code.heading') +
+        '</h2><p class="sub">' + t.html('portalCiba.code.intro') + ' ' +
+        (view.hasCode ? t.html('portalCiba.code.isSet')
+                      : t.html('portalCiba.code.notSet')) + '</p>' +
+        '<form method="post" action="' + PATH + '">' +
+        '<input type="hidden" name="action" value="set-code">' +
+        '<label>' + t.html('portalCiba.code.new') +
+        ' <input type="password" name="code" minlength="4" maxlength="64" ' +
+        'required autocomplete="off"></label> ' +
+        '<button type="submit" id="ciba-set-code">' +
+        t.html('portalCiba.code.set') + '</button></form>' +
+        (view.hasCode ? '<form method="post" action="' + PATH + '">' +
+          '<input type="hidden" name="action" value="clear-code">' +
+          '<button class="danger" type="submit">' +
+          t.html('portalCiba.code.clear') + '</button></form>' : '') +
+        '</div>'
+      : '';
+    if (!cibaOn && !gnapOn) {
+      return '<div class="card"><h2>' +
+        t.html('portalCiba.requests.heading') + '</h2><p class="sub">' +
+        t.html('portalCiba.requests.intro') + ' ' +
+        t.html('portalCiba.requests.off') + '</p></div>';
+    }
+    let gnapHtml = gnapOn ? CibaPages.gnap(view.gnap, t) : '';
+    // GNAP on with nothing waiting draws no list (`gnap()` returns '').
+    // With CIBA off too, that used to be a blank page while the column
+    // still offered it (#2446). The heading stays.
+    if (gnapOn && !gnapHtml && !ciba) {
+      gnapHtml = '<div class="card"><h2>' +
+        t.html('portalCiba.gnap.heading') + '</h2><p class="sub">' +
+        t.html('portalCiba.gnap.intro') + '</p></div>';
+    }
+    return ciba + gnapHtml;
   }
 
   /**

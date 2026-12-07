@@ -467,6 +467,12 @@ class AccountTokens {
                        action: string, body: Json): Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering AccountTokens.pivAct(). " + action);
+    if ((action === 'enrol-piv' || action === 'attach-key') &&
+        !require('./portal_offers').pivEnrolOn()) {
+      log.debug("Leaving AccountTokens.pivAct(). Not offered.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'PIV certificates are not offered (piv.offered).');
+    }
     const username = caller.username;
     const t = ctx.translatorFor(username);
     let done: Json = null;

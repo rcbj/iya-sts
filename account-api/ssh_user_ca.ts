@@ -103,6 +103,12 @@ class AccountSshUserCa {
       return ctx.refuse(res, 403, 'STS-PKI-0293',
                         'Self-service SSH certificate issuance is disabled.');
     }
+    if (!require('../portal/portal_offers').sshIssueOn()) {
+      log.debug("Leaving AccountSshUserCa.issue(). Not offered.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+                        'SSH user certificates are not offered ' +
+                        '(pki.sshUserCaOffered).');
+    }
     // PER REALM (#2093): the door's name carries the realm, so the two
     // pki.personSelfService* limits a realm sets for itself count that
     // realm's issuances and no other's, and alice in one realm is not alice
