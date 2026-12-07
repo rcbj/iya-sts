@@ -24745,6 +24745,9 @@ const SETTINGS = [
   // raise its own cap, or shorten its own tombstone, would be a second
   // copy of an identifier that has to be redeemed once. Zero on the create
   // budget turns that budget off. It does not turn redemption off.
+  // `transactions.maxLive` is one value APPLIED TO EACH REALM since #2482
+  // (the same name, so a value an operator stored keeps working): a busy
+  // realm fills its own cap and no other.
   { key: 'transactions.defaultTtlS', group: 'Transactions',
     label: 'Default transaction lifetime (seconds)',
     env: 'STS_TRANSACTIONS_DEFAULT_TTL_S', type: 'int', dflt: 600,
@@ -24781,19 +24784,32 @@ const SETTINGS = [
     label: 'Live transactions kept',
     env: 'STS_TRANSACTIONS_MAX_LIVE', type: 'int', dflt: 100000,
     min: 1000, max: 10000000, runtime: true, perProcess: true,
-    description: 'How many live transaction rows the registry will hold. ' +
+    description: 'How many live transaction rows each realm may hold. ' +
                  'A live row is one still issued and not yet expired, or ' +
-                 'redeemed and not yet recorded as unknown. Past it a new ' +
-                 'identifier is refused. An issued identifier is never ' +
-                 'deleted to make room.' },
+                 'redeemed and still pending. A completed, failed or ' +
+                 'unknown row is not live. Past it a new identifier in ' +
+                 'that realm is refused with 503 and Retry-After, and ' +
+                 'other realms are not affected. An issued identifier is ' +
+                 'never deleted to make room.' },
   { key: 'transactions.maxTombstones', group: 'Transactions',
     label: 'Transaction tombstones kept',
     env: 'STS_TRANSACTIONS_MAX_TOMBSTONES', type: 'int', dflt: 5000000,
     min: 1000, max: 50000000, runtime: true, perProcess: true,
-    description: 'How many transaction tombstones the registry will hold. ' +
-                 'Past it a new identifier is refused. A tombstone is ' +
-                 'what stops a used identifier being accepted again after ' +
-                 'its body is gone.' },
+    description: 'How many transaction tombstones the registry keeps. ' +
+                 'The daily tombstone sweep deletes the oldest beyond it. ' +
+                 'A tombstone is what lets a used identifier be refused as ' +
+                 'a replay after its body is gone. Without one the same ' +
+                 'identifier is refused as unknown. It is never accepted ' +
+                 'again either way.' },
+  { key: 'transactions.pendingRetireS', group: 'Transactions',
+    label: 'When an unsettled redemption becomes unknown (seconds)',
+    env: 'STS_TRANSACTIONS_PENDING_RETIRE_S', type: 'int', dflt: 900,
+    min: 120, max: 86400, runtime: true, perProcess: true,
+    description: 'How long a redeemed transaction may stay pending before ' +
+                 'the retire job records its outcome as unknown. A ' +
+                 'redemption stays pending when its process stopped ' +
+                 'before the response finished, or the outcome could not ' +
+                 'be written. The identifier stays used.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,
