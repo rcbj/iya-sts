@@ -34,10 +34,12 @@
 //      encapsulation key check) rather than a second implementation.
 //   E. Every post-quantum and HPKE alg against every `enc`, through the two
 //      public functions, and the refusals a wrong key or a malformed JWE gets.
-//   F. pqc-kem-05's KMAC256 derivation rebuilt here from the draft's own
-//      description (no draft carries a vector for it), the realm-key setting's
-//      value list against crypto.js's table, a derived key pair's
-//      determinism, and the cost that decided the worker pool question.
+//   F. pqc-kem-05's KMAC256 derivation, computed by node's OpenSSL
+//      (`crypto.createMac('kmac256')`) and rebuilt here from the draft's
+//      own description (no draft carries a vector for it), the realm-key
+//      setting's value list against crypto.js's table, a derived key
+//      pair's determinism, and the cost that decided the worker pool
+//      question. TurboSHAKE stays `@noble/hashes`.
 //
 // The A-C corpora are fetched when the tests image is built
 // (tests/tools/fetch-vectors.sh, into tests/vectors/hpke/); STS_HPKE_DIR
@@ -518,11 +520,27 @@ function kdfAndSettings(t) {
     return b;
   };
   const ss = nodeCrypto.randomBytes(32);
-  const expected = Buffer.from(kmac(ss, Buffer.concat([
-    u32(7), Buffer.from('A256GCM'), u32(256)]), { dkLen: 32 }));
-  t.check(crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 32).equals(expected),
-          'pqc-kem-05 KMAC256 over AlgorithmID || SuppPubInfo, PartyU/V ' +
-          'left out, S empty', '');
+  ['A128GCM', 'A192GCM', 'A256GCM'].forEach(function (alg) {
+    const keyBytes = alg === 'A128GCM' ? 16 : (alg === 'A192GCM' ? 24 : 32);
+    const expected = Buffer.from(kmac(ss, Buffer.concat([
+      u32(alg.length), Buffer.from(alg), u32(keyBytes * 8)]),
+      { dkLen: keyBytes, personalization: new Uint8Array(0) }));
+    t.check(crypto.hpke.mlkemJoseKdf(ss, alg, keyBytes).equals(expected),
+            'pqc-kem-05 KMAC256, ' + keyBytes + '-octet key, PartyU/V ' +
+            'left out, S empty', '');
+  });
+  const src = fs.readFileSync(path.join(__dirname, '..', 'common',
+                                        'crypto.js'), 'utf8');
+  const start = src.indexOf('function mlkemJoseKdf(');
+  const end = src.indexOf('\nfunction ', start + 1);
+  const body = src.slice(start, end);
+  t.check(start >= 0 && end > start &&
+          body.indexOf('nodeCrypto.createMac(') >= 0 &&
+          body.indexOf('\'kmac256\'') >= 0 &&
+          body.indexOf('kmac256(') < 0 &&
+          body.indexOf('noble') < 0,
+          'mlkemJoseKdf computes KMAC256 with node\'s OpenSSL createMac',
+          '');
 
   const config = require('../common/config');
   const row = (config.SETTINGS || []).filter(function (r) {

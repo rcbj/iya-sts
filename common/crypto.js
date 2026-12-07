@@ -5798,8 +5798,10 @@ function verifyJwsAsync(token, key, opts) {
 // does, so the requirement is visible here rather than assumed of a
 // library. The
 // traditional half of every hybrid, every DHKEM, AES-GCM, ChaCha20-Poly1305,
-// HKDF, SHA3-256 and SHAKE are node's OpenSSL; KMAC256 and TurboSHAKE, which
-// node does not offer, are `@noble/hashes`.
+// HKDF, SHA3-256 and SHAKE are node's OpenSSL. KMAC256 is node's OpenSSL
+// through `crypto.createMac('kmac256')` (#2459). TurboSHAKE stays
+// `@noble/hashes`: OpenSSL 3.5 has none, and node's Web Crypto sponge is
+// not an EVP_MD.
 //
 // **SYNCHRONOUS, AND THAT WAS MEASURED** (#82's note). A whole JWE —
 // encrypt and decrypt, key expansion from the seed included — cost
@@ -6144,7 +6146,7 @@ function xofDerive(kdf, ikm, length) {
     out = shake(kdf.xof === 'shake128' ? 128 : 256, ikm, length);
   } else {
     // RFC 9861 TurboSHAKE with the domain separation byte HPKE-PQ section 5
-    // fixes (D = 0x1f).
+    // fixes (D = 0x1f). OpenSSL 3.5 has no TurboSHAKE.
     out = Buffer.from(nobleSha3Addons[kdf.xof](new Uint8Array(ikm),
                                                { D: 0x1f, dkLen: length }));
   }
@@ -7050,9 +7052,12 @@ function kemPrivateKeyFor(alg, key) {
 // recipient is bound by its key). AlgorithmID is the length-prefixed `enc`
 // for direct agreement and the length-prefixed `alg` for key wrapping,
 // exactly as in RFC 7518; SuppPubInfo is the key length in bits.
+// Computed by node's OpenSSL (`crypto.createMac('kmac256')`, #2459):
+// `outputLength` is the key length in octets, and customization is empty.
 // ---------------------------------------------------------------------------
 /**
- * draft-ietf-jose-pqc-kem-05's KMAC256 derivation.
+ * draft-ietf-jose-pqc-kem-05's KMAC256 derivation, computed by node's
+ * OpenSSL (`crypto.createMac`).
  *
  * @param sharedSecret - the KEM shared secret
  * @param algorithmId - `enc` (direct) or `alg` (key wrapping)
@@ -7063,9 +7068,12 @@ function mlkemJoseKdf(sharedSecret, algorithmId, keyBytes) {
   log.debug('Entering mlkemJoseKdf(). ' + algorithmId);
   const id = Buffer.from(String(algorithmId), 'utf8');
   const x = Buffer.concat([i2osp(id.length, 4), id, i2osp(keyBytes * 8, 4)]);
-  const out = Buffer.from(nobleSha3Addons.kmac256(
-    new Uint8Array(sharedSecret), new Uint8Array(x),
-    { dkLen: keyBytes, personalization: new Uint8Array(0) }));
+  // OpenSSL's EVP_MAC. @types/node 24.13.5 predates node 24.22.0, which
+  // added crypto.createMac; the call below is the documented API.
+  // @ts-ignore the declarations lag the runtime this service pins.
+  const out = nodeCrypto.createMac('kmac256', Buffer.from(sharedSecret), {
+    outputLength: keyBytes, customization: Buffer.alloc(0)
+  }).update(x).final();
   log.debug('Leaving mlkemJoseKdf().');
   return out;
 }

@@ -139,8 +139,9 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded', 'tests',
 // Node's crypto API names that perform an algorithm or make key or random
 // material. A name here on a node `crypto` receiver is a site.
 const NODE_APIS = [
-  'createHash', 'createHmac', 'createCipheriv', 'createDecipheriv',
-  'createSign', 'createVerify', 'sign', 'verify', 'hash',
+  'createHash', 'createHmac', 'createMac', 'createCipheriv',
+  'createDecipheriv', 'createSign', 'createVerify', 'sign', 'verify',
+  'hash',
   'generateKeyPair', 'generateKeyPairSync', 'generateKey',
   'generateKeySync', 'generatePrime', 'generatePrimeSync', 'checkPrime',
   'checkPrimeSync', 'pbkdf2', 'pbkdf2Sync', 'scrypt', 'scryptSync', 'hkdf',
@@ -156,8 +157,8 @@ const NODE_APIS = [
 // The ones no other module of this repository exports under the same name,
 // so that a call of one on a receiver nothing resolves is worth reporting.
 const DISTINCTIVE = [
-  'createHash', 'createHmac', 'createCipheriv', 'createDecipheriv',
-  'createSign', 'createVerify', 'pbkdf2',
+  'createHash', 'createHmac', 'createMac', 'createCipheriv',
+  'createDecipheriv', 'createSign', 'createVerify', 'pbkdf2',
   'pbkdf2Sync', 'scrypt', 'scryptSync', 'hkdfSync', 'argon2',
   'argon2Sync', 'createECDH', 'createDiffieHellman',
   'createDiffieHellmanGroup', 'getDiffieHellman', 'publicEncrypt',
