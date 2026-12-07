@@ -64,8 +64,14 @@ function rsaPair(bits) {
 // Does a compact RS256 JWS by `pair` verify under the settings and options?
 function jwsVerifies(pair, settings, opts) {
   log.debug("Entering jwsVerifies().");
-  const token = stsCrypto.signJws({ sub: 'peer', iat: 1 }, pair.privateKey,
-                                  { algorithm: 'RS256' });
+  // Signed with node's crypto, not the service's signer: jsonwebtoken
+  // refuses to sign with a 1024-bit key, and B6 needs one.
+  const input = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
+    .toString('base64url') + '.' +
+    Buffer.from(JSON.stringify({ sub: 'peer', iat: 1 })).toString('base64url');
+  const token = input + '.' +
+    nodeCrypto.sign('sha256', Buffer.from(input), pair.privateKey)
+      .toString('base64url');
   const ok = withSettings(settings, function () {
     try {
       stsCrypto.verifyCompactJws(token, pair.publicKey,
