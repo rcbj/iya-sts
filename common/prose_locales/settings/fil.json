@@ -6308,8 +6308,8 @@
     "text": "Pinakamaliit na RSA key na pinagmumulan ng tinatanggap na XML signature (bits)"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "Ang XML signature na VINE-VERIFY ng serbisyong ito — ang request o metadata ng isang SAML service provider, ang Response ng isang federation partner, isang RFC 7522 assertion, WS-Trust, WS-Federation, ang Redirect binding — na ginawa gamit ang RSA key na mas maliit dito ay tinatanggihan bago ang anumang cryptography (STS-KEYS-0255), at nilo-log nang isang beses bawat key na binabanggit ang subject ng certificate at ang key digest na pang-exempt dito. Ang default sa product mode ay 2048, ang floor na sinusunod na ng JOSE, mga certificate at PKINIT; sa development ay 0, walang floor. Para tumanggap ng isang lumang partner, ilista ang key nito sa saml.xmlSignatureRsaExemptKeys sa halip na ibaba ito para sa bawat partner ng realm."
+    "en": "73157511d9b3e635",
+    "text": "Ang XML signature na VINE-VERIFY ng serbisyong ito — ang request o metadata ng isang SAML service provider, ang Response ng isang federation partner, isang RFC 7522 assertion, WS-Trust, WS-Federation, ang Redirect binding — na ginawa gamit ang RSA key na mas maliit dito ay tinatanggihan bago ang anumang cryptography (STS-KEYS-0255), at nilo-log nang isang beses bawat key na binabanggit ang subject ng certificate at ang key digest na pang-exempt dito. Ang default sa product mode ay 3072, ang floor na sinusunod na ng JOSE, mga certificate at PKINIT; sa development ay 0, walang floor. Para tumanggap ng isang lumang partner, ilista ang key nito sa saml.xmlSignatureRsaExemptKeys sa halip na ibaba ito para sa bawat partner ng realm."
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

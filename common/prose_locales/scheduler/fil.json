@@ -948,8 +948,8 @@
     "text": "Naitala ang mga XML signature key na mas mababa sa RSA minimum"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "Isang beses bawat realm, itinatala ang mga RSA key na mas mababa sa 2048 bit na hawak ng mga SAML application, federation partner at naka-store na certificate nito, para patuloy silang mag-verify ng XML signature sa buong 1.2.x habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; naka-off kapag naitala na ang realm (#2404)."
+    "en": "339f59277049741e",
+    "text": "Isang beses bawat realm, itinatala ang mga RSA key na mas mababa sa 3072 bit na hawak ng mga SAML application, federation partner at naka-store na certificate nito, para patuloy silang mag-verify ng XML signature sa buong 1.2.x habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; naka-off kapag naitala na ang realm (#2404)."
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

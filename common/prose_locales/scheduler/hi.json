@@ -948,8 +948,8 @@
     "text": "RSA न्यूनतम से कम XML हस्ताक्षर कुंजियाँ दर्ज"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 2048 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
+    "en": "339f59277049741e",
+    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 3072 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

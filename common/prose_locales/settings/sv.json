@@ -6308,8 +6308,8 @@
     "text": "Minsta RSA-nyckel som en XML-signatur godtas från (bitar)"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "En XML-signatur som den här tjänsten VERIFIERAR — en SAML-tjänsteleverantörs begäran eller metadata, en federationspartners Response, en RFC 7522-assertion, WS-Trust, WS-Federation, Redirect-bindningen — som gjorts med en RSA-nyckel som är mindre än detta avvisas före all kryptografi (STS-KEYS-0255), och loggas en gång per nyckel med certifikatets subjekt och den nyckelsammanfattning som undantar den. Produktionsläget har 2048 som standard, den gräns som JOSE, certifikat och PKINIT redan håller; utvecklingsläget 0, ingen gräns. För att godta en gammal partner, lista dess nyckel i saml.xmlSignatureRsaExemptKeys i stället för att sänka detta för alla partner i realmen."
+    "en": "73157511d9b3e635",
+    "text": "En XML-signatur som den här tjänsten VERIFIERAR — en SAML-tjänsteleverantörs begäran eller metadata, en federationspartners Response, en RFC 7522-assertion, WS-Trust, WS-Federation, Redirect-bindningen — som gjorts med en RSA-nyckel som är mindre än detta avvisas före all kryptografi (STS-KEYS-0255), och loggas en gång per nyckel med certifikatets subjekt och den nyckelsammanfattning som undantar den. Produktionsläget har 3072 som standard, den gräns som JOSE, certifikat och PKINIT redan håller; utvecklingsläget 0, ingen gräns. För att godta en gammal partner, lista dess nyckel i saml.xmlSignatureRsaExemptKeys i stället för att sänka detta för alla partner i realmen."
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

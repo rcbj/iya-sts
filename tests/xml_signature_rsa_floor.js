@@ -10,7 +10,7 @@
 // 11.2.3, rcbj 2026-12-01).
 //
 // Until this an XML signature verified with an RSA key of any size. In
-// product `saml.xmlSignatureMinRsaBits` is 2048 now; development keeps no
+// product `saml.xmlSignatureMinRsaBits` is 3072 now; development keeps no
 // floor. One partner is let through by its key's digest in
 // `saml.xmlSignatureRsaExemptKeys`. The claims, on each verifier that
 // resolves a key (an enveloped signature, a nested element, the Redirect
@@ -19,12 +19,12 @@
 //   A. development: a 1024-bit key verifies, as before;
 //   B. product: a 1024-bit key is refused STS-KEYS-0255, before any
 //      cryptography, and not reported as a signature that does not verify;
-//      a 2048-bit key verifies;
+//      a new 2048-bit key is refused the same way; a 3072-bit key verifies;
 //   C. product with the setting lowered to 1024: the 1024-bit key verifies;
 //   D. product with the key's SPKI SHA-256 listed (with colons and in upper
 //      case, as an operator may paste it): it verifies, and another 1024-bit
 //      key is still refused;
-//   E. the setting's defaults read back as 2048 and 0.
+//   E. the setting's defaults read back as 3072 and 0.
 // ===========================================================================
 
 // Deleted rather than set, for the reason `config_realm_layer.js` gives.
@@ -98,13 +98,14 @@ function allOk(v) {
   return !!(v.enveloped.ok && v.nested.ok && v.query.ok);
 }
 
-function allRefusedByFloor(v) {
+function allRefusedByFloor(v, bits) {
   log.debug("Entering allRefusedByFloor().");
   const each = [v.enveloped, v.nested, v.query];
+  const named = new RegExp((bits || 1024) + '-bit RSA key');
   log.debug("Leaving allRefusedByFloor().");
   return each.every(function (one) {
     return !one.ok && errorCodes.codeOf(one) === CODE &&
-      /1024-bit RSA key/.test(String(one.why || ''));
+      named.test(String(one.why || ''));
   });
 }
 
@@ -120,10 +121,11 @@ function spkiDigest(key) {
 // F. A CERTIFICATE UNDER THE FLOOR IS REFUSED WHERE IT IS REGISTERED
 // (STS-KEYS-0256): a service provider's signing certificate and a
 // federation relationship's fedSigningCertificate. Each door writes nothing;
-// the exempted key and a 2048-bit key register; development refuses none. A
-// person's stored certificate is NOT refused (the review of #2408, S5).
+// the exempted key and a 3072-bit key register; a new 2048-bit key is
+// refused; development refuses none. A person's stored certificate is NOT
+// refused (the review of #2408, S5), a 2048-bit one included.
 // ---------------------------------------------------------------------------
-async function registration(t, small, large) {
+async function registration(t, small, mid, large) {
   log.debug("Entering registration().");
   t.log.info('=== F. a certificate under the floor is refused at ' +
              'registration ===');
@@ -183,8 +185,17 @@ async function registration(t, small, large) {
     function () {
       return setCert(large.cert.b64);
     });
-  t.check(largeSp.ok, 'F4. a 2048-bit certificate registers in product',
+  t.check(largeSp.ok, 'F4. a 3072-bit certificate registers in product',
           JSON.stringify(largeSp));
+  const midSp = await kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return setCert(mid.cert.b64);
+    });
+  t.check(!midSp.ok && errorCodes.codeOf(midSp) === REG &&
+          /2048 bits/.test(String((midSp.errors || [])[0])) &&
+          held().indexOf(mid.cert.b64) < 0,
+          'F4a. a new 2048-bit certificate is refused STS-KEYS-0256 in ' +
+          'product and is not written', JSON.stringify(midSp));
 
   // A federation relationship's signing certificate.
   const fedId = 'floor-' + stamp;
@@ -236,12 +247,12 @@ async function registration(t, small, large) {
                              {}).certificates || []).length === 1,
           'F8. in product a 1024-bit stored certificate is stored: the ' +
           'floor is not applied at add-certificate', JSON.stringify(prodStored));
-  const largeStored = await kit.withSettings(config,
+  const midStored = await kit.withSettings(config,
     { 'global.mode': 'product' }, function () {
-      return store(large.cert.pem);
+      return store(mid.cert.pem);
     });
-  t.check(largeStored.ok, 'F9. a 2048-bit one is stored',
-          JSON.stringify(largeStored));
+  t.check(midStored.ok, 'F9. a 2048-bit one is stored',
+          JSON.stringify(midStored));
   t.equal(stsCrypto.xmlRsaFloorRegistrationProblem(small.cert.b64), '',
           'F10. with no floor (development) the registration check is empty');
   log.debug("Leaving registration().");
@@ -329,7 +340,8 @@ async function run(t) {
   log.debug("Entering run().");
   const small = rsaKey(1024, 'rsa-1024');
   const other = rsaKey(1024, 'rsa-1024-other');
-  const large = rsaKey(2048, 'rsa-2048');
+  const mid = rsaKey(2048, 'rsa-2048');
+  const large = rsaKey(3072, 'rsa-3072');
 
   t.log.info('=== A. development: no floor ===');
   const dev = kit.withSettings(config, { 'global.mode': 'development' },
@@ -339,7 +351,7 @@ async function run(t) {
   t.check(allOk(dev), 'A1. in development a 1024-bit key verifies an XML ' +
           'signature on every verifier, as before', summary(dev));
 
-  t.log.info('=== B. product: 2048 ===');
+  t.log.info('=== B. product: 3072 ===');
   const prodSmall = kit.withSettings(config, { 'global.mode': 'product' },
     function () {
       return verdicts(small);
@@ -355,8 +367,15 @@ async function run(t) {
     function () {
       return verdicts(large);
     });
-  t.check(allOk(prodLarge), 'B3. in product a 2048-bit key verifies',
+  t.check(allOk(prodLarge), 'B3. in product a 3072-bit key verifies',
           summary(prodLarge));
+  const prodMid = kit.withSettings(config, { 'global.mode': 'product' },
+    function () {
+      return verdicts(mid);
+    });
+  t.check(allRefusedByFloor(prodMid, 2048),
+          'B4. in product a new 2048-bit key is refused STS-KEYS-0255 on ' +
+          'every verifier', summary(prodMid));
 
   t.log.info('=== C. product, the floor lowered ===');
   const lowered = kit.withSettings(config, { 'global.mode': 'product',
@@ -382,7 +401,7 @@ async function run(t) {
   t.log.info('=== E. the defaults ===');
   t.equal(kit.withSettings(config, { 'global.mode': 'product' }, function () {
     return Number(config.value('saml.xmlSignatureMinRsaBits'));
-  }), 2048, 'E1. saml.xmlSignatureMinRsaBits is 2048 in product');
+  }), 3072, 'E1. saml.xmlSignatureMinRsaBits is 3072 in product');
   t.equal(kit.withSettings(config, { 'global.mode': 'development' },
     function () {
       return Number(config.value('saml.xmlSignatureMinRsaBits'));
@@ -390,13 +409,13 @@ async function run(t) {
   floorLogging(t);
   requestCode(t, small);
   exemptListRule(t, small);
-  await registration(t, small, large);
+  await registration(t, small, mid, large);
   log.debug("Leaving run().");
 }
 
 module.exports = {
   name: 'xml_signature_rsa_floor',
-  describe: 'XML signatures are held to a 2048-bit RSA floor in product ' +
+  describe: 'XML signatures are held to a 3072-bit RSA floor in product ' +
             '(saml.xmlSignatureMinRsaBits), refused STS-KEYS-0255 on every ' +
             'verifier, with no floor in development, the setting lowering ' +
             'it and one key exempted by its digest',

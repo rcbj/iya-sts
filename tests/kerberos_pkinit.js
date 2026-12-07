@@ -211,6 +211,44 @@ function theCodec(t) {
   log.debug("Leaving theCodec().");
 }
 
+// Product drops 2048-bit MODP group 14. Development still lists it, which
+// is what the length check above relies on.
+function acceptedGroups(t) {
+  log.debug("Entering acceptedGroups().");
+  t.log.info('=== 2b. product drops MODP group 14 ===');
+  const config = require('../common/config');
+  const cryptoLib = require('../common/crypto');
+  const ids = function () {
+    log.debug("Entering ids().");
+    const out = cryptoLib.pkinitAcceptedGroups().map(function (one) {
+      return one.id;
+    });
+    log.debug("Leaving ids().");
+    return out;
+  };
+  let dev = [];
+  let prod = [];
+  let offered = [];
+  config.setOverride('global.mode', 'development');
+  try {
+    dev = ids();
+    config.setOverride('global.mode', 'product');
+    prod = ids();
+    offered = cryptoLib.pkinitDhParameters();
+  } finally {
+    config.clearOverride('global.mode');
+  }
+  t.check(dev.indexOf('modp14') >= 0 && dev.indexOf('modp15') >= 0,
+          'development still accepts MODP group 14', dev.join(','));
+  t.check(prod.indexOf('modp14') < 0 && prod.indexOf('modp15') >= 0 &&
+          prod.indexOf('P-256') >= 0,
+          'product omits MODP group 14 and keeps group 15 and P-256',
+          prod.join(','));
+  t.equal(offered.length, cryptoLib.PKINIT_DH_GROUPS.length - 1,
+          'product TD-DH-PARAMETERS drops the one group');
+  log.debug("Leaving acceptedGroups().");
+}
+
 // ---------------------------------------------------------------------------
 // 3. SPNEGO'S READING OF THE INDICATORS.
 // ---------------------------------------------------------------------------
@@ -1134,6 +1172,7 @@ module.exports = {
     log.debug("Entering run().");
     kdfMatchesTheVectors(t);
     theCodec(t);
+    acceptedGroups(t);
     cmsMlDsa(t);
     spnegoReadsPkinit(t);
     await throughTheKdc(t);

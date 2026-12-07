@@ -3580,7 +3580,10 @@ const REQUIREMENTS = [
                  'a client holding one can be exercised. WEAKER THAN THE ' +
                  'SPECIFICATION: both are MUSTs.',
     product: 'Both are refused at the signature check, in the shared ' +
-             'verifier, in verifyJws() and (RSA) for a WebAuthn key. A ' +
+             'verifier, in verifyJws() and (RSA) for a WebAuthn key. A new ' +
+             'RSA key under 3072 bits is also refused (NIST SP 800-57); a ' +
+             'key of at least 2048 bits already registered keeps verifying ' +
+             'while saml.xmlSignatureRsaHonourGrandfathered is on. A ' +
              'minted client_secret is 48 random bytes by default ' +
              '(oauth2.registeredSecretBytes), long enough for HS512. In ' +
              'BOTH modes an empty HMAC key, an RSA exponent below 3 or even ' +
@@ -3620,7 +3623,7 @@ const REQUIREMENTS = [
           'saml.xmlSignatureMinRsaBits',
     development: 'No floor (saml.xmlSignatureMinRsaBits is 0), so a partner ' +
                  'holding a 1024-bit key can be exercised.',
-    product: 'An RSA key under 2048 bits is refused (STS-KEYS-0255) and a ' +
+    product: 'An RSA key under 3072 bits is refused (STS-KEYS-0255) and a ' +
              'certificate with one is not registered (STS-KEYS-0256), ' +
              'unless its digest is in saml.xmlSignatureRsaExemptKeys. A key ' +
              'registered before 1.2.0 keeps verifying through 1.2.x while ' +
@@ -5371,7 +5374,7 @@ function xmlRsaGrandfatheredWaivers() {
   // console's user page shows each person's own.
   const people = Number(view.people) > 0 ? [{
     requirement: view.people + ' stored certificate(s) on people: RSA ' +
-      'keys under 2048 bits, kept after 1.2.x only through ' +
+      'keys under the XML signature floor, kept after 1.2.x only through ' +
       'saml.xmlSignatureRsaExemptKeys',
     section: 'ASVS 5.0.0 11.2.3',
     setting: 'saml.xmlSignatureRsaHonourGrandfathered'
