@@ -40,6 +40,12 @@
 // `strongerInProduct()` value among them), which a fixed line here would
 // freeze. No count is written: this sentence said "four" long after there
 // were more. See env/defaults.js's own header, and common/config.js's.
+//
+// A GROUP IS ONE OBJECT. A key with more than one dot is a property of
+// that object whose name is the rest of the key, quoted, because the
+// shorter key may already be a value: `portalPages.overview` is a
+// boolean, so `overview.updateCore` cannot be a child of it. `dig()`
+// reads that property before it walks the next segment.
 // ---------------------------------------------------------------------------
 'use strict';
 
@@ -145,6 +151,15 @@ function literal(setting) {
   return JSON.stringify(v);
 }
 
+// An identifier can be a bare key. Anything else — a dot, which a
+// setting past the group's one object carries — is quoted.
+function propertyName(leaf) {
+  log.debug("Entering propertyName().");
+  const plain = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(leaf);
+  log.debug("Leaving propertyName().");
+  return plain ? leaf : JSON.stringify(leaf);
+}
+
 // Width for the trailing label comment, per section, so the comments line up.
 // The top-level bucket (there is exactly one key in it, `logLevel`) is emitted
 // first, where every appconfig file in this directory already carries it.
@@ -163,14 +178,14 @@ sections.forEach(function (name, i) {
     const path = s.path || s.key;
     const leaf = section.top === null ? path :
                  path.slice(section.top.length + 1);
-    return { leaf: leaf, lit: literal(s), s: s };
+    return { name: propertyName(leaf), lit: literal(s), s: s };
   });
   const width = entries.reduce(function (w, e) {
-    return Math.max(w, (e.leaf + ': ' + e.lit).length);
+    return Math.max(w, (e.name + ': ' + e.lit).length);
   }, 0);
   const body = entries.map(function (e, j) {
     const last = j === entries.length - 1;
-    const pair = e.leaf + ': ' + e.lit +
+    const pair = e.name + ': ' + e.lit +
                  ((last && section.top !== null) ? '' : ',');
     const pad = ' '.repeat(Math.max(1, width + 2 - pair.length));
     const note = e.s.label + (e.s.runtime ? '' : '; restart to apply');

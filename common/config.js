@@ -24401,7 +24401,340 @@ const SETTINGS = [
     env: 'REPORT_JOB_RETENTION_S', type: 'int', dflt: 604800,
     min: 60, max: 31536000, runtime: true,
     description: 'How long a finished report job\'s row stays in the list. ' +
-                 'A job that is still running is not removed.' }
+                 'A job that is still running is not removed.' },
+  // PORTAL PAGES (#2452): one switch per column page of the user
+  // portal, plus a switch for each top section except Your account.
+  // Off hides that page, or every page of that section, even when
+  // the person holds a credential that would keep it. On does not
+  // bring back a page a protocol switch has turned off, and hiding
+  // the page or the section does not turn the protocol off. Your
+  // account has no section switch. Overview's two update switches
+  // are on: a person can change the attributes that page shows,
+  // except uid, dn, cn, a password, a binary value and mail. Drawn
+  // on Server configuration → Portal pages, collapsed until the
+  // reader opens a section.
+  { key: 'portalPages.section.owned', group: 'Portal pages',
+    label: 'Show Resources I own',
+    env: 'STS_PORTAL_PAGES_SECTION_OWNED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.sharing', group: 'Portal pages',
+    label: 'Show Sharing',
+    env: 'STS_PORTAL_PAGES_SECTION_SHARING',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.signIn', group: 'Portal pages',
+    label: 'Show How I sign in',
+    env: 'STS_PORTAL_PAGES_SECTION_SIGN_IN',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.overview', group: 'Portal pages',
+    label: 'Show Overview', env: 'STS_PORTAL_PAGES_OVERVIEW',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.overview.updateCore', group: 'Portal pages',
+    label: 'Update core LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, Overview lets a person change ' +
+                 'the attributes their account is required to hold, ' +
+                 'except uid, dn and cn, which the directory sets in ' +
+                 'its own way. Off, they cannot change those required ' +
+                 'attributes from Overview. A password, a binary ' +
+                 'value and mail stay on their own pages. A required ' +
+                 'value still cannot be emptied.' },
+  { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
+    label: 'Update extended LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, Overview lets a person change ' +
+                 'every attribute that page shows about them except ' +
+                 'the required ones and except uid, dn and cn. Off, ' +
+                 'they cannot change those attributes from Overview. ' +
+                 'A password, a binary value and mail stay on their ' +
+                 'own pages. A custom attribute the definition already ' +
+                 'lets them edit stays editable either way.' },
+  { key: 'portalPages.applications', group: 'Portal pages',
+    label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signals', group: 'Portal pages',
+    label: 'Show Security activity', env: 'STS_PORTAL_PAGES_SIGNALS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signIns', group: 'Portal pages',
+    label: 'Show Recent sign-ins', env: 'STS_PORTAL_PAGES_SIGN_INS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.consents', group: 'Portal pages',
+    label: 'Show Consents', env: 'STS_PORTAL_PAGES_CONSENTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.gnap', group: 'Portal pages',
+    label: 'Show GNAP grants', env: 'STS_PORTAL_PAGES_GNAP',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.email', group: 'Portal pages',
+    label: 'Show Email', env: 'STS_PORTAL_PAGES_EMAIL',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.pseudonyms', group: 'Portal pages',
+    label: 'Show Sign-in names', env: 'STS_PORTAL_PAGES_PSEUDONYMS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.claimLanguages', group: 'Portal pages',
+    label: 'Show Claim languages', env: 'STS_PORTAL_PAGES_CLAIM_LANGUAGES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedRoles', group: 'Portal pages',
+    label: 'Show Roles you own', env: 'STS_PORTAL_PAGES_OWNED_ROLES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedGroups', group: 'Portal pages',
+    label: 'Show Groups you own', env: 'STS_PORTAL_PAGES_OWNED_GROUPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedServiceAccounts', group: 'Portal pages',
+    label: 'Show Service accounts you own',
+    env: 'STS_PORTAL_PAGES_OWNED_SERVICE_ACCOUNTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedApplications', group: 'Portal pages',
+    label: 'Show Applications you own',
+    env: 'STS_PORTAL_PAGES_OWNED_APPLICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.shared', group: 'Portal pages',
+    label: 'Show What I share', env: 'STS_PORTAL_PAGES_SHARED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.sharedWithMe', group: 'Portal pages',
+    label: 'Show Shared with me', env: 'STS_PORTAL_PAGES_SHARED_WITH_ME',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.password', group: 'Portal pages',
+    label: 'Show Password', env: 'STS_PORTAL_PAGES_PASSWORD',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.keys', group: 'Portal pages',
+    label: 'Show Passkeys', env: 'STS_PORTAL_PAGES_KEYS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.tokensAndKeys', group: 'Portal pages',
+    label: 'Show Tokens and keys', env: 'STS_PORTAL_PAGES_TOKENS_AND_KEYS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.mfa', group: 'Portal pages',
+    label: 'Show Authenticator app', env: 'STS_PORTAL_PAGES_MFA',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signingKey', group: 'Portal pages',
+    label: 'Show Signing keys', env: 'STS_PORTAL_PAGES_SIGNING_KEY',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.certificates', group: 'Portal pages',
+    label: 'Show Certificates', env: 'STS_PORTAL_PAGES_CERTIFICATES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.appPasswords', group: 'Portal pages',
+    label: 'Show App passwords', env: 'STS_PORTAL_PAGES_APP_PASSWORDS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.kerberos', group: 'Portal pages',
+    label: 'Show Kerberos', env: 'STS_PORTAL_PAGES_KERBEROS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.delegate', group: 'Portal pages',
+    label: 'Show Who may act for you', env: 'STS_PORTAL_PAGES_DELEGATE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.selfIssued', group: 'Portal pages',
+    label: 'Show Self-issued IDs', env: 'STS_PORTAL_PAGES_SELF_ISSUED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.wallet', group: 'Portal pages',
+    label: 'Show Add to your wallet', env: 'STS_PORTAL_PAGES_WALLET',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.devices', group: 'Portal pages',
+    label: 'Show Devices', env: 'STS_PORTAL_PAGES_DEVICES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ciba', group: 'Portal pages',
+    label: 'Show Sign-in requests', env: 'STS_PORTAL_PAGES_CIBA',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.accessRequests', group: 'Portal pages',
+    label: 'Show Access requests', env: 'STS_PORTAL_PAGES_ACCESS_REQUESTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.accessRequest', group: 'Portal pages',
+    label: 'Show Your access requests', env: 'STS_PORTAL_PAGES_ACCESS_REQUEST',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.device', group: 'Portal pages',
+    label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.claimSources', group: 'Portal pages',
+    label: 'Show Claim sources', env: 'STS_PORTAL_PAGES_CLAIM_SOURCES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.connectedAccounts', group: 'Portal pages',
+    label: 'Show Connected accounts',
+    env: 'STS_PORTAL_PAGES_CONNECTED_ACCOUNTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),
@@ -25278,6 +25611,12 @@ function realmOverrideOf(key) {
 // reportable: a value from the operator's file and the same value from
 // env/defaults.js are indistinguishable once unioned, and "where did this come
 // from?" is the question /admin/config exists to answer.
+//
+// A group is one object. A key with more than one dot is a property of
+// that object, named the rest of the key (`"overview.updateCore"` beside
+// `overview`), because the shorter key may already be a value and cannot
+// also be an object. That property is read before the next segment is
+// walked. `tests/config_defaults_layer.js` keeps the same walk.
 function dig(root, dotted) {
   log.debug("Entering dig().");
   let node = root;
@@ -25286,6 +25625,15 @@ function dig(root, dotted) {
     if (node === null || typeof node !== 'object') {
       log.debug("Leaving dig().");
       return undefined;
+    }
+    const rest = parts.slice(i).join('.');
+    if (rest.indexOf('.') >= 0 &&
+        Object.prototype.hasOwnProperty.call(node, rest)) {
+      const hit = node[rest];
+      if (hit === null || typeof hit !== 'object') {
+        log.debug("Leaving dig().");
+        return hit;
+      }
     }
     node = node[parts[i]];
   }

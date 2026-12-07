@@ -158,6 +158,7 @@
   "directory.heading": "Your directory entry",
   "directory.every": "Every attribute the schema this service files people under allows — {held} of {total} are set on your entry. It is a fixed list read from the schema rather than a dump of what your entry happens to carry, so a credential this service stores beside these cannot appear here.",
   "directory.notEditable": "Nothing on this page can be edited here. These are written by an operator, by SCIM, or over LDAP — this portal changes how you AUTHENTICATE and not what this directory records about you.",
+  "directory.canEdit": "You can change the attributes this realm allows on this page. The username, the common name and the directory entry's name stay as the directory set them.",
   "overview.you": "You",
   "overview.youSub": "What this identity provider knows about you, and how you signed in to this page.",
   "overview.username": "Username",
@@ -607,5 +608,6 @@
 "step.cancel": "Cancel",
 "step.refused": "Permission to make this change was not given: ",
 "step.other": "That sign-in was another account, so nothing was sent.",
-"step.failed": "Permission to make this change could not be had."
+"step.failed": "Permission to make this change could not be had.",
+"page.turnedOff": "This page is turned off for this realm."
 }

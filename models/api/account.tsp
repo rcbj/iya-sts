@@ -389,21 +389,36 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
     }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
     @js(#{
-      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one. Absent, the portal draws the whole column."
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column."
     }) `offers`?: {
       `pages`?: {
+        `overview`?: boolean;
+        `applications`?: boolean;
         `signals`?: boolean;
         `signIns`?: boolean;
+        `consents`?: boolean;
         `gnap`?: boolean;
+        `email`?: boolean;
+        `pseudonyms`?: boolean;
+        `claimLanguages`?: boolean;
+        `ownedRoles`?: boolean;
+        `ownedGroups`?: boolean;
+        `ownedServiceAccounts`?: boolean;
+        `ownedApplications`?: boolean;
         `shared`?: boolean;
         `sharedWithMe`?: boolean;
+        `password`?: boolean;
         `keys`?: boolean;
         `tokensAndKeys`?: boolean;
+        `mfa`?: boolean;
+        `signingKey`?: boolean;
+        `certificates`?: boolean;
         `appPasswords`?: boolean;
         `kerberos`?: boolean;
         `delegate`?: boolean;
         `selfIssued`?: boolean;
         `wallet`?: boolean;
+        `devices`?: boolean;
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
@@ -593,7 +608,9 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
                   `present`:#{`type`:"boolean"},
                   `count`:#{`type`:"integer"},
                   `values`:#{`type`:"array",`items`:#{`type`:"string"}},
-                  `bytes`:#{`type`:"integer"}
+                  `bytes`:#{`type`:"integer"},
+                  `editable`:#{`type`:"boolean"},
+                  `multi`:#{`type`:"boolean"}
                 }
               }
             },
@@ -635,7 +652,7 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
     `operationId`:"getOverview",
     `tags`:#["Overview"],
     `summary`:"Who you are, this session, and how you sign in",
-    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said); a summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
+    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable` and `multi`, and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are on by default, and uid, dn and cn are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
     `parameters`:#[
       #{
         `name`:"done",
@@ -990,6 +1007,65 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
   
 
   
+
+@endpoint("/account-api/directory-attribute",
+  "post",
+  #{
+    `operationId`:"setDirectoryAttribute",
+    `tags`:#["Overview"],
+    `summary`:"Replaces your own values of one directory attribute Overview shows",
+    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are on by default. uid, dn and cn are never accepted, and neither is a password, a binary value or mail. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/directory-attribute",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"sn",`values`:#["Lovelace"]}}}}
+  })
+op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
+    @js(#{
+      `maxLength`:64,
+      `description`:"The directory attribute's name, one Overview shows and the matching switch allows."
+    }) `attribute`: string;
+    `values`?: post_account_api_attributes_b_application_json_values_h12
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
 
 @endpoint("/account-api/applications",
   "get",

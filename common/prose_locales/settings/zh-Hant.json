@@ -14346,5 +14346,309 @@
   "saml.xmlSignatureRsaHonourGrandfathered|description": {
     "en": "5589b471486fadf0",
     "text": "合作方低於 saml.xmlSignatureMinRsaBits 的 RSA 金鑰，若在本領域首次執行 1.2.0 時已註冊（保留舊有，STS-SAML-0122），是否仍可驗證 XML 簽章。之後註冊的金鑰無論此設定如何都會被拒絕。1.2.x 期間預設開啟；1.3.0 將其關閉，因此請將每個保留金鑰的摘要加入 saml.xmlSignatureRsaExemptKeys 以繼續使用。"
+  },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "顯示我擁有的資源"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此區段。關閉時，其中每個頁面都不出現在欄目中，直接造訪也不會繪製它們的任何內容。關閉優先於已開啟的頁面開關，也優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面，隱藏該區段也不會關閉通訊協定。"
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "顯示分享"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此區段。關閉時，其中每個頁面都不出現在欄目中，直接造訪也不會繪製它們的任何內容。關閉優先於已開啟的頁面開關，也優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面，隱藏該區段也不會關閉通訊協定。"
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "顯示我的登入方式"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此區段。關閉時，其中每個頁面都不出現在欄目中，直接造訪也不會繪製它們的任何內容。關閉優先於已開啟的頁面開關，也優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面，隱藏該區段也不會關閉通訊協定。"
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "顯示總覽"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "更新核心 LDAP 屬性"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "d754d4891240317a",
+    "text": "開啟（預設）時，總覽允許此人變更其帳戶必須持有的屬性，但 uid、dn 和 cn 除外，目錄以自己的方式設定它們。關閉時，他們不能從總覽變更這些必要屬性。密碼、二進位值和 mail 留在各自的頁面上。必要的值仍然不能被清空。"
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "更新擴充 LDAP 屬性"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "bc420343a904557e",
+    "text": "開啟（預設）時，總覽允許此人變更該頁面顯示的關於其本人的每個屬性，必要屬性和 uid、dn、cn 除外。關閉時，他們不能從總覽變更這些屬性。密碼、二進位值和 mail 留在各自的頁面上。定義已經允許其編輯的自訂屬性無論開關如何都保持可編輯。"
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "顯示應用程式"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "顯示安全性活動"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "顯示最近的登入"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "顯示同意"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "顯示GNAP 授權"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "顯示電子郵件"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "顯示登入名稱"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "顯示宣告語言"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "顯示您擁有的角色"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "顯示您擁有的群組"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "顯示您擁有的服務帳戶"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "顯示您擁有的應用程式"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "顯示我分享的"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "顯示與我分享的"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "顯示密碼"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "顯示密碼金鑰"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "顯示權杖與金鑰"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "顯示驗證器應用程式"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "顯示簽章金鑰"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "顯示憑證"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "顯示應用程式密碼"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "顯示Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "顯示誰可以代表您"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "顯示自行簽發的 ID"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "顯示新增到錢包"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "顯示裝置"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "顯示登入要求"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "顯示存取請求"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "顯示您的存取請求"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "顯示讓裝置登入"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "顯示宣告來源"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "顯示已連結的帳戶"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
   }
 }
