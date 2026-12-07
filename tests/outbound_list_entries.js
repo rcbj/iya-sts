@@ -83,19 +83,22 @@ async function run(t) {
     t.equal(canonical('2001:db8::zz'), '2001:db8::zz',
             'A8. what does not parse is compared as written');
 
+    // Public IPv6 addresses: 2001:db8::/32 is the documentation range,
+    // which the service counts as internal and dials without an entry.
     config.setOverride('security.outboundAllowedHosts',
-                       '[2001:DB8:0:0::1], 2001:0db8::2,::ffff:8.8.4.4');
-    t.equal(http.outboundListPermits('2001:db8::1').ok, true,
+                       '[2A00:1450:0:0::1], 2a00:1450:0000::0002,::ffff:8.8.4.4');
+    t.equal(http.outboundListPermits('2a00:1450::1').ok, true,
             'A9. a bracketed upper-case entry names the parsed host');
-    t.equal(http.outboundListPermits('[2001:db8::2]').ok, true,
+    t.equal(http.outboundListPermits('[2a00:1450::2]').ok, true,
             'A10. a host still in brackets matches an unbracketed entry');
-    t.equal(http.outboundListPermits('2001:db8::3').ok, false,
-            'A11. an address the list does not name is refused');
+    const unnamed = http.outboundListPermits('2a00:1450::3');
+    t.equal(unnamed.ok + '/' + unnamed.kind, 'false/public-ip',
+            'A11. a public address the list does not name is refused');
     t.equal(http.outboundListPermits('8.8.4.4').ok, true,
             'A12. a mapped entry names the IPv4 address it reaches');
     t.equal(http.outboundListPermits('::ffff:808:404').ok, true,
             'A13. and a mapped host is compared as that address too');
-    const dialled = await http.vetHost('2001:db8::1');
+    const dialled = await http.vetHost('2a00:1450::1');
     t.equal(dialled.ok, true,
             'A14. vetHost() dials the address an IPv6 entry names (' +
             (dialled.why || '') + ')');

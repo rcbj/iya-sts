@@ -160,8 +160,10 @@ function checkTheScopeUpgrade(t) {
   const steps = code.split('EXECUTE IMMEDIATE').filter(function (one) {
     return /'INSERT /.test(one) && /@sts_upgrade_scope_/.test(one);
   });
+  // A statement's own text, up to its `;`: the SET that names the outbound
+  // step's variables follows the scope step's last statement in one chunk.
   const outbound = code.split('EXECUTE IMMEDIATE').filter(function (one) {
-    return /@sts_upgrade_outbound_/.test(one);
+    return /@sts_upgrade_outbound_/.test(one.split(';')[0]);
   });
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
           /INSERT IGNORE INTO sts_schema \(version\) VALUES \(33\)/
