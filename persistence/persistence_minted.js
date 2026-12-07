@@ -349,8 +349,37 @@ const journal = new Map();
 // that is still the #1347 bisect. A re-queue must not overwrite the stamp:
 // the flush's own context would record 0 and then bisect the request.
 const writeScope = require('./write_scope');
-// demand id -> record id, or 0. See the note above.
+// demand id -> record id. A key no request wrote has no entry. Freed when
+// the key commits (`releaseMinted()`), is put back, or is discarded
+// unwritten (`forgetJournal()`), so it holds at most the keys the journal
+// and the saves in flight hold (#2483).
 const writers = new Map();
+
+// THE JOURNAL DISCARDED UNWRITTEN (#2483). Wherever keys leave the journal
+// without a save — minted state not persisted here, no key to seal with, a
+// removed realm, a row another node ended — the write scope's frames and
+// stamps for them go too. Without this a process whose minted rows are never
+// written (development mode on a database) kept every session, code and token
+// key it ever wrote, and the value each replaced, for its whole life.
+function forgetJournal(handle, realmId, keys) {
+  log.debug("Entering forgetJournal(). " + keys.size);
+  keys.forEach(function (key) {
+    const id = demandId(handle, realmId, key);
+    writeScope.releaseKey('m', id);
+    writers.delete(id);
+  });
+  log.debug("Leaving forgetJournal().");
+}
+
+function forgetWholeJournal() {
+  log.debug("Entering forgetWholeJournal().");
+  journal.forEach(function (byRealm, handle) {
+    byRealm.forEach(function (keys, realmId) {
+      forgetJournal(handle, realmId, keys);
+    });
+  });
+  log.debug("Leaving forgetWholeJournal().");
+}
 
 // A copy of the journal, emptied (#357): what `restore()` keeps aside.
 function takePendingJournal() {
@@ -433,6 +462,7 @@ realms.onRemove(function (id) {
     const keys = byRealm ? byRealm.get(realmId) : null;
     if (keys) {
       dropped += keys.size;
+      forgetJournal(handle, realmId, keys);
       byRealm.delete(realmId);
     }
     if (byRealm && byRealm.size === 0) {
@@ -961,7 +991,14 @@ function note(handle, realmId, key) {
     // A put-back is not a write of whoever's context the flush runs in.
     const demand = demandId(handle, id, noted);
     writeScope.wrote('m', demand);
-    writers.set(demand, writeScope.currentId());
+    // A stamp only for a request: 0 is the absence of one, and an entry
+    // per key no request wrote is what grew without bound (#2483).
+    const writer = writeScope.currentId();
+    if (writer) {
+      writers.set(demand, writer);
+    } else {
+      writers.delete(demand);
+    }
   }
   if (handle === 'authn.sessions') {
     const sessionWindow = sessionWindowIfOn();
@@ -2140,7 +2177,7 @@ function takeDisjoint() {
           // are sealed belongs to a later batch and must not re-label this
           // one (#2454).
           entries.push({ handle: handle, realmId: realmId, key: key,
-                         writer: writers.get(id) || 0 });
+                         writer: writeScope.writerOf(writers.get(id)) });
         }
       });
       if (keep.size === 0) {
@@ -2386,12 +2423,17 @@ function rowsFrom(entries) {
     });
     condemned.forEach(function (writer) {
       const owned = writerKeys.get(writer) || [];
+      const own = new Set();
       owned.forEach(function (one) {
+        own.add('m\u0000' + one.demand);
         writeScope.dropped('m', one.demand,
                            lostRowSentence(one.handle, one.realmId),
                            writeTaken);
       });
-      writeScope.rollback(writer);
+      writeScope.rollback(writer, { kind: 'm', own: own });
+      forgetWriter(writer, owned.map(function (one) {
+        return one.demand;
+      }));
     });
   }
   log.debug("Leaving rowsFrom().");
@@ -2695,13 +2737,19 @@ function continueDeferred(promise, born) {
 }
 
 // A committed row's earlier undo images are obsolete, and so is the writer
-// stamp: the next note of the key is a new write (#2454).
+// stamp: the next note of the key is a new write (#2454). Only the images
+// taken before the row was read (#2483): a write of the key after the take
+// is not in this save, and its request may still have to be put back. A
+// key journalled again keeps its stamp, which names that later write.
 function releaseMinted(upserts, deletes) {
   log.debug("Entering releaseMinted().");
   upserts.concat(deletes).forEach(function (row) {
     const id = demandId(row.handle, row.realm, row.journalKey);
-    writeScope.releaseKey('m', id);
-    writers.delete(id);
+    writeScope.releaseKey('m', id,
+      typeof row.takenAt === 'number' ? row.takenAt : undefined);
+    if (!journalled(row.handle, row.realm, row.journalKey)) {
+      writers.delete(id);
+    }
   });
   log.debug("Leaving releaseMinted().");
 }
@@ -2891,7 +2939,14 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
           lostRowSentence(plain.handle, plain.realm), plain.takenAt);
       });
     }
-    writeScope.rollback(group.writer);
+    const groupRows = group.rows.map(function (row) {
+      return row.up || row.del;
+    });
+    writeScope.rollback(group.writer,
+                        { kind: 'm', own: ownKeys(groupRows) });
+    forgetWriter(group.writer, groupRows.map(function (row) {
+      return demandId(row.handle, row.realm, row.journalKey);
+    }));
     log.error(errorCodes.tag('STS-STORE-0092') +
               'persistence: a business operation\'s minted rows were ' +
               'DROPPED because one of them can never commit (' +
@@ -3132,7 +3187,9 @@ function flush() {
     // The journal is cleared rather than kept. A process that is not
     // persisting minted state must not accumulate the names of every session
     // it has ever held — which is a memory leak whose size is the service's
-    // whole traffic.
+    // whole traffic. The write scope's images of those keys go with them
+    // (#2483), for the same reason and with the same size.
+    forgetWholeJournal();
     journal.clear();
     flushAsked = false;
     committedAt = generation;
@@ -3154,6 +3211,7 @@ function flush() {
     return Promise.resolve({ written: false, deferred: true });
   }
   if (!keystore.sealed()) {
+    forgetWholeJournal();
     journal.clear();
     flushAsked = false;
     committedAt = generation;
@@ -3815,6 +3873,9 @@ function undoMinted(demand, image, nextOwner) {
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, !!image.present);
   }
+  if (!nextOwner) {
+    writers.delete(text);
+  }
   if (nextOwner) {
     writers.set(text, nextOwner);
     requeuing = true;
@@ -3828,6 +3889,41 @@ function undoMinted(demand, image, nextOwner) {
 }
 
 writeScope.setApplier('m', undoMinted);
+// A minted key in a save already sealed or sent (#2483): `heldIds()` once
+// per rollback. The failing save's own keys are named by the caller.
+writeScope.setBusy('m', function mintedBusy() {
+  log.debug("Entering mintedBusy().");
+  const held = heldIds();
+  log.debug("Leaving mintedBusy(). " + held.size);
+  return function (id) {
+    return held.has(String(id));
+  };
+});
+
+// The keys (`m` + NUL + demand id) of rows a failing save holds, which its
+// rollback always puts back (#2483).
+function ownKeys(rows) {
+  log.debug("Entering ownKeys(). " + rows.length);
+  const own = new Set();
+  rows.forEach(function (row) {
+    own.add('m\u0000' + demandId(row.handle, row.realm, row.journalKey));
+  });
+  log.debug("Leaving ownKeys().");
+  return own;
+}
+
+// After a rollback: a stamp still naming the refused request is gone with
+// it (#2483). A key it wrote with no frame (a ring, which is not
+// snapshotted) has nothing to put back and must not keep a stamp for ever.
+function forgetWriter(writer, ids) {
+  log.debug("Entering forgetWriter(). " + ids.length);
+  ids.forEach(function (id) {
+    if (writers.get(id) === writer) {
+      writers.delete(id);
+    }
+  });
+  log.debug("Leaving forgetWriter().");
+}
 
 // A key another process wrote is no longer known to be absent here (#820
 // part 2): `forgetAbsent()` on the store's handle, where it has one.
@@ -4799,8 +4895,9 @@ function settleDecided(result) {
              'it. Dropped here too.');
     const byRealm = journal.get(row.handle);
     const keys = byRealm ? byRealm.get(String(row.realm)) : null;
-    if (keys) {
-      keys.delete(String(row.journalKey));
+    if (keys && keys.delete(String(row.journalKey))) {
+      forgetJournal(row.handle, String(row.realm),
+                    new Set([String(row.journalKey)]));
     }
     applyLocally(store, row.realm, row.journalKey, undefined, true);
   });
@@ -5955,7 +6052,12 @@ function status() {
       return { at: drop.at, code: drop.code, message: drop.message,
                rows: drop.rows, handles: drop.handles.slice(0),
                realms: drop.realms.slice(0) };
-    })
+    }),
+    // WHAT THE WRITE SCOPE HOLDS (#2483): before-images and owners of
+    // every kind, the requests taken off the undo path past a bound
+    // (STS-STORE-0187) and the keys a rollback left to a save in flight
+    // (STS-STORE-0188). Writer stamps are minted's own.
+    scope: Object.assign(writeScope.stats(), { writers: writers.size })
   };
 }
 

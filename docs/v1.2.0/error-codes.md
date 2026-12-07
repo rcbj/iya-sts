@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6374** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6376** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 125
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -496,6 +496,8 @@ Raised from: persistence/.
 | `STS-STORE-0184` | The database login's new password was not sent to the database: this process has no database whose password it can change, or no verifier could be made for it (#2412). | none — the rotation fails and pushes the held password back |
 | `STS-STORE-0185` | The database refused, or did not answer, the role's change of its own password (ALTER ROLE / SET PASSWORD). The rotation checks with a login whether it happened (#2412). | none — the rotation verifies, then pushes the held password back |
 | `STS-STORE-0186` | The database refuses the password its secret store holds. Where the previous value beside it (<field>Previous) is accepted, new connections use that: a rotation of the database login was interrupted between its push and the change at the database, and the next rotation repairs the store. Otherwise the password held is kept (#2412). | none — a warning in the log |
+| `STS-STORE-0187` | A request reached the write scope's bound on the keys held with a before-image, or on the keys a request owns. That request was taken off the undo path: its rows are isolated one by one as before #2454, a value the store drops still refuses it, and nothing it wrote is put back. Counted on the persistence status (#2483). | none — an error in the log; the request is answered as without the undo |
+| `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
 
 ## STS-CLUSTER
 

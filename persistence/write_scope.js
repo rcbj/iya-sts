@@ -110,6 +110,22 @@ let nextRecord = 1;
 // request owns, and a later one of those steals the key so a stale
 // request cannot put its value back over it (#2454).
 const owners = new Map();
+// kind + NUL + id -> the clock at which its owner was last set (#2483). A
+// save that read the key at or after it carried that write, so a commit
+// releases the owner only then; a later write keeps its owner.
+const ownedAt = new Map();
+
+// Hot path: both maps together. No Entering/Leaving pair.
+function setOwner(key, id) {
+  owners.set(key, id);
+  ownedAt.set(key, clock);
+}
+
+// Hot path, beside setOwner(). No Entering/Leaving pair.
+function dropOwner(key) {
+  owners.delete(key);
+  ownedAt.delete(key);
+}
 // kind + NUL + id -> [{ recId, image }], oldest first. The first write of
 // a key in a record keeps the image; a later write of the same record does
 // not replace it.
@@ -187,7 +203,7 @@ function wrote(kind, id) {
   if (rec.degraded) {
     stealOrForget(key);
   } else {
-    owners.set(key, rec.id);
+    setOwner(key, rec.id);
   }
   if (rec.ids.size >= MAX_IDS && !rec.ids.has(key)) {
     rec.overflow = true;
@@ -199,9 +215,9 @@ function wrote(kind, id) {
 // Hot path, beside wrote(). No Entering/Leaving pair.
 function stealOrForget(key) {
   if (frames.has(key)) {
-    owners.set(key, 0);
+    setOwner(key, 0);
   } else {
-    owners.delete(key);
+    dropOwner(key);
   }
 }
 
@@ -231,7 +247,7 @@ function remember(kind, id, image) {
     }
   }
   stack.push({ recId: rec.id, image: image, at: clock });
-  owners.set(key, rec.id);
+  setOwner(key, rec.id);
 }
 
 /**
@@ -342,7 +358,41 @@ function releaseKey(kind, id, takenAt) {
     }
   }
   frames.delete(key);
-  owners.delete(key);
+  if (typeof takenAt === 'number' && (ownedAt.get(key) || 0) > takenAt) {
+    // A write the save did not read, with no image (a ring, a realm as a
+    // whole). Its owner stays for its own save.
+    return;
+  }
+  dropOwner(key);
+}
+
+/**
+ * Every key of one kind a whole save committed (#2483): the realm registry
+ * and the settings are saved as one delta of everything written before the
+ * take, so a save that succeeded whole carried every key of its kind with a
+ * frame or an owner older than `takenAt`. Not hot: one walk per realm or
+ * settings save, which a person makes.
+ * @param kind - `r` or `s`
+ * @param takenAt - the save's take position
+ */
+function releaseKind(kind, takenAt) {
+  log.debug("Entering releaseKind(). " + kind);
+  const prefix = kind + '\u0000';
+  const keys = [];
+  frames.forEach(function (stack, key) {
+    if (key.startsWith(prefix)) {
+      keys.push(key);
+    }
+  });
+  owners.forEach(function (owner, key) {
+    if (key.startsWith(prefix) && !frames.has(key)) {
+      keys.push(key);
+    }
+  });
+  keys.forEach(function (key) {
+    releaseKey(kind, key.slice(prefix.length), takenAt);
+  });
+  log.debug("Leaving releaseKind(). " + keys.length);
 }
 
 /**
@@ -471,10 +521,10 @@ function rollback(id, options) {
     }
     stack.pop();
     if (stack.length) {
-      owners.set(key, stack[stack.length - 1].recId);
+      setOwner(key, stack[stack.length - 1].recId);
     } else {
       frames.delete(key);
-      owners.delete(key);
+      dropOwner(key);
     }
     const nextOwner = owners.has(key) ? owners.get(key) : 0;
     const apply = appliers.get(kind);
@@ -604,6 +654,7 @@ module.exports = {
   currentId: currentId,
   owner: owner,
   releaseKey: releaseKey,
+  releaseKind: releaseKind,
   writerOf: writerOf,
   setApplier: setApplier,
   setBusy: setBusy,
