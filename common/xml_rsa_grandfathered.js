@@ -89,7 +89,6 @@
 // applications, relationships and anchors and only counts people).
 // ===========================================================================
 
-const nodeCrypto = require('crypto');
 const realms = require('./realms');
 const errorCodes = require('./error_codes');
 const stsCrypto = require('./crypto');
@@ -347,7 +346,7 @@ function considerJwkSet(rows, text, partner, floor) {
     }
     let key = null;
     try {
-      key = nodeCrypto.createPublicKey({ key: jwk, format: 'jwk' });
+      key = stsCrypto.publicKeyFromJwk(jwk);
     } catch (e) {
       log.debug("Caught in considerJwkSet(): " + ((e && e.message) || e));
       return;

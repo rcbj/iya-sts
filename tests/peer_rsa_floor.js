@@ -196,7 +196,7 @@ async function run(t) {
       const header = JSON.parse(Buffer.from(String(own).split('.')[0],
                                             'base64url').toString('utf8'));
       bits = header.alg && /^(RS|PS)/.test(header.alg) ? 1 : 0;
-      helpers.verifyOwnCompactJws(own, {});
+      helpers.verifyOwnCompactJws(own, { algorithms: [header.alg] });
       return { ok: true, rsa: bits };
     } catch (e) {
       log.debug("Caught in run(): " + ((e && e.message) || e));
