@@ -148,13 +148,15 @@ class PortalShell {
   // what is drawn open is the runtime's choice (`openSection`), and a caller
   // that names none draws every section closed.
   //
-  // WHICH PAGES IT DRAWS (#2446) comes from `me.offers.pages`: a member that
-  // is false is dropped, then a section with nothing left. `NAV` stays the
-  // whole list. Absent offers draw every page, so a caller from before this
-  // answer, and a test that draws the shell with none, is unchanged. A
-  // `web_` module logs nothing.
+  // WHICH PAGES IT DRAWS (#2446, #2452) comes from `me.offers.pages`: a
+  // member that is false is dropped, then a section with nothing left.
+  // `NAV` stays the whole list. Absent offers draw every page, so a caller
+  // from before this answer, and a test that draws the shell with none, is
+  // unchanged. Overview's member is `overview`. A `web_` module logs nothing.
   /**
-   * The `offers.pages` member of a column path.
+   * The `offers.pages` member of a column path. A path that is not a
+   * column page returns its own rest, which is absent from `pages`, so it
+   * stays shown.
    *
    * @param path - a page's path
    * @returns that member's name
@@ -165,6 +167,9 @@ class PortalShell {
       rest = rest.slice(kit.BASE.length);
     }
     rest = rest.replace(/^\//, '');
+    if (rest === '') {
+      return 'overview';
+    }
     const named: Record<string, string> = {
       'sign-ins': 'signIns',
       'shared-with-me': 'sharedWithMe',
@@ -174,12 +179,49 @@ class PortalShell {
       'access-requests': 'accessRequests',
       'access-request': 'accessRequest',
       'claim-sources': 'claimSources',
-      'connected-accounts': 'connectedAccounts'
+      'connected-accounts': 'connectedAccounts',
+      'claim-languages': 'claimLanguages',
+      'owned/roles': 'ownedRoles',
+      'owned/groups': 'ownedGroups',
+      'owned/service-accounts': 'ownedServiceAccounts',
+      'owned/applications': 'ownedApplications',
+      'signing-key': 'signingKey'
     };
     if (Object.prototype.hasOwnProperty.call(named, rest)) {
       return named[rest];
     }
     return rest;
+  }
+
+  /**
+   * Whether a column page is hidden for this person. A page outside the
+   * column, and a page whose offer member is absent, is not. Absent
+   * offers hide nothing.
+   *
+   * @param path - the page path
+   * @param offers - `me.offers`, or absent
+   * @returns whether the page is hidden
+   */
+  static pageHidden(path: string, offers: Json): boolean {
+    const pages = offers && offers.pages;
+    if (!pages) {
+      return false;
+    }
+    const key = PortalShell.offerKeyOf(path);
+    if (!key) {
+      return false;
+    }
+    return pages[key] === false;
+  }
+
+  /**
+   * The note a hidden page draws in place of its controls.
+   *
+   * @param t - the translator
+   * @returns the note as HTML
+   */
+  static turnedOff(t: Json): string {
+    return '<p>' + t.html('portal.page.turnedOff') + '</p>';
   }
 
   /**

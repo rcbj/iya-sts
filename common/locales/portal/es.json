@@ -158,6 +158,7 @@
   "directory.heading": "Su entrada del directorio",
   "directory.every": "Todos los atributos que permite el esquema con el que este servicio registra a las personas: {held} de {total} están establecidos en su entrada. Es una lista fija leída del esquema y no un volcado de lo que su entrada tenga, así que una credencial que este servicio guarde junto a estos no puede aparecer aquí.",
   "directory.notEditable": "Nada de esta página se puede editar aquí. Estos datos los escribe un operador, SCIM o LDAP: este portal cambia cómo se AUTENTICA, no lo que este directorio registra sobre usted.",
+  "directory.canEdit": "Puede cambiar los atributos que este dominio permite en esta página. El nombre de usuario, el nombre común y el nombre de la entrada del directorio permanecen como los fijó el directorio.",
   "overview.you": "Usted",
   "overview.youSub": "Lo que este proveedor de identidad sabe de usted y cómo inició sesión en esta página.",
   "overview.username": "Nombre de usuario",
@@ -607,5 +608,6 @@
 "step.cancel": "Cancelar",
 "step.refused": "No se concedió permiso para hacer este cambio: ",
 "step.other": "Ese inicio de sesión era de otra cuenta, así que no se envió nada.",
-"step.failed": "No se pudo obtener permiso para hacer este cambio."
+"step.failed": "No se pudo obtener permiso para hacer este cambio.",
+"page.turnedOff": "Esta página está desactivada para este dominio."
 }

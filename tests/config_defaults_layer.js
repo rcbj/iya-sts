@@ -55,6 +55,8 @@ const ROOT = path.join(__dirname, '..');
 const DEFAULTS_FILE = path.join(ROOT, 'env', 'defaults.js');
 
 // A dot path into an appconfig object, undefined at any missing hop.
+// The same walk as `config.js`'s `dig()`, including a property whose
+// name is the rest of a key (`"overview.updateCore"` beside `overview`).
 function dig(root, dotted) {
   log.debug("Entering dig().");
   let node = root;
@@ -64,14 +66,23 @@ function dig(root, dotted) {
       log.debug("Leaving dig().");
       return undefined;
     }
+    const rest = parts.slice(i).join('.');
+    if (rest.indexOf('.') >= 0 &&
+        Object.prototype.hasOwnProperty.call(node, rest)) {
+      const hit = node[rest];
+      if (hit === null || typeof hit !== 'object') {
+        log.debug("Leaving dig().");
+        return hit;
+      }
+    }
     node = node[parts[i]];
   }
   log.debug("Leaving dig().");
   return node;
 }
 
-// Every leaf path an appconfig object carries, two levels deep as the table
-// uses them.
+// Every leaf path an appconfig object carries. One object per group;
+// a leaf name may itself contain dots.
 function leafPaths(root) {
   log.debug("Entering leafPaths().");
   const out = [];
@@ -111,8 +122,9 @@ function childMain() {
   const shipped = require(DEFAULTS_FILE);
   const target = chosenPath(shipped);
   const stale = JSON.parse(JSON.stringify(shipped));
-  const top = target.split('.')[0];
-  const leaf = target.split('.')[1];
+  const dot = target.indexOf('.');
+  const top = dot < 0 ? target : target.slice(0, dot);
+  const leaf = dot < 0 ? '' : target.slice(dot + 1);
   if (scenario === 'differing') {
     stale[top][leaf] = !shipped[top][leaf];
   } else {

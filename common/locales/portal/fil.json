@@ -158,6 +158,7 @@
   "directory.heading": "Ang iyong directory entry",
   "directory.every": "Bawat attribute na pinapayagan ng schema na pinaglalagyan ng serbisyong ito ng mga tao — {held} sa {total} ang naka-set sa iyong entry. Isa itong nakapirming listahan na binasa mula sa schema at hindi dump ng kung anong nagkataong dala ng iyong entry, kaya hindi lalabas dito ang credential na itinatabi ng serbisyong ito katabi ng mga ito.",
   "directory.notEditable": "Walang anuman sa pahinang ito ang mae-edit dito. Isinusulat ang mga ito ng isang operator, ng SCIM, o sa LDAP — binabago ng portal na ito kung PAANO KA NAG-AAUTHENTICATE at hindi kung ano ang itinatala ng directory na ito tungkol sa iyo.",
+  "directory.canEdit": "Maaari mong baguhin ang mga attribute na pinapayagan ng realm na ito sa pahinang ito. Ang username, ang common name at ang pangalan ng directory entry ay mananatili sa kung paano itinakda ng directory ang mga ito.",
   "overview.you": "Ikaw",
   "overview.youSub": "Ang alam ng identity provider na ito tungkol sa iyo, at kung paano ka nag-sign in sa pahinang ito.",
   "overview.username": "Username",
@@ -607,5 +608,6 @@
 "step.cancel": "Kanselahin",
 "step.refused": "Hindi naibigay ang pahintulot na gawin ang pagbabagong ito: ",
 "step.other": "Ibang account ang nag-sign in na iyon, kaya walang ipinadala.",
-"step.failed": "Hindi nakuha ang pahintulot na gawin ang pagbabagong ito."
+"step.failed": "Hindi nakuha ang pahintulot na gawin ang pagbabagong ito.",
+"page.turnedOff": "Naka-off ang pahinang ito para sa realm na ito."
 }

@@ -681,9 +681,10 @@ class AccountApi {
             // `common/web_mask.ts`. Every page's answer still carries the
             // whole value; the person sees their own on Show.
             masking: SensitiveValues.policy(),
-            // WHICH PAGES, TABS AND CARDS TO DRAW (#2446). The column is
-            // static; this is how a realm's switches, and a credential the
-            // person already holds, reach the browser.
+            // WHICH PAGES, TABS AND CARDS TO DRAW (#2446, #2452). The
+            // column is static; this is how a realm's switches, an
+            // administrator's page switches, and a credential the person
+            // already holds, reach the browser.
             offers: await PortalOffers.forPerson(who.username) });
         } },
       // AN ANNOUNCEMENT (#1086), collected by every open portal tab. NOT A

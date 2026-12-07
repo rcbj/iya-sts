@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6350** of them, in **59** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6352** of them, in **59** subsystems.
 
 ## Where a code appears
 
@@ -99,7 +99,7 @@ is an ordinary outcome.
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 326
 * [Management API (`STS-API`)](#sts-api) — 98
-* [User portal (`STS-PORTAL`)](#sts-portal) — 124
+* [User portal (`STS-PORTAL`)](#sts-portal) — 126
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
@@ -6764,6 +6764,8 @@ Raised from: portal/.
 | `STS-PORTAL-0637` | A password reset or an authenticator app setup was done and recorded, and its failure count could not be cleared (ASVS 5.0.0 2.3.3). | — |
 | `STS-PORTAL-0638` | A person set a new password from a reset link and their other sessions could not be ended; the password is set (#2123, ASVS 5.0.0 7.4.3). | — |
 | `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment or a new link. A credential already held can still be removed (#2446). | — |
+| `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
+| `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, or to a name that page does not edit (#2452). | HTTP 400 JSON |
 
 ## STS-ACCOUNT
 

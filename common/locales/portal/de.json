@@ -158,6 +158,7 @@
   "directory.heading": "Ihr Verzeichniseintrag",
   "directory.every": "Jedes Attribut, das das Schema zulässt, unter dem dieser Dienst Personen führt — {held} von {total} sind in Ihrem Eintrag gesetzt. Es ist eine feste, aus dem Schema gelesene Liste und keine Aufstellung dessen, was Ihr Eintrag zufällig trägt, daher können Anmeldedaten, die dieser Dienst daneben speichert, hier nicht erscheinen.",
   "directory.notEditable": "Nichts auf dieser Seite kann hier bearbeitet werden. Diese Angaben schreibt ein Operator, SCIM oder LDAP — dieses Portal ändert, wie Sie sich AUTHENTIFIZIEREN, und nicht, was dieses Verzeichnis über Sie festhält.",
+  "directory.canEdit": "Sie können die Attribute ändern, die dieser Bereich auf dieser Seite erlaubt. Der Benutzername, der Common Name und der Name des Verzeichniseintrags bleiben so, wie das Verzeichnis sie gesetzt hat.",
   "overview.you": "Sie",
   "overview.youSub": "Was dieser Identitätsanbieter über Sie weiß und wie Sie sich auf dieser Seite angemeldet haben.",
   "overview.username": "Benutzername",
@@ -607,5 +608,6 @@
 "step.cancel": "Abbrechen",
 "step.refused": "Die Berechtigung für diese Änderung wurde nicht erteilt: ",
 "step.other": "Diese Anmeldung gehörte zu einem anderen Konto, daher wurde nichts gesendet.",
-"step.failed": "Die Berechtigung für diese Änderung konnte nicht eingeholt werden."
+"step.failed": "Die Berechtigung für diese Änderung konnte nicht eingeholt werden.",
+"page.turnedOff": "Diese Seite ist für diesen Bereich ausgeschaltet."
 }

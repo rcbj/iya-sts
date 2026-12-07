@@ -1012,6 +1012,25 @@ class PortalRuntime extends SpaClient {
   }
 
   /**
+   * Draws the shell with the note that this page is turned off, and none
+   * of the page's controls.
+   *
+   * @param page - the page the address names
+   * @returns nothing
+   */
+  drawTurnedOff(page: Json): void {
+    this.view = null;
+    this.openSection = WebNavSections.initial(this.openSection,
+      PortalShell.sectionKeyOf(page.path));
+    this.put(PortalShell.headingFor(page.path, this.t),
+      PortalShell.frame(this.me, { active: page.path, query: {},
+        message: '', error: '',
+        cards: PortalShell.turnedOff(this.t), prefix: this.prefix, t: this.t,
+        accounts: this.accounts, subject: this.subject,
+        openSection: this.openSection }));
+  }
+
+  /**
    * Draws the page the location names.
    *
    * @returns nothing
@@ -1125,6 +1144,14 @@ class PortalRuntime extends SpaClient {
       this.put('Not a page', PortalShell.bare('<div class="card"><p>' +
         '<code>' + kit.esc(path) + '</code> is not a page of this portal.' +
         '</p><p><a href="' + kit.BASE + '">' + kit.BASE + '</a></p></div>'));
+      return;
+    }
+    // AN ADMINISTRATOR HID THE PAGE (#2452). The shell stays, and the
+    // account API is not asked. A page outside the column is never hidden.
+    // `answered()` keeps a posted view from drawing the controls either.
+    if (!forNobody && PortalShell.pageHidden(path,
+        this.me && this.me.offers)) {
+      this.drawTurnedOff(page);
       return;
     }
     // A PAGE DRAWN FROM THE MANAGEMENT API (#607): one object a person
@@ -1425,6 +1452,18 @@ class PortalRuntime extends SpaClient {
    */
   async answered(path: string | null, answer: Json): Promise<void> {
     const json = answer.json || { ok: answer.status < 400 };
+    // A PAGE AN ADMINISTRATOR HAS HIDDEN (#2452) does not draw the view a
+    // post just answered. The shell says the page is turned off.
+    const hiddenPage = path ? PortalPages.find(path) : null;
+    const nobody = hiddenPage && (hiddenPage.access || 'person') !==
+      'person';
+    if (!nobody && path && PortalShell.pageHidden(path,
+        this.me && this.me.offers)) {
+      if (hiddenPage) {
+        this.drawTurnedOff(hiddenPage);
+      }
+      return;
+    }
     // A VIEW THAT DRAWS ITS OWN REFUSAL — a link page's one sentence, the
     // forgotten-password form when reset is not offered or the rate limit
     // was met — says so (`refused`, `notOffered`, `tooMany`), and the

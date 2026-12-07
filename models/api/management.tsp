@@ -51195,6 +51195,60 @@ op `getMalwareScanning`(`responses/200/content/application~1json/schema`: {
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
+@js(#{`description`:"One page of the user portal's column, in the sidebar's order."})
+@component
+model `PortalColumnPage` {
+  @js(#{`description`:"The offers.pages key. A setting portalPages.<key>, and any later portalPages.<key>.*, belongs to this page. The longest key wins, so accessRequest does not take accessRequests."})
+  `key`: string;
+  @js(#{`description`:"The page's path, /portal or under it."})
+  `path`: string;
+  @js(#{`description`:"The sidebar label, in the catalog's English."})
+  `label`: string;
+  @js(#{`description`:"The page heading, in the catalog's English."})
+  `heading`: string;
+  @js(#{`description`:"The catalog slug: the path after /portal, with / written as a dot, and overview for /portal."})
+  `slug`: string
+}
+
+@js(#{`description`:"One section of the user portal's column."})
+@component
+model `PortalColumnSection` {
+  @js(#{`description`:"The section's key in the portal catalog."})
+  `key`: string;
+  @js(#{`description`:"The section title, in the catalog's English."})
+  `title`: string;
+  @js(#{`description`:"What the section is, in the catalog's English."})
+  `what`: string;
+  @js(#{`description`:"The section's pages, in the sidebar's order."})
+  `pages`: (`PortalColumnPage`)[]
+}
+
+@endpoint("/admin-api/portal-pages",
+  "get",
+  #{
+    `operationId`:"getPortalPages",
+    `summary`:"Which pages of the user portal this realm shows",
+    `description`:"The Portal pages settings, grouped as the user portal's sidebar. Each one on, the default, lets the user portal show that page. Off leaves it out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page a protocol switch has turned off. tree is that sidebar, a section then its pages, and a setting portalPages.<key> or portalPages.<key>.* belongs to the page whose key is the longest match. The form posts to the configuration endpoint. It changes nothing by being read.",
+    `tags`:#["Service"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The portal pages view.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getPortalPages`(`responses/200/content/application~1json/schema`: {
+    `settings`?: `SettingsPageDrawsDescribedSame`;
+    @js(#{`description`:"The user portal's sidebar, in its order. A setting for a page is drawn under that page."})
+    `tree`: (`PortalColumnSection`)[]
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 @endpoint("/admin-api/malware-scanning/test",
   "post",
   #{

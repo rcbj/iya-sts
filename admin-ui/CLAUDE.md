@@ -727,6 +727,21 @@ override map — with a hidden `from` naming the page to return to.
 escaping it, because it ends up in a `Location` header; an unrecognised `from`
 is not an error, it is `/admin/config`.
 
+**`/admin/portal-pages` (#2452)** is Server configuration → Portal pages.
+The group is `Portal pages`, drawn as the user portal's sidebar: a section,
+then each page as a frame. Every section starts collapsed. A section other
+than Your account draws its own switch, `portalPages.section.<key>`, before
+its pages. Today a frame holds that page's show switch, and Overview's
+frame also holds `portalPages.overview.updateCore` and `updateExtended`,
+both on by default. A later `portalPages.<key>.*` is drawn in the same
+frame, and a setting no page names is drawn under Other, so a homed key is
+not left off the page. Off hides that page, and off on a section hides
+every page in it, even when the person holds a credential that would keep
+it. On does not bring back a page a protocol switch has turned off, and
+hiding the page or the section does not turn the protocol off. Your account
+has no section switch. The page is that one form and nothing else;
+`portal/CLAUDE.md` says what the portal does with the value.
+
 So the rule `/admin/token-lifetimes` argued when it was the FIRST page to take
 config rows onto a page of its own is the rule this follows twenty-one times: a
 second DOOR onto one value is fine, a second PLACE THE VALUE LIVES is not.

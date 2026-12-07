@@ -2527,6 +2527,10 @@
     "en": "14ed85bab8488344",
     "text": "NON-SPEC (#1501). GET /admin/malware-scanning som JSON: om uppladdade filer skannas och ICAP-tjänsten som skannar dem. Ändrar ingenting."
   },
+  "stsmetadata.endpoints./admin-api/portal-pages.what": {
+    "en": "46c2f9213445929c",
+    "text": "NON-SPEC (#2452). GET /admin/portal-pages som JSON: vilka sidor i användarportalen det här området visar, grupperade som portalens sidofält, varje avsnitt ihopfällt tills det öppnas. Översikt kan också tillåta redigering av katalogattribut. Ändrar ingenting."
+  },
   "stsmetadata.endpoints./admin-api/malware-scanning/:action.what": {
     "en": "1bf7c4937a9313c4",
     "text": "NON-SPEC (#1501). Skickar EICAR-testfilen till den konfigurerade ICAP-tjänsten och lyckas bara om tjänsten flaggar den."
