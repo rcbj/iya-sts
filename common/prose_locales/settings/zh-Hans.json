@@ -8592,8 +8592,8 @@
     "text": "个人新 AES-SHA2 密钥的 PBKDF2 迭代次数"
   },
   "krb5.s2kIterations|description": {
-    "en": "4b9796f43f4eb54c",
-    "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 210000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
+    "en": "da33ef28fdcb09d9",
+    "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 600000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

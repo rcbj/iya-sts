@@ -1694,7 +1694,10 @@ old kvnos not being retained, which is the section below.)
 
 ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj: "do this"). `krb5.s2kIterations` is the
 PBKDF2 count a person's new keys for the RFC 8009 enctypes (19, 20) are
-derived with: 210,000 in product, 0 (RFC 8009's 32,768) in development.
+derived with: 600,000 in product, 0 (RFC 8009's 32,768) in development.
+600,000 is OWASP's PBKDF2-HMAC-SHA256 figure, which enctype 19 uses.
+Enctype 20 (PBKDF2-HMAC-SHA384) uses the same count. The earlier product
+count, 210,000, was OWASP's PBKDF2-HMAC-SHA512 figure.
 
 * **THE RECORD CARRIES `iterations`**, per enctype, inside the sealed value
   (and in the public info). A record from before carries none and reads as

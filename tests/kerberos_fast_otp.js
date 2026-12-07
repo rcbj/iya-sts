@@ -554,7 +554,7 @@ async function productChild() {
   out.steps.confirmed = credentials.confirmTotpEnrolment('kfotp',
                                                          confirmCode).ok;
   // A SECOND HOLDER, for the PIN over an RFC 8009 enctype (#2404): their
-  // aes256-cts-hmac-sha384-192 key is made at krb5.s2kIterations' 210000 in
+  // aes256-cts-hmac-sha384-192 key is made at krb5.s2kIterations' 600000 in
   // product, and the PIN must be derived at that count to match it.
   const began20 = credentials.beginTotpEnrolment('kfotp20', {});
   const confirm20At = Date.now();
@@ -1033,8 +1033,8 @@ function otpPreauthentication(t, r) {
   t.check(!r.otpReplay.ok && r.otpReplay.code === 24,
           'the same code a second time is refused',
           JSON.stringify(r.otpReplay));
-  t.check(r.steps.confirmed20 === true && r.otp20Iterations === 210000,
-          'a holder\'s aes256-cts-hmac-sha384-192 key is made at 210000 ' +
+  t.check(r.steps.confirmed20 === true && r.otp20Iterations === 600000,
+          'a holder\'s aes256-cts-hmac-sha384-192 key is made at 600000 ' +
           'iterations in product (#2404)', JSON.stringify({
             confirmed: r.steps.confirmed20, iterations: r.otp20Iterations }));
   t.check(!!r.otp20WrongPin && !r.otp20WrongPin.ok &&
@@ -1043,7 +1043,7 @@ function otpPreauthentication(t, r) {
           JSON.stringify(r.otp20WrongPin));
   t.check(!!r.otp20Good && r.otp20Good.ok && r.otp20Good.finishedOk,
           'and the RIGHT password as the PIN signs in: it is derived at the ' +
-          'held key\'s 210000 iterations, not the RFC default (#2404)',
+          'held key\'s 600000 iterations, not the RFC default (#2404)',
           JSON.stringify(r.otp20Good));
   log.debug("Leaving otpPreauthentication().");
 }

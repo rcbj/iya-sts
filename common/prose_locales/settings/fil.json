@@ -8592,8 +8592,8 @@
     "text": "Mga PBKDF2 iteration para sa mga bagong AES-SHA2 key ng isang tao"
   },
   "krb5.s2kIterations|description": {
-    "en": "4b9796f43f4eb54c",
-    "text": "Ang bilang ng PBKDF2 iteration na ginagamit sa pag-derive ng mga bagong Kerberos key ng isang tao, para sa mga enctype ng RFC 8009 (aes128-cts-hmac-sha256-128 at aes256-cts-hmac-sha384-192). Ang 0 ay ang sariling 32768 ng RFC 8009, ang default sa development; ang default sa product mode ay 210000. Ina-advertise ng KDC ang bilang na iba sa default sa s2kparams ng PA-ETYPE-INFO2 anuman ang sabihin ng krb5.s2kparams, para ma-derive ng client ang parehong key. Pinapanatili ng mga naka-store nang key ang bilang na ginamit sa paggawa sa kanila at dine-derive muli, sa susunod na version, sa susunod na pagkakataong itakda o i-verify dito ang password ng tao. Pinapanatili ng mga enctype ng RFC 3962 ang kanilang 4096: ang mga client na dahilan ng pagpapanatili sa kanila ay gumagamit ng default na iyon anuman ang sabihin ng s2kparams."
+    "en": "da33ef28fdcb09d9",
+    "text": "Ang bilang ng PBKDF2 iteration na ginagamit sa pag-derive ng mga bagong Kerberos key ng isang tao, para sa mga enctype ng RFC 8009 (aes128-cts-hmac-sha256-128 at aes256-cts-hmac-sha384-192). Ang 0 ay ang sariling 32768 ng RFC 8009, ang default sa development; ang default sa product mode ay 600000. Ina-advertise ng KDC ang bilang na iba sa default sa s2kparams ng PA-ETYPE-INFO2 anuman ang sabihin ng krb5.s2kparams, para ma-derive ng client ang parehong key. Pinapanatili ng mga naka-store nang key ang bilang na ginamit sa paggawa sa kanila at dine-derive muli, sa susunod na version, sa susunod na pagkakataong itakda o i-verify dito ang password ng tao. Pinapanatili ng mga enctype ng RFC 3962 ang kanilang 4096: ang mga client na dahilan ng pagpapanatili sa kanila ay gumagamit ng default na iyon anuman ang sabihin ng s2kparams."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

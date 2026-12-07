@@ -698,10 +698,12 @@ class Krb5PersonKeys {
 
   // -------------------------------------------------------------------------
   // THE ITERATION COUNT A NEW KEY IS DERIVED WITH (ASVS 5.0.0 11.4.2 and
-  // 11.4.4, rcbj 2026-12-01). RFC 8009's default is 32,768 PBKDF2 iterations,
-  // and nothing could raise it. `krb5.s2kIterations` sets the count for the
-  // two RFC 8009 enctypes (19, 20): 210,000 in product, 0 — the RFC's own
-  // 32,768 — in development. The KDC advertises the count in ETYPE-INFO2's
+  // 11.4.4). RFC 8009's default is 32,768 PBKDF2 iterations.
+  // `krb5.s2kIterations` sets the count for the two RFC 8009 enctypes
+  // (19, 20): 600,000 in product, OWASP's PBKDF2-HMAC-SHA256 figure, which
+  // enctype 19 uses; enctype 20 uses the same count. 0 is the RFC's own
+  // 32,768, the development default. The KDC advertises the count in
+  // ETYPE-INFO2's
   // s2kparams (RFC 8009 section 4: the four-octet big-endian iteration count)
   // whenever it is not the enctype's default, so a client derives the same
   // key; `krb5_principals.js`'s `etypeInfo2For()` reads it off the record.

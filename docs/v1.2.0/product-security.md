@@ -57,7 +57,7 @@ Level 2. Turn one on only for the clients that need it.
 | `secrets.allowLocalSecrets` | A key-encryption key in a file, or a database password in a file or the connection string | A host whose only secret store is its own file system |
 | `security.pbes2MinIterations` | Set below 600000, a password-encrypted JWE (PBES2) with fewer PBKDF2 iterations | A sender whose library uses a smaller count |
 | `saml.xmlSignatureMinRsaBits` | Set below 3072, an XML signature (SAML, WS-Federation, WS-Trust) made with a smaller RSA key. To accept one partner rather than every partner, list its key in `saml.xmlSignatureRsaExemptKeys` instead | A partner that still signs with a 2048-bit key |
-| `krb5.s2kIterations` | Set below 210000, a person's new Kerberos keys derived with fewer PBKDF2 iterations | Kerberos clients that cannot take a larger count |
+| `krb5.s2kIterations` | Set below 600000, a person's new Kerberos keys derived with fewer PBKDF2 iterations | Kerberos clients that cannot take a larger count |
 | `malwareScan.allowCleartext` | A plain `icap://` malware scanner | A scanner on a network you trust |
 
 Three settings are on by default in product mode, and turning one off weakens it

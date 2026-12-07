@@ -8592,8 +8592,8 @@
     "text": "PBKDF2-Iterationen für die neuen AES-SHA2-Schlüssel einer Person"
   },
   "krb5.s2kIterations|description": {
-    "en": "4b9796f43f4eb54c",
-    "text": "Die Anzahl der PBKDF2-Iterationen, mit der die neuen Kerberos-Schlüssel einer Person abgeleitet werden, für die Verschlüsselungstypen aus RFC 8009 (aes128-cts-hmac-sha256-128 und aes256-cts-hmac-sha384-192). 0 steht für die 32768 aus RFC 8009, den Standard im Entwicklungsmodus; im Produktivmodus ist der Standard 210000. Der KDC kündigt eine vom Standard abweichende Anzahl in den s2kparams von PA-ETYPE-INFO2 an, unabhängig davon, was krb5.s2kparams sagt, damit ein Client denselben Schlüssel ableitet. Bereits gespeicherte Schlüssel behalten die Anzahl, mit der sie erstellt wurden, und werden in der nächsten Version neu abgeleitet, wenn das Passwort der Person hier das nächste Mal gesetzt oder geprüft wird. Die Verschlüsselungstypen aus RFC 3962 behalten ihre 4096: Die Clients, für die sie beibehalten werden, verwenden diesen Standard, unabhängig davon, was die s2kparams sagen."
+    "en": "da33ef28fdcb09d9",
+    "text": "Die Anzahl der PBKDF2-Iterationen, mit der die neuen Kerberos-Schlüssel einer Person abgeleitet werden, für die Verschlüsselungstypen aus RFC 8009 (aes128-cts-hmac-sha256-128 und aes256-cts-hmac-sha384-192). 0 steht für die 32768 aus RFC 8009, den Standard im Entwicklungsmodus; im Produktivmodus ist der Standard 600000. Der KDC kündigt eine vom Standard abweichende Anzahl in den s2kparams von PA-ETYPE-INFO2 an, unabhängig davon, was krb5.s2kparams sagt, damit ein Client denselben Schlüssel ableitet. Bereits gespeicherte Schlüssel behalten die Anzahl, mit der sie erstellt wurden, und werden in der nächsten Version neu abgeleitet, wenn das Passwort der Person hier das nächste Mal gesetzt oder geprüft wird. Die Verschlüsselungstypen aus RFC 3962 behalten ihre 4096: Die Clients, für die sie beibehalten werden, verwenden diesen Standard, unabhängig davon, was die s2kparams sagen."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
