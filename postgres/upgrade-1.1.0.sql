@@ -12,6 +12,8 @@
 --   * ONE DATA STEP, which keeps a 1.1.x deployment's OAuth clients
 --     working across a changed default — THE DEFAULT SCOPES OF A CLIENT
 --     THAT DECLARES NONE, below (#1589);
+--   * THE PEER RSA FLOOR OF AN UPGRADED STORE: keys.peerRsaMinBits kept at
+--     2048, the floor 1.1.x applied, where nothing is stored (#2479);
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
 --     `sts_audit`, its index, the two SECURITY DEFINER functions rows leave
 --     it through, the application role's INSERT and SELECT on it and
@@ -150,6 +152,47 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 \echo 'upgrade-1.1.0: oauth2.undeclaredClientScopes stored for the default realm, the fallback of every realm:' :'undeclared_client_scopes'
 \else
 \echo 'upgrade-1.1.0: sts_appconfig, sts_ldap_entries or sts_changes is not in this database, so oauth2.undeclaredClientScopes was not written. Set it to legacy by hand while any client declares no scopes.'
+\endif
+
+-- ---------------------------------------------------------------------------
+-- THE PEER RSA FLOOR OF AN UPGRADED STORE (#2479, the compatibility review
+-- of #2461).
+--
+-- 1.2.0 holds a new peer RSA key to keys.peerRsaMinBits, 3072 bits in
+-- product (ASVS 5.0.0 11.2.3). Every release before it took 2048, and a
+-- partner whose 2048-bit key 1.1.x verified (a client assertion, a DPoP
+-- proof, a request object, a federation statement, a PKINIT client's MODP
+-- group 14) would be refused at its next request. So an upgraded store is
+-- given 2048, the floor it had, and the operator raises it once the
+-- partners hold 3072-bit keys. A new install gets the default.
+--
+-- WHAT IS WRITTEN, only where NO value is stored, so a value an operator
+-- set wins and a second run writes nothing: the default realm's
+-- sts_appconfig row {"raw": "2048"}, every realm's fallback. A change-log
+-- row follows when it wrote. A database without sts_appconfig or
+-- sts_changes is skipped, saying so: set the value by hand there
+-- (POST /admin-api/config/set, keys.peerRsaMinBits = 2048).
+-- ---------------------------------------------------------------------------
+SELECT (to_regclass('sts_appconfig') IS NOT NULL
+        AND to_regclass('sts_changes') IS NOT NULL)::int
+       AS rsa_floor_tables_present
+\gset
+\if :rsa_floor_tables_present
+WITH written AS (
+  INSERT INTO sts_appconfig (key, value)
+  SELECT 'keys.peerRsaMinBits', '{"raw": "2048"}'::jsonb
+  ON CONFLICT (key) DO NOTHING
+  RETURNING 1)
+INSERT INTO sts_changes (origin, kind)
+SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
+
+SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
+                  WHERE key = 'keys.peerRsaMinBits'), '(default)')
+         AS peer_rsa_min_bits
+\gset
+\echo 'upgrade-1.1.0: keys.peerRsaMinBits stored for the default realm, the fallback of every realm:' :'peer_rsa_min_bits'
+\else
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so keys.peerRsaMinBits was not written. Set it to 2048 by hand to keep 1.1.x partners verifying.'
 \endif
 
 -- ---------------------------------------------------------------------------

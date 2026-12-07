@@ -702,6 +702,16 @@ function checkTheScopeUpgrade(t) {
   t.check(/INSERT INTO sts_changes \(origin, kind\)\s+SELECT 'upgrade-1\.1\.0', 'appconfig' WHERE EXISTS \(SELECT 1 FROM written\)/
             .test(code),
           'the write records a change-log row, and only when it wrote');
+  // #2479: an upgraded store keeps the 2048-bit peer RSA floor it had.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'keys\.peerRsaMinBits', '\{"raw": "2048"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'keys.peerRsaMinBits gets {"raw": "2048"} only where no row is ' +
+          'stored (#2479)');
+  const floorAt = text.indexOf("key: 'keys.peerRsaMinBits'");
+  t.check(floorAt >= 0 && /strongerInProduct\(3072, 2048\)/.test(
+            text.slice(floorAt, floorAt + 600)),
+          'keys.peerRsaMinBits defaults to 3072 in product and 2048 in ' +
+          'development');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

@@ -165,7 +165,7 @@ function checkTheScopeUpgrade(t) {
             .test(code),
           'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
           'schema version 33');
-  t.check(steps.length === 2 &&
+  t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&
           /INSERT IGNORE INTO sts_appconfig/.test(steps[0]) &&
@@ -177,6 +177,16 @@ function checkTheScopeUpgrade(t) {
           'G2. legacy is written only with an application and no stored ' +
           'row, and a change-log row only when it wrote',
           steps.join('\n---\n'));
+  t.check(/@sts_upgrade_version > 0 AND @sts_upgrade_floor_tables = 2/
+            .test(steps[2] || '') &&
+          /INSERT IGNORE INTO sts_appconfig/.test(steps[2] || '') &&
+          /''keys\.peerRsaMinBits'', JSON_OBJECT\(''raw'', ''2048''\)/
+            .test(steps[2] || '') &&
+          /@sts_upgrade_floor_written > 0/.test(steps[3] || '') &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(steps[3] || ''),
+          'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
+          'stored, with a change-log row when it wrote (#2479)',
+          steps.slice(2).join('\n---\n'));
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
   log.debug("Leaving checkTheScopeUpgrade().");

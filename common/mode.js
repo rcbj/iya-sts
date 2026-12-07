@@ -3581,9 +3581,11 @@ const REQUIREMENTS = [
                  'SPECIFICATION: both are MUSTs.',
     product: 'Both are refused at the signature check, in the shared ' +
              'verifier, in verifyJws() and (RSA) for a WebAuthn key. A new ' +
-             'RSA key under 3072 bits is also refused (NIST SP 800-57); a ' +
-             'key of at least 2048 bits already registered keeps verifying ' +
-             'while saml.xmlSignatureRsaHonourGrandfathered is on. A ' +
+             'peer RSA key under keys.peerRsaMinBits (3072 by default, ' +
+             'NIST SP 800-57) is also refused; a WebAuthn key and this ' +
+             'service\'s own keys are held to 2048, and a key of at least ' +
+             '2048 bits already registered keeps verifying while ' +
+             'keys.peerRsaHonourGrandfathered is on. A ' +
              'minted client_secret is 48 random bytes by default ' +
              '(oauth2.registeredSecretBytes), long enough for HS512. In ' +
              'BOTH modes an empty HMAC key, an RSA exponent below 3 or even ' +

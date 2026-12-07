@@ -26,7 +26,9 @@
 -- is given `legacy` — the default realm's sts_appconfig row
 -- {"raw": "legacy"}, every realm's fallback — only where no value is
 -- stored, and a change-log row (origin `upgrade-1.1.0`) follows the write
--- when ROW_COUNT() says it changed something.
+-- when ROW_COUNT() says it changed something. keys.peerRsaMinBits is kept
+-- at 2048, the floor 1.1.x applied, the same way and only where nothing
+-- is stored (#2479).
 --
 -- THIS FILE IS HAND-WRITTEN. tests/mariadb_schema.js holds it to that step.
 --
@@ -75,6 +77,30 @@ EXECUTE IMMEDIATE IF(
   @sts_upgrade_scope_tables = 3,
   'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''oauth2.undeclaredClientScopes''), ''(default)'') AS undeclared_client_scopes',
   'SELECT ''sts_appconfig, sts_ldap_entries or sts_changes is not in this database; oauth2.undeclaredClientScopes was not written'' AS undeclared_client_scopes');
+
+-- THE PEER RSA FLOOR OF AN UPGRADED STORE (#2479): keys.peerRsaMinBits
+-- kept at 2048, the floor 1.1.x applied, in the default realm's
+-- sts_appconfig row {"raw": "2048"} only where no value is stored, with a
+-- change-log row when it wrote. postgres/upgrade-1.1.0.sql argues it.
+SET @sts_upgrade_floor_tables := (
+  SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('sts_appconfig', 'sts_changes')
+);
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_floor_tables = 2,
+  'INSERT IGNORE INTO sts_appconfig (`key`, value) SELECT ''keys.peerRsaMinBits'', JSON_OBJECT(''raw'', ''2048'') FROM DUAL',
+  'DO 0');
+SET @sts_upgrade_floor_written := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_floor_tables = 2 AND @sts_upgrade_floor_written > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_floor_tables = 2,
+  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''keys.peerRsaMinBits''), ''(default)'') AS peer_rsa_min_bits',
+  'SELECT ''sts_appconfig or sts_changes is not in this database; keys.peerRsaMinBits was not written'' AS peer_rsa_min_bits');
 
 -- ---------------------------------------------------------------------------
 -- THE AUDIT LOG, APPEND-ONLY (#1616, ASVS 5.0.0 16.4.2; schema version 33).
