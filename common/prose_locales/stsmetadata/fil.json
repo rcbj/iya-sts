@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC na pinto sa section 4 (#578). Sinasagot ng GET ang itinatanong ng approval page sa naka-sign-in na resource owner, bilang mga fact, o ibinabalik ang browser sa page kapag kailangan muna nitong mag-sign in o mag-step up; ang POST ang sagot — ang mga karapatang nanatiling naka-tick, ang mga limit ayon sa pagbaba sa mga ito, at kung sasabihin kung sino sila — nakatali gaya ng bawat act, at sinasagot ang finish URI na pupuntahan o ang sasabihin."
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng interaksiyon ng GNAP, pagkatapos ng CSRF binding. Ang isang pahina ng interaksiyon ay hindi naghaharap ng access token, kaya ang isang tawag na walang dalang token ay tinatanggihan at walang iniimbak. Walang nire-redeem dito."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Ang estado ng isang identifikador, pinangalanan ng status handle, pagkatapos ng CSRF binding. Hindi ito nire-redeem ng tanong."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Binabawi ang isang inilabas na identifikador ng tumatawag na ito, pinangalanan ng status handle, pagkatapos ng CSRF binding."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). Ang api probe, pagkatapos ng CSRF binding. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Hindi ito tinatawag ng mga pahina ng interaksiyon."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). Ang navigation probe, pagkatapos ng CSRF binding. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Hindi ito tinatawag ng mga pahina ng interaksiyon."
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "RFC 9767 section 3.1: ang dokumentong binabasa ng resource server bago ito makipag-usap sa authorization server na ito — ang grant endpoint, ang introspection at resource registration endpoint, ang mga key proof at ang mga sinusuportahang token format. Inihahain nang no-store."
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC. Ang mga naimbak na byte ng natapos na job, hangga't hindi pa lumilipas ang report.artifactRetentionS. Pagkatapos noon, wala na ang resulta."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng ulat. Nakatali ito sa session ng pag-sign in ng token na lumikha nito at sa iisang operasyong iyon. Walang nire-redeem dito. report:use o report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). Ang estado ng isang identifikador, pinangalanan ng status handle. Hindi ito nire-redeem ng tanong. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). Binabawi ang isang inilabas na identifikador ng tumatawag na ito, pinangalanan ng status handle. report:use o report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). Ang api probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). Ang navigation probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "RFC 8935 SECTION 2.1 PUSH DELIVERY, NA ANG SERBISYONG ITO ANG NASA MAGKABILANG DULO (2026-09-10) — PARA SA STREAM NA IBINALIK SA PUSH mula #771, na ginawang RFC 8936 poll stream ang seeded stream ng portal na kinokolekta nito mula sa /ssf/poll; habang ganoon ito, tinatanggihan ang push dito. Kapag ibinalik sa push, pinangangalanan ng stream ang path na ito bilang `delivery.endpoint_url` nito, sa sariling loopback address ng serbisyong ito, at ipino-POST ng `ssf/ssf_http.ts` dito ang bawat SET bilang application/secevent+jwt kasama ang `authorization_header` ng stream. SADYANG TUNAY NA HTTP REQUEST ITO: ang pagbibigay ng event sa page sa loob ng process ay lalaktawan ang body, ang media type, ang authorization header at ang signature, na siyang lahat ng ginagawa ng receiver — ang argumentong ginagawa ng `common/oidc_rp.ts` tungkol sa pag-redeem ng authorization code sa loob ng process, ginawa muli para sa ibang protocol. HINDI AUTHENTICATED SA SESSION PERO HINDI WALANG BANTAY: ang sinusuri nito ay ang bearer token sa sarili nitong stream, ginawa bawat stream at bawat pag-start at ibinigay lang sa sariling transmitter ng serbisyong ito, inihahambing sa constant time; pagkatapos ay ang `aud`, tinatanggihan ng `invalid_audience` ang SET na naka-address sa iba; pagkatapos ay ang signature. Ang malformed o maling naka-address na token ay ITINATALA AT TINATANGGIHAN sa halip na itapon, dahil ang dumating ang siyang itinatanong. Sadyang WALANG rate limit, na mayroon ang bawat credential endpoint sa file na iyon: tahimik na itatapon ng limiter ang account-disabled notice ng isang tao kapag mabigat ang load."
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "NON-SPEC. Kung ano ang API at bawat operasyon dito, na bawat isa ay nagpapangalan sa /admin control na sinasalamin nito. Walang binabago ang anuman dito. HINDI PROTEKTADO — walang anuman sa serbisyong ito ang sumusuri ng credential."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng pamamahala. Nakatali ito sa session ng pag-sign in ng token na lumikha nito at sa iisang operasyong iyon. Walang nire-redeem dito. admin:write. Walang pahina ng console na sumasalamin dito."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447). Ang estado ng isang identifikador, pinangalanan ng status handle. Hindi ito nire-redeem ng tanong. admin:read."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447). Binabawi ang isang inilabas na identifikador ng tumatawag na ito, pinangalanan ng status handle. Ang isang identifikador na nagamit na ay nananatiling nagamit. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447). Ang api probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447). Ang navigation probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon. admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12). Ang Magsimula muli ng bawat pahina ng hakbang: tinatapos ang hakbang kasama ang lahat ng hawak nito, walang sesyong sinisimulan, at ibinabalik sa screen ng pag-sign in ang nakabinbing pag-sign in na dala nito, kaya natatapos pa rin ang orihinal na kahilingan."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng pag-sign in, pagkatapos ng CSRF binding. Ang isang screen ng pag-sign in ay hindi naghaharap ng access token, kaya ang isang tawag na walang dalang token ay tinatanggihan at walang iniimbak. Walang nire-redeem dito."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Ang estado ng isang identifikador, pinangalanan ng status handle, pagkatapos ng CSRF binding. Hindi ito nire-redeem ng tanong."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Binabawi ang isang inilabas na identifikador ng tumatawag na ito, pinangalanan ng status handle, pagkatapos ng CSRF binding."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). Ang api probe, pagkatapos ng CSRF binding. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Hindi ito tinatawag ng mga screen ng pag-sign in."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). Ang navigation probe, pagkatapos ng CSRF binding. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Hindi ito tinatawag ng mga screen ng pag-sign in."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",
