@@ -14384,16 +14384,16 @@
     "text": "I-update ang mga core na attribute ng LDAP"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Naka-on, ang default, pinapayagan ng Overview ang isang tao na baguhin ang mga attribute na kailangang hawakan ng account, maliban sa uid, dn at cn, na itinatakda ng directory sa sarili nitong paraan. Naka-off, hindi nila mababago ang mga kinakailangang attribute mula sa Overview. Ang isang password, isang binary na value at ang mail ay nananatili sa sarili nilang mga pahina. Ang isang kinakailangang value ay hindi pa rin maaaring walain."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Naka-off, ang default, ipinapakita ng Overview ang mga attribute na kailangang hawak ng account at hindi hinahayaang baguhin ng tao ang mga ito. Naka-on, maaaring baguhin ng tao ang mga ito, maliban sa uid, dn at cn, na itinatakda ng directory sa sarili nitong paraan, at maliban sa attribute na inaasahan ng isang access policy, ng identity assurance o ng attribute policy. Nananatili sa sarili nilang mga pahina ang password, ang binary na value at ang mail. Hindi pa rin maaaring gawing walang laman ang kinakailangang value."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "I-update ang mga extended na attribute ng LDAP"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Naka-on, ang default, pinapayagan ng Overview ang isang tao na baguhin ang bawat attribute na ipinapakita ng pahinang iyon tungkol sa kanila, maliban sa mga kinakailangan at maliban sa uid, dn at cn. Naka-off, hindi nila mababago ang mga attribute na iyon mula sa Overview. Ang isang password, isang binary na value at ang mail ay nananatili sa sarili nilang mga pahina. Ang custom na attribute na pinapayagan nang i-edit ng definition ay nananatiling mae-edit sa alinmang paraan."
+    "en": "e618d0f91868df13",
+    "text": "Naka-off, ang default, ipinapakita ng Overview ang iba pang attribute na inililista nito at hindi hinahayaang baguhin ng tao ang mga ito. Naka-on, maaaring baguhin ng tao ang mga detalye ng contact at iba pang text attribute na ipinapakita ng pahinang iyon, maliban sa mga kinakailangan, uid, dn at cn, at maliban sa attribute na inaasahan ng isang access policy, ng identity assurance o ng attribute policy: kasama ang employeeType, departmentNumber, ou, o, employeeNumber, title, manager at ang mga detalye ng kapanganakan. Nananatili sa sarili nilang mga pahina ang password, ang binary na value at ang mail. Mababago lamang ang isang custom attribute kung saan sinasabi ito ng depinisyon nito, anuman ang sabihin nito."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",

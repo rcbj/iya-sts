@@ -14384,16 +14384,16 @@
     "text": "更新核心 LDAP 属性"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "开启（默认）时，概览允许此人更改其帐户必须持有的属性，但 uid、dn 和 cn 除外，目录以自己的方式设置它们。关闭时，他们不能从概览更改这些必需属性。密码、二进制值和 mail 留在各自的页面上。必需的值仍然不能被清空。"
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "关闭（默认）时，概览显示账户必须持有的属性，但不允许本人更改。开启时，本人可以更改这些属性，但 uid、dn 和 cn 除外（目录以自己的方式设置它们），访问策略、身份保证或属性策略所依赖的属性也除外。密码、二进制值和 mail 仍在各自的页面上。必需的值仍不能清空。"
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "更新扩展 LDAP 属性"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "开启（默认）时，概览允许此人更改该页面显示的关于其本人的每个属性，必需属性和 uid、dn、cn 除外。关闭时，他们不能从概览更改这些属性。密码、二进制值和 mail 留在各自的页面上。定义已经允许其编辑的自定义属性无论开关如何都保持可编辑。"
+    "en": "e618d0f91868df13",
+    "text": "关闭（默认）时，概览显示它列出的其他属性，但不允许本人更改。开启时，本人可以更改该页面显示的联系信息和其他文本属性，但必需属性、uid、dn 和 cn 除外，访问策略、身份保证或属性策略所依赖的属性也除外：其中包括 employeeType、departmentNumber、ou、o、employeeNumber、title、manager 以及出生信息。密码、二进制值和 mail 仍在各自的页面上。自定义属性只有在其定义允许时才可编辑，无论此处如何设置。"
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
