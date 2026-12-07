@@ -581,19 +581,20 @@ only once the delete is actually in the database. **Clients should retry a
 create, as success. Reads are still answered from memory while the database is
 unavailable, and the status turns red with the reason.
 
-**A value the database can never hold is a failure of the request that wrote
-it.** A value no column can store (a number out of range, a NUL character), or
-one that cannot be serialised, is dropped from the write and everything else
-in the same write commits, so one bad value cannot stop every later write. The
-request that wrote it is answered as a **permanent** failure, never with
+**A request's stored changes stand or fall together.** If one value the
+request wrote can never be stored (a number out of range, a NUL character, a
+value that cannot be serialised), none of that request's changes in the save
+are written, and what this process holds in memory is put back to the state
+before the request. The request is a **permanent** failure, never with
 `Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
 `unwillingToPerform` (53), Kerberos `KRB_ERR_GENERIC` (60). The log names the
-request and the store and realm of what was dropped (`STS-STORE-0183`). Do not
-retry it: the value stays in this process's memory only, so the same request
-again may be told it succeeded while the database still does not hold it.
-Correct the value instead. Only the request that wrote the dropped value is
-refused; another request writing at the same moment, and a background job, are
-not.
+request and the store and realm of what was dropped (`STS-STORE-0183`).
+Correct the value and send the request again. Another request writing at the
+same moment still commits. A write no request is waiting for — a scheduled
+job, a background sweep — still stores every value the database can hold and
+keeps the one it cannot in this process's memory only, so one bad value
+cannot stop every later write. The audit log is not put back with the
+request. A part of the request the database already stored is left stored.
 
 **Some multi-step operations are undone when a later step fails**, so they do
 not leave a half-made object behind (ASVS 5.0.0 2.3.3):
@@ -608,8 +609,7 @@ not leave a half-made object behind (ASVS 5.0.0 2.3.3):
 * a dynamic client registration that was not stored is refused rather than
   answered `201`.
 
-The service does not roll back what is held in memory. These undo steps are
-per operation.
+These undo steps are the operation's own, beside the restore above.
 
 With `persistence.mode=ldif` or `memory`, a write is answered at once, as
 before. An ldif write is a whole file on a delay, and memory mode has nothing

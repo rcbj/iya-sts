@@ -430,6 +430,13 @@ const removedHere = new Set();
 let directoryDirty = false;
 let realmsDirty = false;
 let configDirty = false;
+// DN -> the record that last wrote it, or 0. Stamped in directoryChanged
+// and read when the flush groups rows. A background write is 0 and stays
+// on the #1391 bisect (#2454).
+const directoryWriters = new Map();
+// DN -> { realm, json } after the last write, so the next request remembers
+// the value it replaced. json is null when the DN was absent.
+const directoryAfter = new Map();
 // ---------------------------------------------------------------------------
 // THE SETTINGS GENERATION, AND THE FRONT PROCESS CATCHING UP ON IT (found in
 // #2019; rcbj, 2026-11-23: "catch up on change").
@@ -980,6 +987,47 @@ function releaseClaimsAlone(list) {
  * @param dn - the entry's DN; empty or undefined marks the whole directory
  * @param how - `{ observation: true }` for a counter sighting
  */
+// The value a DN holds before this write, for the request's undo image.
+// The previous write's snapshot when there is one, otherwise the shadow,
+// which is what the store holds (#2454).
+function directoryBefore(key) {
+  log.debug("Entering directoryBefore().");
+  if (directoryAfter.has(key)) {
+    log.debug("Leaving directoryBefore(). From the last write.");
+    return directoryAfter.get(key);
+  }
+  const realmId = realms.currentId();
+  const held = shadow.get(realmId);
+  const json = held && held.has(key) ? held.get(key) : null;
+  log.debug("Leaving directoryBefore().");
+  return { realm: realmId, json: json };
+}
+
+// What the DN holds now, kept for the next request's before-image. A
+// stringify that throws leaves the previous snapshot: claiming the DN was
+// absent would make the next undo delete a live entry.
+function noteDirectoryAfter(key) {
+  log.debug("Entering noteDirectoryAfter().");
+  if (!directory || typeof directory.entryAt !== 'function') {
+    log.debug("Leaving noteDirectoryAfter(). No directory.");
+    return;
+  }
+  try {
+    const realmId = realms.currentId();
+    const entry = directory.entryAt(realmId, key);
+    directoryAfter.set(key, {
+      realm: realmId,
+      json: entry ? JSON.stringify(entry) : null
+    });
+  } catch (e) {
+    // The entry is already changed. Keeping the previous snapshot is the
+    // safer undo image for the next request.
+    log.debug("Caught in noteDirectoryAfter(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteDirectoryAfter().");
+}
+
 function directoryChanged(dn, how) {
   log.debug("Entering directoryChanged().");
   if (!enabled() || restoring) {
@@ -988,17 +1036,22 @@ function directoryChanged(dn, how) {
   }
   const named = !(dn === undefined || dn === null || dn === '');
   const key = named ? String(dn) : '';
-  // Noted BEFORE the observation return (#1590): a counter is still a write
-  // of that DN, and a poison row of it must refuse the request that wrote
-  // it. It still does not move the generation, below.
+  // The image is taken BEFORE wrote(), and it is the value this write
+  // replaced. The first write of the DN in the record is the one kept
+  // (#2454). A counter is still a write of that DN (#1590).
+  if (named && writeScope.active()) {
+    writeScope.remember('d', key, directoryBefore(key));
+  }
   if (named) {
     writeScope.wrote('d', key);
+    directoryWriters.set(key, writeScope.currentId());
   }
   // A counter on a DN this flush does not already owe a durable write. An
   // empty DN is the whole directory and is never a counter.
   if (how && how.observation && named && !dirtyEverything &&
       !dirtyDns.has(key)) {
     observationDns.add(key);
+    noteDirectoryAfter(key);
     schedule();
     log.debug("Leaving directoryChanged(). A counter, not a generation.");
     return;
@@ -1011,10 +1064,48 @@ function directoryChanged(dn, how) {
   } else {
     dirtyDns.add(key);
     observationDns.delete(key);
+    noteDirectoryAfter(key);
   }
   schedule();
   log.debug("Leaving directoryChanged().");
 }
+
+// Puts one DN back to the value the failed operation replaced. The image
+// is `{ realm, json }`: a JSON string is the entry, null is "it was
+// absent". Not `directoryChanged()`: that would remember a new image and
+// stamp the record that is being undone. A previous request that still
+// owns the DN is journalled again; a restore to what the store holds is
+// not (#2454).
+function applyDirectoryUndo(key, image, nextOwner) {
+  log.debug("Entering applyDirectoryUndo().");
+  if (!image || !directory ||
+      typeof directory.restoreLocal !== 'function') {
+    log.debug("Leaving applyDirectoryUndo(). Nothing to restore.");
+    return;
+  }
+  try {
+    directory.restoreLocal(image.realm, key, image.json);
+  } catch (e) {
+    // Memory may be half-restored. The flush has already decided the
+    // store did not keep the row; saying so is the rest of the job.
+    log.debug("Caught in applyDirectoryUndo(): " +
+              ((e && e.message) || e));
+  }
+  if (nextOwner) {
+    directoryAfter.set(key, {
+      realm: image.realm, json: image.json
+    });
+    dirtyDns.add(key);
+    directoryDirty = true;
+    directoryWriters.set(key, nextOwner);
+    schedule();
+  } else {
+    directoryWriters.delete(String(key));
+  }
+  log.debug("Leaving applyDirectoryUndo().");
+}
+
+writeScope.setApplier('d', applyDirectoryUndo);
 
 // ---------------------------------------------------------------------------
 // A FOURTH DOOR, AND IT IS NOT A FOURTH DIRTY BIT.
@@ -1174,19 +1265,28 @@ function realmsChanged() {
  */
 function configChanged(realmId, keys) {
   log.debug("Entering configChanged().");
+  const named = Array.isArray(keys) ? keys.filter(function (key) {
+    return key !== undefined && key !== null && String(key) !== '';
+  }) : [];
+  // Named keys are noted even when persistence is off. A direct
+  // saveOverridesIsolated after setOverride still has to know which
+  // request wrote the key (#2454). The dirty flags stay below.
+  if (realmId && named.length) {
+    named.forEach(function (key) {
+      writeScope.wrote('r', String(realmId) + '\0' + String(key));
+    });
+  }
+  if (!realmId && named.length) {
+    named.forEach(function (key) {
+      writeScope.wrote('s', String(key));
+    });
+  }
   if (!enabled() || restoring) {
     log.debug("Leaving configChanged().");
     return;
   }
-  const named = Array.isArray(keys) ? keys.filter(function (key) {
-    return key !== undefined && key !== null && String(key) !== '';
-  }) : [];
   if (realmId) {
-    if (named.length) {
-      named.forEach(function (key) {
-        writeScope.wrote('r', String(realmId) + '\0' + String(key));
-      });
-    } else {
+    if (!named.length) {
       writeScope.wrote('r', String(realmId));
     }
     realmsChanged();
@@ -1198,11 +1298,7 @@ function configChanged(realmId, keys) {
     return;
   }
   configDirty = true;
-  if (named.length) {
-    named.forEach(function (key) {
-      writeScope.wrote('s', String(key));
-    });
-  } else {
+  if (!named.length) {
     writeScope.wrote('s', '*');
   }
   dirGeneration += 1;
@@ -1325,6 +1421,11 @@ function diff(live, wanted, removals) {
   const deletes = [];
   const touched = {};
   const removedRealms = [];
+  // The request that wrote the DN, or 0. A realm-removal delete below stays
+  // 0: that delete is the realm going away, not the request's own row.
+  const writerOf = function (key) {
+    return directoryWriters.get(String(key)) || 0;
+  };
 
   // ONLY WHAT THE JOURNAL NAMES, WHERE THERE IS ONE. `wanted` is null for a
   // full walk — a writer that did not say where, a restore, the first flush —
@@ -1354,7 +1455,8 @@ function diff(live, wanted, removals) {
           // is looked for in every realm, and "absent here and never written
           // here" is the ordinary case rather than a deletion.
           if (was.has(key)) {
-            deletes.push({ realm: realmId, key: key });
+            deletes.push({ realm: realmId, key: key,
+                           writer: writerOf(key) });
             touched[realmId] = true;
           }
           return;
@@ -1370,7 +1472,8 @@ function diff(live, wanted, removals) {
           // it, so an attribute another node changed since is kept rather
           // than overwritten. See `persistence/directory_merge.js`.
           upserts.push({ realm: realmId, key: key, entry: entry, json: json,
-                         base: was.has(key) ? was.get(key) : null });
+                         base: was.has(key) ? was.get(key) : null,
+                         writer: writerOf(key) });
           touched[realmId] = true;
         }
       });
@@ -1383,13 +1486,14 @@ function diff(live, wanted, removals) {
       } else {
         shadowCount.miss();
         upserts.push({ realm: realmId, key: key, entry: entry, json: json,
-                       base: was.has(key) ? was.get(key) : null });
+                       base: was.has(key) ? was.get(key) : null,
+                       writer: writerOf(key) });
         touched[realmId] = true;
       }
     });
     was.forEach(function (json, key) {
       if (!rows.has(key)) {
-        deletes.push({ realm: realmId, key: key });
+        deletes.push({ realm: realmId, key: key, writer: writerOf(key) });
         touched[realmId] = true;
       }
     });
@@ -1420,7 +1524,7 @@ function diff(live, wanted, removals) {
       return;
     }
     was.forEach(function (json, key) {
-      deletes.push({ realm: realmId, key: key });
+      deletes.push({ realm: realmId, key: key, writer: 0 });
     });
     removedRealms.push(realmId);
   });
@@ -1465,7 +1569,10 @@ function advanceShadow(changes, removedRealms, skipped) {
   removedRealms.forEach(function (realmId) { shadow.delete(realmId); });
   // A dropped row stays OUT of the shadow (#1590, SF8): the live entry and
   // the shadow then still differ, so an identical retry is sent again and
-  // refused again. Nothing in memory is rolled back.
+  // refused again. A row no request owns is left in memory. A request's
+  // dropped rows are restored, and every DN of that request is in
+  // `skipped`, or the sibling's uncommitted json would be recorded as
+  // persisted (#2454).
   changes.upserts.forEach(function (row) {
     if (skipped && skipped.has(row.realm + '\n' + row.key)) {
       return;
@@ -1690,12 +1797,17 @@ function storableRealmChange(change) {
   return { change: clean, dropped: dropped };
 }
 
-function reportDropped(what, err) {
+function reportDropped(what, err, owned) {
   log.debug("Entering reportDropped().");
+  // A request's save wrote none of its values. A value no request owns is
+  // still the one row left out of a flush that commits the rest (#1463).
+  const rest = owned
+    ? 'None of this save was written. A request\'s values are put ' +
+      'back; a value no request owns stays in memory. #2454.'
+    : 'Everything else in this flush is still written. #1463.';
   log.error(errorCodes.tag('STS-STORE-0169') + 'persistence: ' + what +
             ' was DROPPED because the store can never hold it (' +
-            err.code + ': ' + err.message + '). Everything else in this ' +
-            'flush is still written. #1463.');
+            err.code + ': ' + err.message + '). ' + rest);
   log.debug("Leaving reportDropped().");
 }
 
@@ -1734,8 +1846,219 @@ function noteRealmDrop(id, field, what, takenAt, lost) {
   log.debug("Leaving noteRealmDrop().");
 }
 
+// True when a request owns a field of this delta. An unowned delta keeps
+// the writer-0 body below, including the object it hands the driver.
+function realmDeltaOwned(delta) {
+  log.debug("Entering realmDeltaOwned().");
+  const upserts = (delta && delta.upserts) || [];
+  for (let i = 0; i < upserts.length; i += 1) {
+    const change = upserts[i];
+    const id = String(change.row && change.row.id);
+    if (writeScope.owner('r', id)) {
+      log.debug("Leaving realmDeltaOwned(). The realm row.");
+      return true;
+    }
+    const fields = realmChangeFields(change);
+    for (let j = 0; j < fields.length; j += 1) {
+      if (writeScope.owner('r', id + '\0' + fields[j])) {
+        log.debug("Leaving realmDeltaOwned(). A field.");
+        return true;
+      }
+    }
+  }
+  log.debug("Leaving realmDeltaOwned(). No request.");
+  return false;
+}
+
+function realmFieldOwner(id, field) {
+  log.debug("Entering realmFieldOwner().");
+  const owner = writeScope.owner('r', String(id) + '\0' + String(field)) ||
+    0;
+  log.debug("Leaving realmFieldOwner(). " + owner);
+  return owner;
+}
+
+// A copy whose withheld fields are not part of the change. The row object
+// is shared: a mixed change is not what the tests drive, and the flags are
+// what the shadow advances by.
+function realmChangeWithout(change, withhold) {
+  log.debug("Entering realmChangeWithout().");
+  const set = {};
+  Object.keys(change.set || {}).forEach(function (key) {
+    if (withhold.indexOf(key) < 0) {
+      set[key] = change.set[key];
+    }
+  });
+  const cleared = (change.cleared || []).filter(function (key) {
+    return withhold.indexOf(key) < 0;
+  });
+  log.debug("Leaving realmChangeWithout().");
+  return Object.assign({}, change, {
+    name: !!(change.name && withhold.indexOf('name') < 0),
+    description: !!(change.description &&
+      withhold.indexOf('description') < 0),
+    retiring: !!(change.retiring && withhold.indexOf('retiring') < 0),
+    set: set,
+    cleared: cleared
+  });
+}
+
+// One save per request. A permanent failure of it writes none of that
+// request's fields and puts memory back. A field no request owns is still
+// stripped or dropped on its own, and a request already restored is not
+// saved again (#2454).
+function saveRealmsGrouped(delta, save, cause, lost, takenAt) {
+  log.debug("Entering saveRealmsGrouped().");
+  const saved = [];
+  const failedWriters = new Set();
+  const rolledBack = new Set();
+  // Owners as the delta was taken. A rollback in an earlier change clears
+  // the live owner, and the next change of the same request would then be
+  // saved as if nobody owned it (#2454).
+  const fieldOwners = new Map();
+  delta.upserts.forEach(function (change) {
+    const ownedId = String(change.row && change.row.id);
+    realmChangeFields(change).forEach(function (field) {
+      fieldOwners.set(ownedId + '\0' + field,
+                      realmFieldOwner(ownedId, field));
+    });
+  });
+  let chain = delta.removed.length
+    ? save({ upserts: [], removed: delta.removed }) : Promise.resolve();
+  const failWriter = function (writer, id, fields, what) {
+    log.debug("Entering failWriter().");
+    fields.forEach(function (field) {
+      noteRealmDrop(id, field, what, takenAt, lost);
+    });
+    if (!writer || rolledBack.has(writer)) {
+      log.debug("Leaving failWriter(). Already restored.");
+      return;
+    }
+    failedWriters.add(writer);
+    rolledBack.add(writer);
+    writeScope.rollback(writer);
+    log.debug("Leaving failWriter().");
+  };
+  delta.upserts.forEach(function (change) {
+    chain = chain.then(function () {
+      const id = String(change.row.id);
+      const fields = realmChangeFields(change);
+      const owners = {};
+      fields.forEach(function (field) {
+        owners[field] = fieldOwners.get(id + '\0' + field) || 0;
+      });
+      const nonzero = [];
+      fields.forEach(function (field) {
+        const writer = owners[field];
+        if (writer && nonzero.indexOf(writer) < 0) {
+          nonzero.push(writer);
+        }
+      });
+      const writer0Left = fields.some(function (field) {
+        return !owners[field];
+      });
+      if (nonzero.length && nonzero.every(function (writer) {
+        return failedWriters.has(writer);
+      }) && !writer0Left) {
+        return null;
+      }
+      const part = storableRealmChange(change);
+      const withhold = [];
+      part.dropped.forEach(function (field) {
+        const writer = owners[field] || 0;
+        const what = '"' + field + '" of the realm "' + id + '"';
+        if (!writer) {
+          reportDropped(what, cause);
+          noteRealmDrop(id, field, what, takenAt, lost);
+          return;
+        }
+        if (withhold.indexOf(field) < 0) {
+          withhold.push(field);
+        }
+        if (!rolledBack.has(writer)) {
+          reportDropped('the change to the realm "' + id + '"', cause,
+                        true);
+        }
+        failWriter(writer, id, fields.filter(function (one) {
+          return owners[one] === writer;
+        }), 'the change to the realm "' + id + '"');
+      });
+      fields.forEach(function (field) {
+        const writer = owners[field] || 0;
+        if (writer && failedWriters.has(writer) &&
+            withhold.indexOf(field) < 0) {
+          withhold.push(field);
+        }
+      });
+      const keep = fields.filter(function (field) {
+        return withhold.indexOf(field) < 0 &&
+          part.dropped.indexOf(field) < 0;
+      });
+      if (!keep.length) {
+        if (!fields.length && !writeScope.owner('r', String(id))) {
+          const what = 'the change to the realm "' + id + '"';
+          writeScope.dropped('r', String(id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
+            lost.push(what);
+          }
+        }
+        return null;
+      }
+      const sent = withhold.length
+        ? realmChangeWithout(part.change, withhold) : part.change;
+      return save({ upserts: [sent], removed: [] }).then(function () {
+        saved.push(sent);
+        keep.forEach(function (field) {
+          writeScope.releaseKey('r', String(id) + '\0' + String(field));
+        });
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the change to the realm "' + id + '"';
+        const ownedSave = keep.some(function (field) {
+          return owners[field];
+        });
+        reportDropped(what, err, ownedSave);
+        const byWriter = {};
+        keep.forEach(function (field) {
+          const writer = String(owners[field] || 0);
+          if (!byWriter[writer]) {
+            byWriter[writer] = [];
+          }
+          byWriter[writer].push(field);
+        });
+        Object.keys(byWriter).forEach(function (writerKey) {
+          const writer = Number(writerKey);
+          if (!writer) {
+            byWriter[writerKey].forEach(function (field) {
+              noteRealmDrop(id, field, what, takenAt, lost);
+            });
+            return;
+          }
+          failWriter(writer, id, byWriter[writerKey], what);
+        });
+        if (!keep.length && !writeScope.owner('r', String(id))) {
+          writeScope.dropped('r', String(id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
+            lost.push(what);
+          }
+        }
+      });
+    });
+  });
+  log.debug("Leaving saveRealmsGrouped().");
+  return chain.then(function () {
+    return { upserts: saved, removed: delta.removed };
+  });
+}
+
 function saveRealmsIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveRealmsIsolated().");
+  if (realmDeltaOwned(delta)) {
+    log.debug("Leaving saveRealmsIsolated(). A request owns a field.");
+    return saveRealmsGrouped(delta, save, cause, lost, takenAt);
+  }
   // Only what committed. A dropped field's clean change is included (its
   // poison is already stripped, and `clean.name` is false so the shadow
   // does not record the sanitised name as if it were the live poison). A
@@ -1779,8 +2102,187 @@ function saveRealmsIsolated(delta, save, cause, lost, takenAt) {
   });
 }
 
+function settingsDeltaOwned(delta) {
+  log.debug("Entering settingsDeltaOwned().");
+  const set = (delta && delta.set) || {};
+  const setKeys = Object.keys(set);
+  for (let i = 0; i < setKeys.length; i += 1) {
+    if (writeScope.owner('s', setKeys[i])) {
+      log.debug("Leaving settingsDeltaOwned(). A setting.");
+      return true;
+    }
+  }
+  const cleared = (delta && delta.cleared) || [];
+  for (let i = 0; i < cleared.length; i += 1) {
+    if (writeScope.owner('s', cleared[i])) {
+      log.debug("Leaving settingsDeltaOwned(). A cleared setting.");
+      return true;
+    }
+  }
+  log.debug("Leaving settingsDeltaOwned(). No request.");
+  return false;
+}
+
+function settingOwner(key) {
+  log.debug("Entering settingOwner().");
+  const owner = writeScope.owner('s', String(key)) || 0;
+  log.debug("Leaving settingOwner(). " + owner);
+  return owner;
+}
+
+// One save of every key one request set or cleared. Writer 0 stays one
+// key at a time, and its clears stay the opening save, which is what a
+// backstop that names no request already asserts (#1463, #2454).
+function saveOverridesGrouped(delta, save, cause, lost, takenAt) {
+  log.debug("Entering saveOverridesGrouped().");
+  const kept = {};
+  const failedWriters = new Set();
+  const rolledBack = new Set();
+  const started = new Set();
+  const setKeys = Object.keys(delta.set || {});
+  const cleared = delta.cleared || [];
+  // Owners as the delta was taken. Rolling one key back clears its live
+  // owner, and the next key of the same request was then saved alone
+  // (#2454).
+  const setOwner = {};
+  setKeys.forEach(function (key) {
+    setOwner[key] = settingOwner(key);
+  });
+  const clearOwner = {};
+  cleared.forEach(function (key) {
+    clearOwner[key] = settingOwner(key);
+  });
+  const noteKeys = function (keys, what) {
+    log.debug("Entering noteKeys().");
+    keys.forEach(function (key) {
+      const oneWhat = 'the setting "' + key + '"';
+      writeScope.dropped('s', String(key), oneWhat, takenAt);
+      if (lost && lost.indexOf(oneWhat) < 0) {
+        lost.push(oneWhat);
+      }
+    });
+    log.debug("Leaving noteKeys(). " + what);
+  };
+  const failWriter = function (writer, keys, what) {
+    log.debug("Entering failWriter().");
+    noteKeys(keys, what);
+    if (!writer || rolledBack.has(writer)) {
+      log.debug("Leaving failWriter(). Already restored.");
+      return;
+    }
+    failedWriters.add(writer);
+    rolledBack.add(writer);
+    writeScope.rollback(writer);
+    log.debug("Leaving failWriter().");
+  };
+  const cleared0 = cleared.filter(function (key) {
+    return !clearOwner[key];
+  });
+  let chain = cleared0.length
+    ? save({ set: {}, cleared: cleared0, live: delta.live })
+    : Promise.resolve();
+  setKeys.forEach(function (key) {
+    chain = chain.then(function () {
+      const writer = setOwner[key];
+      if (!writer) {
+        const one = {};
+        one[key] = delta.set[key];
+        return save({ set: one, cleared: [], live: delta.live })
+          .then(function () {
+            kept[key] = delta.set[key];
+            writeScope.releaseKey('s', String(key));
+          }, function (err) {
+            if (!sqlDialect.isPermanentDataError(err)) {
+              throw err;
+            }
+            const what = 'the setting "' + key + '"';
+            reportDropped(what, err);
+            writeScope.dropped('s', String(key), what, takenAt);
+            if (lost) {
+              lost.push(what);
+            }
+          });
+      }
+      if (started.has(writer) || failedWriters.has(writer)) {
+        return null;
+      }
+      started.add(writer);
+      const mine = setKeys.filter(function (other) {
+        return setOwner[other] === writer;
+      });
+      const mineCleared = cleared.filter(function (other) {
+        return clearOwner[other] === writer;
+      });
+      const one = {};
+      mine.forEach(function (other) {
+        one[other] = delta.set[other];
+      });
+      return save({
+        set: one, cleared: mineCleared, live: delta.live
+      }).then(function () {
+        mine.forEach(function (other) {
+          kept[other] = delta.set[other];
+          writeScope.releaseKey('s', String(other));
+        });
+        mineCleared.forEach(function (other) {
+          writeScope.releaseKey('s', String(other));
+        });
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the setting "' + key + '"';
+        reportDropped(what, err, true);
+        failWriter(writer, mine.concat(mineCleared), what);
+      });
+    });
+  });
+  const clearWriters = [];
+  cleared.forEach(function (key) {
+    const writer = clearOwner[key];
+    if (writer && clearWriters.indexOf(writer) < 0) {
+      clearWriters.push(writer);
+    }
+  });
+  clearWriters.forEach(function (writer) {
+    chain = chain.then(function () {
+      if (started.has(writer) || failedWriters.has(writer)) {
+        return null;
+      }
+      started.add(writer);
+      const mineCleared = cleared.filter(function (key) {
+        return clearOwner[key] === writer;
+      });
+      return save({ set: {}, cleared: mineCleared, live: delta.live })
+        .then(function () {
+          mineCleared.forEach(function (key) {
+            writeScope.releaseKey('s', String(key));
+          });
+        }, function (err) {
+          if (!sqlDialect.isPermanentDataError(err)) {
+            throw err;
+          }
+          const what = 'the setting "' + mineCleared[0] + '"';
+          reportDropped(what, err, true);
+          failWriter(writer, mineCleared, what);
+        });
+    });
+  });
+  log.debug("Leaving saveOverridesGrouped().");
+  return chain.then(function () {
+    const clearedOut = failedWriters.size ? cleared.filter(function (key) {
+      return !failedWriters.has(clearOwner[key]);
+    }) : delta.cleared;
+    return { set: kept, cleared: clearedOut, live: delta.live };
+  });
+}
+
 function saveOverridesIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveOverridesIsolated(). " + cause.code);
+  if (settingsDeltaOwned(delta)) {
+    log.debug("Leaving saveOverridesIsolated(). A request owns a key.");
+    return saveOverridesGrouped(delta, save, cause, lost, takenAt);
+  }
   // Keys whose save committed. A dropped setting is absent, so the shadow
   // does not record it and an identical retry is sent again (#1590).
   const kept = {};
@@ -2262,7 +2764,8 @@ function flush() {
     }).then(function (saved) {
       // What committed, not the poison: a dropped field stays out of the
       // shadow, so an identical retry is sent again and refused again
-      // (#1590). The entry in memory is not rolled back.
+      // (#1590). A field no request owns is left in memory. A request's
+      // fields are restored by the isolator (#2454).
       advanceRealmShadow(saved || realmChanges);
       announceSettingsCommitted();
     });
@@ -2350,9 +2853,11 @@ function flush() {
     // The directory flush did not, so one NUL from `POST /admin-api/groups/
     // create` stopped every later store write. A permanent data error is
     // split into its own transactions down to the single row that cannot
-    // commit. That row is dropped and kept OUT of the shadow, so an
-    // identical retry is sent again and refused again (#1590); the entry
-    // stays in memory and nothing is rolled back. Every other row commits.
+    // commit, for a row no request owns. That row is dropped and kept OUT
+    // of the shadow, so an identical retry is sent again and refused again
+    // (#1590), and it stays in memory. A request's rows are one save: a
+    // permanent failure writes none of them and restores every one (#2454).
+    // Every other request's rows commit.
     // A deadlock or any other non-permanent error during the split throws,
     // and the catch below re-journals the batch; rows a slice already
     // committed are written again, which an upsert allows.
@@ -2476,8 +2981,76 @@ function flush() {
           all: live
         });
       };
+      // Writer 0 is one bisect, in the order the rows were tagged. Each
+      // request is one save. A permanent failure of that save drops every
+      // DN of it, so the shadow skips the siblings too (#2454).
+      const groups = [];
+      const groupOf = new Map();
+      tagged.forEach(function (row) {
+        const plain = row.up || row.del;
+        const writer = (plain && plain.writer) || 0;
+        let group = groupOf.get(writer);
+        if (!group) {
+          group = { writer: writer, rows: [] };
+          groupOf.set(writer, group);
+          groups.push(group);
+        }
+        group.rows.push(row);
+      });
+      const commitOwned = function (group) {
+        log.debug('Entering commitOwned(). ' + group.rows.length);
+        return saveSlice(group.rows).then(function () {
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (!plain) {
+              return;
+            }
+            writeScope.releaseKey('d', String(plain.key));
+            directoryWriters.delete(String(plain.key));
+          });
+          log.debug('Leaving commitOwned(). Committed.');
+          return { done: true };
+        }, function (err) {
+          if (!sqlDialect.isPermanentDataError(err)) {
+            log.debug('Leaving commitOwned(). Non-permanent.');
+            return { done: false, err: err };
+          }
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (!plain) {
+              return;
+            }
+            dropped.push(plain);
+            writeScope.dropped('d', String(plain.key),
+                               'a directory entry of the realm "' +
+                               String(plain.realm || '') + '"', writeTaken);
+          });
+          writeScope.rollback(group.writer);
+          log.error(errorCodes.tag('STS-STORE-0168') +
+                    'persistence: a business operation\'s directory rows ' +
+                    'were DROPPED because one of them can never commit: ' +
+                    err.message + '. None of that operation was written; ' +
+                    'its memory is restored. #2454.');
+          log.debug('Leaving commitOwned(). The operation was restored.');
+          return { done: true };
+        });
+      };
+      const stepGroups = function (index) {
+        if (index >= groups.length) {
+          return Promise.resolve({ done: true });
+        }
+        const group = groups[index];
+        const run = group.writer ? commitOwned(group)
+          : isolateSlice(group.rows);
+        return run.then(function (outcome) {
+          if (!outcome.done) {
+            return outcome;
+          }
+          return stepGroups(index + 1);
+        });
+      };
       log.debug('Leaving isolateDirectory().');
-      return isolateSlice(tagged).then(function (outcome) {
+      return stepGroups(0).then(function (outcome) {
         if (!outcome.done) {
           return outcome;
         }
@@ -2492,6 +3065,16 @@ function flush() {
       log.debug('Entering directoryWritten().');
       settleClaimReleases(carriedReleases, { released: true });
       carriedReleases = [];
+      // A committed DN's undo image is obsolete. A skipped DN was restored
+      // and must keep the frame underneath it (#2454).
+      changes.upserts.concat(changes.deletes).forEach(function (row) {
+        const id = String(row.realm || '') + '\n' + String(row.key);
+        if (skipped && skipped.has(id)) {
+          return;
+        }
+        writeScope.releaseKey('d', String(row.key));
+        directoryWriters.delete(String(row.key));
+      });
       advanceShadow(changes, changes.removedRealms, skipped || null);
       if (windowWrites) {
         win.committed(windowed, result && result.outcomes, skipped || null);
@@ -5620,6 +6203,13 @@ function releaseOrigin() {
 // and from nowhere else. `kill -9` cannot be trapped and is what `writeDelay`
 // is measured against in ldif mode.
 // ---------------------------------------------------------------------------
+function clearDirectoryUndo() {
+  log.debug("Entering clearDirectoryUndo().");
+  directoryWriters.clear();
+  directoryAfter.clear();
+  log.debug("Leaving clearDirectoryUndo().");
+}
+
 /**
  * Stops coordination, writes what is pending (the minted rows included) and
  * closes the store, for a clean shutdown.
@@ -5629,6 +6219,7 @@ function stop() {
   log.debug('Entering stop().');
   if (!enabled()) {
     stopped = true;
+    clearDirectoryUndo();
     log.debug('Leaving stop(). Nothing was open.');
     return Promise.resolve();
   }
@@ -5686,6 +6277,7 @@ function stop() {
     // have read through it.
     return bridge ? bridge.stop() : null;
   }).then(function () {
+    clearDirectoryUndo();
     stopped = true;
     return driver.close();
   }).then(function () {
@@ -5693,6 +6285,7 @@ function stop() {
              ' store was flushed and closed.');
     log.debug('Leaving stop().');
   }).catch(function (err) {
+    clearDirectoryUndo();
     stopped = true;
     log.error(errorCodes.tag('STS-STORE-0008') +
               'persistence: the final flush or close failed: ' + err.message +
@@ -7289,6 +7882,43 @@ function databaseCredential() {
 config.setOverrideStore(function (realmId, keys) {
   configChanged(realmId, keys);
 });
+
+// A realm field the failed operation replaced. A bare realm id is not a
+// field and is not put back. The restore does not journal; a previous
+// request that still owns the field is marked dirty so the next flush
+// writes what it left (#2454).
+function applyRealmUndo(keyId, image, nextOwner) {
+  log.debug("Entering applyRealmUndo().");
+  const text = String(keyId || '');
+  const cut = text.indexOf('\0');
+  const realmId = cut < 0 ? text : text.slice(0, cut);
+  const field = cut < 0 ? '' : text.slice(cut + 1);
+  if (field) {
+    realms.restorePersistedField(realmId, field, image);
+  }
+  if (nextOwner) {
+    realmsDirty = true;
+    schedule();
+  }
+  log.debug("Leaving applyRealmUndo().");
+}
+
+// A process-wide setting the failed operation replaced. `*` is the
+// whole-row marker and names no setting.
+function applySettingsUndo(key, image, nextOwner) {
+  log.debug("Entering applySettingsUndo().");
+  if (key && key !== '*') {
+    config.restorePersistedOverride(key, image);
+  }
+  if (nextOwner) {
+    configDirty = true;
+    schedule();
+  }
+  log.debug("Leaving applySettingsUndo().");
+}
+
+writeScope.setApplier('r', applyRealmUndo);
+writeScope.setApplier('s', applySettingsUndo);
 
 // realms.js's event. Fired by create(), update(), remove(), setOverride() and
 // clearOverride() — every door through which a realm row can change.

@@ -6186,6 +6186,64 @@ const directoryHooks = {
     return entries.realmMap(realmId).get(key) || null;
   },
 
+  // ONE DN PUT BACK AFTER A REQUEST'S SAVE FAILED (ASVS 5.0.0 2.3.3,
+  // #2454). `json` is the entry the request replaced, or null when the
+  // DN was absent. This is not a replicated write and not a local one:
+  // no `touchDirectory()` (that would journal the undo as a new write)
+  // and no create-race merge. The indexes follow the map, in the row's
+  // realm, the way `removeEntry()` keeps them.
+  restoreLocal: function (realmId, key, json) {
+    log.debug('Entering restoreLocal(). realmId=' + realmId +
+              ', key=' + key);
+    let row = null;
+    if (json !== null && json !== undefined) {
+      try {
+        row = JSON.parse(json);
+      } catch (e) {
+        log.debug('Caught in restoreLocal(): ' +
+                  ((e && e.message) || e));
+        log.debug('Leaving restoreLocal(). The image could not be read.');
+        return;
+      }
+    }
+    const store = entries.realmMap(realmId);
+    const previous = directoryWindow
+      ? directoryWindow.peekIn(realmId, key)
+      : (store.get(key) || null);
+    const current = indexesCurrent();
+    const usernameWasCurrent = usernameIndexIsCurrent();
+    realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
+      if (row) {
+        const stored = storedFromRow(realmId, row);
+        const hadNames = previous ? usernameKeysOf(previous) : [];
+        const replaced = !!previous;
+        if (directoryWindow) {
+          directoryWindow.adopt(realmId, key, stored);
+        } else {
+          store.set(key, stored);
+        }
+        noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
+        noteUuidIndexPut(stored, current.uuid && !replaced);
+      } else {
+        const gone = directoryWindow
+          ? directoryWindow.forget(realmId, key) : store.delete(key);
+        if (directoryWindow) {
+          directoryWindow.dropCountsAbove(realmId, key);
+        }
+        if (gone && previous) {
+          noteIndexesDelete(previous, current);
+        }
+      }
+    });
+    if (isTrustAnchorKey(realmId, key)) {
+      reloadTrustAnchorsQuietly();
+    }
+    if (isNamedTruststoreKey(realmId, key)) {
+      reapplyTlsTruststoresQuietly();
+    }
+    log.debug('Leaving restoreLocal().');
+  },
+
   // THE WINDOW ITSELF (#349), for the flush and the change log; null in every
   // process that holds the whole directory.
   window: directoryWindow,
