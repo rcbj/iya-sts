@@ -458,6 +458,7 @@ const SITES = {
     ['data-encryption', { createSecretKey: 1, randomBytes: 1 }],
   'common/crypto.js#mlDsaAvailable':
     ['certificates', { generateKeyPairSync: 1 }],
+  'common/crypto.js#mlkemJoseKdf': ['jose-kem', { createMac: 1 }],
   'common/crypto.js#montgomeryDh':
     ['jose-kem', { createPublicKey: 1, diffieHellman: 1 }],
   'common/crypto.js#montgomeryPrivate': ['jose-kem', { createPrivateKey: 1 }],
@@ -1127,9 +1128,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'jose-kem',
     why:
-      'KMAC256 and TurboSHAKE for JWE key establishment (no OpenSSL door ' +
-      'in node), and the SHA-2 and SHAKE256 pre-hash of a composite ' +
-      'signature\'s message',
+      'TurboSHAKE128/256 for the HPKE KDFs (OpenSSL 3.5 has no ' +
+      'TurboSHAKE; KMAC256 is crypto.createMac), and the SHA-2 and ' +
+      'SHAKE256 pre-hash of a composite signature\'s message',
     files: [
       'common/crypto.js',
       'common/crypto_impl/pqc.js',
@@ -1580,15 +1581,15 @@ const IN_JAVASCRIPT = [
             'common/crypto_impl/pqc_x509.js#compositeMessage'],
     input: 'public', standing: 'public',
     why: 'the message signed or verified, before any key is used' },
-  { operation: 'KMAC256 (draft-ietf-jose-pqc-kem-05\'s key derivation) ' +
-      'and TurboSHAKE128/256 (HPKE-PQ\'s KDFs) over a KEM shared secret',
+  { operation: 'TurboSHAKE128/256 (HPKE-PQ\'s KDFs) over a KEM shared ' +
+      'secret',
     library: '@noble/hashes',
-    where: ['common/crypto.js#mlkemJoseKdf', 'common/crypto.js#xofDerive'],
+    where: ['common/crypto.js#xofDerive'],
     input: 'secret', standing: 'by-design',
-    why: 'node exposes neither KMAC nor TurboSHAKE (its SHAKE cannot take ' +
-      'cSHAKE\'s customisation, and OpenSSL has no TurboSHAKE); both are ' +
-      'Keccak-f[1600], computed on 32-bit words with no secret-dependent ' +
-      'branch or table index' },
+    why: 'OpenSSL 3.5 has no TurboSHAKE (the unreleased 4.2 does), and ' +
+      'node\'s Web Crypto sponge is not an EVP_MD and is refused when ' +
+      'FIPS is on. The sponge is Keccak-p[1600, 12], on 32-bit words, ' +
+      'with no secret-dependent branch or table index' },
   { operation: 'the FIPS 204 / FIPS 203 expanded ML-DSA or ML-KEM private ' +
       'key from its seed (`pq_native.js` expandSecretKey())',
     library: '@noble/post-quantum',

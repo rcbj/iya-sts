@@ -893,7 +893,8 @@ introspection. OID4VCI's response checks it directly.
   check is made by `mlkemCheckEncapsulationKey()` here whatever the primitive
   does.
 * Curves, AES-GCM, ChaCha20-Poly1305, HKDF and SHA-3 are node's OpenSSL.
-  KMAC256 and TurboSHAKE are `@noble/hashes`.
+  KMAC256 is too, through `crypto.createMac('kmac256')` (#2459).
+  TurboSHAKE stays `@noble/hashes`: OpenSSL 3.5 has none.
 * **Not the worker pool, and that was measured.** One encrypt+decrypt costs
   RSA-OAEP-256 0.5 ms, ML-KEM-768 1.3 ms, X-Wing 3.4 ms, and
   ML-KEM-1024+P-384 7.4 ms. The pool is for SLH-DSA's seconds.
