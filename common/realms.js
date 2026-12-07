@@ -92,6 +92,11 @@ const config = require('./config');
 // (`errorCodes.mark()` on the result), so a reply serialised from it is
 // byte-for-byte what it was.
 const errorCodes = require('./error_codes');
+// A leaf (async_hooks and bunyan). The first write of a key inside a
+// request keeps the value it replaced, so a later refusal of that request
+// can put the store back (#2454). Requiring it cannot close a cycle: it
+// requires nothing of this service.
+const writeScope = require('../persistence/write_scope');
 // The names an EST label may be — the enrollment profiles — for the one path
 // position a realm shares with them (`matchPath()`, #251). A LEAF of data that
 // requires nothing: `cert_enrollment.ts`, where the profiles are decided,
@@ -1357,6 +1362,106 @@ function listChangedFields(before, after) {
   return fields;
 }
 
+// The value one realm field holds now, kept before a write replaces it.
+// Hot path when a request is in progress: no Entering/Leaving pair.
+function rememberRealmField(realm, field) {
+  if (!writeScope.active() || !realm) {
+    return;
+  }
+  const key = String(field);
+  if (key === 'name') {
+    writeScope.remember('r', realm.id + '\u0000name',
+                        { field: 'name', value: realm.name });
+    return;
+  }
+  if (key === 'description') {
+    writeScope.remember('r', realm.id + '\u0000description',
+                        { field: 'description', value: realm.description });
+    return;
+  }
+  if (key === 'retiring') {
+    writeScope.remember('r', realm.id + '\u0000retiring',
+                        { field: 'retiring', value: realm.retiringSince });
+    return;
+  }
+  const had = Object.prototype.hasOwnProperty.call(realm.overrides || {},
+                                                    key);
+  writeScope.remember('r', realm.id + '\u0000' + key, had
+    ? { field: key, present: true,
+        value: snapValue(realm.overrides[key]) }
+    : { field: key, present: false });
+}
+
+// Before update() replaces anything. Only a field this call will change,
+// and only while a request owns the write.
+function rememberRealmUpdate(realm, spec) {
+  if (!writeScope.active() || !realm || !spec) {
+    return;
+  }
+  if (spec.overrides !== undefined) {
+    const next = spec.overrides || {};
+    const prev = realm.overrides || {};
+    const seen = {};
+    Object.keys(prev).forEach(function (key) {
+      seen[key] = true;
+    });
+    Object.keys(next).forEach(function (key) {
+      seen[key] = true;
+    });
+    Object.keys(seen).forEach(function (key) {
+      if (JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+        rememberRealmField(realm, key);
+      }
+    });
+  }
+  if (spec.name !== undefined) {
+    const nextName = String(spec.name).trim() || realm.id;
+    if (String(realm.name) !== String(nextName)) {
+      rememberRealmField(realm, 'name');
+    }
+  }
+  if (spec.description !== undefined) {
+    const nextDesc = String(spec.description).trim();
+    if (String(realm.description) !== String(nextDesc)) {
+      rememberRealmField(realm, 'description');
+    }
+  }
+  if (spec.replicated && Number(spec.retiringSince) > 0 &&
+      !(Number(realm.retiringSince) > 0)) {
+    rememberRealmField(realm, 'retiring');
+  }
+}
+
+/**
+ * Puts one realm field back to the value a failed operation replaced.
+ * Does not journal: the caller decides whether the restored value is
+ * still owed to the store.
+ * @param realmId - the realm
+ * @param field - `name`, `description`, `retiring`, or an override key
+ * @param image - what `remember()` kept
+ */
+function restorePersistedField(realmId, field, image) {
+  log.debug("Entering restorePersistedField().");
+  const realm = realms.get(String(realmId || ''));
+  if (!realm || !image) {
+    log.debug("Leaving restorePersistedField(). Nothing to restore.");
+    return;
+  }
+  const which = image.field || field;
+  if (which === 'name') {
+    realm.name = image.value;
+  } else if (which === 'description') {
+    realm.description = image.value;
+  } else if (which === 'retiring') {
+    realm.retiringSince = image.value;
+  } else if (image.present) {
+    realm.overrides[which] = image.value;
+  } else {
+    delete realm.overrides[which];
+  }
+  log.debug("Leaving restorePersistedField().");
+}
+
 function create(given) {
   log.debug("Entering create(). id=" + (given || {}).id);
   // Read back or replicated: a stored value no longer valid is skipped,
@@ -1574,7 +1679,11 @@ function update(id, changes) {
   }
   // Taken before any of the writes below, so the change event can name the
   // fields that moved (#1590). An override object is replaced whole, so its
-  // previous copy is the one the comparison reads.
+  // previous copy is the one the comparison reads. The same moment keeps
+  // the undo image: `beforeFields` below is built AFTER the override object
+  // has been replaced, and a rollback has to put back what was there
+  // before this call (#2454).
+  rememberRealmUpdate(realm, spec);
   const previousOverrides = spec.overrides !== undefined
     ? Object.assign({}, realm.overrides) : null;
   if (spec.overrides !== undefined) {
@@ -1590,6 +1699,10 @@ function update(id, changes) {
   // process's `retire()` — and only ever SETS it: see `markRetiring()`.
   if (spec.replicated && Number(spec.retiringSince) > 0 &&
       !(Number(realm.retiringSince) > 0)) {
+    if (writeScope.active()) {
+      writeScope.remember('r', realm.id + '\u0000retiring',
+                          { field: 'retiring', value: realm.retiringSince });
+    }
     realm.retiringSince = Number(spec.retiringSince);
     log.info('realms: "' + realm.id + '" is being removed by another ' +
              'process; new sign-ins and issuance in it are refused here too.');
@@ -1767,6 +1880,7 @@ function setOverride(id, key, raw) {
     log.debug("Leaving setOverride(). Refused for its Kerberos settings.");
     return kerberos;
   }
+  rememberRealmField(realm, key);
   realm.overrides[key] = raw;
   log.info('realms: "' + realm.id + '" sets ' + key + '.');
   changed(realm.id, 'set-override', { fields: [key] });
@@ -1812,6 +1926,7 @@ function clearOverride(id, key) {
     log.debug("Leaving clearOverride(). Refused for its Kerberos settings.");
     return kerberos;
   }
+  rememberRealmField(realm, key);
   delete realm.overrides[key];
   log.info('realms: "' + realm.id + '" no longer sets ' + key + '.');
   changed(realm.id, 'clear-override', { fields: [key] });
@@ -3310,6 +3425,41 @@ function noteWrite(handle, key) {
   log.debug("Leaving noteWrite().");
 }
 
+// Hot path: a store write inside a request. No Entering/Leaving pair — one
+// would drown the log. A write with no record copies nothing. The image is
+// the value BEFORE the mutation, and the first write of the key in the
+// record is the one that is kept.
+//
+// NOT a structured clone. This runs on the request's own turn, and a KDC
+// exchange's turn is the front process's event loop (#2454). Walking the
+// value would copy every byte of it before the map is even updated. A map
+// write replaces the value, so the object the map held is already the
+// image. An array and a counter object are copied one level by the caller
+// (slice, Object.assign) because the next line mutates that container.
+// snapValue does the same for a realm setting: a new array or a new
+// object, and the bytes of a nested value stay shared.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
+  }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
+}
+
+function holdMinted(handle, realmId, key, present, value) {
+  if (!writeScope.active() || !handle) {
+    return;
+  }
+  const noted = key === null || key === undefined ? '' : String(key);
+  const image = present
+    ? { present: true, value: value }
+    : { present: false };
+  writeScope.remember('m', String(handle) + '\u0000' +
+    String(realmId || '') + '\u0000' + noted, image);
+}
+
 // THE SAME, AGAINST A NAMED REALM RATHER THAN THE AMBIENT ONE. `realmMap(id)`
 // hands out a partition BY NAME, and a write through it belongs to that realm
 // however the ambient one happens to be set — a sweep walks every realm from
@@ -3765,6 +3915,9 @@ function map(options) {
         if (prop === 'set') {
           log.debug("Leaving get().");
           return function (k, v) {
+            // Hot path: a realmMap set. No Entering/Leaving pair.
+            holdMinted(handle, realmId, k, t.has(k),
+                       t.has(k) ? t.get(k) : undefined);
             t.set(k, v);
             noteWriteIn(handle, realmId, k);
             return view;
@@ -3773,6 +3926,8 @@ function map(options) {
         if (prop === 'delete') {
           log.debug("Leaving get().");
           return function (k) {
+            holdMinted(handle, realmId, k, t.has(k),
+                       t.has(k) ? t.get(k) : undefined);
             const gone = t.delete(k);
             // Reported whether or not the key was there, for `delete()`'s
             // reason on the facade above.
@@ -3783,7 +3938,10 @@ function map(options) {
         if (prop === 'clear') {
           log.debug("Leaving get().");
           return function () {
-            t.forEach(function (v, k) { noteWriteIn(handle, realmId, k); });
+            t.forEach(function (v, k) {
+              holdMinted(handle, realmId, k, true, v);
+              noteWriteIn(handle, realmId, k);
+            });
             return t.clear();
           };
         }
@@ -4470,6 +4628,8 @@ function map(options) {
     set: function (k, v) {
       log.debug("Entering set().");
       const target = per();
+      holdMinted(handle, partitionId(currentId()), k, target.has(k),
+                 target.has(k) ? target.get(k) : undefined);
       target.set(k, v);
       noteWrite(handle, k);
       if (absentPer) {
@@ -4504,7 +4664,10 @@ function map(options) {
     },
     delete: function (k) {
       log.debug("Entering delete().");
-      let gone = per().delete(k);
+      const target = per();
+      holdMinted(handle, partitionId(currentId()), k, target.has(k),
+                 target.has(k) ? target.get(k) : undefined);
+      let gone = target.delete(k);
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
         gone = (!!digest && residentPer().delete(digest)) || gone;
@@ -4524,7 +4687,12 @@ function map(options) {
       // without saying what it held would need the flush to read a shadow this
       // design deliberately does not keep.
       if (handle) {
-        per().forEach(function (v, k) { noteWrite(handle, k); });
+        const target = per();
+        const realm = partitionId(currentId());
+        target.forEach(function (v, k) {
+          holdMinted(handle, realm, k, true, v);
+          noteWrite(handle, k);
+        });
       }
       log.debug("Leaving clear().");
       return per().clear();
@@ -4654,6 +4822,8 @@ function arr(options) {
       }
       log.debug("Leaving get().");
       return function () {
+        holdMinted(handle, partitionId(currentId()), null, true,
+                   real.slice());
         const out = v.apply(real, arguments);
         // WHOLE-STORE, not per index. `splice` and `sort` move rows the
         // caller never names, and an array's KEY is its position — so any
@@ -4666,7 +4836,9 @@ function arr(options) {
     },
     set: function (target, prop, value) {
       log.debug("Entering set().");
-      per()[prop] = value;
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true, real.slice());
+      real[prop] = value;
       noteWrite(handle, null);
       log.debug("Leaving set().");
       return true;
@@ -4678,7 +4850,9 @@ function arr(options) {
     },
     deleteProperty: function (target, prop) {
       log.debug("Entering deleteProperty().");
-      delete per()[prop];
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true, real.slice());
+      delete real[prop];
       noteWrite(handle, null);
       log.debug("Leaving deleteProperty().");
       return true;
@@ -5054,7 +5228,12 @@ function obj(factory, options) {
     },
     set: function (target, prop, value) {
       log.debug("Entering set().");
-      per()[prop] = value;
+      const real = per();
+      // The row is the whole object. The image is what this write replaces,
+      // and restore() MERGES, so the undo removes first (#2454).
+      holdMinted(handle, partitionId(currentId()), null, true,
+                 Object.assign({}, real));
+      real[prop] = value;
       // WHOLE-STORE, like the array above but for a different reason: these
       // are counters and claim sets — one small object per realm — so the row
       // IS the object and naming a field would mean a row per field.
@@ -5069,7 +5248,10 @@ function obj(factory, options) {
     },
     deleteProperty: function (target, prop) {
       log.debug("Entering deleteProperty().");
-      delete per()[prop];
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true,
+                 Object.assign({}, real));
+      delete real[prop];
       noteWrite(handle, null);
       log.debug("Leaving deleteProperty().");
       return true;
@@ -5278,6 +5460,9 @@ function sharedMap(options) {
     },
     set: function (k, v) {
       log.debug("Entering set().");
+      // A shared store's realm is always the empty string: the journal
+      // files the key once, whatever realm the write happened in.
+      holdMinted(handle, '', k, real.has(k), real.get(k));
       real.set(k, v);
       note(k);
       log.debug("Leaving set().");
@@ -5290,6 +5475,7 @@ function sharedMap(options) {
     },
     delete: function (k) {
       log.debug("Entering delete().");
+      holdMinted(handle, '', k, real.has(k), real.get(k));
       const gone = real.delete(k);
       note(k);
       log.debug("Leaving delete().");
@@ -5297,7 +5483,10 @@ function sharedMap(options) {
     },
     clear: function () {
       log.debug("Entering clear().");
-      real.forEach(function (v, k) { note(k); });
+      real.forEach(function (v, k) {
+        holdMinted(handle, '', k, true, v);
+        note(k);
+      });
       log.debug("Leaving clear().");
       return real.clear();
     },
@@ -5801,6 +5990,8 @@ module.exports = {
   remove: remove,
   setOverride: setOverride,
   clearOverride: clearOverride,
+  // A failed operation's realm field, put back without journalling (#2454).
+  restorePersistedField: restorePersistedField,
   validateId: validateId,
   validateDomain: validateDomain,
   normalizeDomain: normalizeDomain,

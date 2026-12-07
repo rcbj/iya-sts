@@ -2064,7 +2064,9 @@ const CODES = [
   { code: 'STS-STORE-0063',
     summary: 'A minted store journalled a key holding a NUL character, which ' +
       'PostgreSQL text cannot hold; the row is left out of the write rather ' +
-      'than failing every write after it.',
+      'than failing every write after it. A key no request owns stays in ' +
+      'memory. A request that wrote one is refused with the rest of its ' +
+      'rows, and memory is put back (STS-STORE-0183, #2454).',
     spec: 'none — logged' },
   { code: 'STS-STORE-0064',
     summary: 'A minted store\'s expiresAt hook threw while its row was being ' +
@@ -2224,14 +2226,17 @@ const CODES = [
       'reader would wait for numbers no transaction will commit.',
     spec: '' },
   { code: 'STS-STORE-0092',
-    summary: 'One minted row was DROPPED after a flush bisect isolated it as ' +
-      'the row whose commit fails with a permanent data error (a value a ' +
-      'column can never hold — an out-of-range bigint expiry, a value too ' +
-      'long, a MariaDB strict-mode refusal) that would wedge the realm\'s ' +
-      'every later write if re-journalled; every other row in the batch ' +
-      'committed, the realm keeps flushing, and a post-mortem audit row ' +
-      'records what was dropped. A request waiting for that commit is ' +
-      'answered as failed (STS-STORE-0183).',
+    summary: 'A minted flush hit a row whose commit fails with a permanent ' +
+      'data error (a value a column can never hold — an out-of-range ' +
+      'bigint expiry, a value too long, a MariaDB strict-mode refusal) ' +
+      'that would wedge the realm\'s every later write if re-journalled. ' +
+      'A write no request owns is bisected: that row is dropped, every ' +
+      'other row of its group committed, and the poison stays in memory ' +
+      '(#1347). A request\'s rows are one save (#2454): none of them are ' +
+      'written and memory is put back to the state before the request. ' +
+      'The realm keeps flushing, and a post-mortem audit row names the ' +
+      'poison. A request waiting for that commit is answered as failed ' +
+      '(STS-STORE-0183).',
     spec: '' },
   { code: 'STS-STORE-0100',
     summary: 'A value was refused on MariaDB because it is longer than its ' +
@@ -2324,21 +2329,25 @@ const CODES = [
       'The first few are named, then a count per run.',
     spec: '' },
   { code: 'STS-STORE-0168',
-    summary: 'A directory flush dropped one row whose value the database ' +
-      'can never store (a NUL byte, or another permanent data error) and ' +
-      'committed every other row of the batch (#1391). The entry stays in ' +
-      'this process\'s memory and is absent from the store; the dropped ' +
-      'row is kept out of the shadow, so an identical retry is sent again ' +
-      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    summary: 'A directory flush hit a row the database can never store (a ' +
+      'NUL byte, or another permanent data error) (#1391, #2454). A write ' +
+      'no request owns is bisected: that row is dropped, every other row ' +
+      'of the batch committed, and the entry stays in this process\'s ' +
+      'memory. A request\'s rows are one save: none of them are written ' +
+      'and memory is put back. The dropped rows stay out of the shadow, ' +
+      'so an identical retry is sent again and refused again ' +
+      '(STS-STORE-0183).',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
-    summary: 'A realm or settings save dropped one value the database can ' +
-      'never store (a NUL, half of a surrogate pair, or another permanent ' +
-      'data error) and committed everything else in the flush (#1463). The ' +
-      'value stays in this process\'s memory and is absent from the store; ' +
-      'it is kept out of the shadow, so an identical retry is sent again ' +
-      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    summary: 'A realm or settings save hit a value the database can never ' +
+      'store (a NUL, half of a surrogate pair, or another permanent data ' +
+      'error) (#1463, #2454). A value no request owns is dropped and ' +
+      'everything else in the flush is still written; it stays in memory. ' +
+      'A request\'s fields are one save: none of them are written and ' +
+      'memory is put back. The dropped value stays out of the shadow, so ' +
+      'an identical retry is sent again and refused again ' +
+      '(STS-STORE-0183).',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
@@ -2435,14 +2444,16 @@ const CODES = [
     spec: 'Log line' },
   { code: 'STS-STORE-0183',
     summary: 'A request that waited for its commit wrote a value the store ' +
-      'can never hold, and the flush\'s isolation dropped it while the ' +
-      'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
-      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no ' +
-      'Retry-After, and an identical retry is refused again because the ' +
-      'dropped value stays out of the shadow. Only the request whose own ' +
-      'keys were dropped is refused, and only when that request\'s latest ' +
-      'write of the key is the one the flush took. Nothing in memory is ' +
-      'rolled back.',
+      'can never hold (STS-STORE-0092, 0168, 0169). The request is ' +
+      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590, #2454): ' +
+      'no Retry-After. None of that request\'s rows in the save are ' +
+      'written, and memory is put back to the state before the request. ' +
+      'The dropped keys stay out of the shadow, so an identical retry is ' +
+      'sent again. Only the request whose own keys were dropped is ' +
+      'refused, and only when that request\'s latest write of the key is ' +
+      'the one the flush took. A write no request waits for is still ' +
+      'isolated on its own and refuses nobody; its poison stays in ' +
+      'memory.',
     spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
       'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
   { code: 'STS-STORE-0184',

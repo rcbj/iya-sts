@@ -7,24 +7,29 @@
 // File: write_scope.js
 //
 // ===========================================================================
-// WHICH REQUEST WROTE WHAT, AND WHICH OF IT THE STORE DROPPED (ASVS 5.0.0
-// 2.3.3; rcbj's "smaller option" on #1590, 2026-12-01).
+// ONE BUSINESS OPERATION STANDS OR FALLS TOGETHER (ASVS 5.0.0 2.3.3, #2454).
 //
-// The #1347 / #1391 / #1463 isolation drops a value the store can never hold
-// and commits the rest of its flush, so one bad value cannot wedge every
-// later write. The request that wrote the value is answered as failed; every
-// other request is not. Telling the two apart is this file:
+// A record is one request, one LDAP operation or one KDC exchange. The
+// barrier (`cluster/cluster_barrier.js`) makes it and runs the work inside
+// `run()`. Every write that names a key notes it with `wrote()`, and the
+// FIRST write of that key in the record keeps the value it replaced
+// (`remember()`). A permanent data error in any row of that record commits
+// none of them: the store already rolled the transaction back, and
+// `rollback()` puts memory back to the value the first write replaced.
+// The image is opaque and is not serialised on the write. `rollback()`
+// runs on the failure's own turn and does not yield: the next turn of
+// this loop may write the same key, and the note of a write runs only
+// after that write.
 //
-// * **A request carries a RECORD of the keys it wrote.** The barrier
-//   (`cluster/cluster_barrier.js`) makes one per held request, per LDAP
-//   operation and per KDC exchange, and runs the work inside `run()`. Every
-//   write that names a key notes it with `wrote()` — a minted store's key
-//   (`persistence_minted.js`'s `note()`), a directory DN, a realm's field,
-//   one process-wide setting — in that AsyncLocalStorage context, so a write
-//   made by ANOTHER request or by a job is in no record but its own. Not a
-//   window of generations: the generation is per process, and a window would
-//   refuse every request that happened to be writing when somebody else's
-//   value was dropped.
+// A write with NO record — a scheduler job, a background sweep — keeps the
+// #1347 / #1391 / #1463 bisect. It commits every row it can, drops only the
+// one the column can never hold, and refuses nobody. That is what keeps a
+// revocation that shared a flush with somebody else's poison.
+//
+// * **A request carries a RECORD of the keys it wrote.** Not a window of
+//   generations: the generation is per process, and a window would refuse
+//   every request that happened to be writing when somebody else's value
+//   was dropped.
 // * **A drop is noted by key** (`dropped()`), with the position the flush
 //   had reached when it READ the value (`takePosition()`), and a sentence
 //   naming the store and realm and never the key itself, which for several
@@ -32,15 +37,15 @@
 // * **`lostFor(record)` is what the request lost**: a key it wrote whose
 //   latest write is the one the flush took — `writeAt <= drop.taken` and
 //   `drop.taken` is after the record began. A later good write of the same
-//   key, by this request or another, is not that drop. Bounded by the
-//   record, not by the drops.
+//   key, by this request or another, is not that drop.
 //
 // The drops are kept for `KEPT_MS` (two minutes) and at most `MAX_DROPS`,
 // pruned when one is added or read — a request asks within seconds of its
 // commit, and nothing here is periodic. A record holds at most `MAX_IDS`
 // keys; past that it is marked `overflow` and `lostFor()` answers every drop
 // made since it began, erring towards "not done" for a write that large.
-// A leaf: `async_hooks` and bunyan.
+// A leaf: `async_hooks` and bunyan. The undo image is opaque. The module
+// that owns the store registers the function that puts it back.
 // ===========================================================================
 
 const { AsyncLocalStorage } = require('async_hooks');
@@ -62,16 +67,32 @@ const drops = new Map();
 // two is what keeps a later good write of the same key from being refused
 // for an earlier poison read (#1590).
 let clock = 0;
+// 0 is "no request". A record's id starts at 1.
+let nextRecord = 1;
+// kind + NUL + id -> the latest writer's record id. 0 is a write no
+// request owns, and a later one of those steals the key so a stale
+// request cannot put its value back over it (#2454).
+const owners = new Map();
+// kind + NUL + id -> [{ recId, image }], oldest first. The first write of
+// a key in a record keeps the image; a later write of the same record does
+// not replace it.
+const frames = new Map();
+// kind -> (id, image, nextOwner) puts the image back. nextOwner is the
+// record that owned the key before this one, or 0.
+const appliers = new Map();
 
 /**
  * A new record for one request's writes.
- * @returns {{ at: number, seq: number, ids: Map<string, number>,
- *   overflow: boolean }}
+ * @returns {{ at: number, seq: number, id: number,
+ *   ids: Map<string, number>, overflow: boolean }}
  */
 function record() {
   log.debug("Entering record().");
+  const rec = { at: Date.now(), seq: clock, id: nextRecord,
+                ids: new Map(), overflow: false };
+  nextRecord += 1;
   log.debug("Leaving record().");
-  return { at: Date.now(), seq: clock, ids: new Map(), overflow: false };
+  return rec;
 }
 
 /**
@@ -100,19 +121,155 @@ function exit(fn) {
 }
 
 // Hot path: once per store write. No Entering/Leaving pair, which would
-// drown the log.
+// drown the log. A write with no record stamps owner 0, so a background
+// note of a key a request still holds is no longer that request's to undo.
 function wrote(kind, id) {
+  const key = kind + '\u0000' + id;
   const rec = scope.getStore();
   if (!rec) {
+    owners.set(key, 0);
     return;
   }
   clock += 1;
-  const key = kind + '\u0000' + id;
+  owners.set(key, rec.id);
   if (rec.ids.size >= MAX_IDS && !rec.ids.has(key)) {
     rec.overflow = true;
     return;
   }
   rec.ids.set(key, clock);
+}
+
+// Hot path: the first write of a key inside a request. No Entering/Leaving
+// pair. A later write of the same key in the same record keeps the first
+// image, which is the value the operation replaced.
+function remember(kind, id, image) {
+  const rec = scope.getStore();
+  if (!rec) {
+    return;
+  }
+  const key = kind + '\u0000' + id;
+  let stack = frames.get(key);
+  if (!stack) {
+    stack = [];
+    frames.set(key, stack);
+  }
+  for (let i = 0; i < stack.length; i += 1) {
+    if (stack[i].recId === rec.id) {
+      return;
+    }
+  }
+  stack.push({ recId: rec.id, image: image });
+  owners.set(key, rec.id);
+}
+
+// Hot path: a facade asks before it clones. No Entering/Leaving pair.
+function active() {
+  return !!scope.getStore();
+}
+
+// Hot path: stamped onto a journalled row. No Entering/Leaving pair.
+function currentId() {
+  const rec = scope.getStore();
+  return rec && rec.id ? rec.id : 0;
+}
+
+// Hot path: which request last wrote this key. No Entering/Leaving pair.
+// 0 when the key has no owner, which is the bisect's path.
+function owner(kind, id) {
+  const value = owners.get(kind + '\u0000' + id);
+  return typeof value === 'number' ? value : 0;
+}
+
+// Hot path: a committed key's earlier images are obsolete. No
+// Entering/Leaving pair. Dropping the whole stack is the point: an earlier
+// request must not undo a value a later one has committed.
+function releaseKey(kind, id) {
+  const key = kind + '\u0000' + id;
+  frames.delete(key);
+  owners.delete(key);
+}
+
+/**
+ * The function that puts one kind of key back. `fn(id, image, nextOwner)`.
+ * @param kind - `m` minted, `d` directory, `r` realm, `s` settings
+ * @param fn - the applier
+ */
+function setApplier(kind, fn) {
+  log.debug("Entering setApplier(). " + kind);
+  if (typeof fn === 'function') {
+    appliers.set(kind, fn);
+  } else {
+    appliers.delete(kind);
+  }
+  log.debug("Leaving setApplier().");
+}
+
+/**
+ * Puts back every key `id` wrote, or splices its frame out when a later
+ * write owns the key. The applier runs after the frame is gone, so it
+ * reads the owner underneath.
+ *
+ * Synchronous on purpose. The copies were already taken on the write.
+ * Yielding here lets the next turn of this event loop write the same key
+ * before the old value is back, and a directory or minted note runs only
+ * after the mutation, so the key cannot be locked in time (#2454).
+ * @param id - the record's id
+ */
+function rollback(id) {
+  log.debug("Entering rollback(). " + id);
+  const keys = Array.from(frames.keys());
+  keys.forEach(function (key) {
+    const stack = frames.get(key);
+    if (!stack) {
+      return;
+    }
+    let idx = -1;
+    for (let i = 0; i < stack.length; i += 1) {
+      if (stack[i].recId === id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) {
+      return;
+    }
+    const frame = stack[idx];
+    const owns = owners.get(key) === id && idx === stack.length - 1;
+    if (!owns) {
+      // A later write owns the live value. Skipping this frame means that
+      // later undo restores what was here BEFORE this write, not what this
+      // write left.
+      if (stack[idx + 1]) {
+        stack[idx + 1].image = frame.image;
+      }
+      stack.splice(idx, 1);
+      if (!stack.length) {
+        frames.delete(key);
+      }
+      return;
+    }
+    stack.pop();
+    if (stack.length) {
+      owners.set(key, stack[stack.length - 1].recId);
+    } else {
+      frames.delete(key);
+      owners.delete(key);
+    }
+    const cut = key.indexOf('\u0000');
+    const kind = cut < 0 ? key : key.slice(0, cut);
+    const keyId = cut < 0 ? '' : key.slice(cut + 1);
+    const nextOwner = owners.has(key) ? owners.get(key) : 0;
+    const apply = appliers.get(kind);
+    if (!apply) {
+      return;
+    }
+    try {
+      apply(keyId, frame.image, nextOwner);
+    } catch (e) {
+      log.debug("Caught in rollback(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving rollback().");
 }
 
 /**
@@ -195,6 +352,13 @@ module.exports = {
   run: run,
   exit: exit,
   wrote: wrote,
+  remember: remember,
+  active: active,
+  currentId: currentId,
+  owner: owner,
+  releaseKey: releaseKey,
+  setApplier: setApplier,
+  rollback: rollback,
   takePosition: takePosition,
   dropped: dropped,
   lostFor: lostFor,

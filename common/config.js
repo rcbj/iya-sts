@@ -241,6 +241,10 @@ configFile.resolveConfigFile();
 // that stop the process are written before any audit ring could hold them
 // anyway.
 const errorCodes = require('./error_codes');
+// A leaf (async_hooks and bunyan). The undo image of a settings write is
+// taken here, because this file is the only one that holds `overrides`
+// (#2454). realms.js remembers a realm field on its own doors.
+const writeScope = require('../persistence/write_scope');
 // Every signature algorithm, once (#1368): a leaf, so no cycle can form.
 const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 // A row's id and a digest's label, as a list of algorithms names them.
@@ -26062,6 +26066,38 @@ function tellOverrideObservers(keys) {
   log.debug("Leaving tellOverrideObservers().");
 }
 
+// The value a settings write is about to replace. Hot path of a console
+// save: no Entering/Leaving pair. One level, not a structured clone: the
+// next line replaces the setting, and walking a large value would hold
+// the request's event loop (#2454). A string is itself. An array or a
+// plain object is a new container of the same references.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
+  }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
+}
+
+// Hot path of a console save, beside snapValue. No Entering/Leaving pair.
+function rememberOverride(realm, key, where) {
+  if (!writeScope.active()) {
+    return;
+  }
+  const had = Object.prototype.hasOwnProperty.call(where, key);
+  if (realm) {
+    writeScope.remember('r', realm.id + '\u0000' + key, had
+      ? { field: key, present: true, value: snapValue(where[key]) }
+      : { field: key, present: false });
+    return;
+  }
+  writeScope.remember('s', key, had
+    ? { present: true, value: snapValue(where[key]) }
+    : { present: false });
+}
+
 function setOverride(key, raw) {
   log.debug("Entering setOverride(). key=" + key);
   // WHICH REALM THIS WRITE LANDS IN IS DECIDED FIRST, BECAUSE THE CHECK
@@ -26117,6 +26153,8 @@ function setOverride(key, raw) {
   // the default realm is ambient.
   // ---------------------------------------------------------------------
   const shape = claimShapeBefore(key);
+  const where = realm ? realm.overrides : overrides;
+  rememberOverride(realm, key, where);
   if (realm) {
     realm.overrides[key] = raw;
   } else {
@@ -26188,6 +26226,7 @@ function clearOverride(key) {
     return errorCodes.mark({ ok: false, errors: [pinned] }, 'STS-PKI-0215');
   }
   const shape = claimShapeBefore(key);
+  rememberOverride(realm, key, where);
   delete where[key];
   applyLogLevel();
   log.info('config: ' + key + ' is back to its ' + sourceOf(key) + ' value' +
@@ -26231,7 +26270,10 @@ function clearAllOverrides() {
     }
   }
   const keys = Object.keys(where);
-  keys.forEach(function (key) { delete where[key]; });
+  keys.forEach(function (key) {
+    rememberOverride(realm, key, where);
+    delete where[key];
+  });
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -26244,6 +26286,28 @@ function clearAllOverrides() {
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
   return { ok: true, errors: [], cleared: keys,
            realm: realm ? realm.id : null };
+}
+
+/**
+ * Puts one process-wide override back to the value a failed operation
+ * replaced. Does not tell the store: the caller decides whether the
+ * restored value is still owed.
+ * @param key - the setting
+ * @param image - what `remember()` kept, `{ present, value }`
+ */
+function restorePersistedOverride(key, image) {
+  log.debug("Entering restorePersistedOverride().");
+  if (!key || !image) {
+    log.debug("Leaving restorePersistedOverride(). Nothing to restore.");
+    return;
+  }
+  if (image.present) {
+    overrides[key] = image.value;
+  } else {
+    delete overrides[key];
+  }
+  applyLogLevel();
+  log.debug("Leaving restorePersistedOverride().");
 }
 
 // ---------------------------------------------------------------------------
@@ -27159,6 +27223,7 @@ module.exports = {
   modeWriteProblem: modeWriteProblem,
   REPLACED_SETTINGS: REPLACED_SETTINGS,
   setOverride: setOverride,
+  restorePersistedOverride: restorePersistedOverride,
   setDelivered: setDelivered,
   clearOverride: clearOverride,
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:
