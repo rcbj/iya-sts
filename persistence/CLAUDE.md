@@ -1493,8 +1493,10 @@ writes none of that record's rows in the save and applies the image:
   "every other row committed"), and its poison stays in memory.
 * **Directory.** The same split in `isolateDirectory()`. A request is one
   `saveSlice`. A permanent failure notes every DN of it, so the shadow skips
-  the siblings, and restores each through `directory.restoreLocal`. Writer 0
-  stays the #1391 bisect.
+  the siblings, and restores each through `directory.restoreLocal`. The
+  snapshot kept for the next request becomes that restored value, so a
+  later failure does not put the failed write back. Writer 0 stays the
+  #1391 bisect.
 * **Realm and settings.** `saveRealmsGrouped()` and `saveOverridesGrouped()`
   run only when a request owns a field of the delta. The owners are read
   once, before any save: a rollback clears the live owner, and the next key
@@ -1506,6 +1508,31 @@ writes none of that record's rows in the save and applies the image:
 * **A NUL key a request wrote** is refused with the rest of that request. A
   NUL key no request owns stays the memory-only row, warned once
   (`STS-STORE-0063`).
+
+**The image is not a serialisation of the value, and it is taken on the
+write.** An LDAP write and a KDC exchange run on the front process. That
+thread holds the sockets, the heartbeat and the origin claim, which is
+renewed every ten seconds and lost when the loop is held past the claim
+(`STS-STORE-0069`, the 2026-09-29 bulk). `JSON.stringify` of a directory
+entry, or `structuredClone` of a minted value, walks every byte of a
+certificate or a photo on that turn. `freezeEntry()` copies the entry's
+own keys and slices each attribute array; the bytes stay where they are.
+A minted map value is the object the map already held. An array and a
+counter object are copied one level by the caller (`slice`,
+`Object.assign`), because the next line mutates that container. A realm
+override and a setting are the same one-level copy (`snapValue()`). A
+later in-place change of a nested object that is still that reference can
+change the image; the containers the next line mutates are the ones
+copied. `rollback()` does not yield between keys. A yield would let the
+next turn of the same loop write the key before the old value was back,
+and the note of a directory or minted write runs only after the mutation,
+so the key cannot be locked in time. The shadow's JSON string is still
+parsed when a failed operation's before-image is that string. That string
+was made by the flush, not by the request. `restoreLocal` copies a frozen
+entry's attribute arrays again before adopting it, so the live entry does
+not share them with the image. A write made while a full directory walk
+is already pending still takes the snapshot. Until that walk commits, the
+shadow is behind the value the write left.
 
 **What a refusal still leaves.** A write no request waits for — a scheduler
 job's, a background sweep's — is isolated exactly as before and refuses

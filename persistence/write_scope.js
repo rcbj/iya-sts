@@ -16,6 +16,10 @@
 // (`remember()`). A permanent data error in any row of that record commits
 // none of them: the store already rolled the transaction back, and
 // `rollback()` puts memory back to the value the first write replaced.
+// The image is opaque and is not serialised on the write. `rollback()`
+// runs on the failure's own turn and does not yield: the next turn of
+// this loop may write the same key, and the note of a write runs only
+// after that write.
 //
 // A write with NO record — a scheduler job, a background sweep — keeps the
 // #1347 / #1391 / #1463 bisect. It commits every row it can, drops only the
@@ -204,6 +208,11 @@ function setApplier(kind, fn) {
  * Puts back every key `id` wrote, or splices its frame out when a later
  * write owns the key. The applier runs after the frame is gone, so it
  * reads the owner underneath.
+ *
+ * Synchronous on purpose. The copies were already taken on the write.
+ * Yielding here lets the next turn of this event loop write the same key
+ * before the old value is back, and a directory or minted note runs only
+ * after the mutation, so the key cannot be locked in time (#2454).
  * @param id - the record's id
  */
 function rollback(id) {

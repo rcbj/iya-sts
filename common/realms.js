@@ -1388,7 +1388,7 @@ function rememberRealmField(realm, field) {
                                                     key);
   writeScope.remember('r', realm.id + '\u0000' + key, had
     ? { field: key, present: true,
-        value: cloneUndo(realm.overrides[key]) }
+        value: snapValue(realm.overrides[key]) }
     : { field: key, present: false });
 }
 
@@ -3426,18 +3426,26 @@ function noteWrite(handle, key) {
 }
 
 // Hot path: a store write inside a request. No Entering/Leaving pair — one
-// would drown the log. A write with no record clones nothing. The image is
+// would drown the log. A write with no record copies nothing. The image is
 // the value BEFORE the mutation, and the first write of the key in the
 // record is the one that is kept.
-function cloneUndo(value) {
-  try {
-    return structuredClone(value);
-  } catch (e) {
-    // A cycle, or a BigInt. The previous value is what a rollback puts
-    // back; sharing it is still that value, and the catch is the record.
-    log.debug("Caught in cloneUndo(): " + ((e && e.message) || e));
-    return value;
+//
+// NOT a structured clone. This runs on the request's own turn, and a KDC
+// exchange's turn is the front process's event loop (#2454). Walking the
+// value would copy every byte of it before the map is even updated. A map
+// write replaces the value, so the object the map held is already the
+// image. An array and a counter object are copied one level by the caller
+// (slice, Object.assign) because the next line mutates that container.
+// snapValue does the same for a realm setting: a new array or a new
+// object, and the bytes of a nested value stay shared.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
   }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
 }
 
 function holdMinted(handle, realmId, key, present, value) {
@@ -3446,7 +3454,7 @@ function holdMinted(handle, realmId, key, present, value) {
   }
   const noted = key === null || key === undefined ? '' : String(key);
   const image = present
-    ? { present: true, value: cloneUndo(value) }
+    ? { present: true, value: value }
     : { present: false };
   writeScope.remember('m', String(handle) + '\u0000' +
     String(realmId || '') + '\u0000' + noted, image);

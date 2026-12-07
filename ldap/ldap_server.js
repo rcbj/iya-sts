@@ -1408,6 +1408,33 @@ function storedFromRow(realmId, row) {
   return stored;
 }
 
+// A frozen directory entry as its own object. The image stays the undo
+// record, and the live entry must not share its attribute arrays: a later
+// push, or storedFromRow() filling entryuuid, would change the image. One
+// level, the same copy freezeEntry() made on the write. The bytes of a
+// value stay shared. A failed save puts the DN back, not the request's
+// turn, so the log lines stay.
+function detachDirectoryImage(entry) {
+  log.debug("Entering detachDirectoryImage().");
+  const copy = {};
+  Object.keys(entry).forEach(function (key) {
+    const value = entry[key];
+    if (key === 'attributes' && value && typeof value === 'object' &&
+        !Array.isArray(value)) {
+      const attrs = {};
+      Object.keys(value).forEach(function (name) {
+        const held = value[name];
+        attrs[name] = Array.isArray(held) ? held.slice() : held;
+      });
+      copy.attributes = attrs;
+      return;
+    }
+    copy[key] = Array.isArray(value) ? value.slice() : value;
+  });
+  log.debug("Leaving detachDirectoryImage().");
+  return copy;
+}
+
 // EVERY REALM'S STORE, ADDED UP. The one number that is still about the process
 // rather than about a realm, and it exists for exactly one purpose: the
 // `ldap.maxEntries` ceiling. See the block above — the cap is on what this
@@ -6187,16 +6214,21 @@ const directoryHooks = {
   },
 
   // ONE DN PUT BACK AFTER A REQUEST'S SAVE FAILED (ASVS 5.0.0 2.3.3,
-  // #2454). `json` is the entry the request replaced, or null when the
-  // DN was absent. This is not a replicated write and not a local one:
-  // no `touchDirectory()` (that would journal the undo as a new write)
-  // and no create-race merge. The indexes follow the map, in the row's
-  // realm, the way `removeEntry()` keeps them.
+  // #2454). `json` is the entry the request replaced: a JSON string when
+  // that image is the shadow the flush already made, a frozen entry when
+  // a later write of the same DN took it, or null when the DN was absent.
+  // Adopting a frozen entry copies its attribute arrays again, so the
+  // live entry does not share them with the image. Parsing the string
+  // happens here, on the failure, not on the write. This is not a
+  // replicated write and not a local one: no `touchDirectory()` (that
+  // would journal the undo as a new write) and no create-race merge.
+  // The indexes follow the map, in the row's realm, the way
+  // `removeEntry()` keeps them.
   restoreLocal: function (realmId, key, json) {
     log.debug('Entering restoreLocal(). realmId=' + realmId +
               ', key=' + key);
     let row = null;
-    if (json !== null && json !== undefined) {
+    if (typeof json === 'string') {
       try {
         row = JSON.parse(json);
       } catch (e) {
@@ -6205,6 +6237,11 @@ const directoryHooks = {
         log.debug('Leaving restoreLocal(). The image could not be read.');
         return;
       }
+    } else if (json && typeof json === 'object') {
+      row = detachDirectoryImage(json);
+    } else if (json !== null && json !== undefined) {
+      log.debug('Leaving restoreLocal(). The image is not an entry.');
+      return;
     }
     const store = entries.realmMap(realmId);
     const previous = directoryWindow

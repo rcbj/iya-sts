@@ -435,7 +435,11 @@ let configDirty = false;
 // on the #1391 bisect (#2454).
 const directoryWriters = new Map();
 // DN -> { realm, json } after the last write, so the next request remembers
-// the value it replaced. json is null when the DN was absent.
+// the value it replaced. json is a frozen entry (freezeEntry: the entry's
+// keys and a slice of each attribute array, not a serialisation), the
+// shadow's JSON string when a restore put that string back, or null when
+// the DN was absent. The name stays json: restoreLocal reads both shapes
+// (#2454).
 const directoryAfter = new Map();
 // ---------------------------------------------------------------------------
 // THE SETTINGS GENERATION, AND THE FRONT PROCESS CATCHING UP ON IT (found in
@@ -989,7 +993,9 @@ function releaseClaimsAlone(list) {
  */
 // The value a DN holds before this write, for the request's undo image.
 // The previous write's snapshot when there is one, otherwise the shadow,
-// which is what the store holds (#2454).
+// which is what the store holds (#2454). The shadow's value is the JSON
+// string the flush already made. A snapshot taken here is the frozen
+// entry, not another string: see freezeEntry().
 function directoryBefore(key) {
   log.debug("Entering directoryBefore().");
   if (directoryAfter.has(key)) {
@@ -1003,8 +1009,38 @@ function directoryBefore(key) {
   return { realm: realmId, json: json };
 }
 
+// The entry as a later undo must see it, without JSON.stringify. An LDAP
+// write runs on the front process, whose event loop owns the sockets, the
+// heartbeat and the origin claim, and stringify walks every byte of a
+// certificate or a photo on that turn (#2454). A directory write replaces
+// an attribute's array (or pushes on it: directory_window.ts names
+// attributes.cn.push), so the copy is the entry's own keys and a new
+// array of the same value references. The bytes stay where they are.
+// Hot path, once per directory write: no Entering/Leaving pair.
+function freezeEntry(entry) {
+  if (!entry || typeof entry !== 'object') {
+    return null;
+  }
+  const copy = {};
+  Object.keys(entry).forEach(function (key) {
+    const value = entry[key];
+    if (key === 'attributes' && value && typeof value === 'object' &&
+        !Array.isArray(value)) {
+      const attrs = {};
+      Object.keys(value).forEach(function (name) {
+        const held = value[name];
+        attrs[name] = Array.isArray(held) ? held.slice() : held;
+      });
+      copy.attributes = attrs;
+      return;
+    }
+    copy[key] = Array.isArray(value) ? value.slice() : value;
+  });
+  return copy;
+}
+
 // What the DN holds now, kept for the next request's before-image. A
-// stringify that throws leaves the previous snapshot: claiming the DN was
+// freeze that throws leaves the previous snapshot: claiming the DN was
 // absent would make the next undo delete a live entry.
 function noteDirectoryAfter(key) {
   log.debug("Entering noteDirectoryAfter().");
@@ -1017,7 +1053,7 @@ function noteDirectoryAfter(key) {
     const entry = directory.entryAt(realmId, key);
     directoryAfter.set(key, {
       realm: realmId,
-      json: entry ? JSON.stringify(entry) : null
+      json: entry ? freezeEntry(entry) : null
     });
   } catch (e) {
     // The entry is already changed. Keeping the previous snapshot is the
@@ -1058,12 +1094,18 @@ function directoryChanged(dn, how) {
   }
   directoryDirty = true;
   dirGeneration += 1;
+  // A full walk is already pending, or this call asked for one. The
+  // journal is not narrowed. The after-image is still taken for a named
+  // DN: the shadow stays behind until that walk commits, and the next
+  // request's undo is the value this write left (#2454).
   if (!named || dirtyEverything) {
     dirtyEverything = true;
     observationDns.clear();
   } else {
     dirtyDns.add(key);
     observationDns.delete(key);
+  }
+  if (named) {
     noteDirectoryAfter(key);
   }
   schedule();
@@ -1071,11 +1113,15 @@ function directoryChanged(dn, how) {
 }
 
 // Puts one DN back to the value the failed operation replaced. The image
-// is `{ realm, json }`: a JSON string is the entry, null is "it was
-// absent". Not `directoryChanged()`: that would remember a new image and
-// stamp the record that is being undone. A previous request that still
-// owns the DN is journalled again; a restore to what the store holds is
-// not (#2454).
+// is `{ realm, json }`. json is a frozen entry (the snapshot taken on the
+// write, without serialising it), the shadow's JSON string, or null when
+// the DN was absent. Not `directoryChanged()`: that would remember a new
+// image and stamp the record that is being undone.
+//
+// The snapshot kept for the next request becomes this restored value.
+// Leaving the failed write's snapshot there would make the next request
+// put that failed write back. A previous request that still owns the DN
+// is journalled again; a restore to what the store holds is not (#2454).
 function applyDirectoryUndo(key, image, nextOwner) {
   log.debug("Entering applyDirectoryUndo().");
   if (!image || !directory ||
@@ -1091,10 +1137,10 @@ function applyDirectoryUndo(key, image, nextOwner) {
     log.debug("Caught in applyDirectoryUndo(): " +
               ((e && e.message) || e));
   }
+  directoryAfter.set(key, {
+    realm: image.realm, json: image.json
+  });
   if (nextOwner) {
-    directoryAfter.set(key, {
-      realm: image.realm, json: image.json
-    });
     dirtyDns.add(key);
     directoryDirty = true;
     directoryWriters.set(key, nextOwner);

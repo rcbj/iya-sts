@@ -26067,18 +26067,21 @@ function tellOverrideObservers(keys) {
 }
 
 // The value a settings write is about to replace. Hot path of a console
-// save: no Entering/Leaving pair. A throw from the clone keeps the live
-// reference, which is still the value the write replaced.
-function cloneUndo(value) {
-  try {
-    return structuredClone(value);
-  } catch (e) {
-    log.debug("Caught in cloneUndo(): " + ((e && e.message) || e));
-    return value;
+// save: no Entering/Leaving pair. One level, not a structured clone: the
+// next line replaces the setting, and walking a large value would hold
+// the request's event loop (#2454). A string is itself. An array or a
+// plain object is a new container of the same references.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
   }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
 }
 
-// Hot path of a console save, beside cloneUndo. No Entering/Leaving pair.
+// Hot path of a console save, beside snapValue. No Entering/Leaving pair.
 function rememberOverride(realm, key, where) {
   if (!writeScope.active()) {
     return;
@@ -26086,12 +26089,12 @@ function rememberOverride(realm, key, where) {
   const had = Object.prototype.hasOwnProperty.call(where, key);
   if (realm) {
     writeScope.remember('r', realm.id + '\u0000' + key, had
-      ? { field: key, present: true, value: cloneUndo(where[key]) }
+      ? { field: key, present: true, value: snapValue(where[key]) }
       : { field: key, present: false });
     return;
   }
   writeScope.remember('s', key, had
-    ? { present: true, value: cloneUndo(where[key]) }
+    ? { present: true, value: snapValue(where[key]) }
     : { present: false });
 }
 

@@ -115,8 +115,13 @@ async function theDirectory(t, dir) {
       log.debug("Entering restoreLocal().");
       if (json === null || json === undefined) {
         rows.delete(key);
-      } else {
+      } else if (typeof json === 'string') {
         rows.set(key, JSON.parse(json));
+      } else {
+        // The production door copies attribute arrays again. This stub
+        // installs the image: put() replaces the entry whole, so the
+        // image's arrays are not the live ones.
+        rows.set(key, json);
       }
       log.debug("Leaving restoreLocal().");
     },
@@ -136,6 +141,9 @@ async function theDirectory(t, dir) {
     log.debug("Leaving put().");
     return dn;
   }
+  // Written before any record, then changed inside the one that fails.
+  // The before-image of that change is the frozen entry, not a string.
+  const keptDn = put('kept');
   const guilty = writeScope.record();
   const innocent = writeScope.record();
   const good = writeScope.run(guilty, function () {
@@ -143,6 +151,13 @@ async function theDirectory(t, dir) {
   });
   const wedge = writeScope.run(guilty, function () {
     return put('wedge');
+  });
+  writeScope.run(guilty, function () {
+    rows.set(keptDn, {
+      dn: keptDn, attributes: { uid: ['kept'], cn: ['changed'] }
+    });
+    persistence.directoryChanged(keptDn);
+    return keptDn;
   });
   const fine = writeScope.run(innocent, function () {
     return put('fine');
@@ -159,6 +174,11 @@ async function theDirectory(t, dir) {
           JSON.stringify(writeScope.lostFor(innocent)));
   t.check(!rows.has(good) && !rows.has(wedge),
           'both of the refused operation\'s entries are gone from memory');
+  const keptBack = rows.get(keptDn);
+  t.check(!!keptBack && keptBack.attributes && keptBack.attributes.cn &&
+          keptBack.attributes.cn[0] === 'kept',
+          'an entry the operation changed is put back from the frozen image',
+          keptBack ? JSON.stringify(keptBack.attributes) : 'absent');
   t.check(rows.has(fine),
           'the other request\'s entry is still in memory');
   t.check(kept.some(function (one) {
@@ -168,6 +188,26 @@ async function theDirectory(t, dir) {
   t.check(!kept.some(function (one) {
     return one.keys.indexOf(wedge) >= 0;
   }), 'no successful save wrote the poison entry');
+  // The failed write's snapshot must not stay the next before-image.
+  const guiltyAgain = writeScope.record();
+  writeScope.run(guiltyAgain, function () {
+    rows.set(keptDn, {
+      dn: keptDn, attributes: { uid: ['kept'], cn: ['again'] }
+    });
+    persistence.directoryChanged(keptDn);
+    return keptDn;
+  });
+  const wedgeAgain = writeScope.run(guiltyAgain, function () {
+    return put('wedge-again');
+  });
+  await persistence.flush();
+  const keptTwice = rows.get(keptDn);
+  t.check(!!keptTwice && keptTwice.attributes && keptTwice.attributes.cn &&
+          keptTwice.attributes.cn[0] === 'kept',
+          'a later failed operation restores the entry the first put back',
+          keptTwice ? JSON.stringify(keptTwice.attributes) : 'absent');
+  t.check(!rows.has(wedgeAgain),
+          'the later operation\'s new entry is gone too');
   await persistence.stop();
   log.debug("Leaving theDirectory().");
 }
