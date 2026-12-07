@@ -139,9 +139,11 @@ class TokensPages {
    *
    * @param view - the page's view
    * @param t - the translator
+   * @param enrol - whether the form is offered; omitted draws it. A web_
+   *   module logs nothing.
    * @returns the HTML
    */
-  static enrolCard(view: Json, t: Json): string {
+  static enrolCard(view: Json, t: Json, enrol?: boolean): string {
     const rules = view.piv || { profiles: [] };
     const issued = view.issued;
     const slot = issued ? (TokensPages.SLOTS[issued.profile] || '9a') : '';
@@ -159,6 +161,11 @@ class TokensPages {
         '<textarea readonly rows="10" name="certificate">' +
         kit.esc(issued.certificatePem) + '</textarea></div>'
       : '';
+    // `piv.offered` off (#2446): the certificate just issued, if this
+    // answer has one, and no form. The list stays on the tab.
+    if (enrol === false) {
+      return done;
+    }
     if (!(rules.profiles || []).length) {
       return done + '<div class="card"><h2>' +
         t.html('portalTokens.piv.heading') + '</h2><p id="piv-none">' +
@@ -202,10 +209,11 @@ class TokensPages {
    *
    * @param view - the page's view
    * @param t - the translator
+   * @param enrol - whether attaching a key is offered; omitted draws it
    * @returns the HTML, or '' where the realm escrows nothing and the
    *   person has nothing escrowed
    */
-  static escrowCard(view: Json, t: Json): string {
+  static escrowCard(view: Json, t: Json, enrol?: boolean): string {
     const rows: Json[] = view.escrowed || [];
     const recovered = view.recovered;
     if (!rows.length && !recovered && !(view.piv && view.piv.keyEscrow)) {
@@ -233,7 +241,7 @@ class TokensPages {
         '<input type="hidden" name="serial" value="' +
         kit.esc(one.serialHex) + '"><button type="submit">' +
         t.html('portalTokens.escrow.recover') + '</button></form>' +
-        (choose && !one.revoked
+        (enrol !== false && choose && !one.revoked
           ? '<form method="post" action="' + PATH + '">' +
             '<input type="hidden" name="action" value="attach-key">' +
             '<input type="hidden" name="serial" value="' +

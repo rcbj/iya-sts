@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "Nombre de créations, suppressions, évictions et changements de conformité d’appareils que ce domaine conserve pour Supervision → Appareils. Le plus ancien est supprimé lorsqu’un nouveau est enregistré au-delà."
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "Proposer les jetons matériels"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "Indique si le portail utilisateur propose l’onglet Jetons matériels de Jetons et clés (`/portal/tokens-and-keys`) à une personne qui n’en détient aucun. Activé par défaut. Un jeton déjà présent sur l’entrée reste, et `hardwareTokens.hardwareClaims` dit toujours ce qu’une connexion peut revendiquer. Ce n’est pas un mécanisme de la politique d’authentification."
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "Ce qui donne droit à une revendication de clé matérielle"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "Si un administrateur peut importer, en mode produit, un fichier de semences PSKC (RFC 6030) dont les secrets de jetons NE sont PAS chiffrés. Désactivé par défaut : un tel fichier a été une liste de deuxièmes facteurs fonctionnels sur chaque disque et chaque boîte aux lettres qu’il a traversés, et un fournisseur peut le chiffrer sous une clé prépartagée ou un mot de passe (sections 6.1 et 6.2). Le mode développement en accepte un dans tous les cas."
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "Proposer les certificats PIV"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "Indique si le portail utilisateur propose l’onglet PIV de Jetons et clés (`/portal/tokens-and-keys`). Activé par défaut. Un certificat PIV déjà présent sur l’entrée reste. La connexion par carte à puce relève de la politique d’authentification (`smartCard`, `smartCardCardAuth`) et de `piv.cardAuthSignIn`, pas de ce commutateur."
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "Les politiques de certificat dont le certificat d’une carte externe doit affirmer l’une pour être associé par son UUID de carte : par défaut id-fpki-common-authentication (la PIV Authentication de la Federal PKI Common Policy) et id-fpki-certpcy-pivi-hardware (PIV-I). Ajoutez ici les politiques matérielles propres à un émetteur de CAC."
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "Proposer les clés OpenPGP"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "Indique si le portail utilisateur propose une clé OpenPGP et le choix d’inscription au Web Key Directory sur Jetons et clés (`/portal/tokens-and-keys`). Activé par défaut. Une clé déjà présente sur l’entrée reste, et S/MIME reste avec le canal de courrier. `openpgp.wkd` indique si l’annuaire est publié, et il reste désactivé tant qu’il n’est pas défini."
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "La clé post-quantique qu’une autorité de certification construite par ce service porte À CÔTÉ de sa clé classique, dans les extensions non critiques subjectAltPublicKeyInfo, altSignatureAlgorithm et altSignatureValue de l’ITU-T X.509 (2019) clause 9.8 — un certificat hybride. **DÉSACTIVÉ (`none`) PAR DÉFAUT** (rcbj, 2026-09-26) : un certificat hybride est trop volumineux ou trop inhabituel pour un certain nombre de produits — libest refuse toute réponse d’enrôlement de plus de 4 Ko, ce que dépasse chaque feuille hybride — la valeur par défaut est donc la hiérarchie d’origine, chaque cas d’usage et chaque signature avec sa propre paire de clés classique. Définissez une valeur et chaque autorité construite ensuite signe deux fois chaque certificat qu’elle émet : de façon classique dans les champs ordinaires, que lit tout validateur, et avec cette clé sur le preTBSCertificate, que lit un validateur compatible hybride. Ce service en est un : un certificat émis par une autorité détenant une clé alternative DOIT porter une signature alternative valide pour être vérifié ici (STS-PKI-0201, STS-PKI-0202), si bien que la signature classique seule ne permet jamais de passer outre. ML-DSA-87 (FIPS 204, catégorie 5) est la valeur recommandée, car une autorité survit aux clés qu’elle certifie. La valeur est lue à la PROCHAINE construction d’un niveau ; une hiérarchie conserve ce avec quoi elle a été construite. SLH-DSA (FIPS 205) est proposé pour une ancre fondée sur le hachage et coûte des SECONDES par signature, c’est-à-dire par certificat émis. AVERTISSEMENT : avec `none`, les autorités sont uniquement classiques, et leurs certificats peuvent être falsifiés par un attaquant disposant d’une capacité quantique."
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "Proposer les certificats utilisateur SSH"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "Indique si le portail utilisateur propose l’onglet SSH de Jetons et clés (`/portal/tokens-and-keys`), afin qu’une personne puisse demander un certificat à l’autorité de certification des utilisateurs SSH de ce domaine de confiance. Activé par défaut. Un certificat déjà émis reste valide jusqu’à son expiration. SPIFFE SSHPOP est une autre surface et n’a pas de page sur le portail."
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "Place `session_expiry` (la fin absolue de la session d’authentification unique, lorsque le jeton est émis sur une session) et `tenant` (l’identifiant de ce domaine) d’OpenID Connect Enterprise Extensions 1.0 dans CHAQUE ID Token (#148). **Désactivé par défaut :** chacun n’est placé dans un ID Token que lorsque le client le nomme dans le membre `id_token` d’une requête de claims d’OpenID Connect Core 5.5, car un claim que personne n’a demandé est ce que signale la suite de conformité OpenID, et la certification OpenID Connect exécute cette suite. Les deux restent dans `claims_supported` dans tous les cas, et `aud_sub` n’est pas concerné (il ne figure dans un ID Token que lorsqu’un administrateur en a consigné un pour ce client)."
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "Agrégation des revendications"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "Indique si le portail utilisateur propose Sources de revendications connectées (`/portal/claim-sources`), l’agrégation de revendications d’OpenID Connect (#147). Activé par défaut. Cela ne désactive pas les revendications que ce domaine de confiance publie lui-même."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "Quelle cible sortante utilise quel profil, sous forme de tableau JSON de {\"target\": ..., \"profile\": ...}. Une cible est un préfixe d’URL https, un nom d’hôte ou une adresse IP, un suffixe de domaine avec un point initial (.example.com : tout nom sous lui) ou un CIDR IP (192.0.2.0/24, 2001:db8::/32). La plus précise l’emporte : un préfixe d’URL (le plus long), puis un hôte, puis un suffixe de domaine (le plus long), puis un CIDR (le préfixe le plus long), puis outboundTls.defaultProfile. Les noms sont comparés en A-labels et les adresses en tant qu’adresses."
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "Proposer l’émission de justificatifs vérifiables"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "Indique si ce domaine de confiance propose l’émission de justificatifs OpenID4VCI, y compris Ajouter à votre portefeuille sur le portail utilisateur (`/portal/wallet`). Activé par défaut, ce qui est le comportement actuel du domaine de confiance. Cela ne désactive pas l’API W3C VC (`vcApi.enabled`), la connexion par portefeuille (`oid4vp.signIn`) ni la connexion auto-émise (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "Noms d’attributs de détail, séparés par des virgules, retirés de chaque événement exporté. La correspondance ne tient pas compte de la casse. Une destination peut en nommer d’autres. Les mots de passe, les jetons et les assertions figurent sur la liste par défaut."
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "Laisser une personne nommer qui peut agir pour elle"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "Indique si le portail utilisateur propose Qui peut agir pour vous (`/portal/delegate`), où une personne nomme qui peut agir pour elle (`stsMayAct`, la revendication `may_act`). Activé par défaut. Le plafond des actes enregistrés reste `delegation.maxRecords` ; ce n’est pas un commutateur pour cet audit."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

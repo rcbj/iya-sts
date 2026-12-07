@@ -163,6 +163,13 @@ class AccountOpenPgp {
                         'actions are: ' + ACTIONS.join(', ') + '.',
                         { view: await this.view(caller) });
     }
+    if ((action === 'challenge' || action === 'register' ||
+         action === 'publish' || action === 'withdraw') &&
+        !require('./portal_offers').openPgpOn()) {
+      log.debug("Leaving AccountOpenPgp.act(). Not offered.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'OpenPGP keys are not offered (openpgp.offered).');
+    }
     let done: Json = null;
     try {
       switch (action) {

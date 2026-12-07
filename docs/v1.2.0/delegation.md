@@ -192,13 +192,14 @@ operation is `GET /account-api/delegate/candidates?q=`.
 
 ### Realm settings
 
-The four `delegation.*` settings are on **Protocols → Delegation**, the two
+The five `delegation.*` settings are on **Protocols → Delegation**, the two
 token-exchange settings on **Protocols → OAuth 2.0 / OIDC**, the two GNAP
 settings on **Protocols → GNAP** and the two Kerberos settings on
 **Protocols → Kerberos**. All of them are at `GET /admin-api/config`:
 
 | Setting | Environment variable | Default | What it does |
 |---|---|---|---|
+| `delegation.enabled` | `STS_DELEGATION_ENABLED` | `true` | Whether the user portal offers Who may act for you (`/portal/delegate`). On by default. Not a switch for the audit of acts. |
 | `delegation.defaultSemantics` | `STS_DELEGATION_DEFAULT_SEMANTICS` | `delegation` | The last word on semantics. |
 | `delegation.protectedGroups` | `STS_DELEGATION_PROTECTED_GROUPS` | (none) | Groups whose members are never acted for: Active Directory's *Protected Users*. The console's Admin Read and Admin Write rosters are always protected as well. |
 | `delegation.actorRole` | `STS_DELEGATION_ACTOR_ROLE` | `DELEGATION_ACTOR` | The role a **person** needs before they may act for anybody. An application needs no role. The role is not created for you: make it with `roles/create-role` and add members with `roles/add-member`. |

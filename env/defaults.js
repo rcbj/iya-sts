@@ -283,6 +283,7 @@ var config = {
     keyBinding: true,                              // OpenID Connect Key Binding
     undeclaredClientScopes: "openid",              // Scopes for a client that declares none
     enterpriseClaimsAlways: false,                 // Enterprise Extensions claims in every ID Token
+    claimsAggregation: true,                       // Claims aggregation
     didClaim: false,                               // The did claim
     claimsLocales: "en-US",                        // Claims languages
     sessionManagement: false,                      // OpenID Connect Session Management
@@ -752,6 +753,7 @@ var config = {
     autoBuild: true,                                                                                                                       // Build the certificate authority at startup; restart to apply
     signatureAlgorithm: "",                                                                                                                // Default CA signature algorithm
     alternativeKeyAlgorithm: "none",                                                                                                       // CA alternative (post-quantum) key algorithm
+    sshUserCaOffered: true,                                                                                                                // Offer SSH user certificates
     sshUserCaAlgorithms: "ssh-mldsa-65,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512", // SSH user CA algorithms
     sshUserCaPqcOnly: false,                                                                                                               // SSH user certificates are post-quantum only
     sshUserCaPqcAlongsideClassical: false,                                                                                                 // SSH user certificates carry a post-quantum certificate too
@@ -900,6 +902,7 @@ var config = {
 
   // --- Hardware tokens -------------------------------------------------
   hardwareTokens: {
+    offered: true,               // Offer hardware tokens
     hardwareClaims: "inference"  // What earns a hardware-key claim
   },
 
@@ -910,6 +913,7 @@ var config = {
 
   // --- PIV -------------------------------------------------------------
   piv: {
+    offered: true,                                                             // Offer PIV certificates
     attestationAnchors: "",                                                    // PIV attestation roots (PEM)
     requireAttestation: false,                                                 // Require a PIV attestation for the PIV profiles
     pinPolicy: "any",                                                          // Weakest PIN policy an attested PIV key may have
@@ -922,6 +926,7 @@ var config = {
 
   // --- OpenPGP ---------------------------------------------------------
   openpgp: {
+    offered: true,                                                                                                                                                                                                                                                                                                                                  // Offer OpenPGP keys
     wkd: false,                                                                                                                                                                                                                                                                                                                                     // Publish keys in the Web Key Directory
     wkdDomains: "",                                                                                                                                                                                                                                                                                                                                 // Mail domains the Web Key Directory serves
     challengeLifetimeS: 600,                                                                                                                                                                                                                                                                                                                        // Registration challenge lifetime (seconds)
@@ -1155,6 +1160,7 @@ var config = {
 
   // --- OID4VCI ---------------------------------------------------------
   oid4vci: {
+    enabled: true,                                                     // Offer verifiable credential issuance
     walletUrl: "",                                                     // Web wallet URL
     walletInvocation: "openid-credential-offer",                       // How a wallet app is handed an offer
     authorizationServer: "",                                           // Authorization server
@@ -1639,6 +1645,7 @@ var config = {
 
   // --- Delegation ------------------------------------------------------
   delegation: {
+    enabled: true,                  // Let a person name who may act for them
     maxRecords: 2000,               // Maximum delegation acts held
     defaultSemantics: "delegation", // Default semantics of an act
     protectedGroups: "",            // Groups never acted for

@@ -37,7 +37,7 @@ below, and the console's settings forms.
 | `/admin/roles` | **Directory → Roles** | Make roles, give them to people, groups and applications, and preview **Would this be issued?** |
 | `/admin/groups` | **Directory → Groups** | Put an entry in `remote-peps` or `xacml-users`, under **Add a member**. |
 | `/admin/tls/trust` | **Protocols → Client-certificate truststore** | **Add anchors**, then **Trust these**: the CA a PEP's or a caller's certificate chains to. |
-| `/admin/delegation-settings` | **Protocols → Delegation** | The four `delegation.*` settings, saved with **Save Delegation**. |
+| `/admin/delegation-settings` | **Protocols → Delegation** | The five `delegation.*` settings, saved with **Save Delegation**. |
 | `/admin/xacml/monitor` | **Monitoring → XACML decisions** | Decisions and enforcements per PEP. |
 | `/admin/xacml/pep/monitor` | **Monitoring → Remote PEPs** | Each remote PEP's listener, thread-pool, per-path and memory figures. |
 

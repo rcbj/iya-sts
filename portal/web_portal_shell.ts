@@ -147,15 +147,75 @@ class PortalShell {
   // are `common/web_nav_sections.ts`'s, shared with `admin-ui/web_shell.ts`;
   // what is drawn open is the runtime's choice (`openSection`), and a caller
   // that names none draws every section closed.
+  //
+  // WHICH PAGES IT DRAWS (#2446) comes from `me.offers.pages`: a member that
+  // is false is dropped, then a section with nothing left. `NAV` stays the
+  // whole list. Absent offers draw every page, so a caller from before this
+  // answer, and a test that draws the shell with none, is unchanged. A
+  // `web_` module logs nothing.
+  /**
+   * The `offers.pages` member of a column path.
+   *
+   * @param path - a page's path
+   * @returns that member's name
+   */
+  static offerKeyOf(path: string): string {
+    let rest = String(path || '');
+    if (rest.indexOf(kit.BASE) === 0) {
+      rest = rest.slice(kit.BASE.length);
+    }
+    rest = rest.replace(/^\//, '');
+    const named: Record<string, string> = {
+      'sign-ins': 'signIns',
+      'shared-with-me': 'sharedWithMe',
+      'tokens-and-keys': 'tokensAndKeys',
+      'app-passwords': 'appPasswords',
+      'self-issued': 'selfIssued',
+      'access-requests': 'accessRequests',
+      'access-request': 'accessRequest',
+      'claim-sources': 'claimSources',
+      'connected-accounts': 'connectedAccounts'
+    };
+    if (Object.prototype.hasOwnProperty.call(named, rest)) {
+      return named[rest];
+    }
+    return rest;
+  }
+
+  /**
+   * The column's sections with the pages this person is not offered
+   * removed. `NAV` itself is not changed.
+   *
+   * @param offers - `me.offers`, or absent
+   * @returns the sections to draw
+   */
+  static visibleNav(offers: Json): Json[] {
+    const pages = offers && offers.pages;
+    if (!pages) {
+      return kit.NAV;
+    }
+    return kit.NAV.map(function (section: Json): Json {
+      return { key: section.key,
+        items: section.items.filter(function (item: Json): boolean {
+          const key = PortalShell.offerKeyOf(item.path);
+          return !key || pages[key] !== false;
+        }) };
+    }).filter(function (section: Json): boolean {
+      return section.items.length > 0;
+    });
+  }
+
   /**
    * The navigation column.
    *
    * @param active - the page's path
    * @param t - the translator
    * @param openSection - optional; the key of the one section drawn open
+   * @param offers - optional; `me.offers`, filtering the column
    * @returns the column's HTML
    */
-  static navBar(active: string, t: Json, openSection?: string | null): string {
+  static navBar(active: string, t: Json, openSection?: string | null,
+                offers?: Json): string {
     // Composed keys, built first, for `headingFor()`'s reason. A call
     // whose argument is the literal prefix `'portal.section.'` is read as
     // the key `section.` (2026-11-01). The real keys are already in the
@@ -166,7 +226,8 @@ class PortalShell {
     };
     const holding = PortalShell.sectionKeyOf(active);
     return '<nav aria-label="' + kit.esc(t.text('portal.shell.navAria')) +
-      '">' + kit.NAV.map(function (section: Json): string {
+      '">' + PortalShell.visibleNav(offers).map(function (section: Json):
+          string {
         const whatKey = 'portal.section.' + section.key + '.what';
         const titleKey = 'portal.section.' + section.key + '.title';
         return WebNavSections.section({
@@ -318,7 +379,8 @@ class PortalShell {
       PortalShell.accountMenu(page.accounts, page.subject, t) +
       PortalShell.chooser(t, me && me.locale, returnTo) + '</div></header>' +
       '<div class="shell"><div class="side"><div class="card">' +
-      PortalShell.navBar(page.active, t, page.openSection) +
+      PortalShell.navBar(page.active, t, page.openSection,
+                         me && me.offers) +
       '</div></div><div class="main">' +
       // Above the flash, so a message does not push the link down (#895).
       DocLinks.portalHtml(DocLinks.forPortalPage(page.active), t) +

@@ -496,6 +496,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
+| `oid4vci.enabled` | `OID4VCI_ENABLED` | `true` | yes | Whether this realm offers credential issuance, including Add to your wallet (`/portal/wallet`). On by default. It does not turn off the W3C VC API, wallet sign-in or self-issued sign-in. |
 | `oid4vci.walletUrl` | `OID4VCI_WALLET_URL` | *(empty)* | yes | A web wallet offered beside the wallet app link, where one is configured. |
 | `oid4vci.walletInvocation` | `OID4VCI_WALLET_INVOCATION` | `openid-credential-offer` | yes | The scheme an offer is handed to a wallet app under: `openid-credential-offer` or `haip-vci`. |
 | `oid4vci.walletIssuancePath` | `OID4VCI_WALLET_ISSUANCE_PATH` | *(empty)* | yes | The page under the web wallet's URL an offer is handed to (`/vc-issuance-1.html` for the embedded debugger's). |

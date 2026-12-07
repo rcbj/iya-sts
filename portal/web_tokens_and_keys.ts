@@ -67,6 +67,59 @@ class TokensAndKeysPages {
     { id: 'tk-openpgp', label: 'portalTokens.tk.tab.openpgp' }
   ];
 
+  // The offer key of each tab (#2446). A web_ module logs nothing.
+  static readonly TAB_KEYS: Record<string, string> = {
+    'tk-hardware-tokens': 'hardware',
+    'tk-oath-tokens': 'oath',
+    'tk-yubiotp': 'yubiotp',
+    'tk-piv': 'piv',
+    'tk-ssh': 'ssh',
+    'tk-openpgp': 'openpgp'
+  };
+
+  /**
+   * Whether a card flag is on. Absent offers draw the card.
+   *
+   * @param ctx - the render context
+   * @param key - the `offers.cards` member
+   * @returns whether to draw it
+   */
+  static cardOn(ctx: Json, key: string): boolean {
+    const cards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
+    if (!cards) {
+      return true;
+    }
+    return cards[key] !== false;
+  }
+
+  /**
+   * Whether a tab is offered. Absent offers draw every tab.
+   *
+   * @param ctx - the render context
+   * @param id - the tab's id
+   * @returns whether to draw it
+   */
+  static tabOn(ctx: Json, id: string): boolean {
+    const tabs = ctx && ctx.me && ctx.me.offers && ctx.me.offers.tabs;
+    if (!tabs) {
+      return true;
+    }
+    const key = TokensAndKeysPages.TAB_KEYS[id] || '';
+    return !key || tabs[key] !== false;
+  }
+
+  /**
+   * The tabs this person is offered, in the console's order.
+   *
+   * @param ctx - the render context
+   * @returns the tabs to draw
+   */
+  static shownTabs(ctx: Json): Array<{ id: string; label: string }> {
+    return TokensAndKeysPages.TABS.filter(function (one): boolean {
+      return TokensAndKeysPages.tabOn(ctx, one.id);
+    });
+  }
+
   /**
    * A composed member's refusal, as its tab's card.
    *
@@ -228,14 +281,19 @@ class TokensAndKeysPages {
     const mfa = v.mfa || null;
     const pgp = v.openpgp || null;
     const me = (ctx.me && ctx.me.user && ctx.me.user.username) || '';
+    // Enrolment on the PIV tab follows `piv.offered` (#2446). Absent
+    // offers draw the forms, so a caller with no `me` is unchanged.
+    const pivEnrol = TokensAndKeysPages.cardOn(ctx, 'pivEnrol');
+    const shown = TokensAndKeysPages.shownTabs(ctx);
     const panels: Record<string, string> = {
       'tk-hardware-tokens': TokensPages.heldCard(v, t, ctx),
       'tk-oath-tokens': TokensPages.claimCard(t) +
         (TokensAndKeysPages.refused(mfa, t) || MfaPages.hotpCard(mfa, t)),
       'tk-yubiotp': TokensAndKeysPages.refused(mfa, t) ||
         MfaPages.yubiCard(mfa, t),
-      'tk-piv': TokensPages.enrolCard(v, t) +
-        TokensPages.certificatesCard(v, t) + TokensPages.escrowCard(v, t),
+      'tk-piv': TokensPages.enrolCard(v, t, pivEnrol) +
+        TokensPages.certificatesCard(v, t) +
+        TokensPages.escrowCard(v, t, pivEnrol),
       'tk-ssh': TokensAndKeysPages.sshCards(v.ssh || null,
                                             v.sshAnswer || null, t, me, ctx),
       'tk-openpgp': TokensAndKeysPages.refused(pgp, t) ||
@@ -243,12 +301,12 @@ class TokensAndKeysPages {
     };
     return '<div class="ptabs"><nav class="ptabbar" aria-label="' +
       kit.esc(t.text('portalTokens.tk.tabs')) + '">' +
-      TokensAndKeysPages.TABS.map(function (one, n: number): string {
+      shown.map(function (one, n: number): string {
         return '<a href="#' + one.id + '"' + (n === 0 ? ' class="first"'
                                                        : '') + '>' +
           t.html(one.label) + '</a>';
       }).join('') + '</nav>' +
-      TokensAndKeysPages.TABS.map(function (one, n: number): string {
+      shown.map(function (one, n: number): string {
         return '<section class="ptabpanel' + (n === 0 ? ' first' : '') +
           '" id="' + one.id + '">' + panels[one.id] + '</section>';
       }).join('') + '</div>';

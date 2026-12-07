@@ -105,6 +105,21 @@ class OpenPgpPages {
   }
 
   /**
+   * Whether a new OpenPGP key may be registered. Absent offers draw the
+   * forms. A web_ module logs nothing.
+   *
+   * @param ctx - the render context
+   * @returns whether to draw the enrolment forms
+   */
+  static enrolOn(ctx: Json): boolean {
+    const cards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
+    if (!cards) {
+      return true;
+    }
+    return cards.openpgpEnrol !== false;
+  }
+
+  /**
    * The registration card: ask for a challenge, then sign and paste it.
    *
    * @param v - the view
@@ -147,9 +162,10 @@ class OpenPgpPages {
    *
    * @param v - the view
    * @param t - the translator
+   * @param enrol - whether a new opt-in may be started; omitted draws it
    * @returns the HTML
    */
-  static wkdCard(v: Json, t: Json): string {
+  static wkdCard(v: Json, t: Json, enrol?: boolean): string {
     const w = v.wkd || {};
     let body = '';
     if (!w.enabled) {
@@ -162,11 +178,12 @@ class OpenPgpPages {
       body = '<p>' + t.html('portalOpenpgp.wkd.published') + '</p>' +
         (w.url ? '<p><code id="openpgp-wkd-url">' + kit.esc(w.url) +
                  '</code></p>' : '') +
-        OpenPgpPages.form('withdraw', '',
-                          t.html('portalOpenpgp.wkd.withdraw'));
+        (enrol === false ? '' : OpenPgpPages.form('withdraw', '',
+                          t.html('portalOpenpgp.wkd.withdraw')));
     } else {
       body = '<p>' + t.html('portalOpenpgp.wkd.notPublished') + '</p>' +
-        OpenPgpPages.form('publish', '', t.html('portalOpenpgp.wkd.publish'));
+        (enrol === false ? '' : OpenPgpPages.form('publish', '',
+          t.html('portalOpenpgp.wkd.publish')));
     }
     return '<div class="card"><h2>' + t.html('portalOpenpgp.wkd.heading') +
       '</h2><p class="sub">' + t.html('portalOpenpgp.wkd.intro') + '</p>' +
@@ -306,10 +323,12 @@ class OpenPgpPages {
   static render(view: Json, ctx: Json): string {
     const t = ctx.t;
     const v = view || {};
+    const enrol = OpenPgpPages.enrolOn(ctx);
     return (v.smimeKemIssued
       ? OpenPgpPages.kemIssuedCard(v.smimeKemIssued, t) : '') +
-      OpenPgpPages.keyCard(v, t) + OpenPgpPages.registerCard(v, t) +
-      OpenPgpPages.wkdCard(v, t) + OpenPgpPages.mailCard(v, t);
+      OpenPgpPages.keyCard(v, t) +
+      (enrol ? OpenPgpPages.registerCard(v, t) : '') +
+      OpenPgpPages.wkdCard(v, t, enrol) + OpenPgpPages.mailCard(v, t);
   }
 }
 

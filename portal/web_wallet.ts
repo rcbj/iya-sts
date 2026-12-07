@@ -359,9 +359,16 @@ class WalletPages {
     // the runtime says why above the page, and the page draws neither the
     // offer form nor a history — an empty one would read as "nothing
     // issued", which is what the refusal exists to avoid.
+    const heading = '<div class="card"><h2>' +
+      t.html('portalWallet.heading') + '</h2><p class="sub">' +
+      t.html('portalWallet.sub') + '</p></div>';
     if (view.ok === false) {
-      return '<div class="card"><h2>' + t.html('portalWallet.heading') +
-        '</h2><p class="sub">' + t.html('portalWallet.sub') + '</p></div>';
+      return heading;
+    }
+    // oid4vci.enabled off (#2446): the same heading, and no offer form.
+    // An answer that omits `enabled` still draws the form.
+    if (view.enabled === false) {
+      return heading;
     }
     const rows: Json[] = view.configurations || [];
     const options = rows.map(function (one: Json, i: number): string {

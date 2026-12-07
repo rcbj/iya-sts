@@ -1037,7 +1037,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithMaxLengthDescriptionId { @js(#{`maxLength`:64,`description`:"The started activity."}) `id`: string }
 
-@hoisted model WithMayActDelegateNotDelegated { `mayAct`?: string; `delegate`?: NullableObject17; `notDelegated`?: boolean }
+@hoisted model WithMayActDelegateNotDelegated { `mayAct`?: string; `delegate`?: NullableObject17; `notDelegated`?: boolean; @js(#{`description`:"Whether Who may act for you is offered (delegation.enabled, #2446)."}) `enabled`?: boolean }
 
 @hoisted model WithQRoleCategory { `q`?: NullableString; `role`?: NullableString; `category`?: NullableString }
 
@@ -1884,7 +1884,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithDidUrlOkEtc6 { `did`?: NullableString; `url`?: string; `ok`?: boolean; `why`?: string; `methods`?: (WithKidKtyCrvEtc5)[]; `origins`?: (string)[] }
 
-@hoisted model WithProvidersPagingLinkedEtc5 { `providers`?: (WithIdNameIssuerEtc6)[]; `paging`?: WithPagePagesPerEtc4; `linked`?: integer; `notice`?: string; `problem`?: string }
+@hoisted model WithProvidersPagingLinkedEtc5 { `providers`?: (WithIdNameIssuerEtc6)[]; `paging`?: WithPagePagesPerEtc4; `linked`?: integer; `notice`?: string; `problem`?: string; @js(#{`description`:"Whether a new claim-source link may be started: oauth2.claimsAggregation is on and the realm has a provider (#2446). Unlink stays available."}) `enabled`?: boolean }
 
 @hoisted model WithHereRemoteCombined { `here`?: WithDecisionsAllowedRefusedEtc5; `remote`?: WithDecisionsAllowedRefusedEtc5; `combined`?: WithDecisionsAllowedRefusedEtc5 }
 
@@ -2377,7 +2377,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithFieldsDescriptionValuesEtc18 { `fields`?: (WithAttributeTypeLongEtc19)[]; @js(#{`description`:"Each field's values, by attribute."}) `values`?: Record<(string)[]>; `groups`?: (WithIdLabelFamilies)[]; `familyChoices`?: (WithIdLabelFamiliesEtc5)[]; `protocols`?: (WithIdLabelKindEtc11)[]; `longTextAttributes`?: (string)[]; @js(#{`description`:"What each attribute's search looks through."}) `fieldSearches`?: Record<string>; `observed`?: WithOauthGrantTypeObservedOauthResponseTypeObservedAppRedirectUriObservedEtc10; `derived`?: WithOauthAllowedScope; @js(#{`description`:"By attribute."}) `fieldWarnings`?: Record<({ `attribute`?: string; `value`?: string; `reason`?: string; `dropped`?: boolean; `text`?: string })[]> }
 
-@hoisted model WithConfigurationsModesLifetimeSecondsEtc8 { `configurations`?: (WithIdFormatNameEtc6)[]; `modes`?: (string)[]; `lifetimeSeconds`?: numeric; `wallet`?: NullableString; `batchSize`?: numeric; `issued`?: (WithIdConfigurationIdNameEtc14)[]; `paging`?: WithPagePagesPerEtc4; `offer`?: WithConfigurationIdSigningAlgModeEtc8 }
+@hoisted model WithConfigurationsModesLifetimeSecondsEtc8 { `configurations`?: (WithIdFormatNameEtc6)[]; `modes`?: (string)[]; `lifetimeSeconds`?: numeric; `wallet`?: NullableString; `batchSize`?: numeric; `issued`?: (WithIdConfigurationIdNameEtc14)[]; `paging`?: WithPagePagesPerEtc4; `offer`?: WithConfigurationIdSigningAlgModeEtc8; @js(#{`description`:"Whether Add to your wallet is offered (oid4vci.enabled, #2446)."}) `enabled`?: boolean }
 
 @hoisted model WithStorableMechTotpEtc15 { `storable`?: boolean; `mech`?: WithUsernamePasswordPrimaryKeysEtc18; `totp`?: WithEnabledIssuerDigitsEtc8; `webauthn`?: WithEnabledRpNameRpIdEtc19; `recovery`?: WithEnabledCountLengthEtc4; `appPasswords`?: WithOkUnreadablePasswordsEtc4; `doors`?: WithSecondFactorRefusedAcceptedEtc5; `verifications`?: WithUserTrustFrameworksEvidenceTypesEtc14; `inventsClaimValues`?: boolean; `devices`?: WithUserMaxPerPersonDevices; `selfIssued`?: WithUserEntryFoundSignInEnabledEtc6; `publishedDids`?: WithUserEntryFoundPublishingEtc6; `certificates`?: WithOkErrorsUserEtc6; `signing`?: WithOkKindHolderEtc12; `tls`?: PersonTlsClientView; `mail`?: WithStatusUsableAudSubs }
 @hoisted model XacmlPepClusterMemberView { `pep`?: string; `registered`?: boolean; `publicBaseUrl`?: string; `notifyUrl`?: string; @js(#{`description`:"The member's own listener addresses, by listener id: { address, port, names }."}) `listeners`?: Record<XacmlPepListenerOverride>; `effectivePublicBaseUrl`?: string; `hostname`?: string; `lastSeen`?: string; `stale`?: boolean; `enabled`?: boolean; @js(#{`description`:"Why a write of the cluster would refuse this member now (its callback, its listeners' clash, its addresses), with the code; null for none."}) `code`?: NullableString; `why`?: NullableString }

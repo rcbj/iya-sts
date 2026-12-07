@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "Wie viele Anlagen, Entfernungen, Verdrängungen und Konformitätsänderungen von Geräten dieser Vertrauensbereich für Überwachung → Geräte behält. Das älteste wird verworfen, wenn darüber hinaus ein neues verzeichnet wird."
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "Hardware-Token anbieten"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "Ob das Benutzerportal die Registerkarte Hardware-Token von Token und Schlüsseln (`/portal/tokens-and-keys`) einer Person anbietet, die keinen besitzt. Standardmäßig an. Ein bereits am Eintrag vorhandener Token bleibt, und `hardwareTokens.hardwareClaims` sagt weiterhin, was eine Anmeldung beanspruchen darf. Dies ist kein Mechanismus der Authentifizierungsrichtlinie."
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "Was einen Hardware-Schlüssel-Anspruch begründet"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "Ob ein Administrator im Produktmodus eine PSKC-Seed-Datei (RFC 6030) importieren darf, deren Token-Geheimnisse NICHT verschlüsselt sind. Standardmäßig aus: eine solche Datei war auf jeder Festplatte und in jedem Postfach, das sie durchlaufen hat, eine Liste funktionierender zweiter Faktoren, und ein Hersteller kann sie unter einem vorab geteilten Schlüssel oder einem Passwort verschlüsseln (Abschnitte 6.1 und 6.2). Der Entwicklungsmodus nimmt eine solche Datei in jedem Fall an."
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "PIV-Zertifikate anbieten"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "Ob das Benutzerportal die Registerkarte PIV von Token und Schlüsseln (`/portal/tokens-and-keys`) anbietet. Standardmäßig an. Ein bereits am Eintrag vorhandenes PIV-Zertifikat bleibt. Die Anmeldung mit einer Chipkarte ist die Authentifizierungsrichtlinie (`smartCard`, `smartCardCardAuth`) und `piv.cardAuthSignIn`, nicht dieser Schalter."
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "Die Zertifikatsrichtlinien, von denen das Zertifikat einer externen Karte eine zusichern muss, um über ihre Karten-UUID zugeordnet zu werden: standardmäßig id-fpki-common-authentication (die PIV Authentication der Federal PKI Common Policy) und id-fpki-certpcy-pivi-hardware (PIV-I). Fügen Sie hier die eigenen Hardware-Richtlinien eines CAC-Ausstellers hinzu."
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "OpenPGP-Schlüssel anbieten"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "Ob das Benutzerportal einen OpenPGP-Schlüssel und die Zustimmung zur Veröffentlichung im Web Key Directory unter Token und Schlüssel (`/portal/tokens-and-keys`) anbietet. Standardmäßig an. Ein bereits am Eintrag vorhandener Schlüssel bleibt, und S/MIME bleibt beim Mail-Kanal. `openpgp.wkd` sagt, ob das Verzeichnis veröffentlicht wird, und bleibt aus, bis es gesetzt wird."
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "Der Post-Quantum-Schlüssel, den eine von diesem Dienst aufgebaute Zertifizierungsstelle NEBEN ihrem klassischen trägt, in den nicht kritischen Erweiterungen subjectAltPublicKeyInfo, altSignatureAlgorithm und altSignatureValue nach ITU-T X.509 (2019) Klausel 9.8 — ein Hybridzertifikat. **AUS (`none`) STANDARDMÄSSIG** (rcbj, 2026-09-26): Ein Hybridzertifikat ist für eine Reihe von Produkten zu groß oder zu ungewohnt — libest weist jede Enroll-Antwort über 4 KB zurück, und jedes Hybridblatt ist eine solche —, daher ist der Standard die ursprüngliche Hierarchie, jeder Anwendungsfall und jede Signatur mit dem eigenen klassischen Schlüsselpaar. Setzen Sie einen Wert, und jede danach aufgebaute Zertifizierungsstelle signiert jedes von ihr ausgestellte Zertifikat zweimal: klassisch in den gewöhnlichen Feldern, die jeder Validator liest, und mit diesem Schlüssel über das preTBSCertificate, das ein hybridfähiger Validator liest. Dieser Dienst ist ein solcher: Ein Zertifikat, das eine Zertifizierungsstelle mit einem alternativen Schlüssel ausstellt, MUSS eine gültige alternative Signatur tragen, um hier geprüft zu werden (STS-PKI-0201, STS-PKI-0202); die klassische Signatur allein ist nie ein Weg daran vorbei. ML-DSA-87 (FIPS 204, Kategorie 5) ist der empfohlene Wert, weil eine Zertifizierungsstelle die Schlüssel überdauert, die sie zertifiziert. Der Wert wird beim NÄCHSTEN Aufbau einer Stufe gelesen; eine Hierarchie behält, womit sie aufgebaut wurde. SLH-DSA (FIPS 205) wird für einen hashbasierten Anker angeboten und kostet SEKUNDEN je Signatur, also je ausgestelltem Zertifikat. WARNUNG: Mit `none` sind die Zertifizierungsstellen nur klassisch, und ihre Zertifikate sind für einen quantenfähigen Angreifer fälschbar."
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "SSH-Benutzerzertifikate anbieten"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "Ob das Benutzerportal die Registerkarte SSH von Token und Schlüsseln (`/portal/tokens-and-keys`) anbietet, damit eine Person die SSH-Benutzer-CA dieses Vertrauensbereichs um ein Zertifikat bitten kann. Standardmäßig an. Ein bereits ausgestelltes Zertifikat bleibt gültig, bis es abläuft. SPIFFE SSHPOP ist eine andere Fläche und hat keine Portalseite."
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "Die Claims `session_expiry` (das absolute Ende der Anmeldesitzung, wenn das Token auf einer ausgestellt wird) und `tenant` (die ID dieses Bereichs) aus OpenID Connect Enterprise Extensions 1.0 in JEDES ID Token setzen (#148). **Aus als Vorgabe:** jeder wird nur dann in ein ID Token gesetzt, wenn der Client ihn im Mitglied `id_token` einer Claims-Anfrage nach OpenID Connect Core 5.5 nennt, weil ein Claim, den niemand verlangt hat, genau das ist, was die OpenID-Konformitätssuite meldet, und die Zertifizierung für OpenID Connect diese Suite ausführt. Beide bleiben so oder so in `claims_supported`, und `aud_sub` bleibt unberührt (es steht nur dort in einem ID Token, wo ein Administrator eines für diesen Client aufgezeichnet hat)."
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "Anspruchsaggregation"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "Ob das Benutzerportal Verbundene Anspruchsquellen (`/portal/claim-sources`) anbietet, die Anspruchsaggregation von OpenID Connect (#147). Standardmäßig an. Sie schaltet die Ansprüche nicht ab, die dieser Vertrauensbereich selbst herausgibt."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "Welches ausgehende Ziel welches Profil nutzt, als JSON-Array von {\"target\": ..., \"profile\": ...}. Ein Ziel ist ein https-URL-Präfix, ein Hostname oder eine IP-Adresse, ein Domain-Suffix mit führendem Punkt (.example.com: jeder Name darunter) oder ein IP-CIDR (192.0.2.0/24, 2001:db8::/32). Das spezifischste gewinnt: ein URL-Präfix (das längste), dann ein Host, dann ein Domain-Suffix (das längste), dann ein CIDR (das längste Präfix), dann outboundTls.defaultProfile. Namen werden als A-Labels und Adressen als Adressen verglichen."
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "Ausstellung verifizierbarer Nachweise anbieten"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "Ob dieser Vertrauensbereich die Ausstellung von OpenID4VCI-Nachweisen anbietet, einschließlich Zu Ihrer Wallet hinzufügen im Benutzerportal (`/portal/wallet`). Standardmäßig an, und so verhält sich der Vertrauensbereich heute. Er schaltet weder die W3C-VC-API (`vcApi.enabled`) noch die Wallet-Anmeldung (`oid4vp.signIn`) oder die selbst ausgestellte Anmeldung (`oid4vp.signInSelfIssued`) ab."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "Namen von Detailattributen, durch Kommas getrennt, die aus jedem exportierten Ereignis entfernt werden. Der Vergleich unterscheidet nicht zwischen Groß- und Kleinschreibung. Ein Ziel darf weitere nennen. Passwörter, Token und Assertions stehen auf der Vorgabeliste."
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "Eine Person benennen lassen, wer für sie handeln darf"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "Ob das Benutzerportal Wer darf für Sie handeln (`/portal/delegate`) anbietet, wo eine Person benennt, wer für sie handeln darf (`stsMayAct`, der Anspruch `may_act`). Standardmäßig an. Die Obergrenze aufgezeichneter Vorgänge bleibt `delegation.maxRecords`; dies ist kein Schalter für dieses Audit."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

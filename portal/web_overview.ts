@@ -360,6 +360,25 @@ class OverviewPages {
         ? (m.totp ? t.html('portal.overview.requiredPasskeyOrCode')
                   : t.html('portal.overview.requiredPasskey'))
         : t.html('portal.overview.requiredCode'));
+    const offerPages = ctx && ctx.me && ctx.me.offers && ctx.me.offers.pages;
+    const offerCards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
+    // A row the realm does not offer is omitted (#2446). Absent offers
+    // draw both, so a caller with no `me` is unchanged.
+    const deviceBoundRow = (!offerCards ||
+                            offerCards.deviceBound !== false)
+      ? '<tr><th>' + t.html('portal.overview.deviceBound') + '</th><td>' +
+        (signOn.deviceBound && signOn.deviceBound.fact === 'skipped'
+          ? t.html('portal.overview.deviceBoundSkipped',
+                   { reasons: (signOn.deviceBound.reasons || []).join(', ') })
+          : (signOn.deviceBound && signOn.deviceBound.bound
+            ? t.html('portal.overview.deviceBoundYes',
+                     { alg: signOn.deviceBound.alg || '' })
+            : t.html('portal.overview.deviceBoundNo'))) + '</td></tr>'
+      : '';
+    const keysLink = (!offerPages || offerPages.keys !== false)
+      ? ' — <a href="' + esc(BASE + '/keys') + '">' +
+        t.html('portal.overview.seeThem') + '</a>'
+      : '';
     return '<div class="card"><h2>' + t.html('portal.overview.you') +
       '</h2><p class="sub">' + t.html('portal.overview.youSub') +
       '</p><table><tr><th>' + t.html('portal.overview.username') +
@@ -384,16 +403,9 @@ class OverviewPages {
       ' (acr ' + esc(signOn.acr) + ')</td></tr>' +
       // Whether the sign-on session is bound to this browser's key (#725).
       // A skip (#743) names the reason tokens; pending, timedout and none
-      // stay "No".
-      '<tr><th>' + t.html('portal.overview.deviceBound') + '</th><td>' +
-      (signOn.deviceBound && signOn.deviceBound.fact === 'skipped'
-        ? t.html('portal.overview.deviceBoundSkipped',
-                 { reasons: (signOn.deviceBound.reasons || []).join(', ') })
-        : (signOn.deviceBound && signOn.deviceBound.bound
-          ? t.html('portal.overview.deviceBoundYes',
-                   { alg: signOn.deviceBound.alg || '' })
-          : t.html('portal.overview.deviceBoundNo'))) +
-      '</td></tr><tr><th>' +
+      // stay "No". The row is omitted where device-bound sessions are
+      // off (#2446).
+      deviceBoundRow + '<tr><th>' +
       t.html('portal.overview.sessionEnds') + '</th><td>' +
       esc(OverviewPages.iso(view.sessionEnds)) + '</td></tr>' +
       (view.timesSignedIn !== null && view.timesSignedIn !== undefined
@@ -412,8 +424,7 @@ class OverviewPages {
       t.html('portal.overview.passkeys') + '</th><td>' +
       (m.keys ? t.html('portal.overview.registered', { n: m.keys })
               : '<em>' + t.html('portal.overview.noneYet') + '</em>') +
-      ' — <a href="' + esc(BASE + '/keys') + '">' +
-      t.html('portal.overview.seeThem') + '</a></td></tr><tr><th>' +
+      keysLink + '</td></tr><tr><th>' +
       t.html('portal.overview.authenticatorApp') + '</th><td>' +
       (m.totp
         ? (m.totpUsable ? t.html('portal.overview.enrolled')

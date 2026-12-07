@@ -31883,6 +31883,10 @@ const CODES = [
       'other sessions could not be ended; the password is set (#2123, ' +
       'ASVS 5.0.0 7.4.3).',
     spec: '' },
+  { code: 'STS-PORTAL-0639',
+    summary: 'A user-portal offer switch refused an enrolment or a new ' +
+      'link. A credential already held can still be removed (#2446).',
+    spec: '' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

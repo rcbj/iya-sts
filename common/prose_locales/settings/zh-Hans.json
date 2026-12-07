@@ -3667,6 +3667,14 @@
     "en": "72d46974270d0c03",
     "text": "此领域为“监控 → 设备”保留多少条设备创建、移除、逐出和合规性变更记录。超出后记录新事件时，最旧的一条会被丢弃。"
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "提供硬件令牌"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "用户门户是否向尚未持有任何硬件令牌的人提供“令牌与密钥”的硬件令牌选项卡（`/portal/tokens-and-keys`）。默认开启。条目上已有的令牌保留，`hardwareTokens.hardwareClaims` 仍说明一次登录可以声明什么。这不是身份验证策略的机制。"
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "凭什么获得硬件密钥声明"
@@ -3682,6 +3690,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "在产品模式下，管理员是否可以导入令牌密钥未加密的 PSKC 种子文件（RFC 6030）。默认关闭：这样的文件在其经过的每个磁盘和邮箱中都是一份可用第二因素的清单，而供应商可以用预共享密钥或密码对其加密（第 6.1 和 6.2 节）。开发模式无论如何都会接受。"
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "提供 PIV 证书"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "用户门户是否提供“令牌与密钥”的 PIV 选项卡（`/portal/tokens-and-keys`）。默认开启。条目上已有的 PIV 证书保留。用智能卡登录属于身份验证策略（`smartCard`、`smartCardCardAuth`）和 `piv.cardAuthSignIn`，不是这个开关。"
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3746,6 +3762,14 @@
   "piv.externalPolicyOids|description": {
     "en": "2398931e8d58f5c4",
     "text": "外部卡的证书必须声明其中之一才能按其卡 UUID 映射的证书策略：默认为 id-fpki-common-authentication（Federal PKI Common Policy 的 PIV Authentication）和 id-fpki-certpcy-pivi-hardware（PIV-I）。请在此添加 CAC 签发者自己的硬件策略。"
+  },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "提供 OpenPGP 密钥"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "用户门户是否在“令牌与密钥”（`/portal/tokens-and-keys`）上提供 OpenPGP 密钥以及加入 Web 密钥目录的选项。默认开启。条目上已有的密钥保留，S/MIME 仍属于邮件通道。`openpgp.wkd` 决定是否发布该目录，在设置之前保持关闭。"
   },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
@@ -4410,6 +4434,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "本服务构建的证书颁发机构在其经典密钥之外额外携带的后量子密钥，位于 ITU-T X.509 (2019) 第 9.8 条的非关键扩展 subjectAltPublicKeyInfo、altSignatureAlgorithm 和 altSignatureValue 中——即混合证书。**默认关闭（`none`）**（rcbj，2026-09-26）：混合证书对许多产品来说过大或过于陌生——libest 会拒绝任何超过 4 KB 的注册响应，而每个混合叶证书都超过这个大小——因此默认采用原始的层级结构，每种用例、每个签名都使用其自己的经典密钥对。设置一个值后，此后构建的每个颁发机构都会对其签发的每个证书签名两次：在普通字段中以经典方式签名，所有验证器都会读取；并用此密钥对 preTBSCertificate 签名，支持混合证书的验证器会读取。本服务就是这样的验证器：由持有替代密钥的颁发机构签发的证书必须带有有效的替代签名才能在此通过验证（STS-PKI-0201、STS-PKI-0202），因此仅凭经典签名永远无法绕过它。推荐值为 ML-DSA-87（FIPS 204，类别 5），因为颁发机构的寿命比它所认证的密钥更长。该值在某一层的下一次构建时读取；层级结构保留其构建时所用的设置。SLH-DSA（FIPS 205）用于基于哈希的信任锚，每个签名（即每签发一个证书）需要数秒。警告：设为 `none` 时，颁发机构仅使用经典算法，其证书可被具备量子能力的攻击者伪造。"
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "提供 SSH 用户证书"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "用户门户是否提供“令牌与密钥”的 SSH 选项卡（`/portal/tokens-and-keys`），以便一个人可以向本信任领域的 SSH 用户 CA 申请证书。默认开启。已经签发的证书在到期前仍然有效。SPIFFE SSHPOP 是另一个表面，没有门户页面。"
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -5614,6 +5646,14 @@
   "oauth2.enterpriseClaimsAlways|description": {
     "en": "fad892b6e39c3877",
     "text": "将 OpenID Connect Enterprise Extensions 1.0 的 `session_expiry`（单点登录会话的绝对结束时间，在基于会话签发令牌时）和 `tenant`（此领域的 id）放入每个 ID 令牌（#148）。**默认关闭：**只有当客户端在 OpenID Connect Core 5.5 声明请求的 `id_token` 成员中点名时，才会将其放入 ID 令牌，因为无人请求的声明正是 OpenID 一致性测试套件所报告的，而 OpenID Connect 认证运行该套件。两者无论如何都保留在 `claims_supported` 中，`aud_sub` 不受影响（它仅在管理员为该客户端记录了一个时才出现在 ID 令牌中）。"
+  },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "声明聚合"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "0c41e8524a5a0193",
+    "text": "用户门户是否提供已连接的声明来源（`/portal/claim-sources`），即 OpenID Connect 声明聚合（#147）。默认开启。它不会关闭本信任领域自行发布的声明。"
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7174,6 +7214,14 @@
   "outboundTls.rules|description": {
     "en": "0f354ed2c3a26800",
     "text": "哪个出站目标使用哪个配置文件，以 {\"target\": ..., \"profile\": ...} 的 JSON 数组表示。目标可以是 https URL 前缀、主机名或 IP 地址、以点开头的域名后缀（.example.com：其下的每个名称），或 IP CIDR（192.0.2.0/24、2001:db8::/32）。最具体的优先：URL 前缀（最长者），然后是主机，然后是域名后缀（最长者），然后是 CIDR（最长前缀），最后是 outboundTls.defaultProfile。名称按 A-label 比较，地址按地址比较。"
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "提供可验证凭证签发"
+  },
+  "oid4vci.enabled|description": {
+    "en": "25fb8fb1ecf96705",
+    "text": "本信任领域是否提供 OpenID4VCI 凭证签发，包括用户门户上的“添加到钱包”（`/portal/wallet`）。默认开启，即该信任领域今天的行为。它不会关闭 W3C VC API（`vcApi.enabled`）、钱包登录（`oid4vp.signIn`）或自签发登录（`oid4vp.signInSelfIssued`）。"
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10918,6 +10966,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "从每个导出事件中移除的明细属性名，以逗号分隔。匹配不区分大小写。目标可以再指定更多。密码、令牌和断言在默认列表上。"
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "让一个人指定谁可以代其行事"
+  },
+  "delegation.enabled|description": {
+    "en": "c4649a383c46f103",
+    "text": "用户门户是否提供“谁可以代您行事”（`/portal/delegate`），一个人在此指定谁可以代其行事（`stsMayAct`，即 `may_act` 声明）。默认开启。已记录行为的上限仍是 `delegation.maxRecords`；这不是那份审计的开关。"
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",
