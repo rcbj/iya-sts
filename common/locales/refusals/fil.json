@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "natapos na ang session kung saan naka-sign in ang service provider na iyon, at kasama nitong nawala ang listahan ng logout nito",
   "logout.row.walletCredentialDisowned": "itinakwil na o nag-expire na ang wallet credential na iyon",
   "logout.row.walletSignInCollected": "nakuha na o nag-expire na ang wallet sign-in na iyon, kaya wala nang matatapos",
-  "logout.signInAgain": "Mag-sign in ulit, pagkatapos ay bumalik para tapusin ang iba mo pang session.",
-  "logout.signInAgainFirst": "Mag-sign in ulit sa /authn/login, pagkatapos ay bumalik para tapusin ang iba mo pang session.",
   "logout.unreachable": "Hindi maabot ang serbisyo, kaya walang na-sign out. Suriin ang koneksyon at subukang muli.",
   "passkey.alreadyEnrolled": "Naka-enroll na ang authenticator na iyon. Gumamit ng IBA — ang backup sa parehong device ay mawawala kasama ng orihinal.",
   "passkey.assertionAnswered": "nasagot na ang hakbang na ito ng pag-sign in",

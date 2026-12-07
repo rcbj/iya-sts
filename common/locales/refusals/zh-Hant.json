@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "該服務提供者登入時所在的工作階段已經結束，其登出清單也隨之消失",
   "logout.row.walletCredentialDisowned": "該錢包憑證已被否認或已過期",
   "logout.row.walletSignInCollected": "該錢包登入已被領取或已過期，因此沒有可結束的內容",
-  "logout.signInAgain": "請重新登入，然後回到此處結束您的其他工作階段。",
-  "logout.signInAgainFirst": "請在 /authn/login 重新登入，然後回到此處結束您的其他工作階段。",
   "logout.unreachable": "無法連線到服務，因此沒有任何內容被登出。請檢查連線後再試一次。",
   "passkey.alreadyEnrolled": "該驗證器已註冊。請使用另一個不同的驗證器——同一裝置上的備份會與原件一同遺失。",
   "passkey.assertionAnswered": "此登入步驟已被回覆",

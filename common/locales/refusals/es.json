@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "la sesión en la que ese proveedor de servicios había iniciado sesión ya ha terminado, y se llevó consigo su lista de cierre de sesión",
   "logout.row.walletCredentialDisowned": "esa credencial de billetera ya se repudió o ha caducado",
   "logout.row.walletSignInCollected": "ese inicio de sesión con billetera ya se recogió o ha caducado, así que no queda nada que terminar",
-  "logout.signInAgain": "Vuelva a iniciar sesión y después regrese para terminar sus otras sesiones.",
-  "logout.signInAgainFirst": "Vuelva a iniciar sesión en /authn/login y después regrese para terminar sus otras sesiones.",
   "logout.unreachable": "No se pudo contactar con el servicio, así que no se cerró ninguna sesión. Compruebe la conexión e inténtelo de nuevo.",
   "passkey.alreadyEnrolled": "Ese autenticador ya está registrado. Use OTRO: una copia de seguridad en el mismo dispositivo se pierde junto con el original.",
   "passkey.assertionAnswered": "este paso del inicio de sesión ya se ha respondido",
