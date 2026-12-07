@@ -82,23 +82,67 @@ only change to an existing operation's index row.
 ## What a database already running has to do
 
 The registry is the table `sts_transactions`, in `postgres/schema.sql` and
-`mariadb/schema.sql`. The schema version stays 34. There is no
-`postgres/upgrade-*.sql` for it. On a database created before this table,
-apply the `CREATE TABLE` and its indexes from `schema.sql`. Until that
-table exists, a probe fails closed.
+`mariadb/schema.sql`. The schema version stays 34. On a store upgraded from
+1.1.x, `postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql` create
+the table and its five indexes (#2482); each statement is
+`IF NOT EXISTS`, so running the script again, or on a store a 1.2.0
+process already gave the table, changes nothing. A process whose database
+role may create tables adds whatever is missing at start as well. Until the
+table exists, a protected operation fails closed.
 
-`mariadb/upgrade-1.1.0.sql` grants the application account access to the
-table. That statement fails when the table is not there yet. Create the
-table first, then grant.
+## How full the registry may get
 
-The three sweeps (`transactions.expire`, `transactions.purge-body`,
-`transactions.purge-tombstone`) run on the scheduler. A pending redemption
-is not repaired by a sweep. Bodies are kept for
-`transactions.bodyRetentionS` (24 hours) and then replaced by a hash
-tombstone, which is kept for `transactions.tombstoneRetentionS` (366
-days). The eight settings are process-wide. [Every setting](configuration.md#transactions)
-lists them. A trust realm cannot override them: an identifier is one
-identifier for every realm.
+`transactions.maxLive` (100000) is how many LIVE rows each trust realm may
+hold. A live row is an identifier still issued and inside its lifetime, or
+one redeemed whose call has not finished. A completed, failed or unknown
+row is not live, and nor is an issued one past its lifetime, whether or
+not a sweep has reached it. A create past the cap is refused with `503`,
+`Retry-After` and `transaction_unavailable` (`STS-TXN-0002`) in that realm
+only; another realm is not affected. The count reads that realm's live rows
+through an index and stops at the cap, so a create never reads the
+settled history or the tombstones.
+
+The cap is one value for every realm rather than a realm setting: a realm
+that could raise its own cap could take the database from the others.
+Creates racing at the edge may each pass the count, so a realm can briefly
+hold the cap plus the creates in flight at that moment. The per-person
+create budget (`transactions.createsPerSubject`) is the bound on abuse.
+
+`transactions.maxTombstones` (5000000) is how many tombstones are kept. The
+daily `transactions.purge-tombstone` sweep deletes those past
+`transactions.tombstoneRetentionS` and then the oldest beyond the cap. A
+full tombstone count never refuses a create. An identifier whose tombstone
+is gone is still refused, as `transaction_unknown` rather than
+`transaction_replay`.
+
+## A call that never finishes
+
+The outcome of a redemption is written when its response finishes:
+`COMPLETED` for a 2xx and `FAILED` otherwise. When the connection closes
+first, because the client went away or a proxy cut it, the outcome is
+written as `UNKNOWN` at once. The operation may still have run, so the
+status handle says it is not known rather than that it failed. The
+identifier stays used in every case.
+
+A redemption whose outcome could not be written at all, for example
+because the process stopped, stays `PENDING` until the
+`transactions.retire-pending` job (every five minutes) finds it older than
+`transactions.pendingRetireS` (900 seconds) and records `UNKNOWN`.
+
+## The sweeps and the audit log
+
+Four jobs run on the scheduler, each on one node of a cluster:
+`transactions.expire` (every minute), `transactions.purge-body` (every ten
+minutes), `transactions.retire-pending` (every five minutes) and
+`transactions.purge-tombstone` (daily). They are listed on Monitoring →
+**Scheduler**. Bodies are kept for `transactions.bodyRetentionS` (24 hours)
+and then replaced by a hash tombstone. The nine settings are process-wide.
+[Every setting](configuration.md#transactions) lists them.
+
+The audit log records `transaction.unknown` when a call presents an
+identifier the registry holds no row for: mistyped, guessed, or purged
+long ago. `transaction.unavailable` is kept for the registry itself being
+unreachable, so an alarm on it means an outage.
 
 ## The admin console
 
@@ -178,4 +222,4 @@ existing GNAP acts are not marked. Sending the header to an operation
 that does not declare it is refused as an undeclared header, the same
 400 as any other custom header. Protocol replay, such as an assertion
 used once, is a separate register. The schema version stays 34. No new
-scope, setting or error code is added for these doors.
+scope is added for these doors.

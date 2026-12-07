@@ -9,6 +9,14 @@
 // instance's store has no redeemTransaction, so the map is the registry
 // and the suite's database is not touched. A worker with that same store
 // fails closed and does not consult the map.
+//
+// #2482 adds: the live cap is a realm's and counts only live rows (13), a
+// connection that closes before its response finishes settles UNKNOWN and
+// one that finishes first settles once (14), an unknown identifier is
+// audited as `transaction.unknown` (15), the tombstone sweep keeps the
+// newest `transactions.maxTombstones` (16), and the retire job is
+// registered (17). The same registry against real SQL, with concurrent
+// redeems, is tests/transaction_registry_sql.js.
 
 const log = require('bunyan').createLogger({
   name: 'transaction_registry',
@@ -18,6 +26,8 @@ const crypto = require('crypto');
 const Transactions = require('../common/transactions').Transactions;
 
 const PROBE = 'postTransactionsProbe';
+// Every audit row any registry in this file recorded, newest last.
+const AUDITED = [];
 
 function memoryDeps(overrides, closed) {
   log.debug("Entering memoryDeps().");
@@ -50,7 +60,8 @@ function memoryDeps(overrides, closed) {
     },
     audit: function () {
       return {
-        record: function () {
+        record: function (event) {
+          AUDITED.push(event);
           return undefined;
         }
       };
@@ -108,11 +119,11 @@ function memoryDeps(overrides, closed) {
   };
 }
 
-function caller(sub, jti) {
+function caller(sub, jti, realm) {
   log.debug("Entering caller().");
   log.debug("Leaving caller().");
   return {
-    sub: sub, realm: 'default', clientId: 'sts-user-portal',
+    sub: sub, realm: realm || 'default', clientId: 'sts-user-portal',
     scopes: ['account:manage'],
     jti: jti === undefined ? ('jti-' + sub) : jti
   };
@@ -145,7 +156,20 @@ function response() {
       return res;
     },
     finish: function () {
+      res.writableFinished = true;
       const fn = listeners.finish;
+      if (fn) {
+        fn();
+      }
+      // Node emits `close` after `finish` on a response as well.
+      const after = listeners.close;
+      if (after) {
+        after();
+      }
+    },
+    // A connection that went away before the response finished.
+    close: function () {
+      const fn = listeners.close;
       if (fn) {
         fn();
       }
@@ -183,11 +207,11 @@ function flush() {
   });
 }
 
-function createInput(sub) {
+function createInput(sub, realm) {
   log.debug("Entering createInput().");
   log.debug("Leaving createInput().");
   return {
-    document: 'account', caller: caller(sub),
+    document: 'account', caller: caller(sub, undefined, realm),
     body: { operation: PROBE, type: 'api' },
     req: request()
   };
@@ -528,7 +552,202 @@ async function run(t) {
   t.equal(await redeem(reg, opSub, forOp.body.transactionId,
     response(), capture()), true,
     '12l. the operation it was created for still redeems it');
+  await checkTheRealmCap(t);
+  await checkTheClose(t);
+  await checkTheUnknownAction(t);
+  await checkTheTombstoneTrim(t);
+  checkTheJobs(t);
   log.debug("Leaving run().");
+}
+
+// 13. THE LIVE CAP IS A REALM'S, AND A SETTLED ROW IS NOT LIVE (#2482).
+async function checkTheRealmCap(t) {
+  log.debug("Entering checkTheRealmCap().");
+  const reg = new Transactions(memoryDeps({ 'transactions.maxLive': 2 }));
+  const a1 = await reg.create(createInput('urn:uuid:cap-a1', 'acme'));
+  const a2 = await reg.create(createInput('urn:uuid:cap-a2', 'acme'));
+  const a3 = await reg.create(createInput('urn:uuid:cap-a3', 'acme'));
+  t.check(a1.ok && a2.ok, '13a. two creates fill a realm cap of 2');
+  t.equal(a3.status, 503, '13b. the third in that realm is 503');
+  t.equal(a3.code, 'STS-TXN-0002', '13c. coded STS-TXN-0002');
+  t.check(Number(a3.retryAfterS) > 0, '13d. with a Retry-After',
+    String(a3.retryAfterS));
+  const other = await reg.create(createInput('urn:uuid:cap-b1', 'beta'));
+  t.equal(other.ok, true,
+    '13e. another realm is not affected by the full one');
+  // Redeem one and let it finish: a COMPLETED row is not live.
+  const res = response();
+  const won = await reg.enforce({
+    document: 'account', operationId: PROBE, method: 'POST',
+    req: request(a1.body.transactionId), res: res,
+    caller: caller('urn:uuid:cap-a1', undefined, 'acme'),
+    refuse: refuseOf(capture())
+  });
+  t.equal(won, true, '13f. one of the realm\'s identifiers redeems');
+  const pendingFull = await reg.create(createInput('urn:uuid:cap-a4', 'acme'));
+  t.equal(pendingFull.code, 'STS-TXN-0002',
+    '13g. while it is pending it is still live');
+  res.finish();
+  await flush();
+  const room = await reg.create(createInput('urn:uuid:cap-a5', 'acme'));
+  t.equal(room.ok, true,
+    '13h. once it settled COMPLETED the realm has room again, with no ' +
+    'sweep run');
+  // An expired issued row is not live either, before any sweep.
+  const realNow = Date.now;
+  let late = null;
+  try {
+    Date.now = function () {
+      return realNow() + 700000;
+    };
+    late = await reg.create(createInput('urn:uuid:cap-a6', 'acme'));
+  } finally {
+    Date.now = realNow;
+  }
+  t.equal(late && late.ok, true,
+    '13i. issued rows past their lifetime are not live, swept or not');
+  log.debug("Leaving checkTheRealmCap().");
+}
+
+// 14. A CONNECTION THAT CLOSES FIRST SETTLES UNKNOWN; A FINISH SETTLES ONCE.
+async function checkTheClose(t) {
+  log.debug("Entering checkTheClose().");
+  const reg = new Transactions(memoryDeps());
+  const sub = 'urn:uuid:txn-abort';
+  const made = await reg.create(createInput(sub));
+  const res = response();
+  t.equal(await redeem(reg, sub, made.body.transactionId, res, capture()),
+    true, '14a. the redeem wins');
+  const before = AUDITED.length;
+  res.close();
+  await flush();
+  const view = await reg.statusOf({
+    caller: caller(sub), body: { statusHandle: made.body.statusHandle }
+  });
+  t.equal(view.body && view.body.outcome, 'UNKNOWN',
+    '14b. a connection closed before the response finished settles ' +
+    'UNKNOWN, not PENDING');
+  t.equal(view.body && view.body.redemption, 'REDEEMED',
+    '14c. and the identifier stays used');
+  const rows = AUDITED.slice(before);
+  t.check(rows.some(function (row) {
+    return row.action === 'transaction.retired' &&
+      row.errorCode === 'STS-TXN-0026';
+  }), '14d. audited as transaction.retired, STS-TXN-0026',
+  JSON.stringify(rows));
+  res.statusCode = 200;
+  res.finish();
+  await flush();
+  const still = await reg.statusOf({
+    caller: caller(sub), body: { statusHandle: made.body.statusHandle }
+  });
+  t.equal(still.body && still.body.outcome, 'UNKNOWN',
+    '14e. a later finish does not rewrite the outcome');
+  const sub2 = 'urn:uuid:txn-finish-close';
+  const made2 = await reg.create(createInput(sub2));
+  const res2 = response();
+  await redeem(reg, sub2, made2.body.transactionId, res2, capture());
+  const mark = AUDITED.length;
+  res2.statusCode = 204;
+  res2.finish();
+  await flush();
+  const view2 = await reg.statusOf({
+    caller: caller(sub2), body: { statusHandle: made2.body.statusHandle }
+  });
+  t.equal(view2.body && view2.body.outcome, 'COMPLETED',
+    '14f. a finish followed by its close settles COMPLETED');
+  t.equal(AUDITED.slice(mark).filter(function (row) {
+    return /^transaction\.(completed|failed|retired)$/.test(row.action);
+  }).length, 1, '14g. and settles once');
+  log.debug("Leaving checkTheClose().");
+}
+
+// 15. AN UNKNOWN IDENTIFIER IS ITS OWN AUDIT ACTION, NOT AN OUTAGE.
+async function checkTheUnknownAction(t) {
+  log.debug("Entering checkTheUnknownAction().");
+  const reg = new Transactions(memoryDeps());
+  const before = AUDITED.length;
+  const box = capture();
+  const id = crypto.randomBytes(32).toString('base64url');
+  t.equal(await redeem(reg, 'urn:uuid:txn-nobody', id, response(), box),
+    false, '15a. an identifier nobody issued does not redeem');
+  t.equal(box.code, 'STS-TXN-0008', '15b. coded STS-TXN-0008');
+  const rows = AUDITED.slice(before);
+  t.check(rows.some(function (row) {
+    return row.action === 'transaction.unknown' &&
+      row.errorCode === 'STS-TXN-0008';
+  }), '15c. audited as transaction.unknown', JSON.stringify(rows));
+  t.check(!rows.some(function (row) {
+    return row.action === 'transaction.unavailable';
+  }), '15d. and not as transaction.unavailable', JSON.stringify(rows));
+  log.debug("Leaving checkTheUnknownAction().");
+}
+
+// 16. THE TOMBSTONE SWEEP KEEPS THE NEWEST maxTombstones.
+async function checkTheTombstoneTrim(t) {
+  log.debug("Entering checkTheTombstoneTrim().");
+  const reg = new Transactions(memoryDeps({
+    'transactions.bodyRetentionS': 0, 'transactions.maxTombstones': 2
+  }));
+  const ids = [];
+  for (let i = 0; i < 4; i++) {
+    const sub = 'urn:uuid:txn-stone-' + i;
+    const made = await reg.create(createInput(sub));
+    const res = response();
+    await redeem(reg, sub, made.body.transactionId, res, capture());
+    res.finish();
+    ids.push({ sub: sub, id: made.body.transactionId });
+  }
+  await flush();
+  t.equal(await reg.purgeBodiesNow(), 4, '16a. four bodies become tombstones');
+  let i = 0;
+  reg.rows.forEach(function (row) {
+    row.tombstonedAt = 1000 + (i++);
+  });
+  t.equal(await reg.purgeTombstonesNow(), 2,
+    '16b. the sweep deletes the two oldest beyond a cap of 2');
+  const create = await reg.create(createInput('urn:uuid:txn-stone-new'));
+  t.equal(create.ok, true,
+    '16c. a full tombstone count never refuses a create');
+  const old = capture();
+  await redeem(reg, ids[0].sub, ids[0].id, response(), old);
+  t.equal(old.code, 'STS-TXN-0008',
+    '16d. a trimmed identifier is refused as unknown');
+  const kept = capture();
+  await redeem(reg, ids[3].sub, ids[3].id, response(), kept);
+  t.equal(kept.code, 'STS-TXN-0010',
+    '16e. a kept one is still refused as a replay');
+  log.debug("Leaving checkTheTombstoneTrim().");
+}
+
+// 17. THE RETIRE JOB IS REGISTERED WITH THE OTHER THREE.
+function checkTheJobs(t) {
+  log.debug("Entering checkTheJobs().");
+  const specs = {};
+  const deps = memoryDeps();
+  deps.scheduler = function () {
+    return {
+      job: function (id) {
+        return specs[id] || null;
+      },
+      register: function (spec) {
+        specs[spec.id] = spec;
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  t.equal(reg.registerJobs(), true, '17a. the jobs register');
+  t.equal(Object.keys(specs).sort().join(','),
+    'transactions.expire,transactions.purge-body,' +
+    'transactions.purge-tombstone,transactions.retire-pending',
+    '17b. retire-pending is one of four');
+  t.equal(specs['transactions.retire-pending'].everyMs(), 300000,
+    '17c. it runs every five minutes');
+  const tiers = require('../persistence/tiers');
+  const global = tiers.GLOBAL_JOBS || [];
+  t.check(global.indexOf('transactions.retire-pending') >= 0,
+    '17d. and is a GLOBAL-tier job, like the other three');
+  log.debug("Leaving checkTheJobs().");
 }
 
 module.exports = {
