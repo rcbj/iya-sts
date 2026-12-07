@@ -63,3 +63,4 @@ import "./api/authn.tsp";
 import "./api/account.tsp";
 import "./api/management.tsp";
 import "./api/console.tsp";
+import "./api/gnap.tsp";

@@ -596,7 +596,8 @@ export function everyOperation(program) {
 export function transactionMap(program) {
   log.debug("Entering transactionMap().");
   const out = {
-    account: {}, management: {}, report: {}, console: {}, authn: {}
+    account: {}, management: {}, report: {}, console: {}, authn: {},
+    gnap: {}
   };
   program.stateMap(DOCUMENT).forEach(function (top, namespace) {
     const name = top['x-iya-doc'];

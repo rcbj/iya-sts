@@ -276,6 +276,16 @@ declare namespace IyaApi.Console {
   }
 }
 
+declare namespace IyaApi.Gnap {
+  interface Operations {
+    "postGnapTransactions": { method: "POST"; path: "/gnap-api/transactions"; body: { "operation": string; "type": "api" | "navigation"; "resource"?: string; "ttlSeconds"?: number }; query: {}; answers: { 200: { "ok": boolean; "transactionId": string; "statusHandle": string; "type": "api" | "navigation"; "operation": string; "expiresAt": string } } };
+    "postGnapTransactionsProbe": { method: "POST"; path: "/gnap-api/transactions/probe"; body: {}; query: {}; answers: { 200: { "ok": boolean } } };
+    "postGnapTransactionsProbeNavigation": { method: "POST"; path: "/gnap-api/transactions/probe-navigation"; body: {}; query: {}; answers: { 200: { "ok": boolean } } };
+    "postGnapTransactionsRevoke": { method: "POST"; path: "/gnap-api/transactions/revoke"; body: { "statusHandle": string }; query: {}; answers: { 200: { "ok": boolean } } };
+    "postGnapTransactionsStatus": { method: "POST"; path: "/gnap-api/transactions/status"; body: { "statusHandle": string }; query: {}; answers: { 200: { "ok": boolean; "redemption": string; "outcome": string | null; "type": string; "operation": string; "expiresAt": string; "redeemedAt": string | null; "finishedAt": string | null; "redemptionId": string | null } } };
+  }
+}
+
 declare namespace IyaApi.Management {
   type ActionResult = { "ok": boolean; "message"?: string; "errors"?: Array<string>; [member: string]: unknown };
   type ApiIndex = { "name"?: string; "version"?: string; "build"?: string; "release"?: boolean; "commit"?: string; "builtAt"?: string; "stamped"?: boolean; "openapi"?: string; "docs"?: string; "console"?: string; "protected"?: boolean; "operations"?: Array<{ "method"?: string; "path"?: string; "operationId"?: string; "summary"?: string; "mirrors"?: string; "kind"?: "management" | "console"; "drawnOn"?: Array<string>; "transaction"?: { "type": "api" | "navigation" } | null }> };

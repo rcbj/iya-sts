@@ -16,7 +16,7 @@
 //   1. the shell: `/gnap/code` answers the shell (the bundle, no form,
 //      no-store) under a policy keeping frame-ancestors, script and API
 //      from 'self' only, minting the arrival cookie; the bundle is served;
-//   2. the index lists the four operations and what each mirrors;
+//   2. the index lists the page operations and what each mirrors;
 //   3. the protocol's answers: a start link's 303 to the approval page,
 //      once; spent or unknown, a 400 shell carrying the refusal with no
 //      code in it; the page sends a browser with no session to sign in; a

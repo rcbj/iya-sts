@@ -7,7 +7,7 @@
 //
 // What each document declares, and what the request log keeps (#2447).
 // The two probes are the only protected operations of account, management,
-// report and authn. The console document protects nothing. The operation
+// report, authn and gnap. The console document protects nothing. The operation
 // ids differ per document: the row stores the operation id and not the
 // document. Iya-Transaction-ID and Iya-Redemption-ID, and the two body
 // secrets, are left out of the log in every mode, including development.
@@ -34,6 +34,9 @@ function run(t) {
     '1c2. authn protects only its two probes');
   t.equal(Object.keys(map.console || {}).length, 0,
     '1c3. the console document protects nothing');
+  t.equal(Object.keys(map.gnap || {}).sort().join(','),
+    'postGnapTransactionsProbe,postGnapTransactionsProbeNavigation',
+    '1c4. gnap protects only its two probes');
   t.equal(map.account.postTransactionsProbe.type, 'api',
     '1d. the api probe is type api');
   t.equal(map.account.postTransactionsProbeNavigation.type, 'navigation',
@@ -48,7 +51,7 @@ function run(t) {
   t.check(map.account.postTransactionsProbeNavigation.bind
       .indexOf('operation') >= 0,
     '1i. the navigation probe binds its operation');
-  ['management', 'report', 'authn'].forEach(function (document) {
+  ['management', 'report', 'authn', 'gnap'].forEach(function (document) {
     const rows = map[document] || {};
     Object.keys(rows).forEach(function (operationId) {
       const row = rows[operationId];
@@ -66,6 +69,8 @@ function run(t) {
     '1n. the report api probe is type api');
   t.equal(map.authn.postAuthnTransactionsProbeNavigation.type,
     'navigation', '1o. the authn navigation probe is navigation');
+  t.equal(map.gnap.postGnapTransactionsProbe.type, 'api',
+    '1p. the gnap api probe is type api');
 
   const spec = require('../account-api/account_api_spec');
   const header = spec.transactionHeader('postTransactionsProbe');

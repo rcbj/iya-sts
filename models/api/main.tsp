@@ -6,3 +6,4 @@ import "./console.tsp";
 import "./account.tsp";
 import "./authn.tsp";
 import "./report.tsp";
+import "./gnap.tsp";

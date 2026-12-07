@@ -1567,8 +1567,8 @@ class ProtocolStack {
                'AuditExport');
     // 18j-vii-b. THE TRANSACTION REGISTRY (#2447): a library that registers
     // its three jobs when built, and no route. Here, with the scheduler in
-    // hand, and before the directory. The account, management, report and
-    // authentication APIs reach it lazily.
+    // hand, and before the directory. The account, management, report,
+    // authentication and GNAP APIs reach it lazily.
     // Requiring `ldap/ldap_server` from here would drag its routes forward;
     // this module does not.
     this.build('common/transactions', require('./transactions'),

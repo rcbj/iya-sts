@@ -18545,10 +18545,13 @@ row as expired. A pending redemption is not repaired by a sweep.
 
 The HTTP doors are the account API (`account-api/CLAUDE.md`), the
 management API (`mgmt-api/CLAUDE.md`), the report API
-(`report/CLAUDE.md`) and the authentication API (`authn/CLAUDE.md`).
+(`report/CLAUDE.md`), the authentication API (`authn/CLAUDE.md`) and
+the GNAP interaction API (`gnap/CLAUDE.md`).
 Each document's probes are the only operations that document marks.
 The helpers are `portal/CLAUDE.md`, `admin-ui/CLAUDE.md`,
-`report/CLAUDE.md` and `authn/CLAUDE.md`. The row stores the operation
+`report/CLAUDE.md`, `authn/CLAUDE.md`, `logout/CLAUDE.md` and
+`gnap/CLAUDE.md`. Sign-out adds no door: it reads the authentication
+index. The row stores the operation
 id and not the document, so each document's operation ids are its own.
 Audit outcomes stay `success`, `refused` and `error`; a failed settle
 is `error`. Refusals are English

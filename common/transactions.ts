@@ -23,11 +23,11 @@
 // the map is this process's, and a worker must not accept an identifier the
 // front process could accept as well.
 //
-// The HTTP doors are `/account-api`, `/admin-api`, `/report-api` and
-// `/authn-api`. Each document's two probes are the only operations that
-// document marks. Nothing here decorates an existing production
-// operation. The row stores the operation id and not which document it
-// belongs to, so each document's operation ids are its own.
+// The HTTP doors are `/account-api`, `/admin-api`, `/report-api`,
+// `/authn-api` and `/gnap-api`. Each document's two probes are the only
+// operations that document marks. Nothing here decorates an existing
+// production operation. The row stores the operation id and not which
+// document it belongs to, so each document's operation ids are its own.
 //
 // EVERY IDENTIFIER IS BOUND TO THE SIGN-ON SESSION that received it.
 // Create stores the session `sessionIdOfJti` reads off the token's `jti`
@@ -265,7 +265,8 @@ class Transactions {
    * The declaration for one operation of one API document, or null when
    * the operation is not protected.
    *
-   * @param document - `account`, `management`, `report`, `console`, `authn`
+   * @param document - `account`, `management`, `report`, `console`,
+   *   `authn` or `gnap`
    * @param operationId - the operation
    * @returns the declaration, or null
    */

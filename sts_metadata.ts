@@ -4563,6 +4563,31 @@ const ENDPOINTS: EndpointEntry[] = [
           'limits as lowered, and whether to say who they are — bound as ' +
           'every act is, and answers the finish URI to go to or what to ' +
           'say.' },
+  { path: '/gnap-api/transactions', group: 'GNAP',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected GNAP ' +
+          'interaction operation, after the CSRF binding. An interaction ' +
+          'page does not present an access token, so a call with none is ' +
+          'refused and nothing is stored. Nothing here is redeemed.' },
+  { path: '/gnap-api/transactions/status', group: 'GNAP',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle, after the CSRF binding. The question does not ' +
+          'redeem it.' },
+  { path: '/gnap-api/transactions/revoke', group: 'GNAP',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle, after the CSRF binding.' },
+  { path: '/gnap-api/transactions/probe', group: 'GNAP',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe, after the CSRF binding. One ' +
+          'use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
+  { path: '/gnap-api/transactions/probe-navigation', group: 'GNAP',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe, after the CSRF binding. ' +
+          'One use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
   { path: '/.well-known/gnap-as-rs', group: 'GNAP', name: 'Resource server ' +
       'discovery',
     specs: ['rfc9767'],

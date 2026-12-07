@@ -146,10 +146,36 @@ except on the two probes. The sign-in surface sends the header only
 when that index marks the call. No sign-in operation is marked, so a
 sign-in request is unchanged.
 
+## Sign-out
+
+The sign-out page reads `GET /authn-api` and sends `Iya-Transaction-ID`
+only when that index marks the call. It adds no door of its own.
+`POST /authn-api/logout` and `POST /authn-api/logout/accounts` are not
+marked. A sign-out the network drops still says nothing was signed out.
+
+## GNAP interaction
+
+`POST /gnap-api/transactions`, `POST /gnap-api/transactions/status`,
+`POST /gnap-api/transactions/revoke`, `POST /gnap-api/transactions/probe`
+and `POST /gnap-api/transactions/probe-navigation` are the same five
+doors. They take the interaction cookie and the page's CSRF token. They
+do not take an access token of their own.
+
+Create still stores the sign-on session resolved from a token's `jti`.
+The interaction pages do not present an access token, so a create from
+those pages is refused and nothing is written. The pages do not call
+the probes. `enterUserCode` and `answerApproval` are not marked.
+
+`GET /gnap-api` stays hand-built. It carries `transaction` on every
+operation. It is null except on the two probes. The interaction pages
+send the header only when that index marks the call. The OpenAPI file
+for these doors is generated and is not the interaction index.
+
 ## What does not change
 
-No write that exists today requires the header. Sending the header to an
-operation that does not declare it is refused as an undeclared header,
-the same 400 as any other custom header. Protocol replay, such as an
-assertion used once, is a separate register. The schema version stays
-34. No new scope, setting or error code is added for these doors.
+No write that exists today requires the header. Sign-out and the
+existing GNAP acts are not marked. Sending the header to an operation
+that does not declare it is refused as an undeclared header, the same
+400 as any other custom header. Protocol replay, such as an assertion
+used once, is a separate register. The schema version stays 34. No new
+scope, setting or error code is added for these doors.

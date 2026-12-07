@@ -157,6 +157,7 @@ import listenerMap = require('../common/listener_map');
 import cors = require('../common/cors');
 import stsCrypto = require('../common/crypto');
 import GnapModel = require('./gnap_model');
+import ModelZod = require('../common/model_zod');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
 
@@ -201,6 +202,13 @@ const ID_PARAMS = GnapModel.params('interaction-id');
 const APPROVE_QUERY = GnapModel.params('approve-query');
 const API_APPROVE_BODY = GnapModel.params('api-approve');
 const API_CODE_BODY = GnapModel.params('api-code');
+// The transaction doors (#2447). Create names the operation; status and
+// revoke name the handle. The probes take no body.
+const TXN_CREATE_BODY = ModelZod.body('gnap', 'postGnapTransactions');
+const TXN_STATUS_BODY = ModelZod.body('gnap',
+  'postGnapTransactionsStatus');
+const TXN_REVOKE_BODY = ModelZod.body('gnap',
+  'postGnapTransactionsRevoke');
 
 // The API's base, the header an act's CSRF token travels in, and the
 // surface's script — its path and the build's file (`build-typescript.sh`'s
@@ -239,6 +247,30 @@ const OPERATIONS = [
     mirrors: 'POST /gnap/approve/{id}',
     summary: 'The resource owner\'s answer: the rights left ticked, the ' +
              'limits as lowered, and whether to say who they are' }
+];
+
+// TRANSACTION REPLAY PROTECTION (#2447). The doors exist. Nothing an
+// interaction page calls is protected: a page does not present an access
+// token, so create with the empty caller is 403 STS-TXN-0004 and stores
+// nothing. Redeeming happens inside `transactions()`, after `bound()` and
+// after a body is accepted. A bad CSRF must not consume an identifier.
+const TRANSACTION_OPERATIONS = [
+  { method: 'POST', path: API + '/transactions',
+    operationId: 'postGnapTransactions', mirrors: null,
+    summary: 'Creates a transaction identifier' },
+  { method: 'POST', path: API + '/transactions/status',
+    operationId: 'postGnapTransactionsStatus', mirrors: null,
+    summary: 'Reads a transaction by its status handle' },
+  { method: 'POST', path: API + '/transactions/revoke',
+    operationId: 'postGnapTransactionsRevoke', mirrors: null,
+    summary: 'Revokes a transaction identifier before it is used' },
+  { method: 'POST', path: API + '/transactions/probe',
+    operationId: 'postGnapTransactionsProbe', mirrors: null,
+    summary: 'Redeems a transaction identifier' },
+  { method: 'POST', path: API + '/transactions/probe-navigation',
+    operationId: 'postGnapTransactionsProbeNavigation', mirrors: null,
+    summary: 'Redeems a transaction identifier bound to the sign-on ' +
+             'session' }
 ];
 
 /**
@@ -370,6 +402,21 @@ class GnapInteract {
        .type('application/json')
        .send(JSON.stringify(body));
     log.debug("Leaving GnapInteract.answer().");
+  }
+
+  // A transaction door's answer (#2447). Held as `gnap-api-transaction`,
+  // whose closed set includes a status handle and the registry's error
+  // token. `answer()` would record those under STS-GNAP-0910.
+  // error-code: none — the registry's code is marked by the door first.
+  private answerTransaction(res: Res, status: number, body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapInteract.answerTransaction(). " + status);
+    GnapModel.hold('gnap-api-transaction', body, '/gnap-api');
+    res.status(status)
+       .set('Cache-Control', 'no-store')
+       .type('application/json')
+       .send(JSON.stringify(body));
+    log.debug("Leaving GnapInteract.answerTransaction().");
   }
 
   // A refusal of `/gnap-api` that leaves the page standing: `{ ok: false,
@@ -1208,7 +1255,7 @@ class GnapInteract {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.apiIndex().");
     this.answer(res, 200, { api: 'IYA STS GNAP interaction',
-                            operations: OPERATIONS });
+                            operations: GnapInteract.operations() });
     log.debug("Leaving GnapInteract.apiIndex().");
   }
 
@@ -1255,6 +1302,104 @@ class GnapInteract {
       view: this.approvalView(grant, session), csrf: this.csrfOf(req) },
       own ? { preferredLanguage: own } : {}));
     log.debug("Leaving GnapInteract.apiApprovalView().");
+  }
+
+  /**
+   * The transaction doors (#2447): create, status, revoke and the two
+   * probes. The CSRF binding is checked first, then a body the operation
+   * declares. Only the probes redeem, and only after both of those, so a
+   * bad binding or a bad body does not consume an identifier. The
+   * registry's own error token is kept.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param operationId - the operation
+   * @param schema - the body schema, or null when the operation has none
+   * @returns nothing
+   */
+  async transactions(req: Req, res: Res, operationId: string,
+                     schema: Json): Promise<void> {
+    const { log, validation, parseBody, errorCodes } = this.deps;
+    log.debug("Entering GnapInteract.transactions(). " + operationId);
+    if (!this.bound(req, res)) {
+      log.debug("Leaving GnapInteract.transactions(). Not bound.");
+      return;
+    }
+    const id = String(operationId);
+    const creating = id === 'postGnapTransactions';
+    const reading = id === 'postGnapTransactionsStatus';
+    const revoking = id === 'postGnapTransactionsRevoke';
+    let body: Json = null;
+    if (schema) {
+      const posted = validation.checkParsed(parseBody(req) || {}, 'body',
+                                            schema);
+      if (!posted.ok) {
+        log.debug("Leaving GnapInteract.transactions(). The body.");
+        this.apiRefusal(res, 400, 'STS-GNAP-0403',
+          String(posted.detail));
+        return;
+      }
+      body = posted.value;
+    }
+    let door: Json = null;
+    let tx: Json = null;
+    try {
+      door = require('./gnap_transactions');
+      tx = require('../common/transactions');
+    } catch (e) {
+      log.debug("Caught in GnapInteract.transactions(): " +
+                ((e && e.message) || e));
+      const sentence = 'The transaction registry could not be reached.';
+      errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
+      this.answerTransaction(res, 503, {
+        ok: false,
+        errors: [sentence],
+        error: 'transaction_unavailable',
+        error_description: sentence
+      });
+      log.debug("Leaving GnapInteract.transactions(). No registry.");
+      return;
+    }
+    try {
+      if (creating) {
+        await door.GnapTransactions.create(this, req, res, body);
+      } else if (reading) {
+        await door.GnapTransactions.status(this, res, body);
+      } else if (revoking) {
+        await door.GnapTransactions.revoke(this, res, body);
+      } else {
+        const interact = this;
+        const allowed = await tx.enforce({
+          document: 'gnap', operationId: id, method: req.method,
+          req: req, res: res,
+          caller: door.GnapTransactions.callerOf(),
+          refuse: function (response: Json, status: number, code: string,
+                            errors: Json, extra: Json): void {
+            door.GnapTransactions.refuse(interact, response, status, code,
+              errors, extra);
+          }
+        });
+        if (allowed) {
+          this.answerTransaction(res, 200, { ok: true });
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in GnapInteract.transactions(): " +
+                ((e && e.message) || e));
+      if (!res.headersSent) {
+        const sentence = creating
+          ? 'The transaction registry could not be reached.'
+          : 'The transaction registry could not be reached. Try again.';
+        errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
+        this.answerTransaction(res, 503, {
+          ok: false,
+          errors: [sentence],
+          error: 'transaction_unavailable',
+          error_description: sentence
+        });
+      }
+    }
+    log.debug("Leaving GnapInteract.transactions().");
   }
 
   // The routes, in the order this file has always registered them, then the
@@ -1629,6 +1774,36 @@ class GnapInteract {
       });
     })));
 
+    // THE TRANSACTION DOORS (#2447). After the approval answer, and with
+    // no call into the grant: tests/cluster_followups.js reads from the
+    // approval page route to the end of this file and counts those calls.
+    app.post(API + '/transactions', self.api('POST ' + API +
+      '/transactions', function (req, res) {
+      return self.transactions(req, res, 'postGnapTransactions',
+        TXN_CREATE_BODY);
+    }));
+    app.post(API + '/transactions/status', self.api('POST ' + API +
+      '/transactions/status', function (req, res) {
+      return self.transactions(req, res, 'postGnapTransactionsStatus',
+        TXN_STATUS_BODY);
+    }));
+    app.post(API + '/transactions/revoke', self.api('POST ' + API +
+      '/transactions/revoke', function (req, res) {
+      return self.transactions(req, res, 'postGnapTransactionsRevoke',
+        TXN_REVOKE_BODY);
+    }));
+    app.post(API + '/transactions/probe', self.api('POST ' + API +
+      '/transactions/probe', function (req, res) {
+      return self.transactions(req, res, 'postGnapTransactionsProbe',
+        null);
+    }));
+    app.post(API + '/transactions/probe-navigation', self.api(
+      'POST ' + API + '/transactions/probe-navigation',
+      function (req, res) {
+        return self.transactions(req, res,
+          'postGnapTransactionsProbeNavigation', null);
+      }));
+
     log.debug("Leaving GnapInteract.registerRoutes().");
   }
 
@@ -1662,8 +1837,31 @@ class GnapInteract {
    */
   static operations(): Json[] {
     helpers.log.debug("Entering GnapInteract.operations().");
+    // Which operations redeem an identifier (#2447). A require that fails
+    // leaves every mark null, and the helper then sends today's request.
+    let tx: Json = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (e) {
+      helpers.log.debug("Caught in GnapInteract.operations(): " +
+        ((e && e.message) || e));
+    }
+    const rows = OPERATIONS.concat(TRANSACTION_OPERATIONS);
+    const out = rows.map(function (op) {
+      let transaction: Json = null;
+      if (tx) {
+        const decl = tx.declaration('gnap', String(op.operationId));
+        const kind = decl && decl.type;
+        if (kind === 'api' || kind === 'navigation') {
+          transaction = { type: kind };
+        }
+      }
+      return { method: op.method, path: op.path,
+               operationId: op.operationId, mirrors: op.mirrors,
+               summary: op.summary, transaction: transaction };
+    });
     helpers.log.debug("Leaving GnapInteract.operations().");
-    return OPERATIONS.slice();
+    return out;
   }
 
   // What the composition root passes (#50, R2): the real modules, as the
