@@ -163,6 +163,8 @@ class CloudMetadata {
     }
     const halves = body.split('::');
     const groups = function (part: string): number[] {
+      log.debug("Entering groups().");
+      log.debug("Leaving groups().");
       return part ? part.split(':').map(function (one) {
         return parseInt(one, 16);
       }) : [];
@@ -198,14 +200,19 @@ class CloudMetadata {
       return '';
     }
     const dotted = function (high: number, low: number): string {
+      log.debug("Entering dotted().");
+      log.debug("Leaving dotted().");
       return [high >> 8, high & 255, low >> 8, low & 255].join('.');
     };
     const zero = function (from: number, to: number): boolean {
+      log.debug("Entering zero().");
       for (let i = from; i < to; i++) {
         if (h[i] !== 0) {
+          log.debug("Leaving zero(). No.");
           return false;
         }
       }
+      log.debug("Leaving zero(). Yes.");
       return true;
     };
     let inside = '';
