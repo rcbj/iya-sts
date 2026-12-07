@@ -4803,6 +4803,62 @@ const SETTINGS = [
                  '`x5c` (the bare ML-DSA keys are dropped, the certificates ' +
                  'are not reissued). An `oidfed.signingAlg` naming ML-DSA ' +
                  'signs with the realm\'s default instead.' },
+  // THE PEER RSA FLOOR (#2461, made a setting by #2479). ASVS 5.0.0 11.2.3:
+  // product holds a new peer RSA key to 3072 bits (NIST SP 800-57's about
+  // 128 bits of security; 2048 is about 112). #2461 wrote it as a constant
+  // behind the process's mode, which left an upgraded installation no way
+  // to keep a partner whose key cannot be grandfathered (a key fetched
+  // from a jwks_uri, an outside CA's certificate). A fresh store gets the
+  // product default; an upgraded 1.1.x store gets 2048, written for the
+  // default realm by postgres/upgrade-1.1.0.sql and mariadb/
+  // upgrade-1.1.0.sql (the #1589 precedent), so an upgrade refuses nothing
+  // it accepted. Readers: `common/crypto.js`'s `peerRsaFloorBits()` (the
+  // JOSE doors, HTTP message signatures, certificates) and
+  // `pkinitAcceptedGroups()`. COSE (WebAuthn) is not one: RFC 8230's 2048.
+  { key: 'keys.peerRsaMinBits', group: 'Key material',
+    label: 'Smallest RSA key a new peer key may have (bits)',
+    env: 'STS_KEYS_PEER_RSA_MIN_BITS', type: 'int',
+    dflt: strongerInProduct(3072, 2048), derived: true,
+    min: 2048, max: 16384, runtime: true,
+    description: 'The smallest RSA key this realm accepts from somebody ' +
+                 'else: a JWS (a client assertion, a DPoP proof, a request ' +
+                 'object, a partner\'s ID Token), an HTTP message ' +
+                 'signature, a certificate it relies on (a TLS or PKINIT ' +
+                 'client certificate, a smart card, a truststore anchor), ' +
+                 'and the smallest RFC 3526 Diffie-Hellman group PKINIT ' +
+                 'offers. A key already registered when 1.2.0 first ran is ' +
+                 'grandfathered at 2048 while ' +
+                 'keys.peerRsaHonourGrandfathered is on. Product defaults ' +
+                 'to 3072 (NIST SP 800-57: about 128 bits of security), ' +
+                 'development to 2048, the RFC 7518 and RFC 8230 floor; ' +
+                 'nothing under 2048 is accepted in product. An ' +
+                 'installation upgraded from 1.1.x keeps 2048 (the upgrade ' +
+                 'script stores it) until an operator raises it. WebAuthn ' +
+                 'passkeys (COSE) are not covered: RFC 8230 holds them to ' +
+                 '2048, and Windows Hello and TPM attestation keys are ' +
+                 'RSA-2048. XML signatures have their own floor, ' +
+                 'saml.xmlSignatureMinRsaBits.' },
+  // The non-XML half of #2461's waiver hung on the SAML setting
+  // `saml.xmlSignatureRsaHonourGrandfathered`. This is its own name; its
+  // default follows the old setting, so an operator who turned that off
+  // keeps the waiver off here too (the alias, #2479).
+  { key: 'keys.peerRsaHonourGrandfathered', group: 'Key material',
+    label: 'Keep accepting peer RSA keys registered before the floor',
+    env: 'STS_KEYS_PEER_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    derived: true, runtime: true,
+    dflt: function () {
+      log.debug("Entering dflt().");
+      log.debug("Leaving dflt().");
+      return value('saml.xmlSignatureRsaHonourGrandfathered') !== false;
+    },
+    description: 'Whether a peer RSA key of at least 2048 bits that was ' +
+                 'already registered when 1.2.0 first ran in this realm ' +
+                 '(a JWK on an application, a certificate on a partner ' +
+                 'or a person) keeps verifying under ' +
+                 'keys.peerRsaMinBits. Until the realm\'s record is made ' +
+                 'every such key is honoured. Defaults to ' +
+                 'saml.xmlSignatureRsaHonourGrandfathered, which governed ' +
+                 'this before it had a name of its own.' },
   // EdDSA JOSE SIGNING AS A SWITCH (#1292, 2026-11-03, rcbj: "make the
   // default be whatever passes OIDC conformance"). The OpenID conformance
   // suite's nimbus throws `unknown key type 'OKP'` on an Ed25519 or Ed448

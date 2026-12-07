@@ -6094,7 +6094,12 @@ function verifyOwnJws(token, opts) {
   const candidates = candidatesForKid(byAlg.length ? byAlg
                                         : ownRsaCertificates('jose'),
                                       header.kid);
-  const options = ownVerifyOptions(header, opts);
+  // Every candidate is this realm's own key, so an RSA one is held to
+  // 2048 rather than keys.peerRsaMinBits (#2479, `crypto.js` by
+  // `peerRsaFloorBits()`). RS256 goes through jsonwebtoken, whose own
+  // floor is 2048; the flag reaches the shared verifier for the rest.
+  const options = Object.assign(ownVerifyOptions(header, opts),
+                                { rfcRsaFloor: true });
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -6137,8 +6142,9 @@ function verifyOwnCompactJws(token, opts) {
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
+      // This realm's own key: 2048, not the peer floor (#2479).
       const out = stsCrypto.verifyCompactJws(token, candidates[i].certPem,
-                                             opts);
+        Object.assign({}, opts, { rfcRsaFloor: true }));
       log.debug("Leaving verifyOwnCompactJws().");
       return out;
     } catch (e) {
@@ -6174,8 +6180,9 @@ function verifyOwnXml(xml, opts) {
   const candidates = ownXmlSigningCertificates();
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
+    // This realm's own key: 2048, not the XML floor (#2479).
     const answer = stsCrypto.verifyXmlSignature(xml, Object.assign({}, opts,
-      { certPem: candidates[i].certPem }));
+      { certPem: candidates[i].certPem, rfcRsaFloor: true }));
     if (answer && answer.ok) {
       log.debug("Leaving verifyOwnXml(). The " + candidates[i].role +
                 " key verified it.");
