@@ -581,20 +581,51 @@ only once the delete is actually in the database. **Clients should retry a
 create, as success. Reads are still answered from memory while the database is
 unavailable, and the status turns red with the reason.
 
-**A request's stored changes stand or fall together.** If one value the
+**A request's rows in one save stand or fall together.** If one value a
 request wrote can never be stored (a number out of range, a NUL character, a
-value that cannot be serialised), none of that request's changes in the save
-are written, and what this process holds in memory is put back to the state
-before the request. The request is a **permanent** failure, never with
-`Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
+value that cannot be serialised), none of that request's rows in the same save
+are written, and what this process holds in memory for them is put back to
+the value before the request. The request is a **permanent** failure, never
+with `Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
 `unwillingToPerform` (53), Kerberos `KRB_ERR_GENERIC` (60). The log names the
 request and the store and realm of what was dropped (`STS-STORE-0183`).
 Correct the value and send the request again. Another request writing at the
-same moment still commits. A write no request is waiting for — a scheduled
-job, a background sweep — still stores every value the database can hold and
-keeps the one it cannot in this process's memory only, so one bad value
-cannot stop every later write. The audit log is not put back with the
-request. A part of the request the database already stored is left stored.
+same moment still commits.
+
+This is a promise about **one save**, not a database transaction around the
+whole request, and its limits are these:
+
+* **A request that waits between its writes may be split across saves.** Rows
+  an earlier save already committed stay stored, and are not put back.
+* **A crash, a killed container or a request worker's death** between two
+  saves leaves the first one's rows stored.
+* **A transient failure** (a lost connection, a lock timeout, a deadlock) is
+  not a refusal of the value: the rows stay in memory and are retried, and the
+  request is answered `503` as described above.
+* **The audit log and outbound side effects are not undone.** An audit row, a
+  mail sent, a Shared Signals event or a SCIM call made to another system
+  during the request stands.
+* **A row another save has already sent is left as that save will store it**,
+  so memory and the database agree (`STS-STORE-0188`). The request is still
+  refused.
+* **A request that writes an unusually large number of rows at once** — more
+  than the bound on the values held for putting back — is taken off that path:
+  a value it wrote that cannot be stored is still refused, but nothing it
+  wrote is put back (`STS-STORE-0187`, counted on the persistence status as
+  `minted.scope.overflows`).
+* **A value somebody else wrote after the request is not put back.** When a
+  later request or a background job changed the same value — a counter, a
+  list it appended to — after the refused request, that later value stands,
+  and it may still carry the refused request's part (the later writer read
+  it). The refused request's value is put back only where nobody has written
+  it since.
+
+Making a whole request one database transaction is a separate piece of work
+(#1590).
+
+A write no request is waiting for — a scheduled job, a background sweep —
+still stores every value the database can hold and keeps the one it cannot in
+this process's memory only, so one bad value cannot stop every later write.
 
 **Some multi-step operations are undone when a later step fails**, so they do
 not leave a half-made object behind (ASVS 5.0.0 2.3.3):
