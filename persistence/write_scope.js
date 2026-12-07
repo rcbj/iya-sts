@@ -509,6 +509,11 @@ function rollback(id, options) {
       stack.splice(idx, 1);
       if (!stack.length) {
         frames.delete(key);
+        // A write no request owns stole the key. With no frame left there
+        // is nothing for it to protect (#2483).
+        if (owners.get(key) === 0) {
+          dropOwner(key);
+        }
       }
       return;
     }

@@ -6096,6 +6096,7 @@ function reset() {
   commitHole = 0;
   reserving = null;
   inFlightDemand.clear();
+  forgetWholeJournal();
   journal.clear();
   writers.clear();
   scheduler = null;
