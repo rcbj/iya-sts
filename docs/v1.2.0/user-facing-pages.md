@@ -59,6 +59,14 @@ set-up step's QR code run in the browser, and the link's waiting page checks
 every few seconds. The mailed link still opens `/authn/email-link/open`, and
 opening it spends nothing until Continue is pressed.
 
+**On a smartphone** (a screen 640 CSS pixels wide or narrower; the width
+decides, never the browser's name) these pages and the other card pages —
+consent, the identity-provider chooser, signing out — take the whole width
+of the screen, start at its top, and give every button a finger's height.
+Nothing is hidden or moved off the page; a wide table, such as on the
+Kerberos pages, scrolls sideways inside its card. A wider screen is drawn
+exactly as before.
+
 ## Consent, hand-offs and signing out
 
 | Page | Path | What a person does there | Language |
@@ -108,6 +116,15 @@ Refresh and Sign out, and on the pages drawn for nobody (activation, a
 password reset, address verification). The Overview has a **Language and
 region** card: it sets the person's own `preferredLanguage`, or removes it
 to follow the browser. Error text stays English for now.
+
+**On a smartphone** (a screen 640 CSS pixels wide or narrower; the width
+decides, never the browser's name) the column of pages folds behind a
+**Menu** button under the header, so the page itself is what the screen
+shows first. The button stays at the top of the screen as the page scrolls;
+it opens the same sections and pages the column holds, and choosing a page
+closes it. Refresh, Sign out, Switch user and the language chooser stay in
+the header. A table wider than the screen, such as Recent sign-ins, scrolls
+sideways inside its card. A wider screen is drawn exactly as before.
 
 The Overview's **Profile photo** card shows the person's photo and lets them
 choose a new one: a JPEG or PNG file of at most 5 MB whose shorter side is at
