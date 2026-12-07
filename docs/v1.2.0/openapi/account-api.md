@@ -5888,6 +5888,95 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## POST /account-api/directory-attribute
+
+`setDirectoryAttribute`
+
+**Replaces your own values of one directory attribute Overview shows**
+
+Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are on by default. uid, dn and cn are never accepted, and neither is a password, a binary value or mail. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.
+
+The door of the portal's `POST /portal/directory-attribute`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attribute` | string | yes | The directory attribute's name, one Overview shows and the matching switch allows. |
+| `values` | list, or empty |  |  |
+| `values[]` | string |  |  |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `go` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**401**: No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is for another audience or does not carry `account:manage`, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## GET /account-api/email
 
 `getEmail`
@@ -9437,7 +9526,7 @@ Scope: `account:manage`.
 
 **Who you are, this session, and how you sign in**
 
-Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said); a summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).
+Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable` and `multi`, and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are on by default, and uid, dn and cn are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).
 
 The door of the portal's `GET /portal`.
 
@@ -9475,8 +9564,10 @@ Scope: `account:manage`.
 | `directory.classes[].rows[].binary` | boolean |  |  |
 | `directory.classes[].rows[].bytes` | integer |  |  |
 | `directory.classes[].rows[].count` | integer |  |  |
+| `directory.classes[].rows[].editable` | boolean |  |  |
 | `directory.classes[].rows[].label` | string |  |  |
 | `directory.classes[].rows[].ldap` | string |  |  |
+| `directory.classes[].rows[].multi` | boolean |  |  |
 | `directory.classes[].rows[].must` | boolean |  |  |
 | `directory.classes[].rows[].note` | string |  |  |
 | `directory.classes[].rows[].present` | boolean |  |  |

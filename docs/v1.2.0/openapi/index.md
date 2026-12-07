@@ -15,7 +15,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 |---|---|---|
 | [Management API](admin-api.html) | `/admin-api` | 790 |
 | [Admin console operations](admin-console-api.html) | `/admin-api/console` | 22 |
-| [Account API](account-api.html) | `/account-api` | 99 |
+| [Account API](account-api.html) | `/account-api` | 100 |
 | [Sign-in API](authn-api.html) | `/authn-api` | 55 |
 | [Report API](report-api.html) | `/report-api` | 28 |
 {% endraw %}
