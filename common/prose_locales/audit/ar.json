@@ -95,14 +95,6 @@
     "en": "8e53272332ff4aba",
     "text": "وُضعت رسالة في الطابور أو أُرسلت أو التُقطت أو صارت رسالة متعذّر تسليمها أو رُفضت (سقف معدّل، أو إلغاء اشتراك، أو انعدام عنوان)، وأفعال قناة البريد ذاتها: إعادة محاولة، أو رسالة اختبار، أو حفظ قالب. يسمّي الصف المستلم والفئة، ولا يسمّي المتن أبدًا."
   },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "المعاملات"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "أُنشئت معاملة أو استُهلكت أو حُسمت أو أُبطلت أو أُحيلت إلى التقاعد أو رُفضت. يسمّي الصف تجزئة المعرّف، ومتى وُجد، معرّف الاستهلاك. لا يحمل المعرّف ولا مقبض الحالة."
-  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "قُبلت بيانات اعتماد"
@@ -1775,10 +1767,6 @@
     "en": "7f9ec638380e53d7",
     "text": "صُنع keytab شخص من كلمة مرور متاحة"
   },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "استُبدل ملف keytab الذي صدّره شخص بمفاتيح جديدة"
-  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "أُعيدت محاولة تسليم Logout Token ميت عبر القناة الخلفية"
@@ -2638,6 +2626,18 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "أُزيل إعداد الوكيل العكسي لعنقود PEP بعيد"
+  },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "استُبدل ملف keytab الذي صدّره شخص بمفاتيح جديدة"
+  },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "المعاملات"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "أُنشئت معاملة أو استُهلكت أو حُسمت أو أُبطلت أو أُحيلت إلى التقاعد أو رُفضت. يسمّي الصف تجزئة المعرّف، ومتى وُجد، معرّف الاستهلاك. لا يحمل المعرّف ولا مقبض الحالة."
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

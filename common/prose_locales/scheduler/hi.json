@@ -287,14 +287,6 @@
     "en": "6727b261f95f5eb1",
     "text": "इस प्रक्रिया की मेमोरी से हर वह डेटा एन्क्रिप्शन कुंजी हटाता है जो keys.dataKeyIdleS तक अप्रयुक्त रही (हर एक अगले उपयोग पर फिर से अनरैप होती है), हर वह अनसील की गई प्रमाणपत्र प्राधिकरण कुंजी फिर से सील करता है जो keys.caKeyIdleS तक अप्रयुक्त रही, और OpenSSL का सुरक्षित हीप 80 % भरने पर एक बार चेतावनी देता है (ASVS 5.0.0 11.7.2)।"
   },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "ऑडिट लॉग से keytab निर्यात पढ़े गए"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "प्रति realm एक बार, ऑडिट लॉग की krb5.keytab.person पंक्तियों से हर उस व्यक्ति को चिह्नित करता है जिसकी 1.2.0 से पहले निर्यात की गई keytab में अब भी वर्तमान कुंजी संस्करण है, ताकि अगले साइन इन से पहले उसे चेतावनी मिले; realm पूरा होने के बाद बंद (#2404)।"
-  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "krbtgt कुंजी चक्रण"
@@ -687,14 +679,6 @@
     "en": "758dfacad5326b05",
     "text": "प्रत्येक प्रक्रिया में: उन डेटासेट अपलोड को ताज़ा रखता है जिन्हें यह प्रक्रिया आयात कर रही है, और risk.uploadDirectory से उस अपलोड को मिटाता है जिसे किसी सक्रिय प्रक्रिया ने risk.importStallMinutes तक नहीं छुआ — जो आयात बीच में रोक देने वाली प्रक्रिया पीछे छोड़ गई।"
   },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "RSA न्यूनतम से कम XML हस्ताक्षर कुंजियाँ दर्ज"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 3072 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
-  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "SAML सेवा प्रदाता मेटाडेटा ताज़ाकर्ता"
@@ -871,38 +855,6 @@
     "en": "d685d1a2ff40e09e",
     "text": "सक्रिय-सक्रिय क्लस्टर में प्रत्येक नोड के TLS लिसनरों की साझा सत्र-टिकट कुंजी को बदलता है, ताकि एक नोड का जारी किया टिकट दूसरे पर फिर शुरू हो सके। जिस कुंजी को वह बदलती है वह मिटा दी जाती है, जिससे यह सीमित होता है कि पुनः आरंभ सत्र के रहस्य टिकट से कितनी देर तक वापस लिए जा सकते हैं।"
   },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "लेन-देन की समाप्ति"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "स्थापना जिस एक रजिस्ट्री को साझा करती है, उसमें उन जारी लेन-देन पहचानों को समाप्त चिह्नित करता है जिनका जीवनकाल बीत चुका है।"
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "लेन-देन निकायों की सफाई"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "उन अंतिम लेन-देन पंक्तियों को, जिनकी निकाय-अवधि बीत चुकी है, एक हैश समाधि से बदल देता है। जो भुनाई अभी लंबित है, वह कभी नहीं चुनी जाती।"
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "लेन-देन समाधियों की सफाई"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "fb532893344e16e0",
-    "text": "अपनी अवधारण अवधि पार कर चुके लेन-देन समाधि-चिह्न, और transactions.maxTombstones से अधिक सबसे पुराने चिह्न हटाता है, ताकि रजिस्ट्री जगह की कमी के कारण कभी नया पहचानकर्ता अस्वीकार न करे। सक्रिय पहचानकर्ता कभी नहीं हटाया जाता।"
-  },
-  "sched.jobs.transactions.retire-pending.title": {
-    "en": "777b7ea95c186dc7",
-    "text": "छोड़ी गई लेन-देन भुनाइयों को सेवानिवृत्त करें"
-  },
-  "sched.jobs.transactions.retire-pending.describe": {
-    "en": "944cdc94d493aefb",
-    "text": "भुनाए गए लेन-देन का परिणाम अज्ञात दर्ज करता है जब वह transactions.pendingRetireS से अधिक समय तक लंबित रहा हो, क्योंकि उसकी प्रतिक्रिया कभी निपटी नहीं। पहचानकर्ता प्रयुक्त ही रहता है।"
-  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA समाप्ति"
@@ -990,5 +942,53 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "{{job}} का एक रन कतार में है (एक पहले से था; यही वह है)। शेड्यूलर का लीडर अपनी अगली टिक पर इसे शुरू करता है।"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "RSA न्यूनतम से कम XML हस्ताक्षर कुंजियाँ दर्ज"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 3072 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "ऑडिट लॉग से keytab निर्यात पढ़े गए"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "प्रति realm एक बार, ऑडिट लॉग की krb5.keytab.person पंक्तियों से हर उस व्यक्ति को चिह्नित करता है जिसकी 1.2.0 से पहले निर्यात की गई keytab में अब भी वर्तमान कुंजी संस्करण है, ताकि अगले साइन इन से पहले उसे चेतावनी मिले; realm पूरा होने के बाद बंद (#2404)।"
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "लेन-देन की समाप्ति"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "स्थापना जिस एक रजिस्ट्री को साझा करती है, उसमें उन जारी लेन-देन पहचानों को समाप्त चिह्नित करता है जिनका जीवनकाल बीत चुका है।"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "लेन-देन निकायों की सफाई"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "उन अंतिम लेन-देन पंक्तियों को, जिनकी निकाय-अवधि बीत चुकी है, एक हैश समाधि से बदल देता है। जो भुनाई अभी लंबित है, वह कभी नहीं चुनी जाती।"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "लेन-देन समाधियों की सफाई"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "अपनी अवधारण अवधि पार कर चुके लेन-देन समाधि-चिह्न, और transactions.maxTombstones से अधिक सबसे पुराने चिह्न हटाता है, ताकि रजिस्ट्री जगह की कमी के कारण कभी नया पहचानकर्ता अस्वीकार न करे। सक्रिय पहचानकर्ता कभी नहीं हटाया जाता।"
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "छोड़ी गई लेन-देन भुनाइयों को सेवानिवृत्त करें"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "भुनाए गए लेन-देन का परिणाम अज्ञात दर्ज करता है जब वह transactions.pendingRetireS से अधिक समय तक लंबित रहा हो, क्योंकि उसकी प्रतिक्रिया कभी निपटी नहीं। पहचानकर्ता प्रयुक्त ही रहता है।"
   }
 }

@@ -6319,14 +6319,6 @@
     "en": "4dee9b7ed9d60dd6",
     "text": "Las claves a las que no se aplica saml.xmlSignatureMinRsaBits, cada una como el SHA-256 en hexadecimal en minúsculas de su SubjectPublicKeyInfo (los dos puntos se ignoran) — el valor que imprime la línea de registro del rechazo (STS-KEYS-0255). Una clave es lo que tiene a mano cada ruta XML, así que esto cubre por igual a un proveedor de servicios, un socio de federación, un firmante WS-Trust o WS-Federation y un emisor RFC 7522. Una entrada que no es el resumen de ninguna clave no coincide con nada. Vacío por defecto."
   },
-  "saml.xmlSignatureRsaHonourGrandfathered|label": {
-    "en": "8979878a8cc010d4",
-    "text": "Seguir aceptando las claves RSA registradas antes del mínimo"
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
-    "text": "Si la clave RSA de un socio por debajo de saml.xmlSignatureMinRsaBits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (protegida por antigüedad, STS-SAML-0122) sigue verificando firmas XML. Una clave registrada después se rechaza diga lo que diga este ajuste. Activado por defecto durante 1.2.x; 1.3.0 lo desactiva, así que añada el resumen de cada clave protegida a saml.xmlSignatureRsaExemptKeys para conservarla."
-  },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
     "text": "OrganizationName de los metadatos"
@@ -13547,382 +13539,6 @@
     "en": "dfada581a8c28ca3",
     "text": "Cuánto tiempo permanece en la lista la fila de un trabajo de informe terminado. Un trabajo que sigue en ejecución no se elimina."
   },
-  "portalPages.section.owned|label": {
-    "en": "b7bb49b885e18d99",
-    "text": "Mostrar Recursos de los que soy propietario"
-  },
-  "portalPages.section.owned|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
-  },
-  "portalPages.section.sharing|label": {
-    "en": "a83e3142eaec1ca8",
-    "text": "Mostrar Compartir"
-  },
-  "portalPages.section.sharing|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
-  },
-  "portalPages.section.signIn|label": {
-    "en": "ace564fb194e512a",
-    "text": "Mostrar Cómo inicio sesión"
-  },
-  "portalPages.section.signIn|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
-  },
-  "portalPages.overview|label": {
-    "en": "02c1d481f358b114",
-    "text": "Mostrar Resumen"
-  },
-  "portalPages.overview|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.overview.updateCore|label": {
-    "en": "8026006845278a4c",
-    "text": "Actualizar los atributos LDAP básicos"
-  },
-  "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie los atributos que su cuenta debe tener, excepto uid, dn y cn, que el directorio fija a su manera. Desactivado, no puede cambiar esos atributos requeridos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un valor requerido sigue sin poder vaciarse."
-  },
-  "portalPages.overview.updateExtended|label": {
-    "en": "cd25a077a418a9ae",
-    "text": "Actualizar los atributos LDAP ampliados"
-  },
-  "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie cada atributo que esa página muestra sobre ella, excepto los requeridos y excepto uid, dn y cn. Desactivado, no puede cambiar esos atributos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un atributo personalizado que la definición ya deja editar sigue siendo editable de cualquier modo."
-  },
-  "portalPages.applications|label": {
-    "en": "9eb8b9fcbebc5816",
-    "text": "Mostrar Aplicaciones"
-  },
-  "portalPages.applications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.signals|label": {
-    "en": "931abaf522f298da",
-    "text": "Mostrar Actividad de seguridad"
-  },
-  "portalPages.signals|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.signIns|label": {
-    "en": "17bff34cc6f1c7c2",
-    "text": "Mostrar Inicios de sesión recientes"
-  },
-  "portalPages.signIns|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.consents|label": {
-    "en": "f6d17a12dcf295dd",
-    "text": "Mostrar Consentimientos"
-  },
-  "portalPages.consents|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.gnap|label": {
-    "en": "6844cc05e18a770a",
-    "text": "Mostrar Concesiones GNAP"
-  },
-  "portalPages.gnap|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.email|label": {
-    "en": "ecfe23634a97747c",
-    "text": "Mostrar Correo electrónico"
-  },
-  "portalPages.email|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.pseudonyms|label": {
-    "en": "74ec3bfa39d2c84b",
-    "text": "Mostrar Nombres de inicio de sesión"
-  },
-  "portalPages.pseudonyms|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.claimLanguages|label": {
-    "en": "c00153e19793cbba",
-    "text": "Mostrar Idiomas de las reivindicaciones"
-  },
-  "portalPages.claimLanguages|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.ownedRoles|label": {
-    "en": "66ac0bc1b4e61507",
-    "text": "Mostrar Roles de los que es propietario"
-  },
-  "portalPages.ownedRoles|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.ownedGroups|label": {
-    "en": "3dd230fb6e8c959c",
-    "text": "Mostrar Grupos de los que es propietario"
-  },
-  "portalPages.ownedGroups|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.ownedServiceAccounts|label": {
-    "en": "1771bd81d72be699",
-    "text": "Mostrar Cuentas de servicio de las que es propietario"
-  },
-  "portalPages.ownedServiceAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.ownedApplications|label": {
-    "en": "bcb29d38f26f9929",
-    "text": "Mostrar Aplicaciones de las que es propietario"
-  },
-  "portalPages.ownedApplications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.shared|label": {
-    "en": "754463f6c1fde2d1",
-    "text": "Mostrar Lo que comparto"
-  },
-  "portalPages.shared|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.sharedWithMe|label": {
-    "en": "1ec3b140d56c8973",
-    "text": "Mostrar Compartido conmigo"
-  },
-  "portalPages.sharedWithMe|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.password|label": {
-    "en": "81f33754fd8c1c35",
-    "text": "Mostrar Contraseña"
-  },
-  "portalPages.password|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.keys|label": {
-    "en": "c038038ac8985517",
-    "text": "Mostrar Llaves de acceso"
-  },
-  "portalPages.keys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.tokensAndKeys|label": {
-    "en": "c364d93aefa4f006",
-    "text": "Mostrar Tokens y claves"
-  },
-  "portalPages.tokensAndKeys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.mfa|label": {
-    "en": "c6faa060aaac81b2",
-    "text": "Mostrar Aplicación de autenticación"
-  },
-  "portalPages.mfa|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.signingKey|label": {
-    "en": "b9b092662fb92891",
-    "text": "Mostrar Claves de firma"
-  },
-  "portalPages.signingKey|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.certificates|label": {
-    "en": "03aaed264004a394",
-    "text": "Mostrar Certificados"
-  },
-  "portalPages.certificates|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.appPasswords|label": {
-    "en": "17ba658d2e78fdca",
-    "text": "Mostrar Contraseñas de aplicación"
-  },
-  "portalPages.appPasswords|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.kerberos|label": {
-    "en": "0fda9554659b28e5",
-    "text": "Mostrar Kerberos"
-  },
-  "portalPages.kerberos|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.delegate|label": {
-    "en": "23675bbc4fbebb8a",
-    "text": "Mostrar Quién puede actuar por usted"
-  },
-  "portalPages.delegate|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.selfIssued|label": {
-    "en": "748b8f4598353138",
-    "text": "Mostrar ID autoemitidos"
-  },
-  "portalPages.selfIssued|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.wallet|label": {
-    "en": "987161237f17e692",
-    "text": "Mostrar Añadir a su billetera"
-  },
-  "portalPages.wallet|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.devices|label": {
-    "en": "af19a85c1ae0ccbe",
-    "text": "Mostrar Dispositivos"
-  },
-  "portalPages.devices|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.ciba|label": {
-    "en": "0615e6f24c62acc9",
-    "text": "Mostrar Solicitudes de inicio de sesión"
-  },
-  "portalPages.ciba|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.accessRequests|label": {
-    "en": "0f3df92018934399",
-    "text": "Mostrar Solicitudes de acceso"
-  },
-  "portalPages.accessRequests|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.accessRequest|label": {
-    "en": "938e53ea54087136",
-    "text": "Mostrar Sus solicitudes de acceso"
-  },
-  "portalPages.accessRequest|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.device|label": {
-    "en": "45d906b970720a6c",
-    "text": "Mostrar Iniciar sesión en un dispositivo"
-  },
-  "portalPages.device|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.claimSources|label": {
-    "en": "3469799897a51f41",
-    "text": "Mostrar Fuentes de claims"
-  },
-  "portalPages.claimSources|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "portalPages.connectedAccounts|label": {
-    "en": "a73c4e1a893e44e3",
-    "text": "Mostrar Cuentas conectadas"
-  },
-  "portalPages.connectedAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
-  },
-  "transactions.defaultTtlS|label": {
-    "en": "f4a77120002feb14",
-    "text": "Duración predeterminada de una transacción (segundos)"
-  },
-  "transactions.defaultTtlS|description": {
-    "en": "901edb7b40476ec7",
-    "text": "Durante cuánto tiempo sigue siendo utilizable un identificador de transacción nuevo cuando quien llama no nombra ninguna duración. Una petición más corta se eleva a 60 segundos. Una petición más larga se recorta a transactions.maxTtlS."
-  },
-  "transactions.maxTtlS|label": {
-    "en": "9d7c0bd7550abecc",
-    "text": "Duración máxima de una transacción (segundos)"
-  },
-  "transactions.maxTtlS|description": {
-    "en": "20b8c6ef20355d29",
-    "text": "La duración más larga que quien llama puede pedir para un identificador de transacción. Una petición por encima se recorta a este valor. La duración predeterminada también se recorta a este valor."
-  },
-  "transactions.bodyRetentionS|label": {
-    "en": "5814caf5bff29609",
-    "text": "Cuánto conserva su cuerpo una transacción terminada (segundos)"
-  },
-  "transactions.bodyRetentionS|description": {
-    "en": "b6e51d43217e1251",
-    "text": "Durante cuánto tiempo una transacción terminada conserva la operación que nombra y para quién se hizo. Después la fila se convierte en una lápida de hash: el identificador sigue sin poder usarse de nuevo, y el asa de estado ya no lo encuentra. Un consumo que sigue pendiente no se selecciona nunca."
-  },
-  "transactions.tombstoneRetentionS|label": {
-    "en": "a2750b043ceb3c72",
-    "text": "Cuánto se conserva una lápida de transacción (segundos)"
-  },
-  "transactions.tombstoneRetentionS|description": {
-    "en": "90726e5c3d54e1e6",
-    "text": "Durante cuánto tiempo se conserva el hash de un identificador de transacción ya usado después de que desaparece su cuerpo. Después se borra la fila y una presentación posterior es desconocida en lugar de una repetición. 31622400 segundos son 366 días."
-  },
-  "transactions.maxLive|label": {
-    "en": "2dd32c6a2f26ea62",
-    "text": "Transacciones activas conservadas"
-  },
-  "transactions.maxLive|description": {
-    "en": "3fff63e999332b1c",
-    "text": "Cuántas filas de transacción activas puede tener cada reino. Una fila activa es una todavía emitida y no caducada, o canjeada y aún pendiente. Una fila completada, fallida o desconocida no está activa. Superado el límite, un nuevo identificador en ese reino se rechaza con 503 y Retry-After, y los demás reinos no se ven afectados. Un identificador emitido nunca se elimina para hacer sitio."
-  },
-  "transactions.maxTombstones|label": {
-    "en": "9b037b91acdbfc90",
-    "text": "Lápidas de transacción conservadas"
-  },
-  "transactions.maxTombstones|description": {
-    "en": "4ef5170d8e3162a5",
-    "text": "Cuántas lápidas de transacción conserva el registro. El barrido diario de lápidas elimina las más antiguas que superen ese número. Una lápida es lo que permite rechazar un identificador usado como repetición después de que su cuerpo desaparece. Sin ella, el mismo identificador se rechaza como desconocido. En ningún caso se vuelve a aceptar."
-  },
-  "transactions.pendingRetireS|label": {
-    "en": "af773b31eb95b588",
-    "text": "Cuándo un canje sin resolver pasa a desconocido (segundos)"
-  },
-  "transactions.pendingRetireS|description": {
-    "en": "b05a5af85aac75c0",
-    "text": "Cuánto tiempo puede permanecer pendiente una transacción canjeada antes de que el trabajo de retiro registre su resultado como desconocido. Un canje queda pendiente cuando su proceso se detuvo antes de terminar la respuesta, o cuando no se pudo escribir el resultado. El identificador sigue usado."
-  },
-  "transactions.createsPerSubject|label": {
-    "en": "839e4536bdb8d378",
-    "text": "Identificadores de transacción creados por persona y por ventana"
-  },
-  "transactions.createsPerSubject|description": {
-    "en": "997348aedd9b2753",
-    "text": "Cuántos identificadores de transacción puede crear un sujeto en una ventana transactions.createWindowS, además del presupuesto de escritura de la cuenta. Pasado ese número una creación se rechaza con 429 y Retry-After. 0 desactiva este presupuesto. No desactiva el consumo. Se cuenta por dominio de confianza y por sujeto."
-  },
-  "transactions.createWindowS|label": {
-    "en": "e61a27d3a9b00373",
-    "text": "Ventana de creación de transacciones (segundos)"
-  },
-  "transactions.createWindowS|description": {
-    "en": "1dc98b0c8a74b979",
-    "text": "La ventana en la que se cuenta transactions.createsPerSubject, en segundos. Una ventana fija, como cada límite de ritmo aquí."
-  },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
     "text": "Puerto principal: versión mínima de TLS"
@@ -14722,5 +14338,389 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Solo para la escucha del depurador de protocolos: http.http2MaxConcurrentStreams. -1, el predeterminado, sigue a http.http2MaxConcurrentStreams; cualquier otro valor decide solo para esta escucha. Cuántas solicitudes puede tener abiertas a la vez una conexión HTTP/2 (SETTINGS_MAX_CONCURRENT_STREAMS); un flujo por encima se rechaza hasta que termine otro. 100, el predeterminado, es el valor más pequeño que recomienda RFC 9113; el propio de node no tiene límite, lo que permitiría a una sola conexión llevar el trabajo de miles. Limita el trabajo de una conexión como http.maxConnections limita las conexiones. Una conexión nueva sigue un cambio de inmediato, y a una abierta se le envía el nuevo valor."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Seguir aceptando las claves RSA registradas antes del mínimo"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Si la clave RSA de un socio por debajo de saml.xmlSignatureMinRsaBits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (protegida por antigüedad, STS-SAML-0122) sigue verificando firmas XML. Una clave registrada después se rechaza diga lo que diga este ajuste. Activado por defecto durante 1.2.x; 1.3.0 lo desactiva, así que añada el resumen de cada clave protegida a saml.xmlSignatureRsaExemptKeys para conservarla."
+  },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "Mostrar Recursos de los que soy propietario"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "Mostrar Compartir"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "Mostrar Cómo inicio sesión"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta sección. Desactivado, cada página de ella queda fuera de la columna y una visita directa no dibuja ninguna. Desactivado prevalece sobre un interruptor de página que está activado y sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado, y ocultar la sección no desactiva un protocolo."
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "Mostrar Resumen"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "Actualizar los atributos LDAP básicos"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "d754d4891240317a",
+    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie los atributos que su cuenta debe tener, excepto uid, dn y cn, que el directorio fija a su manera. Desactivado, no puede cambiar esos atributos requeridos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un valor requerido sigue sin poder vaciarse."
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "Actualizar los atributos LDAP ampliados"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "bc420343a904557e",
+    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie cada atributo que esa página muestra sobre ella, excepto los requeridos y excepto uid, dn y cn. Desactivado, no puede cambiar esos atributos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un atributo personalizado que la definición ya deja editar sigue siendo editable de cualquier modo."
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "Mostrar Aplicaciones"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "Mostrar Actividad de seguridad"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "Mostrar Inicios de sesión recientes"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "Mostrar Consentimientos"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "Mostrar Concesiones GNAP"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "Mostrar Correo electrónico"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "Mostrar Nombres de inicio de sesión"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "Mostrar Idiomas de las reivindicaciones"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "Mostrar Roles de los que es propietario"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "Mostrar Grupos de los que es propietario"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "Mostrar Cuentas de servicio de las que es propietario"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "Mostrar Aplicaciones de las que es propietario"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "Mostrar Lo que comparto"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "Mostrar Compartido conmigo"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "Mostrar Contraseña"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "Mostrar Llaves de acceso"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "Mostrar Tokens y claves"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "Mostrar Aplicación de autenticación"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "Mostrar Claves de firma"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "Mostrar Certificados"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "Mostrar Contraseñas de aplicación"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "Mostrar Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "Mostrar Quién puede actuar por usted"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "Mostrar ID autoemitidos"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "Mostrar Añadir a su billetera"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "Mostrar Dispositivos"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "Mostrar Solicitudes de inicio de sesión"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "Mostrar Solicitudes de acceso"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "Mostrar Sus solicitudes de acceso"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "Mostrar Iniciar sesión en un dispositivo"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "Mostrar Fuentes de claims"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "Mostrar Cuentas conectadas"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "Duración predeterminada de una transacción (segundos)"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "Durante cuánto tiempo sigue siendo utilizable un identificador de transacción nuevo cuando quien llama no nombra ninguna duración. Una petición más corta se eleva a 60 segundos. Una petición más larga se recorta a transactions.maxTtlS."
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "Duración máxima de una transacción (segundos)"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "La duración más larga que quien llama puede pedir para un identificador de transacción. Una petición por encima se recorta a este valor. La duración predeterminada también se recorta a este valor."
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "Cuánto conserva su cuerpo una transacción terminada (segundos)"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "Durante cuánto tiempo una transacción terminada conserva la operación que nombra y para quién se hizo. Después la fila se convierte en una lápida de hash: el identificador sigue sin poder usarse de nuevo, y el asa de estado ya no lo encuentra. Un consumo que sigue pendiente no se selecciona nunca."
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "Cuánto se conserva una lápida de transacción (segundos)"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "Durante cuánto tiempo se conserva el hash de un identificador de transacción ya usado después de que desaparece su cuerpo. Después se borra la fila y una presentación posterior es desconocida en lugar de una repetición. 31622400 segundos son 366 días."
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "Transacciones activas conservadas"
+  },
+  "transactions.maxLive|description": {
+    "en": "3fff63e999332b1c",
+    "text": "Cuántas filas de transacción activas puede tener cada reino. Una fila activa es una todavía emitida y no caducada, o canjeada y aún pendiente. Una fila completada, fallida o desconocida no está activa. Superado el límite, un nuevo identificador en ese reino se rechaza con 503 y Retry-After, y los demás reinos no se ven afectados. Un identificador emitido nunca se elimina para hacer sitio."
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "Lápidas de transacción conservadas"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "4ef5170d8e3162a5",
+    "text": "Cuántas lápidas de transacción conserva el registro. El barrido diario de lápidas elimina las más antiguas que superen ese número. Una lápida es lo que permite rechazar un identificador usado como repetición después de que su cuerpo desaparece. Sin ella, el mismo identificador se rechaza como desconocido. En ningún caso se vuelve a aceptar."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Cuándo un canje sin resolver pasa a desconocido (segundos)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Cuánto tiempo puede permanecer pendiente una transacción canjeada antes de que el trabajo de retiro registre su resultado como desconocido. Un canje queda pendiente cuando su proceso se detuvo antes de terminar la respuesta, o cuando no se pudo escribir el resultado. El identificador sigue usado."
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "Identificadores de transacción creados por persona y por ventana"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "Cuántos identificadores de transacción puede crear un sujeto en una ventana transactions.createWindowS, además del presupuesto de escritura de la cuenta. Pasado ese número una creación se rechaza con 429 y Retry-After. 0 desactiva este presupuesto. No desactiva el consumo. Se cuenta por dominio de confianza y por sujeto."
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "Ventana de creación de transacciones (segundos)"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "La ventana en la que se cuenta transactions.createsPerSubject, en segundos. Una ventana fija, como cada límite de ritmo aquí."
   }
 }

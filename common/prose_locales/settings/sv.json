@@ -6319,14 +6319,6 @@
     "en": "4dee9b7ed9d60dd6",
     "text": "De nycklar som saml.xmlSignatureMinRsaBits inte gäller för, var och en som SHA-256 i hex med gemener av dess SubjectPublicKeyInfo (kolon ignoreras) — det värde som avvisningens loggrad (STS-KEYS-0255) skriver ut. En nyckel är vad varje XML-väg har till hands, så detta täcker en tjänsteleverantör, en federationspartner, en WS-Trust- eller WS-Federation-signerare och en RFC 7522-utfärdare på samma sätt. En post som inte är någon nyckels sammanfattning matchar ingenting. Tom som standard."
   },
-  "saml.xmlSignatureRsaHonourGrandfathered|label": {
-    "en": "8979878a8cc010d4",
-    "text": "Fortsätt godta RSA-nycklar som registrerades före golvet"
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
-    "text": "Om en partners RSA-nyckel under saml.xmlSignatureMinRsaBits, som redan var registrerad när 1.2.0 först kördes i denna realm (skyddad sedan tidigare, STS-SAML-0122), fortsätter att verifiera XML-signaturer. En nyckel som registreras senare nekas oavsett vad detta säger. På som standard genom 1.2.x; 1.3.0 stänger av det, så lägg till varje skyddad nyckels hash i saml.xmlSignatureRsaExemptKeys för att behålla den."
-  },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
     "text": "OrganizationName i metadata"
@@ -13547,382 +13539,6 @@
     "en": "dfada581a8c28ca3",
     "text": "Hur länge ett färdigt rapportjobbs rad stannar i listan. Ett jobb som fortfarande körs tas inte bort."
   },
-  "portalPages.section.owned|label": {
-    "en": "b7bb49b885e18d99",
-    "text": "Visa Resurser jag äger"
-  },
-  "portalPages.section.owned|description": {
-    "en": "aa3410508263a2f8",
-    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
-  },
-  "portalPages.section.sharing|label": {
-    "en": "a83e3142eaec1ca8",
-    "text": "Visa Delning"
-  },
-  "portalPages.section.sharing|description": {
-    "en": "aa3410508263a2f8",
-    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
-  },
-  "portalPages.section.signIn|label": {
-    "en": "ace564fb194e512a",
-    "text": "Visa Hur jag loggar in"
-  },
-  "portalPages.section.signIn|description": {
-    "en": "aa3410508263a2f8",
-    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
-  },
-  "portalPages.overview|label": {
-    "en": "02c1d481f358b114",
-    "text": "Visa Översikt"
-  },
-  "portalPages.overview|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.overview.updateCore|label": {
-    "en": "8026006845278a4c",
-    "text": "Uppdatera centrala LDAP-attribut"
-  },
-  "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "På, standardvärdet, låter Översikt en person ändra de attribut som kontot måste ha, utom uid, dn och cn, som katalogen sätter på sitt eget sätt. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
-  },
-  "portalPages.overview.updateExtended|label": {
-    "en": "cd25a077a418a9ae",
-    "text": "Uppdatera utökade LDAP-attribut"
-  },
-  "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "På, standardvärdet, låter Översikt en person ändra varje attribut som den sidan visar om dem, utom de obligatoriska och utom uid, dn och cn. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut som definitionen redan låter dem ändra förblir ändringsbart oavsett."
-  },
-  "portalPages.applications|label": {
-    "en": "9eb8b9fcbebc5816",
-    "text": "Visa Program"
-  },
-  "portalPages.applications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.signals|label": {
-    "en": "931abaf522f298da",
-    "text": "Visa Säkerhetsaktivitet"
-  },
-  "portalPages.signals|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.signIns|label": {
-    "en": "17bff34cc6f1c7c2",
-    "text": "Visa Senaste inloggningar"
-  },
-  "portalPages.signIns|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.consents|label": {
-    "en": "f6d17a12dcf295dd",
-    "text": "Visa Medgivanden"
-  },
-  "portalPages.consents|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.gnap|label": {
-    "en": "6844cc05e18a770a",
-    "text": "Visa GNAP-behörigheter"
-  },
-  "portalPages.gnap|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.email|label": {
-    "en": "ecfe23634a97747c",
-    "text": "Visa E-post"
-  },
-  "portalPages.email|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.pseudonyms|label": {
-    "en": "74ec3bfa39d2c84b",
-    "text": "Visa Inloggningsnamn"
-  },
-  "portalPages.pseudonyms|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.claimLanguages|label": {
-    "en": "c00153e19793cbba",
-    "text": "Visa Anspråksspråk"
-  },
-  "portalPages.claimLanguages|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.ownedRoles|label": {
-    "en": "66ac0bc1b4e61507",
-    "text": "Visa Roller du äger"
-  },
-  "portalPages.ownedRoles|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.ownedGroups|label": {
-    "en": "3dd230fb6e8c959c",
-    "text": "Visa Grupper du äger"
-  },
-  "portalPages.ownedGroups|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.ownedServiceAccounts|label": {
-    "en": "1771bd81d72be699",
-    "text": "Visa Tjänstekonton du äger"
-  },
-  "portalPages.ownedServiceAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.ownedApplications|label": {
-    "en": "bcb29d38f26f9929",
-    "text": "Visa Applikationer du äger"
-  },
-  "portalPages.ownedApplications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.shared|label": {
-    "en": "754463f6c1fde2d1",
-    "text": "Visa Det jag delar"
-  },
-  "portalPages.shared|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.sharedWithMe|label": {
-    "en": "1ec3b140d56c8973",
-    "text": "Visa Delat med mig"
-  },
-  "portalPages.sharedWithMe|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.password|label": {
-    "en": "81f33754fd8c1c35",
-    "text": "Visa Lösenord"
-  },
-  "portalPages.password|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.keys|label": {
-    "en": "c038038ac8985517",
-    "text": "Visa Nycklar"
-  },
-  "portalPages.keys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.tokensAndKeys|label": {
-    "en": "c364d93aefa4f006",
-    "text": "Visa Token och nycklar"
-  },
-  "portalPages.tokensAndKeys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.mfa|label": {
-    "en": "c6faa060aaac81b2",
-    "text": "Visa Autentiseringsapp"
-  },
-  "portalPages.mfa|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.signingKey|label": {
-    "en": "b9b092662fb92891",
-    "text": "Visa Signeringsnycklar"
-  },
-  "portalPages.signingKey|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.certificates|label": {
-    "en": "03aaed264004a394",
-    "text": "Visa Certifikat"
-  },
-  "portalPages.certificates|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.appPasswords|label": {
-    "en": "17ba658d2e78fdca",
-    "text": "Visa Applösenord"
-  },
-  "portalPages.appPasswords|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.kerberos|label": {
-    "en": "0fda9554659b28e5",
-    "text": "Visa Kerberos"
-  },
-  "portalPages.kerberos|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.delegate|label": {
-    "en": "23675bbc4fbebb8a",
-    "text": "Visa Vem som får agera åt dig"
-  },
-  "portalPages.delegate|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.selfIssued|label": {
-    "en": "748b8f4598353138",
-    "text": "Visa Självutfärdade ID"
-  },
-  "portalPages.selfIssued|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.wallet|label": {
-    "en": "987161237f17e692",
-    "text": "Visa Lägg till i din plånbok"
-  },
-  "portalPages.wallet|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.devices|label": {
-    "en": "af19a85c1ae0ccbe",
-    "text": "Visa Enheter"
-  },
-  "portalPages.devices|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.ciba|label": {
-    "en": "0615e6f24c62acc9",
-    "text": "Visa Inloggningsbegäranden"
-  },
-  "portalPages.ciba|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.accessRequests|label": {
-    "en": "0f3df92018934399",
-    "text": "Visa Åtkomstbegäranden"
-  },
-  "portalPages.accessRequests|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.accessRequest|label": {
-    "en": "938e53ea54087136",
-    "text": "Visa Dina åtkomstbegäranden"
-  },
-  "portalPages.accessRequest|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.device|label": {
-    "en": "45d906b970720a6c",
-    "text": "Visa Logga in en enhet"
-  },
-  "portalPages.device|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.claimSources|label": {
-    "en": "3469799897a51f41",
-    "text": "Visa Anspråkskällor"
-  },
-  "portalPages.claimSources|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "portalPages.connectedAccounts|label": {
-    "en": "a73c4e1a893e44e3",
-    "text": "Visa Anslutna konton"
-  },
-  "portalPages.connectedAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
-  },
-  "transactions.defaultTtlS|label": {
-    "en": "f4a77120002feb14",
-    "text": "Standardlivslängd för en transaktion (sekunder)"
-  },
-  "transactions.defaultTtlS|description": {
-    "en": "901edb7b40476ec7",
-    "text": "Hur länge en ny transaktionsidentifierare kan användas när anroparen inte anger någon livslängd. En kortare begäran höjs till 60 sekunder. En längre begäran kapas till transactions.maxTtlS."
-  },
-  "transactions.maxTtlS|label": {
-    "en": "9d7c0bd7550abecc",
-    "text": "Längsta livslängd för en transaktion (sekunder)"
-  },
-  "transactions.maxTtlS|description": {
-    "en": "20b8c6ef20355d29",
-    "text": "Den längsta livslängd en anropare får begära för en transaktionsidentifierare. En begäran över den kapas till den. Standardlivslängden kapas också till den."
-  },
-  "transactions.bodyRetentionS|label": {
-    "en": "5814caf5bff29609",
-    "text": "Hur länge en avslutad transaktion behåller sin kropp (sekunder)"
-  },
-  "transactions.bodyRetentionS|description": {
-    "en": "b6e51d43217e1251",
-    "text": "Hur länge en avslutad transaktion behåller den operation den namnger och vem den gjordes för. Därefter blir raden en hashgravsten: identifieraren kan fortfarande inte användas igen, och statushandtaget hittar den inte längre. En inlösen som fortfarande väntar väljs aldrig."
-  },
-  "transactions.tombstoneRetentionS|label": {
-    "en": "a2750b043ceb3c72",
-    "text": "Hur länge en transaktionsgravsten sparas (sekunder)"
-  },
-  "transactions.tombstoneRetentionS|description": {
-    "en": "90726e5c3d54e1e6",
-    "text": "Hur länge hashen av en redan använd transaktionsidentifierare sparas efter att dess kropp är borta. Därefter raderas raden och en senare presentation är okänd snarare än en repris. 31622400 sekunder är 366 dagar."
-  },
-  "transactions.maxLive|label": {
-    "en": "2dd32c6a2f26ea62",
-    "text": "Levande transaktioner som sparas"
-  },
-  "transactions.maxLive|description": {
-    "en": "3fff63e999332b1c",
-    "text": "Hur många aktiva transaktionsrader varje realm får ha. En aktiv rad är utfärdad och inte utgången, eller inlöst och fortfarande väntande. En slutförd, misslyckad eller okänd rad är inte aktiv. Därutöver avvisas en ny identifierare i den realmen med 503 och Retry-After, och andra realmer påverkas inte. En utfärdad identifierare tas aldrig bort för att göra plats."
-  },
-  "transactions.maxTombstones|label": {
-    "en": "9b037b91acdbfc90",
-    "text": "Transaktionsgravstenar som sparas"
-  },
-  "transactions.maxTombstones|description": {
-    "en": "4ef5170d8e3162a5",
-    "text": "Hur många transaktionsgravstenar registret behåller. Den dagliga gravstensrensningen tar bort de äldsta utöver det. En gravsten gör att en använd identifierare kan avvisas som en upprepning efter att dess innehåll är borta. Utan den avvisas samma identifierare som okänd. Den godtas aldrig igen i något av fallen."
-  },
-  "transactions.pendingRetireS|label": {
-    "en": "af773b31eb95b588",
-    "text": "När en oavgjord inlösen blir okänd (sekunder)"
-  },
-  "transactions.pendingRetireS|description": {
-    "en": "b05a5af85aac75c0",
-    "text": "Hur länge en inlöst transaktion får förbli väntande innan avvecklingsjobbet registrerar dess utfall som okänt. En inlösen förblir väntande när dess process stoppade innan svaret var klart, eller när utfallet inte kunde skrivas. Identifieraren förblir använd."
-  },
-  "transactions.createsPerSubject|label": {
-    "en": "839e4536bdb8d378",
-    "text": "Transaktionsidentifierare som skapas per person och fönster"
-  },
-  "transactions.createsPerSubject|description": {
-    "en": "997348aedd9b2753",
-    "text": "Hur många transaktionsidentifierare ett subjekt får skapa i ett fönster transactions.createWindowS, vid sidan av kontots skrivbudget. Över det nekas ett skapande med 429 och Retry-After. 0 stänger av den här budgeten. Den stänger inte av inlösen. Räknas per sfär och subjekt."
-  },
-  "transactions.createWindowS|label": {
-    "en": "e61a27d3a9b00373",
-    "text": "Fönster för att skapa transaktioner (sekunder)"
-  },
-  "transactions.createWindowS|description": {
-    "en": "1dc98b0c8a74b979",
-    "text": "Fönstret som transactions.createsPerSubject räknas i, i sekunder. Ett fast fönster, som varje taktgräns här."
-  },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
     "text": "Huvudport: lägsta TLS-version"
@@ -14722,5 +14338,389 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Gäller bara protokollfelsökarens lyssnare: http.http2MaxConcurrentStreams. -1, standardvärdet, följer http.http2MaxConcurrentStreams; allt annat avgör bara för den här lyssnaren. Hur många begäranden en HTTP/2-anslutning får ha öppna samtidigt (SETTINGS_MAX_CONCURRENT_STREAMS); en ström utöver det avvisas tills en annan är klar. 100, standardvärdet, är det minsta värde RFC 9113 rekommenderar; nodes eget är obegränsat, vilket skulle låta en enda anslutning bära arbetet för tusentals. Det begränsar arbetet på en anslutning som http.maxConnections begränsar anslutningarna. En ny anslutning följer en ändring direkt, och en öppen skickas det nya värdet."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Fortsätt godta RSA-nycklar som registrerades före golvet"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Om en partners RSA-nyckel under saml.xmlSignatureMinRsaBits, som redan var registrerad när 1.2.0 först kördes i denna realm (skyddad sedan tidigare, STS-SAML-0122), fortsätter att verifiera XML-signaturer. En nyckel som registreras senare nekas oavsett vad detta säger. På som standard genom 1.2.x; 1.3.0 stänger av det, så lägg till varje skyddad nyckels hash i saml.xmlSignatureRsaExemptKeys för att behålla den."
+  },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "Visa Resurser jag äger"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "Visa Delning"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "Visa Hur jag loggar in"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "På, standardvärdet, får användarportalen visa det här avsnittet. Av lämnas varje sida i det utanför kolumnen och ett direkt besök ritar ingenting av dem. Av väger tyngre än en sidomkopplare som är på och än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av, och att dölja avsnittet stänger inte av ett protokoll."
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "Visa Översikt"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "Uppdatera centrala LDAP-attribut"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "d754d4891240317a",
+    "text": "På, standardvärdet, låter Översikt en person ändra de attribut som kontot måste ha, utom uid, dn och cn, som katalogen sätter på sitt eget sätt. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "Uppdatera utökade LDAP-attribut"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "bc420343a904557e",
+    "text": "På, standardvärdet, låter Översikt en person ändra varje attribut som den sidan visar om dem, utom de obligatoriska och utom uid, dn och cn. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut som definitionen redan låter dem ändra förblir ändringsbart oavsett."
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "Visa Program"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "Visa Säkerhetsaktivitet"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "Visa Senaste inloggningar"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "Visa Medgivanden"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "Visa GNAP-behörigheter"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "Visa E-post"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "Visa Inloggningsnamn"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "Visa Anspråksspråk"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "Visa Roller du äger"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "Visa Grupper du äger"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "Visa Tjänstekonton du äger"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "Visa Applikationer du äger"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "Visa Det jag delar"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "Visa Delat med mig"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "Visa Lösenord"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "Visa Nycklar"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "Visa Token och nycklar"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "Visa Autentiseringsapp"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "Visa Signeringsnycklar"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "Visa Certifikat"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "Visa Applösenord"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "Visa Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "Visa Vem som får agera åt dig"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "Visa Självutfärdade ID"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "Visa Lägg till i din plånbok"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "Visa Enheter"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "Visa Inloggningsbegäranden"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "Visa Åtkomstbegäranden"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "Visa Dina åtkomstbegäranden"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "Visa Logga in en enhet"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "Visa Anspråkskällor"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "Visa Anslutna konton"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "Standardlivslängd för en transaktion (sekunder)"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "Hur länge en ny transaktionsidentifierare kan användas när anroparen inte anger någon livslängd. En kortare begäran höjs till 60 sekunder. En längre begäran kapas till transactions.maxTtlS."
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "Längsta livslängd för en transaktion (sekunder)"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "Den längsta livslängd en anropare får begära för en transaktionsidentifierare. En begäran över den kapas till den. Standardlivslängden kapas också till den."
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "Hur länge en avslutad transaktion behåller sin kropp (sekunder)"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "Hur länge en avslutad transaktion behåller den operation den namnger och vem den gjordes för. Därefter blir raden en hashgravsten: identifieraren kan fortfarande inte användas igen, och statushandtaget hittar den inte längre. En inlösen som fortfarande väntar väljs aldrig."
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "Hur länge en transaktionsgravsten sparas (sekunder)"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "Hur länge hashen av en redan använd transaktionsidentifierare sparas efter att dess kropp är borta. Därefter raderas raden och en senare presentation är okänd snarare än en repris. 31622400 sekunder är 366 dagar."
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "Levande transaktioner som sparas"
+  },
+  "transactions.maxLive|description": {
+    "en": "3fff63e999332b1c",
+    "text": "Hur många aktiva transaktionsrader varje realm får ha. En aktiv rad är utfärdad och inte utgången, eller inlöst och fortfarande väntande. En slutförd, misslyckad eller okänd rad är inte aktiv. Därutöver avvisas en ny identifierare i den realmen med 503 och Retry-After, och andra realmer påverkas inte. En utfärdad identifierare tas aldrig bort för att göra plats."
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "Transaktionsgravstenar som sparas"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "4ef5170d8e3162a5",
+    "text": "Hur många transaktionsgravstenar registret behåller. Den dagliga gravstensrensningen tar bort de äldsta utöver det. En gravsten gör att en använd identifierare kan avvisas som en upprepning efter att dess innehåll är borta. Utan den avvisas samma identifierare som okänd. Den godtas aldrig igen i något av fallen."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "När en oavgjord inlösen blir okänd (sekunder)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Hur länge en inlöst transaktion får förbli väntande innan avvecklingsjobbet registrerar dess utfall som okänt. En inlösen förblir väntande när dess process stoppade innan svaret var klart, eller när utfallet inte kunde skrivas. Identifieraren förblir använd."
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "Transaktionsidentifierare som skapas per person och fönster"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "Hur många transaktionsidentifierare ett subjekt får skapa i ett fönster transactions.createWindowS, vid sidan av kontots skrivbudget. Över det nekas ett skapande med 429 och Retry-After. 0 stänger av den här budgeten. Den stänger inte av inlösen. Räknas per sfär och subjekt."
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "Fönster för att skapa transaktioner (sekunder)"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "Fönstret som transactions.createsPerSubject räknas i, i sekunder. Ett fast fönster, som varje taktgräns här."
   }
 }
