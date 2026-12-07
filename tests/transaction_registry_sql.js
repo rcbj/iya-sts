@@ -16,7 +16,9 @@
 // persistence/transactions_portable.js, and nothing exercised that against
 // a server. This file does, on PostgreSQL when `STS_TEST_POSTGRES_URL`
 // names one and on MariaDB when `STS_TEST_MARIADB_URL` does (the in-process
-// suite has neither; the convention is tests/knex_store.js's):
+// suite has neither; the convention is tests/knex_store.js's). In the
+// tests image the MariaDB driver is tests/node_modules' (tests/package.json
+// says why), so a MariaDB run sets NODE_PATH=/usr/src/sts/tests/node_modules:
 //
 //   0. on the map, sixteen barrier-started enforce() calls of one
 //      identifier, twenty rounds: one winner each round (always run);
