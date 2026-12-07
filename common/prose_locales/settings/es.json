@@ -92,8 +92,8 @@
     "text": "Confiar en los encabezados reenviados"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "Creer X-Forwarded-Proto y X-Forwarded-Host — que es lo que define un proxy inverso que termina TLS para indicar lo que usó el CLIENTE. ACTÍVELO cuando haya algo delante de este servicio, o los metadatos publicarán URL http:// a clientes que llegaron por https y se rechazará cada prueba DPoP por nombrar el endpoint real. DÉJELO DESACTIVADO cuando no haya nada: sin proxy, son encabezados corrientes que cualquier cliente puede definir, y creerlos permite a un llamante elegir lo que este servicio cree que son su propio emisor y sus endpoints. Monitorización → Conexión TLS muestra lo que una solicitud llevaba realmente y lo que se creyó de ello. TENGA EN CUENTA que este servicio nunca lee un certificado de cliente de un encabezado (X-Client-Cert y sus parientes) en ningún modo — un certificado reenviado es un certificado que cualquiera puede falsificar."
+    "en": "d44f516181f84aa3",
+    "text": "Creer X-Forwarded-Proto y X-Forwarded-Host — que es lo que define un proxy inverso que termina TLS para indicar lo que usó el CLIENTE. ACTÍVELO cuando haya algo delante de este servicio, o los metadatos publicarán URL http:// a clientes que llegaron por https y se rechazará cada prueba DPoP por nombrar el endpoint real. DÉJELO DESACTIVADO cuando no haya nada: sin proxy, son encabezados corrientes que cualquier cliente puede definir, y creerlos permite a un llamante elegir lo que este servicio cree que son su propio emisor y sus endpoints. Monitorización → Conexión TLS muestra lo que una solicitud llevaba realmente y lo que se creyó de ello. Un certificado de cliente se lee de la conexión TLS. El certificado reenviado de la RFC 9440 se lee solo desde un proxy fijado a la vez por tls.trustedProxyCertificates y por tls.trustedProxyAddresses. Una dirección de global.edgeProxies nunca es ese proxy: un encabezado de certificado procedente del borde de una CDN no es un certificado de cliente."
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "El esquema, el host y el puerto en los que se llega a este servicio, tal como debería nombrarlos un cliente — https://idp.example.com, sin ruta. Vacío (el valor predeterminado) lo lee de cada solicitud, que es lo que permite a un proceso responder correctamente bajo cada nombre por el que se le llega. Definido, es la base de cada emisor, URL de metadatos, redirección y origen que construye este servicio, sea cual sea el encabezado Host que llevaba una solicitud — que es lo que quiere un proveedor de identidad desplegado, y además prevalece sobre global.trustProxy. El prefijo de ruta de un dominio de confianza se sigue añadiendo."
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "URL base de TLS mutuo"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "El origen https — esquema y host, sin ruta, omitido el puerto predeterminado 443 — donde un cliente presenta un certificado. Vacío (el valor predeterminado), deja los mtls_endpoint_aliases de la RFC 8705 en el emisor público, lo cual es correcto cuando el protocolo de enlace de ese emisor pide un certificado y erróneo detrás de una CDN que termina TLS. Definido, los alias de token, revocación, introspección, PAR y userinfo usan este origen más el prefijo del dominio. El emisor sigue siendo global.publicBaseUrl (o el oauth2.issuer fijado). Un escucha personalizado que pide un certificado sigue ganando. El host debe diferir del emisor público, figurar en tls.hostnames y ser una puerta que pide un certificado. No amplía la cookie de inicio de sesión. El control de certificado del navegador sigue exigiendo certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

@@ -92,8 +92,8 @@
     "text": "信任轉送標頭"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "相信 X-Forwarded-Proto 與 X-Forwarded-Host——這是終止 TLS 的反向代理用來說明「用戶端」所用協定的標頭。當本服務前方有其他元件時請「開啟」，否則中繼資料會向透過 https 抵達的用戶端公告 http:// URL，而且每個 DPoP 證明都會因指名真正的端點而被拒絕。前方沒有任何元件時請保持「關閉」：沒有代理時，那些只是任何用戶端都能設定的一般標頭，相信它們等於讓呼叫端決定本服務認為自己的簽發者與端點是什麼。監控 → TLS 連線會顯示請求實際攜帶的內容以及被採信的內容。「注意」：無論哪種模式，本服務都絕不從標頭（X-Client-Cert 及其同類）讀取用戶端憑證——轉送的憑證是任何人都能偽造的憑證。"
+    "en": "d44f516181f84aa3",
+    "text": "相信 X-Forwarded-Proto 與 X-Forwarded-Host——這是終止 TLS 的反向代理用來說明「用戶端」所用協定的標頭。當本服務前方有其他元件時請「開啟」，否則中繼資料會向透過 https 抵達的用戶端公告 http:// URL，而且每個 DPoP 證明都會因指名真正的端點而被拒絕。前方沒有任何元件時請保持「關閉」：沒有代理時，那些只是任何用戶端都能設定的一般標頭，相信它們等於讓呼叫端決定本服務認為自己的簽發者與端點是什麼。監控 → TLS 連線會顯示請求實際攜帶的內容以及被採信的內容。用戶端憑證從 TLS 連線讀取。RFC 9440 的轉送憑證僅從同時由 tls.trustedProxyCertificates 與 tls.trustedProxyAddresses 釘選的代理讀取。global.edgeProxies 中的位址絕不是該代理：來自 CDN 邊緣的憑證標頭不是用戶端憑證。"
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "用戶端到達本服務時應使用的通訊協定、主機與連接埠——https://idp.example.com，不含路徑。空白（預設）表示從每個請求讀取，這讓同一程序能在被以任何名稱存取時都正確回應。設定後，無論請求攜帶何種 Host 標頭，它都是本服務建立的每個簽發者、中繼資料 URL、重新導向與來源的基礎——這正是已部署的身分識別提供者所需要的，而且它也優先於 global.trustProxy。信任領域的路徑前置詞仍會附加在後。"
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "雙向 TLS 基底 URL"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "用戶端出示憑證的 https 來源——配置和主機，無路徑，省略預設連接埠 443。空（預設）把 RFC 8705 的 mtls_endpoint_aliases 留在公開簽發者上，當該簽發者的交握要求憑證時這是對的，而在終止 TLS 的 CDN 之後則是錯的。設定後，權杖、撤銷、內省、PAR 與 userinfo 別名使用該來源加上領域前綴。簽發者仍是 global.publicBaseUrl（或釘選的 oauth2.issuer）。仍要求憑證的自訂接聽程式仍然優先。主機必須不同於公開簽發者，列在 tls.hostnames 中，並且是要求憑證的門。它不放寬登入 cookie。瀏覽器的憑證控制項仍要求 certSignIn.handoff。"
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

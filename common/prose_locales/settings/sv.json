@@ -92,8 +92,8 @@
     "text": "Lita på vidarebefordrade huvuden"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "Tro på X-Forwarded-Proto och X-Forwarded-Host — det som en TLS-terminerande omvänd proxy sätter för att ange vad KLIENTEN använde. Slå PÅ den när något står framför tjänsten, annars publicerar metadata http://-URL:er till klienter som nådde den över https, och varje DPoP-bevis vägras för att det namnger den verkliga slutpunkten. Låt den vara AV när inget står framför: utan proxy är det vanliga huvuden som vilken klient som helst kan sätta, och att tro på dem låter en anropare välja vad tjänsten tror att dess egen utfärdare och slutpunkter är. Övervakning → TLS-anslutning visar vad en begäran faktiskt bar och vad som trotts om den. OBSERVERA att tjänsten aldrig läser ett klientcertifikat ur ett huvud (X-Client-Cert och dess släktingar) i något läge — ett vidarebefordrat certifikat är ett certifikat som vem som helst kan förfalska."
+    "en": "d44f516181f84aa3",
+    "text": "Tro på X-Forwarded-Proto och X-Forwarded-Host — det som en TLS-terminerande omvänd proxy sätter för att ange vad KLIENTEN använde. Slå PÅ den när något står framför tjänsten, annars publicerar metadata http://-URL:er till klienter som nådde den över https, och varje DPoP-bevis vägras för att det namnger den verkliga slutpunkten. Låt den vara AV när inget står framför: utan proxy är det vanliga huvuden som vilken klient som helst kan sätta, och att tro på dem låter en anropare välja vad tjänsten tror att dess egen utfärdare och slutpunkter är. Övervakning → TLS-anslutning visar vad en begäran faktiskt bar och vad som trotts om den. Ett klientcertifikat läses från TLS-anslutningen. RFC 9440:s vidarebefordrade certifikat läses endast från en proxy som är fäst av både tls.trustedProxyCertificates och tls.trustedProxyAddresses. En adress i global.edgeProxies är aldrig den proxyn: ett certifikathuvud från en CDN-kant är inte ett klientcertifikat."
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "Schemat, värden och porten som tjänsten nås på, så som en klient bör namnge den — https://idp.example.com, utan sökväg. Tomt (standard) läser det från varje begäran, vilket är vad som låter en process svara korrekt under varje namn den nås med. Satt är det basen för varje utfärdare, metadata-URL, omdirigering och varje ursprung som tjänsten bygger, oavsett vilket Host-huvud en begäran bar — vilket är vad en driftsatt identitetsleverantör vill ha, och det går också före global.trustProxy. En förtroendesfärs sökvägsprefix läggs fortfarande till."
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "Bas-URL för ömsesidig TLS"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "Det https-ursprung — schema och värd, ingen sökväg, standardporten 443 utelämnad — där en klient visar ett certifikat. Tomt (standard) lämnar RFC 8705:s mtls_endpoint_aliases på den offentliga utfärdaren, vilket är rätt när den utfärdarens handskakning ber om ett certifikat och fel bakom ett CDN som avslutar TLS. Satt använder aliasen för token, återkallelse, introspektion, PAR och userinfo detta ursprung plus realm-prefixet. Utfärdaren förblir global.publicBaseUrl (eller den fästa oauth2.issuer). En anpassad lyssnare som ber om ett certifikat vinner fortfarande. Värden måste skilja sig från den offentliga utfärdaren, stå i tls.hostnames och vara en dörr som ber om ett certifikat. Det vidgar inte inloggningskakan. Webbläsarens certifikatkontroll kräver fortfarande certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

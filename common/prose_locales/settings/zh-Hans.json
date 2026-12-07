@@ -92,8 +92,8 @@
     "text": "信任转发标头"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "相信 X-Forwarded-Proto 和 X-Forwarded-Host——终止 TLS 的反向代理会设置它们，以说明客户端实际使用的是什么。当本服务前面有其他组件时请开启，否则元数据会向通过 https 访问的客户端发布 http:// URL，并且每个 DPoP 证明都会因指向真实端点而被拒绝。前面没有任何组件时请保持关闭：没有代理时，这些只是任何客户端都能设置的普通标头，相信它们就等于让调用方决定本服务认为自己的颁发者和端点是什么。监控 → TLS 连接显示请求实际携带了什么，以及其中哪些被采信。请注意，在任何模式下，本服务都绝不会从标头（X-Client-Cert 及类似标头）中读取客户端证书——转发而来的证书是任何人都能伪造的证书。"
+    "en": "d44f516181f84aa3",
+    "text": "相信 X-Forwarded-Proto 和 X-Forwarded-Host——终止 TLS 的反向代理会设置它们，以说明客户端实际使用的是什么。当本服务前面有其他组件时请开启，否则元数据会向通过 https 访问的客户端发布 http:// URL，并且每个 DPoP 证明都会因指向真实端点而被拒绝。前面没有任何组件时请保持关闭：没有代理时，这些只是任何客户端都能设置的普通标头，相信它们就等于让调用方决定本服务认为自己的颁发者和端点是什么。监控 → TLS 连接显示请求实际携带了什么，以及其中哪些被采信。客户端证书从 TLS 连接读取。RFC 9440 的转发证书仅从同时由 tls.trustedProxyCertificates 和 tls.trustedProxyAddresses 钉住的代理读取。global.edgeProxies 中的地址绝不是该代理：来自 CDN 边缘的证书标头不是客户端证书。"
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "访问本服务所用的协议方案、主机和端口，按客户端应使用的形式书写——https://idp.example.com，不带路径。留空（默认）则从每个请求中读取，这使得一个进程无论以哪个名称被访问都能正确应答。设置后，无论请求携带什么 Host 标头，它都是本服务构建的每个颁发者、元数据 URL、重定向和源的基础——这正是已部署的身份提供方所需要的，而且它也优先于 global.trustProxy。信任领域的路径前缀仍会被追加。"
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "双向 TLS 基本 URL"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "客户端出示证书的 https 来源——方案和主机，无路径，省略默认端口 443。空（默认）把 RFC 8705 的 mtls_endpoint_aliases 留在公共颁发者上，当该颁发者的握手请求证书时这是对的，而在终止 TLS 的 CDN 之后则是错的。设置后，令牌、吊销、自省、PAR 和 userinfo 别名使用该来源加上领域前缀。颁发者仍是 global.publicBaseUrl（或钉住的 oauth2.issuer）。仍请求证书的自定义监听器仍然优先。主机必须不同于公共颁发者，列在 tls.hostnames 中，并且是请求证书的门。它不放宽登录 cookie。浏览器的证书控件仍要求 certSignIn.handoff。"
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
