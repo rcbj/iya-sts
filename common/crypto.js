@@ -944,7 +944,7 @@ const xmlRsaGrandfatheredLogged = new Map();
  * Hands in how a key digest is asked whether it was grandfathered: filled
  * by `common/xml_rsa_grandfathered.js` when it loads.
  *
- * @param fn - `(thumbprint, partner) => boolean`, or null
+ * @param fn - `(thumbprint, partner, bits) => boolean`, or null
  */
 function setXmlRsaGrandfathered(fn) {
   log.debug("Entering setXmlRsaGrandfathered().");
@@ -1007,7 +1007,7 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
   let held = false;
   try {
     held = !!(xmlRsaGrandfathered &&
-              xmlRsaGrandfathered(thumbprint, opts.partner || null));
+              xmlRsaGrandfathered(thumbprint, opts.partner || null, bits));
   } catch (e) {
     log.debug("Caught in xmlRsaGrandfatheredUse(): " +
               ((e && e.message) || e));
@@ -4786,8 +4786,9 @@ function peerRsaFloorBits() {
 // lines are the refusal's, not every verification's.
 function peerRsaGrandfathered(publicKey) {
   log.debug("Entering peerRsaGrandfathered().");
-  // Its own setting since #2479; its default follows the SAML one this
-  // read until then, so turning either off still turns the waiver off.
+  // Its own setting since #2479. Its default follows
+  // saml.xmlSignatureRsaHonourGrandfathered, which this read until then,
+  // so an installation that turned that off keeps the waiver off.
   if (config.value('keys.peerRsaHonourGrandfathered') === false) {
     log.debug("Leaving peerRsaGrandfathered(). Not honoured.");
     return false;
@@ -4795,7 +4796,9 @@ function peerRsaGrandfathered(publicKey) {
   let held = false;
   try {
     held = !!(publicKey && xmlRsaGrandfathered &&
-              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null));
+              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null,
+                Number((publicKey.asymmetricKeyDetails || {}).modulusLength ||
+                       0)));
   } catch (e) {
     log.debug("Caught in peerRsaGrandfathered(): " +
               ((e && e.message) || e));

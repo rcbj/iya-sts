@@ -153,15 +153,51 @@ const peopleStore = realms.map({ persist: 'saml.xmlRsaGrandfatheredPeople' });
 let installed = false;
 
 /**
+ * Says whether the ambient realm's record that would hold a key of this
+ * size is still to be made (#2479): the first pass's marks for a key under
+ * 2048 bits, the 3072-bit pass's for a larger one, and every mark when the
+ * size is not known. Only where minted state persists (`durableHere()`):
+ * elsewhere no record is ever made, and "not yet" would mean "always".
+ *
+ * @param bits - the key's modulus length, or 0 when not known
+ * @returns true while the record is pending
+ */
+function recordPending(bits) {
+  log.debug("Entering recordPending().");
+  if (!durableHere()) {
+    log.debug("Leaving recordPending(). Not durable.");
+    return false;
+  }
+  const size = Number(bits) || 0;
+  const generations = size > 0 && size < GEN_2048.floor ? [GEN_2048]
+    : (size > 0 ? [GEN_3072] : [GEN_2048, GEN_3072]);
+  const pending = generations.some(function (spec) {
+    return !markRow(store, spec.mark) || !markRow(peopleStore, spec.mark);
+  });
+  log.debug("Leaving recordPending(). " + pending);
+  return pending;
+}
+
+/**
  * Says whether a key digest was grandfathered in the ambient realm; with a
  * partner, whether it was grandfathered for that one partner (what a
  * registration asks).
  *
+ * A VERIFICATION (no partner) IN A REALM WHOSE RECORD IS NOT MADE YET IS
+ * HONOURED (#2479). The record is the scheduler job's, run once per realm
+ * after an upgrade; until it has run, every key that will be in it is
+ * absent, and refusing them would break every partner of an upgraded
+ * installation for the minutes (or, with the job switched off, the days)
+ * before it runs. A registration is never helped by this: it asks with a
+ * partner, and a new partner's key under the floor stays refused
+ * (STS-KEYS-0256).
+ *
  * @param thumbprint - the lowercase hex SHA-256 of the SubjectPublicKeyInfo
  * @param partner - `{ kind, name }`, or null for any partner
- * @returns true when it was
+ * @param bits - the key's modulus length, when the caller knows it
+ * @returns true when it was, or when a verification's record is pending
  */
-function isGrandfathered(thumbprint, partner) {
+function isGrandfathered(thumbprint, partner, bits) {
   log.debug("Entering isGrandfathered().");
   const key = String(thumbprint || '').toLowerCase();
   const rows = [store.get(key), peopleStore.get(key)].filter(function (row) {
@@ -174,7 +210,7 @@ function isGrandfathered(thumbprint, partner) {
           String(one.name) === String(partner.name);
       });
     })
-    : rows.length > 0;
+    : rows.length > 0 || recordPending(bits);
   log.debug("Leaving isGrandfathered(). " + held);
   return held;
 }
@@ -881,6 +917,7 @@ module.exports = {
   JOB: JOB,
   FLOOR_BITS: FLOOR_BITS,
   isGrandfathered: isGrandfathered,
+  recordPending: recordPending,
   recorded: recorded,
   recordedPeople: recordedPeople,
   recordOnce: recordOnce,
