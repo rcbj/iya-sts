@@ -14,7 +14,8 @@
 // keeps the page or the tab that removes it, and the enrolment does not.
 // SSH has no such exception. Absent offers still draw the whole column.
 // An administrator's portalPages switch hides a column page even then
-// (#2452), and on does not bring a protocol-off page back.
+// (#2452), and on does not bring a protocol-off page back. Each column
+// page is turned on and off on its own. Pages outside the column are not.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -266,6 +267,7 @@ async function run(t) {
   }
   const touched = [];
   let providerId = '';
+  let probeProviderId = '';
   let policySaved = false;
   function set(key, value) {
     if (touched.indexOf(key) < 0) {
@@ -281,26 +283,209 @@ async function run(t) {
         yubiotp: true, piv: true, openpgp: true, smime: true,
         selfIssued: true
       };
-      const beforeHide = Offers.decide(heldAll);
-      let hiddenOk = true;
-      const hiddenBad = [];
+      // Protocols a fresh realm leaves off are turned on first, so every
+      // column page can be shown. Kerberos needs its own name before it
+      // can be enabled. Claim sources need one registered provider. Each
+      // is put back before B2, which still expects both of those off.
+      const krbRealm = ('PO' + stamp + '.TEST').toUpperCase();
+      const krbNamed = set('krb5.realm', krbRealm);
+      let krbReady = false;
+      if (krbNamed.ok) {
+        krbReady = set('krb5.enabled', true).ok === true;
+      }
+      set('uma.enabled', true);
+      set('oauth2.deviceAuthorization', true);
+      set('authzen.accessRequestForm', true);
+      const probeId = 'q' + stamp;
+      const probeIssuer = 'https://probe-' + stamp + '.example';
+      const probeStored = providers.save({
+        id: probeId, issuer: probeIssuer,
+        authorizationEndpoint: probeIssuer + '/authorize',
+        tokenEndpoint: probeIssuer + '/token',
+        claimsEndpoint: probeIssuer + '/userinfo',
+        jwksUri: probeIssuer + '/jwks', clientId: 'portal-offers',
+        authMethod: 'client_secret_basic', scope: 'openid',
+        claims: ['credit_score'], delivery: 'aggregated'
+      }, 's3cret');
+      if (probeStored === '') {
+        probeProviderId = probeId;
+      }
+      t.check(krbNamed.ok === true && krbReady && probeStored === '',
+        'D1a. Kerberos has its own name and a claims provider is ' +
+        'registered, so those pages can be shown',
+        ((krbNamed.errors || []).join(' ') + ' krb=' + krbReady + ' ' +
+          String(probeStored)));
+      const column = [];
       PortalKit.NAV.forEach(function (section) {
         section.items.forEach(function (item) {
-          const key = PortalShell.offerKeyOf(item.path);
-          set('portalPages.' + key, false);
-          const off = Offers.decide(heldAll);
-          if (!off.pages || off.pages[key] !== false) {
-            hiddenOk = false;
-            hiddenBad.push(key + '=' + (off.pages && off.pages[key]));
-          }
-          config.clearOverride('portalPages.' + key);
+          column.push({
+            key: PortalShell.offerKeyOf(item.path), path: item.path
+          });
         });
       });
-      t.check(hiddenOk && beforeHide.pages.overview === true &&
-        beforeHide.pages.password === true,
-        'D1. an administrator off hides every column page, even when ' +
-        'held, and on shows the pages the protocol still offers',
-        hiddenBad.join(', '));
+      const settingKeys = {};
+      const missing = [];
+      config.SETTINGS.forEach(function (row) {
+        if (row.group === 'Portal pages') {
+          const full = String(row.key || '');
+          const key = full.slice('portalPages.'.length);
+          if (full.indexOf('portalPages.') !== 0) {
+            missing.push('key:' + full);
+          } else {
+            settingKeys[key] = true;
+          }
+          if (row.type !== 'bool' || row.dflt !== true) {
+            missing.push('row:' + full);
+          }
+        }
+      });
+      const offered = Offers.decide(heldAll).pages || {};
+      const seen = {};
+      const extra = [];
+      column.forEach(function (item) {
+        if (seen[item.key]) {
+          missing.push('dup:' + item.key);
+        }
+        seen[item.key] = true;
+        if (!settingKeys[item.key]) {
+          missing.push('setting:' + item.key);
+        }
+        if (offered[item.key] !== true) {
+          missing.push(item.key + '=' + offered[item.key]);
+        }
+        delete settingKeys[item.key];
+      });
+      Object.keys(settingKeys).forEach(function (key) {
+        extra.push(key);
+      });
+      Object.keys(offered).forEach(function (key) {
+        const found = column.some(function (item) {
+          return item.key === key;
+        });
+        if (!found) {
+          extra.push('pages.' + key);
+        }
+      });
+      t.check(column.length === 33 && missing.length === 0 &&
+        extra.length === 0,
+        'D1. the column, the Portal pages settings and offers.pages ' +
+        'name the same pages, and each is shown with no override',
+        missing.concat(extra).join(', '));
+      // Hiding the page must leave the protocol switch that offers it on.
+      const protocolOf = {
+        signals: 'ssf.enabled',
+        signIns: 'risk.assessSignIns',
+        gnap: 'gnap.enabled',
+        shared: 'uma.enabled',
+        sharedWithMe: 'uma.enabled',
+        keys: 'webauthn.enabled',
+        appPasswords: 'appPasswords.enabled',
+        kerberos: 'krb5.enabled',
+        delegate: 'delegation.enabled',
+        wallet: 'oid4vci.enabled',
+        ciba: 'gnap.enabled',
+        accessRequests: 'authzen.accessRequests',
+        accessRequest: 'authzen.accessRequestForm',
+        device: 'oauth2.deviceAuthorization',
+        claimSources: 'oauth2.claimsAggregation',
+        connectedAccounts: 'federation.enabled'
+      };
+      column.forEach(function (item) {
+        const key = item.key;
+        const path = item.path;
+        const href = 'href="' + path + '"';
+        const neighbor = path === '/portal/password' ? '/portal/mfa' :
+          '/portal/password';
+        const neighborHref = 'href="' + neighbor + '"';
+        // The open page is a span with no href, so the page under test
+        // is never the active one, and the neighbor is a different page.
+        const active = path === '/portal/applications' ? '/portal/email' :
+          '/portal/applications';
+        const turnedOn = set('portalPages.' + key, true);
+        const onCat = Offers.decide(heldAll);
+        const onOffers = { pages: onCat.pages };
+        const onNav = PortalShell.navBar(active, T, 'account', onOffers);
+        const turnedOff = set('portalPages.' + key, false);
+        const offCat = Offers.decide(heldAll);
+        const offOffers = { pages: offCat.pages };
+        const offNav = PortalShell.navBar(active, T, 'account', offOffers);
+        const proto = protocolOf[key];
+        const protoStill = !proto || config.value(proto) !== false;
+        config.clearOverride('portalPages.' + key);
+        const back = Offers.decide(heldAll);
+        const parts = [];
+        if (!turnedOn.ok || !turnedOff.ok) {
+          parts.push('set');
+        }
+        if (!onCat.pages || onCat.pages[key] !== true) {
+          parts.push('catalog-on=' +
+            (onCat.pages && onCat.pages[key]));
+        }
+        if (PortalShell.pageHidden(path, onOffers) !== false) {
+          parts.push('hidden-on');
+        }
+        if (onNav.indexOf(href) < 0) {
+          parts.push('nav-on');
+        }
+        if (!offCat.pages || offCat.pages[key] !== false) {
+          parts.push('catalog-off=' +
+            (offCat.pages && offCat.pages[key]));
+        }
+        if (PortalShell.pageHidden(path, offOffers) !== true) {
+          parts.push('hidden-off');
+        }
+        if (offNav.indexOf(href) >= 0) {
+          parts.push('nav-off');
+        }
+        if (offNav.indexOf(neighborHref) < 0) {
+          parts.push('neighbor');
+        }
+        if (!protoStill) {
+          parts.push('protocol=' + proto);
+        }
+        if (!back.pages || back.pages[key] !== true) {
+          parts.push('restored=' + (back.pages && back.pages[key]));
+        }
+        t.check(parts.length === 0,
+          'D1b. ' + key + ' is shown when its switch is on and hidden ' +
+          'when it is off',
+          parts.join(', '));
+      });
+      column.forEach(function (item) {
+        set('portalPages.' + item.key, false);
+      });
+      const allOff = Offers.decide(heldAll);
+      const outside = ['/portal/activate', '/portal/reset-password',
+        '/portal/forgot-password', '/portal/callback'];
+      const outsideBad = [];
+      outside.forEach(function (path) {
+        if (PortalShell.pageHidden(path, allOff)) {
+          outsideBad.push(path);
+        }
+      });
+      column.forEach(function (item) {
+        config.clearOverride('portalPages.' + item.key);
+      });
+      t.check(outsideBad.length === 0 && sharing.items.length === 2,
+        'D1c. activation, reset and the callback stay reachable while ' +
+        'every column page is off, and the column list is unchanged',
+        outsideBad.join(', '));
+      // clearOverride of krb5.enabled drops the written seed, and the
+      // service default, which is on, would show the page. Setting the
+      // switch off is what hides it. The probe provider has to go before
+      // B2, which expects claim sources hidden.
+      if (probeProviderId) {
+        try {
+          providers.remove(probeProviderId);
+        } catch (e) {
+          log.debug("Caught in run(): " + ((e && e.message) || e));
+        }
+        probeProviderId = '';
+      }
+      set('krb5.enabled', false);
+      set('uma.enabled', false);
+      set('oauth2.deviceAuthorization', false);
+      set('authzen.accessRequestForm', false);
       set('uma.enabled', true);
       set('portalPages.shared', true);
       const bothOn = Offers.decide({});
@@ -785,6 +970,13 @@ async function run(t) {
         touched.forEach(function (key) {
           config.clearOverride(key);
         });
+        if (probeProviderId) {
+          try {
+            providers.remove(probeProviderId);
+          } catch (e) {
+            log.debug("Caught in run(): " + ((e && e.message) || e));
+          }
+        }
         if (providerId) {
           try {
             providers.remove(providerId);
@@ -812,7 +1004,7 @@ async function run(t) {
 module.exports = {
   name: 'portal_offers',
   describe: 'user-portal pages, tabs and enrolment follow each protocol ' +
-    'switch, a held credential can still be removed, and an administrator ' +
-    'can hide any column page (#2446, #2452)',
+    'switch, a held credential can still be removed, and each column ' +
+    'page can be shown and hidden (#2446, #2452)',
   run: run
 };
