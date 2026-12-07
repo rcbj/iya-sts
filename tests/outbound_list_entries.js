@@ -16,6 +16,9 @@
 //   C. the risk-download hosts are parsed once per set of values: a change
 //      is seen at once, two realms with their own values never answer each
 //      other's, and the held parses are bounded;
+//   E. a new product install's list is empty and development's is `*` (an
+//      upgraded store is given `*` by upgrade-1.1.0.sql, which
+//      tests/postgres_schema.js and tests/mariadb_schema.js hold);
 //   D. concurrency: barrier-started parallel `vetHost()` calls in two realms
 //      whose risk URLs and lists differ, many rounds, each answered by its
 //      own realm's values while those values change between rounds.
@@ -48,6 +51,20 @@ async function run(t) {
     'risk.breachApiUrl', 'devices.androidStatusUrl'];
   const made = [];
   try {
+    // ------------------------------------------------------------- E
+    config.setOverride('global.mode', 'product');
+    let productDefault = null;
+    try {
+      productDefault = config.value('security.outboundAllowedHosts');
+    } finally {
+      config.clearOverride('global.mode');
+    }
+    t.equal(JSON.stringify([].concat(productDefault || [])
+      .join(',').trim()), '""',
+            'E1. a new product install starts with an empty list');
+    t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
+      .join(','), '*', 'E2. development starts with *');
+
     // ------------------------------------------------------------- A
     t.equal(canonical('2001:DB8:0:0:0:0:0:1'), '2001:db8::1',
             'A1. an uncompressed upper-case IPv6 entry is compressed');
