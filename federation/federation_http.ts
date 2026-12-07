@@ -2690,6 +2690,10 @@ export = {
    */
   outboundListPermits: slot.forward('outboundListPermits'),
   /**
+   * Forwards to `FederationHttp.ownedRiskHost()`.
+   */
+  ownedRiskHost: slot.forward('ownedRiskHost'),
+  /**
    * Forwards to `FederationHttp.vetHost()`.
    */
   vetHost: slot.forward('vetHost'),
