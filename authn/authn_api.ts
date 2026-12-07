@@ -966,7 +966,7 @@ class AuthnApi {
       log.debug("Leaving AuthnApi.noStep(). No session.");
       return;
     }
-    const offered = authn.certificateNavigation();
+    const offered = authn.certificateNavigation(req);
     const body: Json = { ok: true, csrf: csrf, view: offered.view };
     if (offered.navigationToken) {
       body.navigationToken = offered.navigationToken;

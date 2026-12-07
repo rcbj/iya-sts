@@ -1546,6 +1546,11 @@ const REGISTERED_CLIENT_PARAMS = OAuthModel.request('registered-client');
  * other families share.
  */
 class OAuth2Server {
+  // Whether STS-TLS-0099 has been logged by this process (#2478): an alias
+  // that could not be placed on the mutual-TLS base is a configuration, the
+  // same on every discovery request, so it is said once.
+  private aliasMissNoted = false;
+
   /**
    * Builds the server from its dependencies.
    *
@@ -1833,7 +1838,8 @@ class OAuth2Server {
    * @returns `(url) => alias`, or null
    */
   mtlsAliasOf(req: Req): ((url: string) => string) | null {
-    const { log, baseUrlOf } = this.deps;
+    const { log, errorCodes } = this.deps;
+    const self = this;
     log.debug("Entering OAuth2Server.mtlsAliasOf().");
     // A custom listener that asks for a certificate still wins (#472 D4).
     // `isTrivial()` is "no custom listener", not "do not rewrite": the
@@ -1846,18 +1852,52 @@ class OAuth2Server {
         })[0];
     const direct = String(config.value('global.mtlsBaseUrl') || '')
       .trim().replace(/\/+$/, '');
-    const there = other ? other.base + realms.currentPrefix()
-                        : (direct ? direct + realms.currentPrefix() : '');
+    const prefix = realms.currentPrefix();
+    const there = other ? String(other.base).replace(/\/+$/, '') + prefix
+                        : (direct ? direct + prefix : '');
     if (!there) {
       log.debug("Leaving OAuth2Server.mtlsAliasOf(). None.");
       return null;
     }
-    const own = baseUrlOf(req, 'oauth-oidc');
     log.debug("Leaving OAuth2Server.mtlsAliasOf(). " +
               (other ? other.id : 'mutual-TLS base'));
+    // BUILT FROM THE CONFIGURED PIECES, NOT BY MATCHING A PREFIX (#2478).
+    // The alias was `there` plus whatever followed `baseUrlOf(req,
+    // 'oauth-oidc')` in the endpoint, and an endpoint that did not start
+    // with that string — the document built on another application's base,
+    // or a request whose base was not the one the endpoint was built from,
+    // which is what a pinned `oauth2.issuer` alone left — kept its public
+    // URL with nothing said, so a certificate client was sent to the name
+    // that cannot see its certificate. The endpoint's PATH is what an alias
+    // shares with it (RFC 8705 section 5: the same endpoint, another
+    // address): its path less the realm prefix, which `there` carries, on
+    // the alias's own origin. An endpoint that is not a URL, or whose path
+    // is not under this realm's prefix, is left as it was and said once
+    // (STS-TLS-0099), because a guess at where it belongs could name
+    // another realm's endpoint.
     return function (url: string): string {
       const text = String(url || '');
-      return text.indexOf(own) === 0 ? there + text.slice(own.length) : text;
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(text);
+      } catch (e) {
+        log.debug("Caught in the alias rewrite: " +
+                  ((e && e.message) || e));
+        parsed = null;
+      }
+      const path = parsed ? parsed.pathname : '';
+      const under = !!parsed &&
+        (prefix === '' || path === prefix || path.indexOf(prefix + '/') === 0);
+      if (!under) {
+        if (!self.aliasMissNoted) {
+          self.aliasMissNoted = true;
+          log.warn(errorCodes.tag('STS-TLS-0099') + 'oauth2: the RFC 8705 ' +
+                   'alias of ' + text + ' could not be placed on ' + there +
+                   ', so it stays the endpoint itself.');
+        }
+        return text;
+      }
+      return there + path.slice(prefix.length) + parsed!.search;
     };
   }
 
@@ -2262,12 +2302,33 @@ class OAuth2Server {
                                   : (metadata as Json)[name];
         }
       });
+      // THE DEVICE AUTHORIZATION ENDPOINT TOO, WHERE THERE IS ANOTHER DOOR
+      // (#2478). RFC 8705 section 5 names "any endpoint that uses mutual
+      // TLS", and RFC 8628's device authorization request is client
+      // authentication at its own endpoint, so a tls_client_auth client
+      // behind a CDN needs it on the direct name as much as the token
+      // endpoint. Only where an alias moves an endpoint: with no second
+      // door every endpoint is its own alias, which section 5 lets the
+      // member leave out, and the document every conformance plan was run
+      // against keeps the members it had.
+      if (aliasOf && (metadata as Json).device_authorization_endpoint) {
+        aliases.device_authorization_endpoint = aliasOf(
+          (metadata as Json).device_authorization_endpoint);
+      }
       (metadata as Json).mtls_endpoint_aliases = aliases;
     }
     // GRANT MANAGEMENT (#142), in every mode: the actions and the API. The
     // API is the REALM's (`/oauth2/grants`), whichever of its authorization
     // servers issued the grant.
     Object.assign(metadata, this.deps.grantManagement.metadata(base));
+    // Its endpoint answers a certificate-bound access token, which is
+    // presented on the connection that carries the certificate (RFC 8705
+    // section 3), so it is an alias where another door exists (#2478).
+    if (aliasOf && (metadata as Json).mtls_endpoint_aliases &&
+        (metadata as Json).grant_management_endpoint) {
+      (metadata as Json).mtls_endpoint_aliases.grant_management_endpoint =
+        aliasOf((metadata as Json).grant_management_endpoint);
+    }
     // OAUTH 2.0 ATTESTATION-BASED CLIENT AUTHENTICATION (#229, section 8):
     // the challenge endpoint and the three lists, and the two methods in the
     // three `*_auth_methods_supported` lists — ONLY where this realm trusts
@@ -3438,6 +3499,14 @@ class OAuth2Server {
         metadata.mtls_endpoint_aliases,
         { userinfo_endpoint: aliasOf ? aliasOf(metadata.userinfo_endpoint)
                                      : metadata.userinfo_endpoint });
+      // CIBA's backchannel authentication endpoint (#2478): client
+      // authentication at its own endpoint (CIBA Core section 7.1), so a
+      // certificate client needs it where its certificate arrives. Only
+      // where an alias moves it, for the device endpoint's reason.
+      if (aliasOf && metadata.backchannel_authentication_endpoint) {
+        metadata.mtls_endpoint_aliases.backchannel_authentication_endpoint =
+          aliasOf(metadata.backchannel_authentication_endpoint);
+      }
     }
     // OPENID CONNECT FOR IDENTITY ASSURANCE 1.0, section 7 (#127): which
     // frameworks, evidence and claims `verified_claims` may carry. Read per

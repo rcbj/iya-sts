@@ -10216,9 +10216,11 @@ function urlOf(req, path) {
 /**
  * The absolute URL of a fixed path on the pinned public issuer (#1342).
  * `Host`, `X-Forwarded-Host`, a request parameter and any URL stored on a
- * handoff row are not inputs. Empty when neither `global.publicBaseUrl`
- * nor `oauth2.issuer` is a URL, so a caller fails closed rather than
- * building a Location from the request.
+ * handoff row are not inputs. The pin is the `publicBaseUrl` of the
+ * listener the path's application is advertised on (#2478), else
+ * `global.publicBaseUrl`, else `oauth2.issuer`. Empty when none is a URL,
+ * so a caller fails closed rather than building a Location from the
+ * request.
  *
  * @param path - a root-relative path, a query included when there is one,
  *   without the realm prefix
@@ -10227,9 +10229,38 @@ function urlOf(req, path) {
  */
 function pinnedPublicUrl(path, fragment) {
   log.debug("Entering pinnedPublicUrl().");
-  const pub = String(config.value('global.publicBaseUrl') || '')
-    .trim().replace(/\/+$/, '');
+  // THE LISTENER THE PATH'S APPLICATION IS ADVERTISED ON FIRST (#2478), as
+  // `pinnedBaseUrl()` has it for every other URL this service builds
+  // (#472): a sign-in screen moved to a custom listener is answered THERE,
+  // so a redirect to the main port's pin would land the browser on a name
+  // whose cookie is not the screen's. A listener's `publicBaseUrl` is an
+  // operator's setting, not a request's, so it is a pin like the other
+  // two; one that is not a URL is passed over rather than trusted.
+  const pathOnly = String(path || '/').split(/[?#]/)[0] || '/';
+  const found = hostedApplications.classify(pathOnly);
+  let listenerBase = '';
+  try {
+    listenerBase = String(listenerMap.advertisedBase(
+      found === hostedApplications.EVERYWHERE ? null : found) || '').trim();
+  } catch (e) {
+    // A map that cannot be read is no listener; the global pins follow.
+    log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+    listenerBase = '';
+  }
   let origin = '';
+  if (listenerBase) {
+    try {
+      origin = new URL(listenerBase).origin;
+    } catch (e) {
+      log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+      origin = '';
+    }
+    if (origin === 'null') {
+      origin = '';
+    }
+  }
+  const pub = origin ? '' : String(config.value('global.publicBaseUrl') ||
+                                   '').trim().replace(/\/+$/, '');
   if (pub) {
     try {
       origin = new URL(pub).origin;
