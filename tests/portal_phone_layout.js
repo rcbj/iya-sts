@@ -202,7 +202,16 @@ async function run(t) {
             .search(/navtoggle|navopen/) < 0,
           '4. outside the phone query the portal\'s stylesheet only hides ' +
           'the button');
-  const phone = mediaBlock(style, style.indexOf(PHONE)).inner;
+  // The block that holds the menu's rules: the stylesheet has an older
+  // phone block of its own (the one-line cells' widths), first.
+  let phone = '';
+  for (let at = style.indexOf(PHONE); at >= 0;
+       at = style.indexOf(PHONE, at + 1)) {
+    const inner = mediaBlock(style, at).inner;
+    if (inner.indexOf('.navtoggle{') >= 0) {
+      phone = inner;
+    }
+  }
   t.check(/\.side>\.card\{display:none\}/.test(phone) &&
           /\.side\.navopen>\.card\{display:block/.test(phone) &&
           /\.navtoggle\{display:flex/.test(phone),
