@@ -4792,8 +4792,8 @@
     "text": "Mga panloob na host na maaaring pagkunan ng revocation"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin at hindi ini-pin: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
+    "en": "24b83b72243f23e0",
+    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin, at tinatanggihan pa rin kapag ang isa ay isang cloud metadata address, o nagre-resolve sa isa: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

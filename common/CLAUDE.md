@@ -12088,6 +12088,27 @@ the refusals and the concurrency. Console: Listeners → Outbound TLS
 (`web_listeners.ts`'s `outboundPanel()`); API: `GET /admin-api/listeners`'s
 `outboundTls`.
 
+## `cloud_metadata.ts`: EVERY CLOUD METADATA ADDRESS, ONCE (#2480, 2026-12-07)
+
+**The one list of cloud metadata names and addresses**, each with the
+provider documentation that names it in the module's header, and the one
+test of a host against it, `CloudMetadata.isMetadata()`.
+`federation/federation_http.ts`'s `metadataHost()` and `audit_export.ts`'s
+`isMetadata()` both read it; until #2480 each held its own copy of one
+address and four names. **A new provider's address goes in this module's
+list, with its source, and nowhere else**; an address a provider does not
+document as metadata or credentials (the Amazon DNS resolver, Time Sync) is
+named in the header as deliberately absent rather than added "to be safe".
+
+**Every spelling is one address**: brackets, a zone id, a trailing dot, case,
+the IPv4 address inside an IPv6 one (mapped in any spelling, SIIT,
+compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands the
+WHATWG parser and the C resolver both accept. **It is half the defence**: the
+caller must also ask it of every address a name RESOLVES to and pin the
+connection to the address it checked (`federation/CLAUDE.md`, `vetHost()`
+and `vetExemptHost()`). A leaf and a static utility class: `net` and
+`bunyan`, no state.
+
 ## ALL FIVE GATED SURFACES ASK THE POLICY, AND THEY ALL SIGN IN THROUGH ONE STORE (2026-09-06)
 
 `common/access_gate.ts` declared five resources from the day it was written and

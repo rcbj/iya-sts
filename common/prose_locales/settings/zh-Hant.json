@@ -4792,8 +4792,8 @@
     "text": "可從中取得撤銷資訊的內部主機"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線且不會固定：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
+    "en": "24b83b72243f23e0",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
