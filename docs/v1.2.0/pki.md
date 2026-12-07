@@ -1199,9 +1199,12 @@ anything.
 any LDAP address with it `off`, a relative name without
 `pki.revocationLdapDirectory` (or with a multi-valued RDN), a scheme that is
 never dialled, an OCSP responder that is not http(s), any responder with
-`pki.revocationOcsp=off`, and an http(s) address whose host is not in
-`security.outboundAllowedHosts`, are **not dialled**. The fresh default of
-that list is `*`, which names any host; emptying it blocks every host. When
+`pki.revocationOcsp=off`, and an http(s) address whose public IP or domain
+name is not in
+`security.outboundAllowedHosts`, are **not dialled**. Development defaults
+that list to `*`, which names any host name and does not name a public IP
+address. Product defaults it to empty, which blocks every public IP and
+every domain name. A private address stays diallable. When
 an address this policy will not dial is all a certificate names, the issuer
 published a list that this service's own policy
 kept it from reading. Its status could not be established: hard-fail refuses it
@@ -1216,18 +1219,21 @@ is resolved once. A private, loopback, link-local or reserved address is
 dialled and the connection goes to the address that was checked, so a name
 cannot answer differently the second time, unless
 `security.blockPrivateAddresses` is on, when such a host is not dialled
-(`STS-PKI-0326`). A literal public IP address and a cloud metadata address
-are not dialled. The host list `security.outboundAllowedHosts` applies to
-`ldap:` and `ldaps:` addresses too: `*` allows any host name, and an empty
-list blocks every host. A certificate authority that publishes
+(`STS-PKI-0326`). A cloud metadata address is not dialled. A public IP
+address or a domain name is dialled only when `security.outboundAllowedHosts`
+names it, and that list applies to `ldap:` and `ldaps:` addresses too: `*`
+allows any host name and does not name a public IP, and an empty list blocks
+every public IP and domain name. A certificate authority that publishes
 its revocation on an internal host keeps working when that host is named in
 `pki.revocationInternalHosts`: a listed host is dialled and not pinned. An
 entry there is an exact host name or a domain beginning with a dot; a domain
 of one label (`.internal`) is refused (`STS-PKI-0327`). The check counts
 labels and does not consult the public suffix list, so a public suffix of
 two labels (`.co.uk`) is accepted: name your own domain or your hosts, never
-a suffix. A literal public IP address is still refused unless it is listed
-here. Development mode dials every address unpinned. These fetches also share
+a suffix. A public IP listed there is dialled and not pinned. One named only
+in `security.outboundAllowedHosts` is dialled and pinned in product, and one
+named in neither is refused. Development mode dials an address the outbound
+list allows, unpinned, whatever `pki.revocationInternalHosts` says. These fetches also share
 the outbound connection caps (`federation.outboundMaxSockets`,
 `federation.outboundMaxTotalSockets`).
 
@@ -2169,7 +2175,7 @@ is checked — see
 | `pki.revocationClockSkewS` | `STS_PKI_REVOCATION_CLOCK_SKEW_S` | `300` | yes | How far a CRL's or OCSP response's `nextUpdate` may be past, or an OCSP `thisUpdate` in the future, before it is refused. |
 | `pki.revocationCrlIssuersFile` | `STS_PKI_REVOCATION_CRL_ISSUERS_FILE` | *(empty)* | yes | A PEM file of indirect CRL issuers a distribution point may name in `cRLIssuer`; read again when it changes. |
 | `pki.revocationLdap` | `STS_PKI_REVOCATION_LDAP` | `ldaps` | yes | Whether `ldaps:` (verified), also plain `ldap:` (`ldaps-and-ldap`), or no directory address (`off`) is dialled for a CRL or issuer. An address not dialled is not "no address": under hard-fail a certificate whose only list is there is refused (`STS-PKI-0188`). |
-| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | Hosts whose CRL, OCSP or LDAP revocation addresses are dialled and not pinned. A private address is dialled and pinned unless `security.blockPrivateAddresses` is on, when only a listed host is dialled (`STS-PKI-0326`). A literal public IP address is refused unless it is listed here. |
+| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | Hosts whose CRL, OCSP or LDAP revocation addresses are dialled and not pinned. A private address is dialled and pinned unless `security.blockPrivateAddresses` is on, when only a listed host is dialled (`STS-PKI-0326`). A public IP listed here is dialled and not pinned. One named only in `security.outboundAllowedHosts` is dialled and pinned in product, and one named in neither is refused. |
 | `pki.revocationLdapCaFile` | `STS_PKI_REVOCATION_LDAP_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an `ldaps` directory's certificate may chain to, beside node's own CA store. |
 | `pki.revocationHttpsCaFile` | `STS_PKI_REVOCATION_HTTPS_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an https CRL distribution point's or OCSP responder's certificate may chain to, beside node's own CA store (#201). |
 | `pki.revocationLdapDirectory` | `STS_PKI_REVOCATION_LDAP_DIRECTORY` | *(empty)* | yes | The directory (scheme, host, port) a distribution point named relative to its CRL issuer is looked up in; without it such a name is not dialled. |

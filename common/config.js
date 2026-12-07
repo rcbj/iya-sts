@@ -1782,24 +1782,30 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
+  // Derived: product starts empty and development starts at `*`. A literal
+  // in env/defaults.js would freeze one of those and hide the other
+  // (#2474). `*` names host names only; a public IP is an exact entry.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '*',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
+    dflt: strongerInProduct('', '*'), derived: true,
     runtime: true,
-    description: '`*` is the default and allows any host name. An exact ' +
-                 'name, or a leading dot for a whole domain such as ' +
-                 '.example.com, names the hosts. Empty blocks every host, ' +
-                 'including the hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl`. A list that names ' +
-                 'other hosts still leaves those three diallable. A public ' +
-                 'IP address is not dialled in product mode. Private ' +
-                 'addresses are dialled unless ' +
-                 '`security.blockPrivateAddresses` is on. A cloud metadata ' +
-                 'address is never dialled in product mode.' },
+    description: '`*` allows any host name and is the development ' +
+                 'default. Product defaults to empty. An exact name, or a ' +
+                 'leading dot for a whole domain such as .example.com, ' +
+                 'names the hosts. A public IP address or a domain name is ' +
+                 'dialled only when it is on this list. A `*` entry does ' +
+                 'not name a public IP address; write the address itself. ' +
+                 'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
+                 'and `risk.breachApiUrl` stay diallable when they are ' +
+                 'not. A private address is dialled without being listed, ' +
+                 'unless `security.blockPrivateAddresses` is on. A cloud ' +
+                 'metadata address is never dialled in product mode.' },
 
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
-  // for. A literal public IP and a cloud metadata address are refused in
+  // for. A public IP is dialled in product only when that address is on
+  // security.outboundAllowedHosts. A cloud metadata address is refused in
   // product either way (`federation/federation_http.ts`).
   { key: 'security.blockPrivateAddresses', group: 'Web security',
     label: 'Block private addresses',
@@ -1812,9 +1818,10 @@ const SETTINGS = [
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
                  'and `risk.breachApiUrl`. A cloud metadata address is ' +
                  'refused either way. A literal public IP address is ' +
-                 'refused in product mode either way; name the host ' +
-                 'instead. Development mode dials every address whatever ' +
-                 'this says.' },
+                 'dialled in product mode only when that address is in ' +
+                 '`security.outboundAllowedHosts`. Development mode dials ' +
+                 'a private address whatever this says, and dials an ' +
+                 'address the list allows, unpinned.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1832,9 +1839,10 @@ const SETTINGS = [
                  'and Cancel. On, a link to a host named in Hosts this ' +
                  'service may dial opens without the notice, and that list ' +
                  'is written into those pages for the browser to read. A ' +
-                 'single asterisk, which is that list\'s default, names ' +
-                 'every host, so turning this on without narrowing the ' +
-                 'list trusts every outside site. Off, the default, every ' +
+                 'single asterisk names every host, so turning this on ' +
+                 'while the list is a single asterisk trusts every outside ' +
+                 'site. That asterisk is the development default; product ' +
+                 'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
@@ -9973,10 +9981,12 @@ const SETTINGS = [
                  'listed here are dialled anyway and not pinned: comma ' +
                  'separated, an exact name or a leading dot for a whole ' +
                  'domain, such as .pki.example.internal. A literal public ' +
-                 'IP address is still refused unless it is listed here. ' +
-                 'Empty, the default, lists none. Development mode dials ' +
-                 'every address unpinned whatever this says, and ' +
-                 '`security.outboundAllowedHosts` still applies.' },
+                 'IP address listed here is dialled and not pinned. One ' +
+                 'named only in `security.outboundAllowedHosts` is dialled ' +
+                 'and pinned in product, and one named in neither is ' +
+                 'refused. Empty, the default, lists none. Development ' +
+                 'mode dials an address the outbound list allows, ' +
+                 'unpinned, whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',

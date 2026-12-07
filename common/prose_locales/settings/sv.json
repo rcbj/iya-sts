@@ -376,23 +376,23 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` är standardvärdet och tillåter alla värdnamn. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. Tomt blockerar varje värd, inklusive värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En lista som namnger andra värdar lämnar dessa tre anropbara. En publik IP-adress anropas inte i produktläge. Privata adresser anropas om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
+    "en": "3023594c33ace5d0",
+    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. En publik IP-adress eller ett domännamn anropas bara när det står på listan. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan, om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Blockera privata adresser"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress avvisas i produktläge i båda fallen; ange värdnamnet i stället. Utvecklingsläget anropar varje adress oavsett vad detta anger."
+    "en": "dae5b6634283f2ec",
+    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk, som är den listans standardvärde, namnger varje värd, så att slå på detta utan att begränsa listan litar på varje extern webbplats. Av, standard, frågar varje extern webbplats först."
   },
   "security.maskSensitiveValues|label": {
@@ -4792,7 +4792,7 @@
     "text": "Interna värdar som återkallelse får hämtas från"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
+    "en": "d198969a54f9f682",
     "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå och låses inte: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
   },
   "pki.revocationLdapCaFile|label": {
