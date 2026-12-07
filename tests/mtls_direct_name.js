@@ -27,6 +27,33 @@
 //      mutual TLS, and leaves policy_decision_point on the public name;
 //   6. the base is a cluster agreement setting, and a handoff id is 43
 //      characters or 43 plus a 12-character cell stamp.
+//
+// AND #2478's FOLLOW-UPS:
+//
+//   7. the base is the service's: a realm override is refused at write
+//      (STS-CORE-0015), one already stored is not restored or read, and a
+//      realm administrator may not write it;
+//   8. global.publicBaseUrl or oauth2.issuer cannot be unpinned, or pinned
+//      to the direct host, while the base is set (STS-TLS-0100);
+//   9. the aliases are built from the endpoint's path — with only
+//      oauth2.issuer pinned too — and device authorization, CIBA and grant
+//      management join them;
+//  10. AuthZEN's batch and search endpoints move with the single one, for
+//      mtls and mtls+bearer, and not for bearer;
+//  11. pinnedPublicUrl reads the listener the path's application is
+//      advertised on;
+//  12. the handoff itself, over stand-ins for the session and the door: a
+//      stamped id is found; a second continue leaves the first result;
+//      the holder read leaves the row issued; a transfer is accepted only
+//      by the browser the navigation token was minted for (a row with no
+//      binding is refused, STS-TLS-0098); Flow A's resultFor needs the
+//      cookie's session and the pending id; and parallel accepts of one
+//      transfer, started together, are won by exactly one, round after
+//      round;
+//  13. the sign-in runtime keeps certcont, certxfer and h out of the
+//      page query an act is built from;
+//  14. an RFC 9440 header from a peer in global.edgeProxies is removed and
+//      not adopted, and the edge view answers no certificate.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -36,10 +63,13 @@ const log = require('bunyan').createLogger({ name: 'mtls_direct_name',
   level: process.env.LOG_LEVEL || 'info' });
 
 const PUBLIC = 'https://idp.example.test';
+// Cleared in this order: the base before the pins it is checked against.
 const KEYS = ['global.mtlsBaseUrl', 'global.publicBaseUrl',
   'global.edgeProxies', 'global.trustedProxies',
   'tls.mainPortDisableOptionalClientCertificate', 'certSignIn.handoff',
-  'authzen.callerAuthentication', 'oauth2.issuer'];
+  'authzen.callerAuthentication', 'authzen.batchEnabled',
+  'authzen.searchEnabled', 'oauth2.deviceAuthorization', 'oauth2.ciba',
+  'oauth2.issuer'];
 
 function listedHost(config) {
   log.debug('Entering listedHost().');
@@ -175,53 +205,223 @@ function navigation(t, config, good) {
     t.check(installed, 'a key-encryption key is held, so a navigation ' +
       'token can be minted');
   }
+  // A shell request with no sign-on cookie: no arrival session to bind.
+  const bare = { headers: { host: 'idp.example.test' } };
   config.setOverride('certSignIn.handoff', false);
-  let offered = authn.certificateNavigation();
+  let offered = authn.certificateNavigation(bare);
   t.equal(offered.navigationToken, undefined,
           'the base alone does not offer a navigation token');
   config.clearOverride('global.mtlsBaseUrl');
   config.setOverride('certSignIn.handoff', true);
-  offered = authn.certificateNavigation();
+  offered = authn.certificateNavigation(bare);
   t.equal(offered.navigationToken, undefined,
           'the handoff alone does not offer a navigation token');
   config.setOverride('global.mtlsBaseUrl', good);
-  offered = authn.certificateNavigation();
-  t.equal(typeof offered.navigationToken, 'string',
-          'both switches offer a navigation token');
-  t.check(String(offered.navigationToken).indexOf('.') > 0,
-          'the token is body and mac', offered.navigationToken);
-  t.equal(offered.signInAction, good + '/tls/sign-in',
-          'the sign-in action is the direct name');
+  offered = authn.certificateNavigation(bare);
+  t.equal(offered.navigationToken, undefined,
+          'both switches and no arrival session offer no token (#2478): ' +
+          'nothing could bind the transfer it would start');
+  const handoff = require('../tls/certificate_handoff');
+  const token = handoff.issueNavigationToken('arrival-sid-one');
+  t.check(String(token).indexOf('.') > 0,
+          'a token minted for an arrival session is body and mac', token);
+  t.equal(handoff.navigationLive(token), true, 'and it is live');
+  const arrival = handoff.navigationArrival(token);
+  t.check(arrival.length > 20 && token.indexOf('arrival-sid-one') < 0,
+          'it carries a keyed digest of the arrival session, not the id',
+          arrival);
+  t.notEqual(handoff.navigationArrival(
+    handoff.issueNavigationToken('arrival-sid-two')), arrival,
+             'another arrival session is another digest');
+  t.equal(handoff.issueNavigationToken(''), '',
+          'no arrival session, no token');
+  t.equal(handoff.navigationArrival(token.slice(0, -2) + 'xx'), '',
+          'a token whose mac does not verify carries no arrival');
   if (installed && !hadStarted) {
     keystore.reset();
   }
   log.debug('Leaving navigation().');
 }
 
+// The five decision endpoints AuthZEN advertises while batch and search
+// are on.
+const AUTHZEN_ENDPOINTS = ['access_evaluation_endpoint',
+  'access_evaluations_endpoint', 'search_subject_endpoint',
+  'search_resource_endpoint', 'search_action_endpoint'];
+
 function authzenDocument(t, config, good) {
   log.debug('Entering authzenDocument().');
   const authzen = require('../authzen/authzen');
   const req = { headers: { host: 'localhost' } };
-  const mtlsDoc = authzen.metadata(req);
-  t.check(String(mtlsDoc.access_evaluation_endpoint)
-    .indexOf(good + '/access/v1/evaluation') === 0,
-          'mutual TLS evaluates on the direct base',
-          mtlsDoc.access_evaluation_endpoint);
-  t.check(String(mtlsDoc.policy_decision_point).indexOf(PUBLIC) === 0,
-          'the decision point stays on the public name',
-          mtlsDoc.policy_decision_point);
-  ['bearer', 'mtls+bearer'].forEach(function (mode) {
-    config.setOverride('authzen.callerAuthentication', mode);
+  config.setOverride('authzen.batchEnabled', true);
+  config.setOverride('authzen.searchEnabled', true);
+  ['', 'mtls', 'mtls+bearer', 'bearer'].forEach(function (mode) {
+    if (mode) {
+      config.setOverride('authzen.callerAuthentication', mode);
+    } else {
+      config.clearOverride('authzen.callerAuthentication');
+    }
     const doc = authzen.metadata(req);
-    t.check(String(doc.access_evaluation_endpoint).indexOf(PUBLIC +
-      '/access/v1/evaluation') === 0,
-            mode + ' evaluates on the public name',
-            doc.access_evaluation_endpoint);
+    const where = mode === 'bearer' ? PUBLIC : good;
+    AUTHZEN_ENDPOINTS.forEach(function (name) {
+      t.check(String(doc[name] || '').indexOf(where + '/access/v1/') === 0,
+              (mode || 'the default') + ': ' + name + ' is on ' +
+              (mode === 'bearer' ? 'the public name' : 'the direct base'),
+              doc[name]);
+    });
     t.check(String(doc.policy_decision_point).indexOf(PUBLIC) === 0,
-            mode + ' leaves the decision point public',
+            (mode || 'the default') + ' leaves the decision point public',
             doc.policy_decision_point);
   });
   log.debug('Leaving authzenDocument().');
+}
+
+// 7. THE BASE IS THE SERVICE'S (#2478).
+function serviceOnly(t, config, good) {
+  log.debug('Entering serviceOnly().');
+  const realms = require('../common/realms');
+  const scope = require('../admin-ui/admin_scope');
+  t.equal(config.isPerProcess('global.mtlsBaseUrl'), true,
+          'the base is a per-process row: no realm carries it');
+  t.equal(scope.settingIsServiceOnly('global.mtlsBaseUrl'), true,
+          'a realm administrator may not write it');
+  t.check(scope.SERVICE_SETTING_KEYS.indexOf('global.mtlsBaseUrl') >= 0,
+          'it is named beside global.publicBaseUrl');
+  const id = 'm2478' + Date.now().toString(36);
+  const made = realms.create({ id: id, name: 'mtls 2478' });
+  t.equal(made.ok, true, 'a throwaway realm: ' + JSON.stringify(made.errors));
+  try {
+    const answer = realms.setOverride(id, 'global.mtlsBaseUrl', good);
+    t.equal(answer.ok, false, 'a realm override of the base is refused: ' +
+            JSON.stringify(answer.errors));
+    t.equal(require('../common/error_codes').codeOf(answer),
+            'STS-CORE-0015', 'with the per-process refusal');
+    // AN OVERRIDE STORED BEFORE THIS CHANGE: written straight onto the
+    // record, as a restore from an older develop build would find it.
+    const record = realms.get(id);
+    record.overrides['global.mtlsBaseUrl'] = 'https://stale.example.test';
+    let read = '';
+    realms.run(record, function () {
+      read = String(config.value('global.mtlsBaseUrl') || '');
+    });
+    t.equal(read, String(config.processValue('global.mtlsBaseUrl') || ''),
+            'a stored realm override is not read: the realm sees the ' +
+            'service\'s value');
+    t.notEqual(read, 'https://stale.example.test',
+               'and never the stale value');
+    delete record.overrides['global.mtlsBaseUrl'];
+  } finally {
+    realms.remove(id);
+  }
+  log.debug('Leaving serviceOnly().');
+}
+
+// 8. THE PIN CANNOT BE PULLED FROM UNDER THE BASE (#2478).
+function companionRule(t, config, good) {
+  log.debug('Entering companionRule().');
+  config.setOverride('global.publicBaseUrl', PUBLIC);
+  t.equal(config.setOverride('global.mtlsBaseUrl', good).ok, true,
+          'the base is set beside the public pin');
+  let answer = config.setOverride('global.publicBaseUrl', '');
+  t.equal(answer.ok, false, 'emptying the public pin is refused: ' +
+          JSON.stringify(answer.errors));
+  t.equal(config.checkOverrideCode('global.publicBaseUrl', ''),
+          'STS-TLS-0100', 'as STS-TLS-0100');
+  answer = config.setOverride('global.publicBaseUrl', good);
+  t.equal(answer.ok, false, 'the public pin on the direct host is refused');
+  answer = config.setOverride('oauth2.issuer', good + '/');
+  t.equal(answer.ok, false, 'so is the issuer, while it is the only pin ' +
+          'or not: ' + JSON.stringify(answer.errors));
+  t.equal(String(config.value('global.publicBaseUrl')), PUBLIC,
+          'nothing was stored');
+  answer = config.setOverride('oauth2.issuer', PUBLIC);
+  t.equal(answer.ok, true, 'an issuer on the public host is stored: ' +
+          JSON.stringify(answer.errors));
+  answer = config.setOverride('global.publicBaseUrl', '');
+  t.equal(answer.ok, true, 'and with it pinned, the public base may be ' +
+          'emptied: ' + JSON.stringify(answer.errors));
+  config.setOverride('global.publicBaseUrl', PUBLIC);
+  config.clearOverride('oauth2.issuer');
+  log.debug('Leaving companionRule().');
+}
+
+// A request for discovery as the router would hand it.
+function discoveryRequest(host) {
+  log.debug('Entering discoveryRequest().');
+  const headers = { host: host };
+  log.debug('Leaving discoveryRequest().');
+  return { headers: headers, protocol: 'https', secure: true, query: {},
+           method: 'GET', url: '/.well-known/oauth-authorization-server',
+           originalUrl: '/.well-known/oauth-authorization-server',
+           path: '/.well-known/oauth-authorization-server',
+           get: function (name) {
+             return headers[String(name).toLowerCase()];
+           },
+           socket: { remoteAddress: '127.0.0.1' } };
+}
+
+// 9. THE ALIASES (#2478).
+function aliases(t, config, good) {
+  log.debug('Entering aliases().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  config.setOverride('oauth2.deviceAuthorization', true);
+  let doc = oauth2.asMetadata(discoveryRequest('idp.example.test'));
+  let named = doc.mtls_endpoint_aliases || {};
+  ['token_endpoint', 'revocation_endpoint', 'introspection_endpoint',
+   'device_authorization_endpoint', 'grant_management_endpoint'
+  ].forEach(function (name) {
+    t.check(String(named[name] || '').indexOf(good + '/') === 0,
+            name + ' has its alias on the direct base', named[name]);
+    t.equal(new URL(named[name] || 'x:/').pathname,
+            new URL(doc[name] || 'x:/').pathname,
+            name + '\'s alias is the same path');
+  });
+  t.check(String(doc.token_endpoint).indexOf(PUBLIC) === 0,
+          'the canonical endpoint stays public', doc.token_endpoint);
+  // ONLY oauth2.issuer PINNED: the endpoints are built on the request's
+  // own base, and the alias still moves (#2478's silent no-op).
+  config.setOverride('oauth2.issuer', PUBLIC);
+  config.setOverride('global.publicBaseUrl', '');
+  doc = oauth2.asMetadata(discoveryRequest('other.example.test'));
+  named = doc.mtls_endpoint_aliases || {};
+  t.check(String(named.token_endpoint || '').indexOf(good +
+          '/oauth2/token') === 0,
+          'with only the issuer pinned the token alias is still the ' +
+          'direct base', named.token_endpoint);
+  config.setOverride('global.publicBaseUrl', PUBLIC);
+  config.clearOverride('oauth2.issuer');
+  // With no base there is nothing to move the three new members to.
+  config.clearOverride('global.mtlsBaseUrl');
+  doc = oauth2.asMetadata(discoveryRequest('idp.example.test'));
+  named = doc.mtls_endpoint_aliases || {};
+  t.check(!('device_authorization_endpoint' in named) &&
+          !('grant_management_endpoint' in named),
+          'with every endpoint its own alias the document keeps the ' +
+          'members it had', Object.keys(named).join(','));
+  config.setOverride('global.mtlsBaseUrl', good);
+  config.clearOverride('oauth2.deviceAuthorization');
+  log.debug('Leaving aliases().');
+}
+
+// 11. THE ADVERTISED LISTENER'S BASE FIRST (#2478).
+function listenerPin(t, helpers) {
+  log.debug('Entering listenerPin().');
+  const map = require('../common/listener_map');
+  const was = map.advertisedBase;
+  map.advertisedBase = function (app) {
+    return app === 'authn' ? 'https://signin.example.test:8443' : '';
+  };
+  try {
+    t.equal(helpers.pinnedPublicUrl('/authn/login', 'a=b'),
+            'https://signin.example.test:8443/authn/login#a=b',
+            'the sign-in screen is answered on its advertised listener');
+    t.equal(helpers.pinnedPublicUrl('/.well-known/openid-configuration', ''),
+            PUBLIC + '/.well-known/openid-configuration',
+            'a path of an application on the main port keeps the main pin');
+  } finally {
+    map.advertisedBase = was;
+  }
+  log.debug('Leaving listenerPin().');
 }
 
 function agreementAndIds(t) {
@@ -242,6 +442,370 @@ function agreementAndIds(t) {
   log.debug('Leaving agreementAndIds().');
 }
 
+// A response that records what the door sent.
+function fakeRes() {
+  log.debug('Entering fakeRes().');
+  const res = { statusCode: 0, body: null, location: '', headersSent: false,
+                headers: {} };
+  res.status = function (code) {
+    res.statusCode = code;
+    return res;
+  };
+  res.type = function () {
+    return res;
+  };
+  res.set = function (name, value) {
+    if (name && typeof name === 'object') {
+      Object.assign(res.headers, name);
+    } else {
+      res.headers[name] = value;
+    }
+    return res;
+  };
+  res.send = function (body) {
+    res.body = body;
+    res.headersSent = true;
+    return res;
+  };
+  res.redirect = function (code, where) {
+    res.statusCode = code;
+    res.location = where;
+    res.headersSent = true;
+  };
+  log.debug('Leaving fakeRes().');
+  return res;
+}
+
+// The handoff over an in-memory store and stand-ins for the session (a
+// request's `sid`), the door and the pins.
+function handoffUnder(store) {
+  log.debug('Entering handoffUnder().');
+  const M = require('../tls/certificate_handoff');
+  const real = M.CertificateHandoff.defaultDeps();
+  const helpers = Object.assign({}, real.helpers, {
+    pinnedPublicUrl: function (path, fragment) {
+      return PUBLIC + path + (fragment ? '#' + fragment : '');
+    },
+    urlOf: function (req, path) {
+      return PUBLIC + path;
+    }
+  });
+  const instance = new M.CertificateHandoff(Object.assign({}, real, {
+    store: store, helpers: helpers,
+    loadAuthn: function () {
+      return {
+        SESSION_COOKIE: 'sts_session',
+        cookieSession: function (req) {
+          return req && req.sid ? { id: req.sid } : null;
+        },
+        sessionCsrf: function (req) {
+          return req && req.sid ? 'csrf-' + req.sid : '';
+        },
+        adoptDirectNameSession: function (req, res) {
+          res.adopted = true;
+          return true;
+        },
+        completeCertificateHandoff: async function (req, res) {
+          res.status(200).send('{"ok":true}');
+        }
+      };
+    },
+    loadTlsServer: function () {
+      return {
+        screenCertificateHolder: async function () {
+          await new Promise(function (resolve) {
+            setImmediate(resolve);
+          });
+          return { ok: true, username: 'holder-one', credentialId: 'c1',
+                   amr: ['hwk'] };
+        }
+      };
+    },
+    config: Object.assign({}, real.config, {
+      value: function (key) {
+        return key === 'certSignIn.handoff' ? true : real.config.value(key);
+      }
+    })
+  }));
+  log.debug('Leaving handoffUnder().');
+  return instance;
+}
+
+function memoryStore() {
+  log.debug('Entering memoryStore().');
+  const rows = new Map();
+  log.debug('Leaving memoryStore().');
+  return {
+    rows: rows,
+    get: function (id) {
+      return rows.has(id) ? Object.assign({}, rows.get(id)) : undefined;
+    },
+    set: function (id, row) {
+      rows.set(id, Object.assign({}, row));
+    },
+    delete: function (id) {
+      rows.delete(id);
+    }
+  };
+}
+
+// A request on the public name from the browser holding `sid`.
+function publicReq(sid, h, body) {
+  log.debug('Entering publicReq().');
+  log.debug('Leaving publicReq().');
+  return { sid: sid, method: 'POST', query: { h: h }, body: body || {},
+           headers: { origin: PUBLIC, 'x-csrf-token': 'csrf-' + sid,
+                      host: 'idp.example.test' } };
+}
+
+// 12. THE HANDOFF ITSELF (#1342, #2478).
+async function handoffs(t) {
+  log.debug('Entering handoffs().');
+  const keystore = require('../common/keystore');
+  const nodeCrypto = require('crypto');
+  const errorCodes = require('../common/error_codes');
+  const hadStarted = keystore.hasStarted();
+  let installed = false;
+  if (!keystore.sealed()) {
+    installed = keystore.useEphemeralKek(nodeCrypto.randomBytes(32)
+      .toString('hex')) === true;
+  }
+  const store = memoryStore();
+  const handoff = handoffUnder(store);
+  const stamped = 'A'.repeat(43) + 'B'.repeat(12);
+  try {
+    // A STAMPED ID IS FOUND: a GET of a live cross-host row is the
+    // missing-proof refusal, where an unknown id would be 0074.
+    store.set(stamped, { pendingId: 'p1', sid: 'arrive', state: 'issued',
+                         crossHost: true, kind: 'certcont',
+                         proofHash: nodeCrypto.createHash('sha256')
+                           .update('the-proof').digest('hex'),
+                         expires: Date.now() + 60000, result: null });
+    let res = fakeRes();
+    await handoff.continueHandoff({ method: 'GET', query: { h: stamped },
+                                    headers: {}, socket: {} }, res);
+    t.equal(errorCodes.codeOf(res), 'STS-TLS-0093',
+            'a 55-character stamped id names its row');
+    res = fakeRes();
+    await handoff.continueHandoff({ method: 'POST', query: { h: stamped },
+                                    body: { proof: 'the-proof' },
+                                    headers: {}, socket: {} }, res);
+    t.equal(res.statusCode, 303, 'the proof and a certificate continue');
+    t.check(String(res.location).indexOf(PUBLIC + '/authn/login') === 0 &&
+            /#certcont=[^&]+&h=/.test(res.location),
+            'to the pinned screen with certcont and h', res.location);
+    const first = store.get(stamped);
+    t.equal(first.state, 'presented', 'the row is presented');
+    res = fakeRes();
+    await handoff.continueHandoff({ method: 'POST', query: { h: stamped },
+                                    body: { proof: 'the-proof' },
+                                    headers: {}, socket: {} }, res);
+    t.equal(res.statusCode, 400, 'a second continue is refused');
+    t.equal(JSON.stringify(store.get(stamped).result),
+            JSON.stringify(first.result),
+            'and leaves the first result as it was');
+    t.equal(store.get(stamped).continuationHash, first.continuationHash,
+            'and the first continuation');
+
+    // FLOW A's resultFor: the cookie's session and the pending id.
+    t.equal(handoff.resultFor({ sid: 'stranger' }, 'p1', stamped, false),
+            null, 'Flow A: another browser\'s session reads nothing');
+    t.equal(handoff.resultFor({ sid: 'arrive' }, 'p2', stamped, false),
+            null, 'Flow A: another pending sign-in reads nothing');
+    const own = handoff.resultFor({ sid: 'arrive' }, 'p1', stamped, false);
+    t.check(own && own.ok && own.username === 'holder-one',
+            'Flow A: this browser and this sign-in read the holder',
+            JSON.stringify(own));
+
+    // FLOW B: THE TRANSFER IS THE ARRIVAL BROWSER'S.
+    const arrival = handoff.navigationArrival(
+      handoff.issueNavigationToken('arrive'));
+    t.check(!!arrival, 'a navigation token names the arrival browser');
+    t.equal(handoff.beginDirectTransfer('direct-sid', 'holder-one', ''),
+            null, 'a transfer bound to no browser is not minted');
+    const minted = handoff.beginDirectTransfer('direct-sid', 'holder-one',
+                                               arrival);
+    const xfer = { continuation: minted.continuation };
+    res = fakeRes();
+    handoff.holderName(publicReq('arrive', minted.id, xfer), res);
+    t.equal(res.statusCode, 200, 'the holder is named to its browser');
+    t.equal(store.get(minted.id).state, 'issued',
+            'and the read leaves the row issued');
+    res = fakeRes();
+    handoff.holderName(publicReq('attacker-victim', minted.id, xfer), res);
+    t.equal(res.statusCode, 403, 'and to no other browser');
+    t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
+    res = fakeRes();
+    await handoff.accept(publicReq('attacker-victim', minted.id, xfer), res);
+    t.equal(res.statusCode, 403, 'a link sent to another browser is ' +
+            'refused at the accept: the login CSRF');
+    t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
+    t.equal(store.get(minted.id).state, 'issued',
+            'and the refusal claims nothing');
+    res = fakeRes();
+    await handoff.accept(publicReq('direct-sid', minted.id, xfer), res);
+    t.equal(res.statusCode, 403,
+            'the direct-name session cannot adopt itself');
+    // AN UNBOUND ROW — written as a build before #2478 minted it — is
+    // refused to every browser, its arrival session's included.
+    const old = 'C'.repeat(43);
+    store.set(old, Object.assign({}, store.get(minted.id), { arrival: '' }));
+    res = fakeRes();
+    await handoff.accept(publicReq('arrive', old, xfer), res);
+    t.equal(res.statusCode, 403, 'a transfer minted unbound is refused');
+    t.equal(errorCodes.codeOf(res), 'STS-TLS-0098', 'as STS-TLS-0098');
+    res = fakeRes();
+    await handoff.accept(publicReq('arrive', minted.id, xfer), res);
+    t.equal(res.statusCode, 200, 'its own browser accepts it');
+    t.check(res.adopted === true, 'and is given the direct-name session');
+    t.equal(store.get(minted.id).state, 'used', 'once');
+
+    // ONE TRANSFER, MANY BROWSER TABS AT ONCE: exactly one wins, every
+    // round. Started together on a barrier so each accept is in flight
+    // before any finishes.
+    const ROUNDS = 40;
+    const CALLERS = 8;
+    let clean = 0;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const one = handoff.beginDirectTransfer('direct-' + round,
+                                              'holder-one', arrival);
+      let open = null;
+      const gate = new Promise(function (resolve) {
+        open = resolve;
+      });
+      const answers = [];
+      for (let i = 0; i < CALLERS; i += 1) {
+        answers.push(gate.then(async function () {
+          const r = fakeRes();
+          await handoff.accept(publicReq('arrive', one.id,
+            { continuation: one.continuation }), r);
+          return r;
+        }));
+      }
+      open();
+      const done = await Promise.all(answers);
+      const won = done.filter(function (r) {
+        return r.statusCode === 200;
+      }).length;
+      const lost = done.filter(function (r) {
+        return r.statusCode === 400 &&
+          errorCodes.codeOf(r) === 'STS-TLS-0074';
+      }).length;
+      if (won === 1 && lost === CALLERS - 1 &&
+          store.get(one.id).state === 'used') {
+        clean += 1;
+      }
+    }
+    t.equal(clean, ROUNDS, 'parallel accepts of one transfer: exactly one ' +
+            'wins and the rest are STS-TLS-0074, in every round');
+  } finally {
+    if (installed && !hadStarted) {
+      keystore.reset();
+    }
+  }
+  log.debug('Leaving handoffs().');
+}
+
+// 13. THE RUNTIME KEEPS THE CONTINUATION OUT OF AN ACT (#1342).
+function runtimeQuery(t) {
+  log.debug('Entering runtimeQuery().');
+  const AuthnSurface = require('../authn/web_authn');
+  const replaced = [];
+  const location = { pathname: '/authn/login',
+                     search: '?authn=step1&certxfer=s1&h=h1',
+                     hash: '#certcont=s2&h=h2&authn=step1',
+                     href: PUBLIC + '/authn/login', origin: PUBLIC,
+                     assign: function () {
+                       return undefined;
+                     } };
+  const env = {
+    location: location,
+    history: { pushState: function () {
+      return undefined;
+    }, replaceState: function (state, title, next) {
+      replaced.push(next);
+    } },
+    document: { title: '', body: { innerHTML: '' },
+                documentElement: {
+                  getAttribute: function (name) {
+                    return name === 'data-sts-step-fragment' ? '1' : null;
+                  },
+                  setAttribute: function () {
+                    return undefined;
+                  }
+                },
+                addEventListener: function () {
+                  return undefined;
+                } },
+    navigator: { languages: ['en'] },
+    window: { setTimeout: setTimeout, clearTimeout: clearTimeout }
+  };
+  const surface = new AuthnSurface(env);
+  const query = surface.pageQuery();
+  t.check(!('certcont' in query) && !('certxfer' in query) &&
+          !('h' in query), 'the page query an act is built from carries ' +
+          'no certcont, certxfer or h', JSON.stringify(query));
+  t.equal(query.authn, 'step1', 'and keeps the step');
+  surface['keepCertificateReturn']();
+  t.check(!/certcont|h=h2/.test(String(location.hash)),
+          'the fragment loses them once saved', location.hash);
+  t.check(replaced.length === 1 && !/certcont/.test(replaced[0]),
+          'and the address is replaced without them', replaced.join(' '));
+  log.debug('Leaving runtimeQuery().');
+}
+
+// 14. AN EDGE'S HEADER IS NOT A CERTIFICATE (#1342).
+function edgeHeader(t) {
+  log.debug('Entering edgeHeader().');
+  const F = require('../common/forwarded_client_certificate');
+  const real = F.ForwardedClientCertificate.defaultDeps();
+  const recorded = [];
+  const instance = new F.ForwardedClientCertificate(Object.assign({}, real, {
+    clientAddress: Object.assign({}, real.clientAddress, {
+      peerInEdgeProxies: function () {
+        return true;
+      },
+      clientAddressOf: function () {
+        return '203.0.113.9';
+      }
+    }),
+    audit: Object.assign({}, real.audit, {
+      failure: function (code) {
+        recorded.push(code);
+      },
+      redactedPath: function (p) {
+        return p;
+      }
+    })
+  }));
+  const socket = { remoteAddress: '203.0.113.9', authorized: true,
+                   getPeerCertificate: function () {
+                     return { raw: Buffer.from('edge') };
+                   } };
+  const req = { headers: { 'client-cert': ':AAAA:', 'client-cert-chain':
+                           ':BBBB:' },
+                socket: socket, connection: socket, url: '/oauth2/token',
+                originalUrl: '/oauth2/token', secure: true };
+  let passed = false;
+  instance.middleware()(req, fakeRes(), function () {
+    passed = true;
+  });
+  t.equal(passed, true, 'the request goes on');
+  t.check(!('client-cert' in req.headers) &&
+          !('client-cert-chain' in req.headers),
+          'the injected Client-Cert headers are removed');
+  t.equal(req.socket, socket, 'no forwarded certificate view is installed');
+  t.check(recorded.indexOf('STS-TLS-0072') >= 0,
+          'the removal is recorded', recorded.join(','));
+  const view = F.emptyView(socket);
+  const cert = view.getPeerCertificate();
+  t.check(!cert || !cert.raw, 'the edge view answers no certificate');
+  t.equal(view.authorized, false, 'and is not authorized');
+  t.equal(view.remoteAddress, '203.0.113.9',
+          'while the socket\'s address still reads through');
+  log.debug('Leaving edgeHeader().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const config = require('../common/config');
@@ -254,6 +818,13 @@ async function run(t) {
     navigation(t, config, good);
     authzenDocument(t, config, good);
     agreementAndIds(t);
+    serviceOnly(t, config, good);
+    companionRule(t, config, good);
+    aliases(t, config, good);
+    listenerPin(t, helpers);
+    await handoffs(t);
+    runtimeQuery(t);
+    edgeHeader(t);
   } finally {
     KEYS.forEach(function (key) {
       config.clearOverride(key);
@@ -264,8 +835,10 @@ async function run(t) {
 
 module.exports = {
   name: 'mtls_direct_name',
-  describe: 'A direct name for mutual TLS (#1342): the write rule, the ' +
-            'fail-closed advertisement, the pinned redirect, the ' +
-            'navigation token and the AuthZEN evaluation endpoint',
+  describe: 'A direct name for mutual TLS (#1342, #2478): the write ' +
+            'rules, the service-only base, the fail-closed advertisement, ' +
+            'the aliases, the pinned redirect, the bound navigation token ' +
+            'and transfer, the handoff\'s single-use claim under ' +
+            'concurrency, the runtime\'s query and the edge header',
   run: run
 };

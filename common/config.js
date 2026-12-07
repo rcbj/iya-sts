@@ -26371,7 +26371,8 @@ function mtlsBaseUrlProblem(raw, beside) {
     return 'Pin global.publicBaseUrl or oauth2.issuer before ' +
            'global.mtlsBaseUrl. The direct name is not a second issuer.';
   }
-  if (parsed.hostname.toLowerCase() === pinHost) {
+  if (parsed.hostname.toLowerCase() === pinHost ||
+      (issuer && originHostOf(issuer) === parsed.hostname.toLowerCase())) {
     log.debug("Leaving mtlsBaseUrlProblem(). Same host as the issuer.");
     return 'global.mtlsBaseUrl must name a different host from the ' +
            'pinned public issuer.';
@@ -26467,7 +26468,14 @@ function publicPinWriteRule(key, parsed, inRealm, beside) {
              'name sends is built from that pin. Clear ' +
              'global.mtlsBaseUrl first.', code: 'STS-TLS-0100' };
   }
-  if (pinHost === originHostOf(direct)) {
+  // Either pin on the direct host is refused, not only the one in force:
+  // a pinned `oauth2.issuer` is the issuer whatever the public base says
+  // (`jwt_access_token.ts`'s `issuerFor()`), so an issuer on the direct
+  // host behind a public base is the second issuer all the same.
+  const directHost = originHostOf(direct);
+  if (pinHost === directHost ||
+      (pub && originHostOf(pub) === directHost) ||
+      (issuer && originHostOf(issuer) === directHost)) {
     log.debug("Leaving publicPinWriteRule(). The direct name's host.");
     return { problem: key + ' cannot name global.mtlsBaseUrl\'s host: ' +
              'the direct name is not a second issuer.',
