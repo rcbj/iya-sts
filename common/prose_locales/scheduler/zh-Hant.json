@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "每個領域執行一次，根據稽核日誌中的 krb5.keytab.person 記錄，標記在 1.2.0 之前匯出的 keytab 仍包含目前金鑰版本的每個人，以便在其下次登入取代之前發出警告；領域完成後即關閉（#2404）。"
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "使交易過期"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "在安裝所共享的那一個登記處上，把已超過有效期的已簽發交易識別碼標為過期。"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "清除交易內容"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "把已超過內容保留期的終態交易列換成雜湊墓碑。仍在等待的核銷從不會被選中。"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "清除交易墓碑"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "刪除已超過保留期的交易墓碑，以便一個識別碼的雜湊可以再次存放。活動識別碼從不會為了騰出位置而被刪除。"
   }
 }

@@ -1981,6 +1981,18 @@ var config = {
     connectedAccounts: true          // Show Connected accounts
   },
 
+  // --- Transactions ----------------------------------------------------
+  transactions: {
+    defaultTtlS: 600,              // Default transaction lifetime (seconds)
+    maxTtlS: 3600,                 // Longest transaction lifetime (seconds)
+    bodyRetentionS: 86400,         // How long a finished transaction keeps its body (seconds)
+    tombstoneRetentionS: 31622400, // How long a transaction tombstone is kept (seconds)
+    maxLive: 100000,               // Live transactions kept
+    maxTombstones: 5000000,        // Transaction tombstones kept
+    createsPerSubject: 60,         // Transaction identifiers created per person per window
+    createWindowS: 60              // Transaction create window (seconds)
+  },
+
   // --- Listener: Main port ---------------------------------------------
   listenerMain: {
     minVersion: "inherit",                    // Main port: minimum TLS version; restart to apply

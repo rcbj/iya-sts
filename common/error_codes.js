@@ -560,7 +560,13 @@ const SUBSYSTEMS = [
     where: 'common/ida_evidence_retention.ts, common/account_review.ts',
     what: 'Identity-verification evidence removed after its retention, ' +
           'and dormant and disabled accounts listed for review and, only ' +
-          'when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).' }
+          'when an operator turns it on, deleted (ASVS 5.0.0 14.2.7).' },
+  { id: 'TXN', label: 'Transaction replay protection',
+    where: 'common/transactions.ts, persistence/transactions_portable.js, ' +
+           'account-api/account_transactions.ts',
+    what: 'One transaction identifier redeemed once for the installation: ' +
+          'creating it, redeeming it, settling its outcome, revoking it, ' +
+          'and the sweeps that expire and tombstone it (#2447).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -33783,7 +33789,120 @@ const CODES = [
       'was deleted. The optional delete of dormant and disabled accounts ' +
       'names its subject so a name that changed hands is never deleted ' +
       'in its former holder\'s place.',
-    spec: '' }
+    spec: '' },
+  // ===== TXN ===============================================================
+  { code: 'STS-TXN-0001',
+    summary: 'A transaction identifier could not be created: the registry ' +
+      'could not be read or written. Nothing was stored. The caller may ' +
+      'try again.',
+    spec: 'HTTP 503 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0002',
+    summary: 'A transaction identifier was not created: the registry ' +
+      'already holds transactions.maxLive live rows. A live row is one ' +
+      'still issued, or redeemed and not yet unknown. Nothing was stored.',
+    spec: 'HTTP 503 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0003',
+    summary: 'A transaction identifier was not created: the registry ' +
+      'already holds transactions.maxTombstones tombstones. Nothing was ' +
+      'stored. The tombstone sweep is what makes room.',
+    spec: 'HTTP 503 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0004',
+    summary: 'A transaction identifier was not created: the named ' +
+      'operation is not protected, the type does not match its ' +
+      'declaration, the token lacks that operation\'s scope, the caller ' +
+      'has no subject, a navigation transaction has no sign-on session, ' +
+      'or a binding field is wider than its column. Nothing was stored.',
+    spec: 'HTTP 403 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0005',
+    summary: 'A transaction identifier was not created: this subject has ' +
+      'already created transactions.createsPerSubject identifiers in the ' +
+      'current transactions.createWindowS window. Nothing was stored.',
+    spec: 'HTTP 429 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0006',
+    summary: 'A transaction identifier could not be stored: the hash of ' +
+      'the drawn identifier or of its status handle was already a row, ' +
+      'three times. Nothing new was stored.',
+    spec: 'HTTP 503 from POST /account-api/transactions' },
+  { code: 'STS-TXN-0007',
+    summary: 'A protected operation was called without an ' +
+      'Iya-Transaction-ID header. The operation did not run and no ' +
+      'identifier was consumed.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TXN-0008',
+    summary: 'An Iya-Transaction-ID named no row. The operation did not ' +
+      'run. The identifier was not consumed, because there was nothing ' +
+      'to consume.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TXN-0009',
+    summary: 'An Iya-Transaction-ID named a row whose lifetime had passed, ' +
+      'or whose redemption was already expired. The operation did not ' +
+      'run. The identifier stays consumed if it had been redeemed, and ' +
+      'stays expired if it had not.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TXN-0010',
+    summary: 'An Iya-Transaction-ID named a row that was already redeemed ' +
+      'or tombstoned. The operation did not run. The identifier is not ' +
+      'returned to issued.',
+    spec: 'HTTP 409' },
+  { code: 'STS-TXN-0011',
+    summary: 'An Iya-Transaction-ID named a row that had been revoked. ' +
+      'The operation did not run.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TXN-0012',
+    summary: 'An Iya-Transaction-ID was presented with a realm, client, ' +
+      'subject, session, operation or resource other than the one it was ' +
+      'created for. The operation did not run and the identifier stays ' +
+      'issued, so the call it was created for can still redeem it.',
+    spec: 'HTTP 403' },
+  { code: 'STS-TXN-0013',
+    summary: 'An Iya-Transaction-ID was presented to an operation of a ' +
+      'different kind than the one it was created for. The operation did ' +
+      'not run and the identifier stays issued.',
+    spec: 'HTTP 403' },
+  { code: 'STS-TXN-0014',
+    summary: 'The transaction registry could not be asked, a request ' +
+      'worker has no writer to redeem on, or a redeem matched nothing ' +
+      'while the row was still issued and unexpired. The operation did ' +
+      'not run. An identifier that was still issued stays issued.',
+    spec: 'HTTP 503' },
+  { code: 'STS-TXN-0015',
+    summary: 'GET, HEAD or OPTIONS was sent to an operation that redeems ' +
+      'a transaction identifier. Safe methods never redeem. The ' +
+      'identifier was not consumed.',
+    spec: 'HTTP 405' },
+  { code: 'STS-TXN-0016',
+    summary: 'A revoke named no issued transaction of this caller, or ' +
+      'named one this caller had already redeemed, expired or revoked. ' +
+      'A redeemed identifier is not returned to issued.',
+    spec: 'HTTP 404, 409 or 400 from POST /account-api/transactions/revoke' },
+  { code: 'STS-TXN-0017',
+    summary: 'A status question named no transaction this caller may ' +
+      'see: an unknown handle, another caller\'s row, or a tombstone. ' +
+      'The answer does not say which.',
+    spec: 'HTTP 404 from POST /account-api/transactions/status' },
+  { code: 'STS-TXN-0018',
+    summary: 'A redeemed transaction\'s outcome could not be written, or ' +
+      'the row was still pending after the write. The identifier stays ' +
+      'redeemed. The HTTP response was already sent.',
+    spec: 'Log line' },
+  { code: 'STS-TXN-0019',
+    summary: 'A transaction sweep failed, or an audit row for a ' +
+      'transaction could not be recorded. The registry\'s own answer is ' +
+      'unchanged. The next sweep tries again.',
+    spec: 'Log line' },
+  { code: 'STS-TXN-0022',
+    summary: 'A transaction operation was asked without an authenticated ' +
+      'caller. Nothing was stored and nothing was redeemed.',
+    spec: 'HTTP 401' },
+  { code: 'STS-TXN-0023',
+    summary: 'An Iya-Transaction-ID was not 43 characters of the ' +
+      'unpadded base64url alphabet. The operation did not run and no ' +
+      'identifier was consumed.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TXN-0025',
+    summary: 'Retiring pending redemptions threw. Those rows stay ' +
+      'pending. The next call tries again.',
+    spec: 'Log line' }
   // ===== END ===============================================================
 ];
 

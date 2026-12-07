@@ -218,6 +218,11 @@ const PROVIDERS: Array<() => Json> = [
   },
   function () {
     return require('../portal/account_reset');
+  },
+  // #2447: create, status, revoke and the two probes. After the pages: it
+  // is not a page of the portal's column.
+  function () {
+    return require('./account_transactions');
   }
 ];
 
@@ -364,6 +369,12 @@ class AccountApi {
       endFactorSessions: function (username: string, factor: Json,
                                    what: string): Json {
         return self.endFactorSessions(username, factor, what);
+      },
+      // THE SCOPE A CREATE CHALLENGES (#2447). `account:manage` when the
+      // named operation is in this table, null when it is not. Not called
+      // while operations() is still building the table: that re-enters it.
+      operationScopes: function (operationId: string): string[] | null {
+        return self.operationScopes(operationId);
       }
     };
     log.debug("Leaving AccountApi.context().");
@@ -545,6 +556,55 @@ class AccountApi {
   }
 
   /**
+   * The scope a transaction create challenges for one operation.
+   *
+   * `account:manage` when the operation is in the table. Null when it is
+   * not, which the registry refuses as an operation that cannot be
+   * started, before it looks at the token. Not called while the table is
+   * being built.
+   *
+   * @param operationId - the operation the create names
+   * @returns the scopes, or null
+   */
+  operationScopes(operationId: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.operationScopes(). " + operationId);
+    const found = this.operations().filter(function (op) {
+      return op.operationId === operationId;
+    })[0];
+    log.debug("Leaving AccountApi.operationScopes(). " +
+              (found ? 'found' : 'none'));
+    return found ? [SCOPE] : null;
+  }
+
+  /**
+   * The transaction declaration the index publishes for one operation.
+   * Null when the operation is not protected. The registry is required
+   * here, at a request, not at load.
+   *
+   * @param op - the operation
+   * @returns `{ type }` or null
+   */
+  static transactionOf(op: AccountOperation): Json {
+    helpers.log.debug("Entering AccountApi.transactionOf().");
+    let decl: Json = null;
+    try {
+      decl = require('../common/transactions').declaration('account',
+        op.operationId);
+    } catch (err) {
+      // A registry that cannot be loaded protects nothing, which is the
+      // same answer as an operation that was not decorated.
+      helpers.log.debug("Caught in AccountApi.transactionOf(): " +
+                        ((err && err.message) || err));
+      decl = null;
+    }
+    const out = decl && (decl.type === 'api' || decl.type === 'navigation')
+      ? { type: String(decl.type) } : null;
+    helpers.log.debug("Leaving AccountApi.transactionOf().");
+    return out;
+  }
+
+  /**
    * The document, for the realm the request is in.
    *
    * @param req - the request
@@ -647,7 +707,12 @@ class AccountApi {
               return Object.assign({ method: op.method, path: op.path,
                        operationId: op.operationId, tag: op.tag,
                        access: op.access, mirrors: op.mirrors || null,
-                       summary: op.summary },
+                       summary: op.summary,
+                       // WHICH IDENTIFIER THIS OPERATION REDEEMS (#2447).
+                       // Null on every operation that is not protected,
+                       // including this index. The portal's helper sends
+                       // nothing until a row names a type.
+                       transaction: AccountApi.transactionOf(op) },
                 // WHAT THE PORTAL MAY FORWARD TO THIS OPERATION (#1483): a
                 // page's own query holds names only its address means, and
                 // the runtime asks each operation only what it declares.
@@ -1022,7 +1087,12 @@ class AccountApi {
     // the first time it writes. Never on any other method, so a read token
     // changes nothing; `account:manage` still reaches every operation, so a
     // token or a client from before is answered as it was.
-    const reading = req.method === 'GET' || req.method === 'HEAD';
+    // A POST marked `acceptsReadScope` is a read at this gate only (#2447):
+    // create, so a read token can ask for an identifier and then be
+    // challenged for the scope the named operation takes. Every other POST
+    // still requires `account:manage` or a scope that operation names.
+    const reading = req.method === 'GET' || req.method === 'HEAD' ||
+      !!(op as Json).acceptsReadScope;
     const accepted = [SCOPE].concat(Array.isArray((op as Json).scopes)
       ? (op as Json).scopes.map(String) : [])
       .concat(reading ? [READ_SCOPE] : []);
@@ -1084,6 +1154,10 @@ class AccountApi {
       scopes: carried,
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,
+      // THE TOKEN'S jti (#2447): the registry resolves the sign-on session
+      // from it. `sid` above is that resolution already done; a navigation
+      // create asks it again, and an empty jti is no session.
+      jti: String(claims.jti || ''),
       signOn: signOn,
       // THE SESSION A MOVED HANDLER READS, in the server-rendered portal's
       // shape: the SIGN-ON session's id, which is what CSRF bound to there
@@ -1156,7 +1230,7 @@ class AccountApi {
         return this.json(res, 200, this.stepUpAnswer());
       }
       if (op.method !== 'GET' && await this.overWriteBudget(req, res,
-                                                             caller)) {
+                                                             caller, op)) {
         log.debug("Leaving AccountApi.run(). Over the write budget.");
         return undefined;
       }
@@ -1236,6 +1310,13 @@ class AccountApi {
         input.body = parsed;
       }
     }
+    // AFTER THE BODY IS ACCEPTED (#2447): a schema refusal does not redeem
+    // the identifier. A protected operation that is not redeemed does not
+    // run. An operation that is not protected is unchanged.
+    if (!await this.redeemIfProtected(op, req, res, caller)) {
+      log.debug("Leaving AccountApi.run(). Transaction refused.");
+      return undefined;
+    }
     try {
       const out = await op.handler(req, res, caller, input);
       log.debug("Leaving AccountApi.run().");
@@ -1252,9 +1333,53 @@ class AccountApi {
     }
   }
 
+  /**
+   * Redeems a protected operation, or lets an unprotected one through.
+   * False means the refusal is already sent. The registry is required
+   * here, at the request.
+   *
+   * @param op - the operation
+   * @param req - the request
+   * @param res - the response
+   * @param caller - who the gate accepted, or null
+   * @returns whether the handler may run
+   */
+  async redeemIfProtected(op: AccountOperation, req: Json, res: Json,
+                          caller: AccountCaller | null): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.redeemIfProtected(). " + op.operationId);
+    let tx: Json = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      // The module not loading is the registry not being there. Fail
+      // closed rather than run a protected operation with nothing redeemed.
+      log.debug("Caught in AccountApi.redeemIfProtected(): " +
+                ((err && err.message) || err));
+      this.refuse(res, 503, 'STS-TXN-0014',
+        'The transaction registry could not be reached. Try the same ' +
+        'identifier again.', { error: 'transaction_unavailable' });
+      log.debug("Leaving AccountApi.redeemIfProtected(). Not loaded.");
+      return false;
+    }
+    const self = this;
+    const allowed = await tx.enforce({
+      document: 'account', operationId: op.operationId, method: req.method,
+      req: req, res: res, caller: caller,
+      refuse: function (response: Json, status: number, code: string,
+                        errors: string[], extra: Json): unknown {
+        // error-code: none — the code is the registry's, passed in `code`.
+        return self.refuse(response, status, code, errors, extra);
+      }
+    });
+    log.debug("Leaving AccountApi.redeemIfProtected(). " + allowed);
+    return !!allowed;
+  }
+
   // -------------------------------------------------------------------------
   // THE WRITE BUDGET OF ONE PERSON (#2167, ASVS 5.0.0 2.4.2). Every operation
-  // that takes a token and is not a GET changes the person's own account —
+  // that takes a token and is not a GET changes the person's own account,
+  // except a POST marked `readsOnly` (#2447, the transaction status) —
   // a profile edit, a credential enrolled or removed, a consent withdrawn, a
   // device changed — and until this each was bounded only by the ceiling
   // on one ADDRESS (`common/request_budget.ts`). So they count, after the
@@ -1275,12 +1400,21 @@ class AccountApi {
    * @param req - the request
    * @param res - the response
    * @param caller - who the token names
+   * @param op - the operation, when the caller has it; omitted still counts
    * @returns a promise of true when the request was refused
    */
-  async overWriteBudget(req: Json, res: Json,
-                        caller: AccountCaller): Promise<boolean> {
+  async overWriteBudget(req: Json, res: Json, caller: AccountCaller,
+                        op?: AccountOperation): Promise<boolean> {
     const { log, config, websecurity } = this.deps;
     log.debug("Entering AccountApi.overWriteBudget().");
+    // A POST MARKED readsOnly IS NOT A WRITE (#2447): status does not
+    // change the account and does not count. The argument is optional
+    // because a caller that has not been given the operation still counts,
+    // which is what every write was.
+    if (op && op.readsOnly === true) {
+      log.debug("Leaving AccountApi.overWriteBudget(). A read.");
+      return false;
+    }
     const counted = await websecurity.subjectActShared('account-write', req,
       String(caller.realm || '') + '|' + String(caller.sub || ''),
       Number(config.value('account.writesPerSubject')),

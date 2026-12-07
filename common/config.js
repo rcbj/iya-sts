@@ -24735,6 +24735,76 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  // TRANSACTION REPLAY PROTECTION (#2447). One registry for the
+  // installation, so none of these is a realm setting: a realm that could
+  // raise its own cap, or shorten its own tombstone, would be a second
+  // copy of an identifier that has to be redeemed once. Zero on the create
+  // budget turns that budget off. It does not turn redemption off.
+  { key: 'transactions.defaultTtlS', group: 'Transactions',
+    label: 'Default transaction lifetime (seconds)',
+    env: 'STS_TRANSACTIONS_DEFAULT_TTL_S', type: 'int', dflt: 600,
+    min: 60, max: 3600, runtime: true, perProcess: true,
+    description: 'How long a new transaction identifier stays usable when ' +
+                 'the caller names no lifetime. A shorter ask is raised to ' +
+                 '60 seconds. A longer ask is cut to transactions.maxTtlS.' },
+  { key: 'transactions.maxTtlS', group: 'Transactions',
+    label: 'Longest transaction lifetime (seconds)',
+    env: 'STS_TRANSACTIONS_MAX_TTL_S', type: 'int', dflt: 3600,
+    min: 60, max: 86400, runtime: true, perProcess: true,
+    description: 'The longest lifetime a caller may ask for a transaction ' +
+                 'identifier. An ask above it is cut to it. The default ' +
+                 'lifetime is also cut to it.' },
+  { key: 'transactions.bodyRetentionS', group: 'Transactions',
+    label: 'How long a finished transaction keeps its body (seconds)',
+    env: 'STS_TRANSACTIONS_BODY_RETENTION_S', type: 'int', dflt: 86400,
+    min: 3600, max: 2592000, runtime: true, perProcess: true,
+    description: 'How long a finished transaction keeps the operation it ' +
+                 'names and who it was for. After this the row becomes a ' +
+                 'hash tombstone: the identifier still cannot be used ' +
+                 'again, and the status handle no longer finds it. A ' +
+                 'redemption that is still pending is never selected.' },
+  { key: 'transactions.tombstoneRetentionS', group: 'Transactions',
+    label: 'How long a transaction tombstone is kept (seconds)',
+    env: 'STS_TRANSACTIONS_TOMBSTONE_RETENTION_S', type: 'int',
+    dflt: 31622400, min: 86400, max: 315360000, runtime: true,
+    perProcess: true,
+    description: 'How long the hash of a used transaction identifier is ' +
+                 'kept after its body is gone. After this the row is ' +
+                 'deleted and a later presentation is unknown rather than ' +
+                 'a replay. 31622400 seconds is 366 days.' },
+  { key: 'transactions.maxLive', group: 'Transactions',
+    label: 'Live transactions kept',
+    env: 'STS_TRANSACTIONS_MAX_LIVE', type: 'int', dflt: 100000,
+    min: 1000, max: 10000000, runtime: true, perProcess: true,
+    description: 'How many live transaction rows the registry will hold. ' +
+                 'A live row is one still issued and not yet expired, or ' +
+                 'redeemed and not yet recorded as unknown. Past it a new ' +
+                 'identifier is refused. An issued identifier is never ' +
+                 'deleted to make room.' },
+  { key: 'transactions.maxTombstones', group: 'Transactions',
+    label: 'Transaction tombstones kept',
+    env: 'STS_TRANSACTIONS_MAX_TOMBSTONES', type: 'int', dflt: 5000000,
+    min: 1000, max: 50000000, runtime: true, perProcess: true,
+    description: 'How many transaction tombstones the registry will hold. ' +
+                 'Past it a new identifier is refused. A tombstone is ' +
+                 'what stops a used identifier being accepted again after ' +
+                 'its body is gone.' },
+  { key: 'transactions.createsPerSubject', group: 'Transactions',
+    label: 'Transaction identifiers created per person per window',
+    env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,
+    min: 0, max: 10000, runtime: true, perProcess: true,
+    description: 'How many transaction identifiers one subject may create ' +
+                 'in a transactions.createWindowS window, beside the ' +
+                 'account write budget. Past it a create is refused with ' +
+                 '429 and Retry-After. 0 turns this budget off. It does ' +
+                 'not turn redemption off. Counted by realm and subject.' },
+  { key: 'transactions.createWindowS', group: 'Transactions',
+    label: 'Transaction create window (seconds)',
+    env: 'STS_TRANSACTIONS_CREATE_WINDOW_S', type: 'int', dflt: 60,
+    min: 1, max: 3600, runtime: true, perProcess: true,
+    description: 'The window transactions.createsPerSubject is counted ' +
+                 'in, in seconds. A fixed window, as every rate limit ' +
+                 'here is.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

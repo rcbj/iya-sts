@@ -895,6 +895,55 @@ model StsAudit {
   body: string;
 }
 
+// THE TRANSACTION REGISTRY (#2447): PostgreSQL's `sts_transactions`. The
+// varchar widths are the values both engines store, so a redeem's equality
+// cannot differ by which engine truncated. `status_hash` is wide enough for
+// `tombstone:` plus the primary key. Driver order 81 follows
+// `sts_audit_at` (80). The template marker is after that index, so the
+// script and the object list stay one sequence. The argument is in
+// `models/persistence/mariadb.template.sql`.
+@table(#{name: "sts_transactions", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 19, text: "PRIMARY KEY (id_hash)"}, #{at: 19, text: "UNIQUE (status_hash)"}], driver: #{order: 81}, indexes: #[#{name: "sts_transactions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at)", driver: #{order: 82}}, #{name: "sts_transactions_finished", text: "CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at)", driver: #{order: 83}}, #{name: "sts_transactions_pending", text: "CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at)", driver: #{order: 84}}]})
+model StsTransactions {
+  @column(#{sql: "VARCHAR(80)", clauses: "NOT NULL", required: true, primaryKey: true})
+  id_hash: string;
+  @column(#{sql: "VARCHAR(80)", clauses: "NOT NULL", required: true})
+  status_hash: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL", required: true})
+  type: string;
+  @column(#{sql: "VARCHAR(64)", clauses: "NOT NULL", required: true})
+  realm: string;
+  @column(#{sql: "VARCHAR(128)", clauses: "NOT NULL", required: true})
+  client_id: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL", required: true})
+  subject: string;
+  @column(#{sql: "VARCHAR(128)", clauses: "NOT NULL DEFAULT ''", required: true})
+  session_id: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL", required: true})
+  operation: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL DEFAULT ''", required: true})
+  resource: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL", required: true})
+  redemption: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL DEFAULT ''", required: true})
+  outcome: string;
+  @column(#{sql: "VARCHAR(32)", clauses: "NOT NULL DEFAULT ''", required: true})
+  redemption_id: string;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
+  created_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
+  expires_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  redeemed_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  finished_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  revoked_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  tombstoned_at: int64;
+  @column(#{sql: "VARCHAR(255)", clauses: "NOT NULL DEFAULT ''", required: true})
+  origin: string;
+}
+
 @table(#{name: "sts_schema", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 2, text: "PRIMARY KEY (version)"}], driver: #{order: 77}})
 model StsSchema {
   @column(#{sql: "INT", clauses: "NOT NULL", required: true, primaryKey: true})

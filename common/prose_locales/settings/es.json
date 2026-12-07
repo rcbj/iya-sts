@@ -14650,5 +14650,69 @@
   "portalPages.connectedAccounts|description": {
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "Duración predeterminada de una transacción (segundos)"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "Durante cuánto tiempo sigue siendo utilizable un identificador de transacción nuevo cuando quien llama no nombra ninguna duración. Una petición más corta se eleva a 60 segundos. Una petición más larga se recorta a transactions.maxTtlS."
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "Duración máxima de una transacción (segundos)"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "La duración más larga que quien llama puede pedir para un identificador de transacción. Una petición por encima se recorta a este valor. La duración predeterminada también se recorta a este valor."
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "Cuánto conserva su cuerpo una transacción terminada (segundos)"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "Durante cuánto tiempo una transacción terminada conserva la operación que nombra y para quién se hizo. Después la fila se convierte en una lápida de hash: el identificador sigue sin poder usarse de nuevo, y el asa de estado ya no lo encuentra. Un consumo que sigue pendiente no se selecciona nunca."
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "Cuánto se conserva una lápida de transacción (segundos)"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "Durante cuánto tiempo se conserva el hash de un identificador de transacción ya usado después de que desaparece su cuerpo. Después se borra la fila y una presentación posterior es desconocida en lugar de una repetición. 31622400 segundos son 366 días."
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "Transacciones activas conservadas"
+  },
+  "transactions.maxLive|description": {
+    "en": "5b0b3ee7f5ea8dd0",
+    "text": "Cuántas filas de transacción activas acepta conservar el registro. Una fila activa es una todavía emitida y aún no caducada, o consumida y aún no registrada como desconocida. Pasado ese número se rechaza un identificador nuevo. Un identificador emitido no se borra nunca para hacer sitio."
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "Lápidas de transacción conservadas"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "a597b1f6c1e69a79",
+    "text": "Cuántas lápidas de transacción acepta conservar el registro. Pasado ese número se rechaza un identificador nuevo. Una lápida es lo que impide que un identificador ya usado se acepte de nuevo después de que desaparece su cuerpo."
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "Identificadores de transacción creados por persona y por ventana"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "Cuántos identificadores de transacción puede crear un sujeto en una ventana transactions.createWindowS, además del presupuesto de escritura de la cuenta. Pasado ese número una creación se rechaza con 429 y Retry-After. 0 desactiva este presupuesto. No desactiva el consumo. Se cuenta por dominio de confianza y por sujeto."
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "Ventana de creación de transacciones (segundos)"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "La ventana en la que se cuenta transactions.createsPerSubject, en segundos. Una ventana fija, como cada límite de ritmo aquí."
   }
 }

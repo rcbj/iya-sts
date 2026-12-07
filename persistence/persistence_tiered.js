@@ -73,6 +73,14 @@ const GLOBAL_METHODS = [
   'claimUsedAssertion', 'settleUsedAssertion', 'findUsedAssertion',
   'listUsedAssertions', 'purgeUsedAssertions', 'removeUsedAssertions',
   'saveUsedAssertions',
+  // THE TRANSACTION REGISTRY IS GLOBAL (#2447): one identifier is redeemed
+  // once for the installation. A copy per cell would accept it once per cell.
+  // The winner is the conditional UPDATE, so these run on the writer.
+  'insertTransaction', 'redeemTransaction', 'settleTransaction',
+  'revokeTransaction', 'readByIdHash', 'readByStatusHash',
+  'expireTransactions', 'purgeTransactionBodies',
+  'purgeTransactionTombstones', 'countTransactions',
+  'retirePendingTransactions',
   'routeClaim', 'routeLookup', 'routeRelease', 'routeMove', 'routeCounts',
   'routeRowsOf', 'routeRemoveRealm', 'replicaLagMs'
 ];

@@ -711,6 +711,50 @@ CREATE TABLE IF NOT EXISTS sts_audit (
 
 CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447): PostgreSQL's `sts_transactions`, one row
+-- per identifier so a protected account operation redeems it exactly once.
+-- The primary key is the SHA-256 of the identifier. `status_hash` is the
+-- SHA-256 of the status secret, rewritten to `tombstone:` plus the primary
+-- key when the body is purged. The winner is one conditional UPDATE on this
+-- table, which is why it is global: a copy per cell would accept one
+-- identifier once per cell. Nothing stored is the identifier or the secret.
+-- Times are milliseconds of the database clock. Widths match the values the
+-- service stores, so a redeem compares the same text on either engine.
+-- Driver order 81 follows `sts_audit_at` (80), so this table is here: the
+-- generated object list and this script are the same sequence.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       VARCHAR(80)  NOT NULL,
+  status_hash   VARCHAR(80)  NOT NULL,
+  type          VARCHAR(16)  NOT NULL,
+  realm         VARCHAR(64)  NOT NULL,
+  client_id     VARCHAR(128) NOT NULL,
+  subject       VARCHAR(256) NOT NULL,
+  session_id    VARCHAR(128) NOT NULL DEFAULT '',
+  operation     VARCHAR(256) NOT NULL,
+  resource      VARCHAR(256) NOT NULL DEFAULT '',
+  redemption    VARCHAR(16)  NOT NULL,
+  outcome       VARCHAR(16)  NOT NULL DEFAULT '',
+  redemption_id VARCHAR(32)  NOT NULL DEFAULT '',
+  created_at    BIGINT       NOT NULL,
+  expires_at    BIGINT       NOT NULL,
+  redeemed_at   BIGINT       NOT NULL DEFAULT 0,
+  finished_at   BIGINT       NOT NULL DEFAULT 0,
+  revoked_at    BIGINT       NOT NULL DEFAULT 0,
+  tombstoned_at BIGINT       NOT NULL DEFAULT 0,
+  origin        VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
+
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+
+
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
 -- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both
@@ -827,6 +871,7 @@ EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_da
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_report_artifacts` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_report_artifact_pieces` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT ON ', @sts_app_database, '.`sts_audit` TO ', @sts_app_account);
+EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_transactions` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_schema` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`sts_audit_retain` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`sts_audit_purge_realm` TO ', @sts_app_account);

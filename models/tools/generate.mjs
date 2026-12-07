@@ -18,8 +18,8 @@ import fs from 'fs';
 import path from 'path';
 import url from 'url';
 import bunyan from 'bunyan';
-import { documents, everyOperation, projections, renderApiTypes }
-  from '../lib/api_lib.mjs';
+import { documents, everyOperation, projections, renderApiTypes,
+  transactionMap } from '../lib/api_lib.mjs';
 import { checkDomains, readDomains, renderClasses, renderTypes }
   from '../lib/domain_lib.mjs';
 import { checkScim, readScim } from '../lib/scim_lib.mjs';
@@ -240,6 +240,10 @@ async function generate() {
     JSON.stringify(projected));
   fs.writeFileSync(path.join(out, 'openapi.every.json'),
     JSON.stringify(everyOperation(program)));
+  // The registry reads this at startup (#2447). Stable two-space JSON, the
+  // same shape a checkout commits, so the image and the tree agree.
+  fs.writeFileSync(path.join(out, 'transactions.json'),
+    JSON.stringify(transactionMap(program), null, 2) + '\n');
   const mariadb = readPersistence(program, 'mariadb');
   fs.writeFileSync(path.join(out, 'persistence.mariadb.json'),
     JSON.stringify({ objects: mariadb.objects }));

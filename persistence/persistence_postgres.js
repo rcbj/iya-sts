@@ -149,6 +149,10 @@ const grantingBackfill = require('./granting_index_backfill');
 const riskPortable = require('./risk_portable');
 // THE AUDIT LOG'S STATEMENTS ON MARIADB (#1616): `audit_portable.js`.
 const auditPortable = require('./audit_portable');
+// The transaction registry (#2447), both engines. A library, built in
+// create() on every engine: the redeem is one conditional UPDATE and
+// MariaDB answers it with an affected-row count.
+const transactionsPortable = require('./transactions_portable');
 // The directory's lookups as SQL (#349): one builder for this driver and the
 // bridge's thread. A leaf.
 const directoryQueries = require('./directory_queries');
@@ -4248,6 +4252,17 @@ function create(options) {
         }
       })
     : null;
+
+  // THE TRANSACTION REGISTRY (#2447), on both engines. Always attached:
+  // `clusterStore()` is this object, and a request worker that cannot find
+  // `redeemTransaction` fails closed rather than consulting a map of its own.
+  // `persistence/transactions_portable.js` argues the statements.
+  const transactions = transactionsPortable.forDriver({
+    dialect: dialect, pool: pool,
+    processId: function () {
+      return processId;
+    }
+  });
 
   // THE RISK ENGINE'S STATEMENTS ON MARIADB (#677), or null for
   // PostgreSQL's own. NOT under `persistence.sqlDialect=portable`: they are
@@ -11727,6 +11742,66 @@ function create(options) {
       ).then(function (r) {
         return r.rowCount || 0;
       });
+    },
+
+    // The transaction registry (#2447). Both engines; the portable module
+    // holds the statements. These names are what `clusterStore()` publishes
+    // and what `GLOBAL_METHODS` sends to the writer.
+    insertTransaction: function (row) {
+      log.debug("Entering insertTransaction().");
+      log.debug("Leaving insertTransaction().");
+      return transactions.insertTransaction(row);
+    },
+    redeemTransaction: function (bind) {
+      log.debug("Entering redeemTransaction().");
+      log.debug("Leaving redeemTransaction().");
+      return transactions.redeemTransaction(bind);
+    },
+    settleTransaction: function (idHash, redemptionId, outcome) {
+      log.debug("Entering settleTransaction().");
+      log.debug("Leaving settleTransaction().");
+      return transactions.settleTransaction(idHash, redemptionId, outcome);
+    },
+    revokeTransaction: function (statusHash, realm, clientId, subject) {
+      log.debug("Entering revokeTransaction().");
+      log.debug("Leaving revokeTransaction().");
+      return transactions.revokeTransaction(statusHash, realm, clientId,
+                                            subject);
+    },
+    readByIdHash: function (idHash) {
+      log.debug("Entering readByIdHash().");
+      log.debug("Leaving readByIdHash().");
+      return transactions.readByIdHash(idHash);
+    },
+    readByStatusHash: function (statusHash) {
+      log.debug("Entering readByStatusHash().");
+      log.debug("Leaving readByStatusHash().");
+      return transactions.readByStatusHash(statusHash);
+    },
+    expireTransactions: function () {
+      log.debug("Entering expireTransactions().");
+      log.debug("Leaving expireTransactions().");
+      return transactions.expireTransactions();
+    },
+    purgeTransactionBodies: function (retentionMs) {
+      log.debug("Entering purgeTransactionBodies().");
+      log.debug("Leaving purgeTransactionBodies().");
+      return transactions.purgeTransactionBodies(retentionMs);
+    },
+    purgeTransactionTombstones: function (retentionMs) {
+      log.debug("Entering purgeTransactionTombstones().");
+      log.debug("Leaving purgeTransactionTombstones().");
+      return transactions.purgeTransactionTombstones(retentionMs);
+    },
+    countTransactions: function () {
+      log.debug("Entering countTransactions().");
+      log.debug("Leaving countTransactions().");
+      return transactions.countTransactions();
+    },
+    retirePendingTransactions: function (olderThanMs) {
+      log.debug("Entering retirePendingTransactions().");
+      log.debug("Leaving retirePendingTransactions().");
+      return transactions.retirePendingTransactions(olderThanMs);
     },
 
     // ONE LIVE ROW BY ITS KEY, or null — `used_assertions.peek()`, the look an

@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+"use strict";
+//
+// File: transaction_protection.js
+//
+// ---------------------------------------------------------------------------
+// TRANSACTION REPLAY PROTECTION ON /account-api (#2447).
+//
+// A throwaway realm, a person signed in as the static portal does, and
+// then the registry's own doors plus the one api probe:
+//
+//   1. GET /account-api adds transaction on every row. It is null on an
+//      existing operation and { type } on the two probes.
+//   2. The probe without Iya-Transaction-ID is 400 transaction_required,
+//      and the code is not in the body. The same header on GET
+//      /account-api/me is still the undeclared-header 400.
+//   3. Create, redeem, redeem again. The second is 409 transaction_replay.
+//      Status of the first, after it finished, is COMPLETED.
+//   4. Revoke, then redeem: transaction_revoked.
+//   5. A token that holds only account:read may create, and is then
+//      challenged for account:manage.
+//
+// No page the portal draws is marked, so this job does not drive the
+// browser. OWNED HERE (local: true).
+// ---------------------------------------------------------------------------
+
+const assert = require("assert");
+const names = require("./random_username.js");
+
+var appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE. A hand run without one still
+  // loads, and the line below says why the configuration is empty.
+  appconfigProblem = e;
+  appconfig = {};
+}
+var bunyan = require("bunyan");
+var log = bunyan.createLogger({ name: "transaction_protection",
+  level: appconfig.LOG_LEVEL || "info" });
+if (appconfigProblem) {
+  log.debug("CONFIG_FILE could not be read, so the configuration is " +
+    "empty: " + appconfigProblem.message);
+}
+
+var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
+var base = String(process.env.OID4VCI_ISSUER_URL ||
+  stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
+const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
+  .slice(-10);
+const portal = require("./portal_signin.js");
+
+let checks = 0;
+function check(what, fn) {
+  log.debug("Entering check().");
+  fn();
+  checks += 1;
+  log.info("  [ok] " + what);
+  log.debug("Leaving check().");
+}
+
+function codeFree(text) {
+  log.debug("Entering codeFree().");
+  log.debug("Leaving codeFree().");
+  return !/STS-[A-Z0-9]+-\d{4}/.test(String(text || ""));
+}
+
+async function send(url, options) {
+  log.debug("Entering send(). url=" + url);
+  const r = await fetch(url, Object.assign({ redirect: "manual" },
+    options || {}));
+  const raw = await r.text();
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (e) {
+    log.debug("Caught in send(): " + ((e && e.message) || e));
+    // Not JSON. The caller reads raw.
+    body = null;
+  }
+  log.debug("Leaving send(). status=" + r.status);
+  return { status: r.status, body: body, raw: raw, headers: r.headers };
+}
+
+function postJson(url, payload, headers) {
+  log.debug("Entering postJson().");
+  log.debug("Leaving postJson().");
+  return send(url, { method: "POST",
+    headers: Object.assign({ "Content-Type": "application/json" },
+      headers || {}),
+    body: JSON.stringify(payload || {}) });
+}
+
+async function ok(url, payload, what) {
+  log.debug("Entering ok().");
+  const r = await postJson(url, payload);
+  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+    r.body.ok !== false,
+    "POST " + url + " should have " + what + "; it answered " +
+    r.status + " " + String(r.raw).slice(0, 400));
+  log.debug("Leaving ok().");
+  return r.body;
+}
+
+async function makeRealm(id) {
+  log.debug("Entering makeRealm(). " + id);
+  await ok(base + "/admin-api/realms/create", { id: id,
+    domain: id + ".example.net", name: "Txn " + id }, "created " + id);
+  log.debug("Leaving makeRealm().");
+  return base + "/realm/" + id;
+}
+
+function realmSet(id, key, value) {
+  log.debug("Entering realmSet().");
+  log.debug("Leaving realmSet().");
+  return ok(base + "/admin-api/realms/set", { id: id, key: key,
+    value: String(value) }, "set " + key);
+}
+
+async function removeRealms() {
+  log.debug("Entering removeRealms().");
+  if (process.env.STS_TEST_REMOVE_REALMS !== "1") {
+    log.debug("Leaving removeRealms(). Not asked to.");
+    return;
+  }
+  const listed = await send(base + "/admin-api/realms?per=500");
+  const mine = ((listed.body && listed.body.realms) || []).filter(
+    function (one) {
+      return one.id !== "default" && one.id.indexOf(STAMP) >= 0;
+    });
+  for (const one of mine) {
+    const r = await postJson(base + "/admin-api/realms/remove",
+      { id: one.id });
+    log.info("removed the realm " + one.id + " (" + r.status + ")");
+  }
+  log.debug("Leaving removeRealms().");
+}
+
+async function call(session, method, path, body, extra) {
+  log.debug("Entering call().");
+  const url = session.base + path;
+  let answer = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const headers = {
+      authorization: "DPoP " + session.token,
+      dpop: session.key.proof(method, url, session.token),
+      accept: "application/json",
+      "User-Agent": "iya-sts-transaction-protection"
+    };
+    Object.keys(extra || {}).forEach(function (name) {
+      headers[name] = extra[name];
+    });
+    const init = { method: method, headers: headers };
+    if (body !== undefined) {
+      headers["content-type"] = "application/json";
+      init.body = JSON.stringify(body);
+    }
+    const r = await fetch(url, init);
+    session.key.keepNonce(r);
+    const text = await r.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      log.debug("Caught in call(): " + ((e && e.message) || e));
+      // Not JSON. Answered as its text.
+      json = null;
+    }
+    answer = { status: r.status, json: json, text: text,
+      headers: r.headers };
+    const challenge = String(r.headers.get("www-authenticate") || "");
+    if (!(r.status === 401 && /use_dpop_nonce/.test(challenge))) {
+      break;
+    }
+  }
+  log.debug("Leaving call().");
+  return answer;
+}
+
+function operation(index, id) {
+  log.debug("Entering operation(). " + id);
+  const ops = (index.json && index.json.operations) || [];
+  let found = null;
+  ops.forEach(function (op) {
+    if (op.operationId === id) {
+      found = op;
+    }
+  });
+  log.debug("Leaving operation().");
+  return found;
+}
+
+async function settle(session, handle) {
+  log.debug("Entering settle().");
+  let view = null;
+  for (let i = 0; i < 20; i++) {
+    view = await call(session, "POST", "/account-api/transactions/status",
+      { statusHandle: handle });
+    const outcome = view.json && view.json.outcome;
+    if (view.status === 200 && outcome && outcome !== "PENDING") {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 50);
+    });
+  }
+  log.debug("Leaving settle().");
+  return view;
+}
+
+async function test() {
+  log.debug("Entering test().");
+  const realm = "txn" + STAMP;
+  const rb = await makeRealm(realm);
+  await realmSet(realm, "risk.assessSignIns", false);
+  const user = ("txn" + STAMP).slice(0, 30);
+  const password = "Q7v#2mL9@xB4sZ";
+  await ok(rb + "/admin-api/users/create", { username: user,
+    invent: false, attributes: { cn: "Txn " + user, sn: user,
+      givenName: "Txn", mail: user + "@example.test" },
+    credential: "password", password: password }, "created " + user);
+  const session = await portal.signInToThePortal(rb, user, log,
+    { password: password });
+
+  const index = await portal.nobody(rb, "GET", "/account-api");
+  const me = operation(index, "getMe");
+  const probe = operation(index, "postTransactionsProbe");
+  const nav = operation(index, "postTransactionsProbeNavigation");
+  check("1a. the index lists getMe with transaction null", function () {
+    assert.strictEqual(index.status, 200);
+    assert.ok(me && Object.prototype.hasOwnProperty.call(me,
+      "transaction"), "getMe has no transaction member");
+    assert.strictEqual(me.transaction, null);
+  });
+  check("1b. the api probe is marked api", function () {
+    assert.deepStrictEqual(probe && probe.transaction, { type: "api" });
+  });
+  check("1c. the navigation probe is marked navigation", function () {
+    assert.deepStrictEqual(nav && nav.transaction,
+      { type: "navigation" });
+  });
+
+  const bare = await call(session, "POST",
+    "/account-api/transactions/probe");
+  check("2a. the probe without an identifier is 400", function () {
+    assert.strictEqual(bare.status, 400, bare.text.slice(0, 300));
+    assert.strictEqual(bare.json && bare.json.error,
+      "transaction_required");
+    assert.ok(codeFree(bare.text), bare.text.slice(0, 300));
+  });
+  const odd = await call(session, "GET", "/account-api/me", undefined,
+    { "Iya-Transaction-ID": "not-a-real-transaction-identifier-value" });
+  check("2b. the same header on an unmarked read is undeclared",
+    function () {
+      assert.strictEqual(odd.status, 400, odd.text.slice(0, 300));
+      assert.ok(/iya-transaction-id/.test(String(odd.text)),
+        odd.text.slice(0, 300));
+      assert.ok(codeFree(odd.text), odd.text.slice(0, 300));
+    });
+
+  const created = await call(session, "POST", "/account-api/transactions",
+    { operation: "postTransactionsProbe", type: "api" });
+  check("3a. create returns the identifier once", function () {
+    assert.strictEqual(created.status, 200, created.text.slice(0, 300));
+    assert.ok(/^[A-Za-z0-9_-]{43}$/.test(created.json.transactionId),
+      created.text.slice(0, 300));
+    assert.ok(created.json.statusHandle);
+  });
+  const id = created.json.transactionId;
+  const handle = created.json.statusHandle;
+  const won = await call(session, "POST",
+    "/account-api/transactions/probe", undefined,
+    { "Iya-Transaction-ID": id });
+  check("3b. the probe redeems it and returns a redemption id",
+    function () {
+      assert.strictEqual(won.status, 200, won.text.slice(0, 300));
+      assert.strictEqual(won.json && won.json.ok, true);
+      assert.ok(won.headers.get("iya-redemption-id"),
+        "no Iya-Redemption-ID");
+    });
+  const again = await call(session, "POST",
+    "/account-api/transactions/probe", undefined,
+    { "Iya-Transaction-ID": id });
+  check("3c. the same identifier again is transaction_replay",
+    function () {
+      assert.strictEqual(again.status, 409, again.text.slice(0, 300));
+      assert.strictEqual(again.json && again.json.error,
+        "transaction_replay");
+      assert.ok(codeFree(again.text));
+    });
+  const done = await settle(session, handle);
+  check("3d. status of the finished redeem is COMPLETED", function () {
+    assert.strictEqual(done.status, 200, done.text.slice(0, 300));
+    assert.strictEqual(done.json.redemption, "REDEEMED");
+    assert.strictEqual(done.json.outcome, "COMPLETED");
+    assert.ok(codeFree(done.text));
+  });
+
+  const second = await call(session, "POST", "/account-api/transactions",
+    { operation: "postTransactionsProbe", type: "api" });
+  const pulled = await call(session, "POST",
+    "/account-api/transactions/revoke",
+    { statusHandle: second.json.statusHandle });
+  const dead = await call(session, "POST",
+    "/account-api/transactions/probe", undefined,
+    { "Iya-Transaction-ID": second.json.transactionId });
+  check("4. revoke, then redeem, is transaction_revoked", function () {
+    assert.strictEqual(second.status, 200, second.text.slice(0, 200));
+    assert.strictEqual(pulled.status, 200, pulled.text.slice(0, 200));
+    assert.strictEqual(dead.status, 400, dead.text.slice(0, 300));
+    assert.strictEqual(dead.json && dead.json.error,
+      "transaction_revoked");
+    assert.ok(codeFree(dead.text));
+  });
+
+  const reader = await portal.signInToThePortal(rb, user, log, {
+    password: password, scope: "openid account:read" });
+  const challenged = await call(reader, "POST",
+    "/account-api/transactions",
+    { operation: "postTransactionsProbe", type: "api" });
+  check("5. account:read may ask, and is challenged for account:manage",
+    function () {
+      assert.strictEqual(challenged.status, 403,
+        challenged.text.slice(0, 300));
+      assert.strictEqual(challenged.json && challenged.json.error,
+        "insufficient_scope");
+      const www = String(challenged.headers.get("www-authenticate") ||
+        "");
+      assert.ok(/scope="account:manage"/.test(www), www);
+      assert.ok(codeFree(challenged.text));
+    });
+  log.debug("Leaving test().");
+}
+
+async function main() {
+  log.debug("Entering main().");
+  let failure = null;
+  try {
+    await test();
+  } catch (e) {
+    log.debug("Caught in main(): " + ((e && e.message) || e));
+    // Reported below, after the realms are removed.
+    failure = e;
+  }
+  try {
+    await removeRealms();
+  } catch (e) {
+    log.debug("Caught in main() removing realms: " +
+      ((e && e.message) || e));
+    // A removal that fails does not hide the test's own verdict.
+    log.info("could not remove the realms: " + e.message);
+  }
+  if (failure) {
+    log.error("FAILED after " + checks + " check(s): " +
+      (failure.stack || failure));
+    log.debug("Leaving main(). Failed.");
+    process.exit(1);
+  }
+  log.info(checks + " check(s) passed.");
+  log.info("Test completed successfully.");
+  log.debug("Leaving main().");
+}
+
+main();

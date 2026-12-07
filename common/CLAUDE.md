@@ -18508,3 +18508,33 @@ observer marks it dirty on `noteAccountChange`. The scan uses
 languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
 on the write only. `tests/claim_locales.js` holds the selection;
 `tests/protocol/sts_claims_locales.js` holds it over HTTP.
+
+## Transaction replay protection (#2447)
+
+`transactions.ts` is the installation-wide registry. An identifier is
+redeemed once. ISSUED becomes REDEEMED in one conditional update, or in
+one compare-and-set on this process's map when the store has no
+`redeemTransaction`. The outcome is a separate column. A consumed
+identifier never returns to ISSUED, including when the handler throws or
+the response is lost. A second redeem is a refusal. This is not a stored
+response played again.
+
+GET, HEAD and OPTIONS never redeem. There is no development-mode bypass.
+A request worker whose store cannot redeem fails closed and does not
+touch the map: the map is this process's, and a worker must not accept
+an identifier the front process could accept as well.
+
+The table is `sts_transactions`, one writer for the service
+(`persistence/CLAUDE.md`, the GLOBAL tier). The three sweeps are cluster
+jobs — `transactions.expire`, `transactions.purge-body` and
+`transactions.purge-tombstone` — and they are in `tiers.js`'s
+`GLOBAL_JOBS`. Off a database they no-op; a read still treats an expired
+row as expired. A pending redemption is not repaired by a sweep.
+`retirePending()` is exported and has no HTTP route in this slice.
+
+The account API is the only HTTP surface (`account-api/CLAUDE.md`). The
+portal's helper is `portal/CLAUDE.md`. Audit outcomes stay `success`,
+`refused` and `error`; a failed settle is `error`. Refusals are English
+sentences, with `error` naming the class, because the portal helper
+branches on that class. Identifiers and status handles are left out of
+the request log in every mode (`helpers.js`).

@@ -14650,5 +14650,69 @@
   "portalPages.connectedAccounts|description": {
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "事务的默认有效期（秒）"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "调用方未指定有效期时，一个新的事务标识还能使用多久。更短的请求会被提高到 60 秒。更长的请求会被截到 transactions.maxTtlS。"
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "事务的最长有效期（秒）"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "调用方可以为一个事务标识请求的最长有效期。高于它的请求会被截到它。默认有效期也会被截到它。"
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "已结束的事务保留其内容的时长（秒）"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "已结束的事务还会保留它所命名的操作以及它是为谁做的，保留多久。此后该行变成哈希墓碑：标识仍然不能再次使用，状态句柄也不再能找到它。仍在等待的核销从不会被选中。"
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "事务墓碑的保留时长（秒）"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "一个已使用的事务标识的哈希，在其内容消失之后还保留多久。此后该行被删除，再次出示时是未知而不是重放。31622400 秒是 366 天。"
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "保留的活动事务数"
+  },
+  "transactions.maxLive|description": {
+    "en": "5b0b3ee7f5ea8dd0",
+    "text": "登记处愿意保留多少活动事务行。活动行是仍已签发且尚未过期的行，或已核销且尚未记为未知的行。超过后，新的标识会被拒绝。已签发的标识从不会为了腾出位置而被删除。"
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "保留的事务墓碑数"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "a597b1f6c1e69a79",
+    "text": "登记处愿意保留多少事务墓碑。超过后，新的标识会被拒绝。墓碑用来阻止一个已使用的标识在其内容消失之后再次被接受。"
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "每人每窗口可创建的事务标识数"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "一个主体在一个 transactions.createWindowS 窗口内，除账户写入预算之外，还可以创建多少事务标识。超过后，创建会被拒绝，并返回 429 和 Retry-After。0 关闭这项预算。它不关闭核销。按领域和主体计数。"
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "事务创建窗口（秒）"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "transactions.createsPerSubject 的计数窗口，以秒计。固定窗口，与这里的每一个速率限制相同。"
   }
 }

@@ -21,6 +21,7 @@ Two files:
 | File | What it is |
 |---|---|
 | `account_api.ts` | The gate, the route wrapper, the operation table gathered from `PROVIDERS`, the cell placement, and four operations of its own: the index, the document, `GET /account-api/me` and `GET /account-api/locale`. |
+| `account_transactions.ts` | Create, status and revoke on the transaction registry, and the two probes (#2447). |
 | `account_api_spec.ts` | The OpenAPI 3.1 document: a pure function over the table, on `mgmt-api/admin_api_spec.ts`'s rule. |
 
 The shapes the two halves agree on are `types/account-api.d.ts`
@@ -92,7 +93,11 @@ default, as the per-address ceiling is). Past it: 429, `Retry-After`,
 `refusals.limits.tooManyActs`, which the portal draws in its own language:
 `localeData()` ships the `refusals.limits.*` keys beside the portal's
 catalogs (not the whole namespace), and the runtime's generic refusal flash
-reads `messages` through `WebSaid`. Reads are not counted. Every write
+reads `messages` through `WebSaid`. Reads are not counted. A POST marked `readsOnly` is not counted
+either (#2447): `POST /account-api/transactions/status` is a read of the
+registry. Create, revoke and the two probes still count, and a create
+that fails the scope check has already been counted, because the budget
+is asked before the handler. Every write
 counts, refused or not, because what is bounded is work, not guesses. A
 door with its own tighter limit (the delegate search, the signing key)
 keeps it; this budget is beside it. **And a burst bound beside the
@@ -131,7 +136,10 @@ but not for this:
    operation, so an old token or client is answered as before) — (`0013`,
    whose `insufficient_scope` challenge names what this method takes, which
    is how the portal knows to ask a second authorization for
-   `account:manage`); issued to a client that STILL declares it (`0014`,
+   `account:manage`). The one POST that also accepts `account:read` is
+   create (`acceptsReadScope`, #2447): the handler then challenges the
+   target operation's own scope, which for an account operation is
+   `account:manage`. Issued to a client that STILL declares it (`0014`,
    #110's rule asked on every call);
 7. the access policy, as the portal's pages asked it: `user-portal`, `read` for
    a GET and `manage-own` otherwise, the owner the subject (`0015`).
@@ -241,6 +249,28 @@ in, and **Service → Account API** (`/admin/account-api`,
 difference from the management API's explorer: every operation here acts on
 the signed-in person's own account, with their token, and a console token is
 not one.
+
+## TRANSACTION REPLAY PROTECTION (#2447)
+
+`account_transactions.ts` is the last provider. Create, status and revoke
+are the registry's doors. The two probes are the only account operations
+the declaration map marks. `GET /account-api` adds `transaction` on every
+row: `{ type }` when the map marks the operation, `null` otherwise, so an
+existing operation's row gains a member and nothing else.
+
+`run()` calls `enforce()` after the body has been validated and before the
+handler. A schema refusal does not redeem the identifier. A missing header
+on a marked operation is `STS-TXN-0007` from the registry, not the
+undeclared-header refusal: the header is declared on those operations. On
+every other operation the header is still undeclared (`STS-ACCOUNT-0022`).
+
+The sentences are this module's `refuse()`, in English, with `error` on
+the body. They are not catalog keys. A refusal the registry already coded
+is passed through; the handler's own unexpected throw is `STS-TXN-0001`
+on create and `STS-TXN-0014` on status and revoke. The registry is
+required at the request. The module not loading refuses that operation,
+whether or not the map marks it, because the module is how the mark is
+known.
 
 ## TESTS
 

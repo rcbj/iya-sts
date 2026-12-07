@@ -155,6 +155,9 @@ const BUILT = {
     passThrough: 'recordDirectory() writes the action its caller named' },
   'common/audit_export.ts|action': {
     via: { call: 'this.changed', arg: 0 } },
+  // auditRefusal() writes action: action. Every caller passes a literal.
+  'common/transactions.ts|action': {
+    via: { call: 'this.auditRefusal', arg: 0 } },
   'common/devices.ts|action': { via: { call: 'this.recordAudit', arg: 0 } },
   'common/service_account_rotation.ts|action': {
     via: { call: 'this.record', arg: 0 } },

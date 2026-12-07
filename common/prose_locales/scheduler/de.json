@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "Markiert einmal pro Realm anhand der krb5.keytab.person-Zeilen im Audit-Log jede Person, deren vor 1.2.0 exportierte Keytab noch ihre aktuelle Schlüsselversion enthält, damit sie gewarnt wird, bevor ihre nächste Anmeldung sie ersetzt; aus, sobald der Realm erledigt ist (#2404)."
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Transaktionen ablaufen lassen"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Markiert ausgestellte Transaktionskennungen, deren Lebensdauer vorbei ist, als abgelaufen, in der einen Registratur, die die Installation teilt."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Transaktionskörper bereinigen"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Ersetzt abgeschlossene Transaktionszeilen, deren Körper-Aufbewahrung vorbei ist, durch einen Hash-Grabstein. Eine Einlösung, die noch aussteht, wird nie ausgewählt."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Transaktions-Grabsteine bereinigen"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "Löscht Transaktions-Grabsteine, deren Aufbewahrung vorbei ist, damit der Hash einer Kennung wieder gespeichert werden kann. Eine lebende Kennung wird nie gelöscht, um Platz zu machen."
   }
 }

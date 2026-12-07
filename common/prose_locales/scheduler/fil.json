@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "Isang beses bawat realm, minamarkahan ang bawat tao na ang keytab na na-export bago ang 1.2.0 ay may hawak pa ring kasalukuyang bersyon ng key nila, mula sa mga hilerang krb5.keytab.person ng audit log, para mabalaan sila bago ito mapalitan ng susunod nilang pag-sign in; naka-off kapag tapos na ang realm (#2404)."
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Paglipas ng mga transaksyon"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Minamarkahan bilang lipas ang mga inilabas na identifikador ng transaksyon na lampas na ang buhay, sa nag-iisang rehistro na pinaghahatian ng instalasyon."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Paglilinis ng mga katawan ng transaksyon"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Pinapalitan ng lapida ng hash ang mga terminal na hilera ng transaksyon na lampas na sa pag-iingat ng katawan. Ang isang pag-redeem na nakabinbin pa ay hindi kailanman pinipili."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Paglilinis ng mga lapida ng transaksyon"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "Binubura ang mga lapida ng transaksyon na lampas na sa pag-iingat, upang maiimbak muli ang hash ng isang identifikador. Ang isang buhay na identifikador ay hindi kailanman binubura para magbigay-puwang."
   }
 }

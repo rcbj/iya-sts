@@ -14650,5 +14650,69 @@
   "portalPages.connectedAccounts|description": {
     "en": "807b209cdd2761ef",
     "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "交易的預設有效期（秒）"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "呼叫端未指定有效期時，一個新的交易識別碼還能使用多久。較短的要求會被提高到 60 秒。較長的要求會被截到 transactions.maxTtlS。"
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "交易的最長有效期（秒）"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "呼叫端可以為一個交易識別碼要求的最長有效期。高於它的要求會被截到它。預設有效期也會被截到它。"
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "已結束的交易保留其內容的時長（秒）"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "已結束的交易還會保留它所命名的操作以及它是為誰做的，保留多久。此後該列變成雜湊墓碑：識別碼仍然不能再次使用，狀態控制代碼也不再能找到它。仍在等待的核銷從不會被選中。"
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "交易墓碑的保留時長（秒）"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "一個已使用的交易識別碼的雜湊，在其內容消失之後還保留多久。此後該列被刪除，再次出示時是未知而不是重放。31622400 秒是 366 天。"
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "保留的活動交易數"
+  },
+  "transactions.maxLive|description": {
+    "en": "5b0b3ee7f5ea8dd0",
+    "text": "登記處願意保留多少活動交易列。活動列是仍已簽發且尚未過期的列，或已核銷且尚未記為未知的列。超過後，新的識別碼會被拒絕。已簽發的識別碼從不會為了騰出位置而被刪除。"
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "保留的交易墓碑數"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "a597b1f6c1e69a79",
+    "text": "登記處願意保留多少交易墓碑。超過後，新的識別碼會被拒絕。墓碑用來阻止一個已使用的識別碼在其內容消失之後再次被接受。"
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "每人每視窗可建立的交易識別碼數"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "一個主體在一個 transactions.createWindowS 視窗內，除帳戶寫入預算之外，還可以建立多少交易識別碼。超過後，建立會被拒絕，並傳回 429 和 Retry-After。0 關閉這項預算。它不關閉核銷。按領域和主體計數。"
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "交易建立視窗（秒）"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "transactions.createsPerSubject 的計數視窗，以秒計。固定視窗，與此處的每一個速率限制相同。"
   }
 }

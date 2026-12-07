@@ -14650,5 +14650,69 @@
   "portalPages.connectedAccounts|description": {
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "Standardlebensdauer einer Transaktion (Sekunden)"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "Wie lange eine neue Transaktionskennung verwendbar bleibt, wenn der Aufrufer keine Lebensdauer nennt. Eine kürzere Angabe wird auf 60 Sekunden angehoben. Eine längere Angabe wird auf transactions.maxTtlS gekürzt."
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "Längste Lebensdauer einer Transaktion (Sekunden)"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "Die längste Lebensdauer, die ein Aufrufer für eine Transaktionskennung verlangen darf. Eine höhere Angabe wird darauf gekürzt. Die Standardlebensdauer wird ebenfalls darauf gekürzt."
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "Wie lange eine abgeschlossene Transaktion ihren Körper behält (Sekunden)"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "Wie lange eine abgeschlossene Transaktion die Operation, die sie nennt, und die Person, für die sie galt, behält. Danach wird die Zeile ein Hash-Grabstein: die Kennung kann weiterhin nicht wiederverwendet werden, und der Status-Griff findet sie nicht mehr. Eine Einlösung, die noch aussteht, wird nie ausgewählt."
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "Wie lange ein Transaktions-Grabstein aufbewahrt wird (Sekunden)"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "Wie lange der Hash einer bereits verwendeten Transaktionskennung aufbewahrt wird, nachdem ihr Körper fort ist. Danach wird die Zeile gelöscht, und eine spätere Vorlage ist unbekannt statt einer Wiederholung. 31622400 Sekunden sind 366 Tage."
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "Behaltene lebende Transaktionen"
+  },
+  "transactions.maxLive|description": {
+    "en": "5b0b3ee7f5ea8dd0",
+    "text": "Wie viele lebende Transaktionszeilen die Registratur behält. Eine lebende Zeile ist eine, die noch ausgestellt und noch nicht abgelaufen ist, oder eingelöst und noch nicht als unbekannt vermerkt. Darüber wird eine neue Kennung abgelehnt. Eine ausgestellte Kennung wird nie gelöscht, um Platz zu machen."
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "Behaltene Transaktions-Grabsteine"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "a597b1f6c1e69a79",
+    "text": "Wie viele Transaktions-Grabsteine die Registratur behält. Darüber wird eine neue Kennung abgelehnt. Ein Grabstein ist das, was verhindert, dass eine bereits verwendete Kennung wieder angenommen wird, nachdem ihr Körper fort ist."
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "Transaktionskennungen, die pro Person und Fenster erzeugt werden"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "Wie viele Transaktionskennungen ein Subjekt in einem Fenster transactions.createWindowS erzeugen darf, neben dem Schreibbudget des Kontos. Darüber wird ein Erzeugen mit 429 und Retry-After abgelehnt. 0 schaltet dieses Budget aus. Es schaltet die Einlösung nicht aus. Gezählt nach Vertrauensbereich und Subjekt."
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "Fenster zum Erzeugen von Transaktionen (Sekunden)"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "Das Fenster, in dem transactions.createsPerSubject gezählt wird, in Sekunden. Ein festes Fenster, wie jede Ratengrenze hier."
   }
 }

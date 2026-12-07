@@ -3415,6 +3415,24 @@ roles `REPORT_USE` and `REPORT_ADMIN`, held through the seeded groups
 | `report.artifactRetentionS` | `REPORT_ARTIFACT_RETENTION_S` | `86400` | yes | How long a finished report's bytes stay available to download. After this the result is gone. |
 | `report.jobRetentionS` | `REPORT_JOB_RETENTION_S` | `604800` | yes | How long a finished report job's row stays in the list. A job that is still running is not removed. |
 
+### Transactions
+
+One registry for the installation (#2447). A trust realm cannot override
+these: an identifier is redeemed once for every realm. Server configuration
+(`/admin/config`) draws the group. [Transaction replay protection](transactions.md)
+is how the user portal uses it.
+
+| Setting | Environment | Default | Change while running | What it does |
+|---|---|---|---|---|
+| `transactions.defaultTtlS` | `STS_TRANSACTIONS_DEFAULT_TTL_S` | `600` | yes | How long a new transaction identifier stays usable when the caller names no lifetime. A shorter ask is raised to 60 seconds. A longer ask is cut to `transactions.maxTtlS`. |
+| `transactions.maxTtlS` | `STS_TRANSACTIONS_MAX_TTL_S` | `3600` | yes | The longest lifetime a caller may ask for a transaction identifier. An ask above it is cut to it. The default lifetime is also cut to it. |
+| `transactions.bodyRetentionS` | `STS_TRANSACTIONS_BODY_RETENTION_S` | `86400` | yes | How long a finished transaction keeps the operation it names and who it was for. After this the row becomes a hash tombstone. A redemption that is still pending is never selected. |
+| `transactions.tombstoneRetentionS` | `STS_TRANSACTIONS_TOMBSTONE_RETENTION_S` | `31622400` | yes | How long the hash of a used transaction identifier is kept after its body is gone. 31622400 seconds is 366 days. After this a later presentation is unknown rather than a replay. |
+| `transactions.maxLive` | `STS_TRANSACTIONS_MAX_LIVE` | `100000` | yes | How many live transaction rows the registry will hold. Past it a new identifier is refused. An issued identifier is never deleted to make room. |
+| `transactions.maxTombstones` | `STS_TRANSACTIONS_MAX_TOMBSTONES` | `5000000` | yes | How many transaction tombstones the registry will hold. Past it a new identifier is refused. |
+| `transactions.createsPerSubject` | `STS_TRANSACTIONS_CREATES_PER_SUBJECT` | `60` | yes | How many transaction identifiers one subject may create in a `transactions.createWindowS` window. 0 turns this budget off. It does not turn redemption off. |
+| `transactions.createWindowS` | `STS_TRANSACTIONS_CREATE_WINDOW_S` | `60` | yes | The window `transactions.createsPerSubject` is counted in, in seconds. |
+
 ### Cluster
 
 Several containers against one PostgreSQL store. Most of the cluster's

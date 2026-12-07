@@ -958,5 +958,29 @@
   "sched.jobs.krb5.keytab-export-backfill.describe": {
     "en": "9bc979025eab2d4e",
     "text": "مرة واحدة لكل نطاق، يضع علامة على كل شخص ما زال ملف keytab الذي صدّره قبل 1.2.0 يحمل إصدار مفتاحه الحالي، من صفوف krb5.keytab.person التي يحتفظ بها سجل التدقيق، ليُنبَّه قبل أن يستبدله تسجيل دخوله التالي؛ ويتوقف بعد إتمام النطاق (#2404)."
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "انتهاء صلاحية المعاملات"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "يعلّم معرّفات المعاملات المُصدَرة التي انقضت مدة حياتها على أنها منتهية، في السجل الواحد الذي تتشاركه التثبيت."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "تطهير أجسام المعاملات"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "يستبدل صفوف المعاملات النهائية التي تجاوزت الاحتفاظ بجسمها بشاهد تجزئة. لا يُختار أبداً استهلاك ما زال معلقاً."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "تطهير شواهد المعاملات"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "adbaae95a3f8bde5",
+    "text": "يحذف شواهد المعاملات التي تجاوزت الاحتفاظ بها، حتى يمكن تخزين تجزئة معرّف مرة أخرى. لا يُحذف معرّف حي أبداً لإفساح المكان."
   }
 }

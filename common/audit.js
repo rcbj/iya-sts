@@ -308,7 +308,15 @@ const CATEGORIES = [
     what: 'A message was queued, sent, captured, dead-lettered or refused ' +
           '(a rate ceiling, an opt-out, no address), and the mail ' +
           'channel\'s own acts: a retry, a test message, a template saved. ' +
-          'A row names the recipient and the category, never the body.' }
+          'A row names the recipient and the category, never the body.' },
+  // THE TRANSACTION REGISTRY (#2447). Its own category because the question
+  // is "was this identifier used, and by whom", and the row names the hash
+  // of the identifier. The identifier itself is a secret for one call.
+  { category: 'transaction', label: 'Transactions',
+    what: 'A transaction was created, redeemed, settled, revoked, retired, ' +
+          'or refused. The row names the hash of the id and, once one ' +
+          'exists, the redemption id. It does not carry the id or the ' +
+          'status handle.' }
 ];
 
 /**
@@ -2239,7 +2247,32 @@ const ACTIONS = [
   { action: 'xacml.pep.cluster.proxy.set', category: 'authorization',
     label: 'A remote PEP cluster\'s reverse-proxy configuration was set' },
   { action: 'xacml.pep.cluster.proxy.clear', category: 'authorization',
-    label: 'A remote PEP cluster\'s reverse-proxy configuration was removed' }
+    label: 'A remote PEP cluster\'s reverse-proxy configuration was removed' },
+
+  // TRANSACTION REPLAY PROTECTION (#2447). The target of a request row is
+  // the hash of the identifier. A sweep's target is the table, with the
+  // count in the detail. None of these rows carries the identifier.
+  { action: 'transaction.created', category: 'transaction',
+    label: 'A transaction identifier was created' },
+  { action: 'transaction.redeemed', category: 'transaction',
+    label: 'A transaction identifier was redeemed' },
+  { action: 'transaction.completed', category: 'transaction',
+    label: 'A redeemed transaction completed' },
+  { action: 'transaction.failed', category: 'transaction',
+    label: 'A redeemed transaction failed' },
+  { action: 'transaction.revoked', category: 'transaction',
+    label: 'A transaction identifier was revoked before it was used' },
+  { action: 'transaction.replay', category: 'transaction',
+    label: 'A transaction identifier was presented again after it was used' },
+  { action: 'transaction.context', category: 'transaction',
+    label: 'A transaction identifier was presented for a different ' +
+           'operation' },
+  { action: 'transaction.unavailable', category: 'transaction',
+    label: 'The transaction registry could not be asked' },
+  { action: 'transaction.expired', category: 'transaction',
+    label: 'Issued transaction identifiers passed their lifetime' },
+  { action: 'transaction.retired', category: 'transaction',
+    label: 'Pending transaction redemptions were retired' }
 ];
 
 const CATEGORY_OF_ACTION = {};

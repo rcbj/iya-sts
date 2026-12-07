@@ -2630,5 +2630,53 @@
   "audit.actions.krb5.keytab.superseded.label": {
     "en": "7d64509014cf6157",
     "text": "किसी व्यक्ति की निर्यात की गई keytab को नई कुंजियों ने प्रतिस्थापित किया"
+  },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "लेन-देन"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "एक लेन-देन बनाया गया, भुनाया गया, निपटाया गया, रद्द किया गया, सेवानिवृत्त किया गया, या अस्वीकार किया गया। पंक्ति पहचान का हैश बताती है, और जब एक हो, भुनाई पहचान। वह न पहचान रखती है, न स्थिति हैंडल।"
+  },
+  "audit.actions.transaction.created.label": {
+    "en": "a6d346814f0a2379",
+    "text": "एक लेन-देन पहचान बनाई गई"
+  },
+  "audit.actions.transaction.redeemed.label": {
+    "en": "e2756b0111041f81",
+    "text": "एक लेन-देन पहचान भुनाई गई"
+  },
+  "audit.actions.transaction.completed.label": {
+    "en": "a6c39d5795ae818c",
+    "text": "एक भुनाया गया लेन-देन पूरा हुआ"
+  },
+  "audit.actions.transaction.failed.label": {
+    "en": "00bcc0360ae1bae8",
+    "text": "एक भुनाया गया लेन-देन विफल हुआ"
+  },
+  "audit.actions.transaction.revoked.label": {
+    "en": "d3e0aeb921902d4d",
+    "text": "एक लेन-देन पहचान उपयोग से पहले रद्द की गई"
+  },
+  "audit.actions.transaction.replay.label": {
+    "en": "4287ea47258cdade",
+    "text": "एक लेन-देन पहचान उपयोग के बाद फिर प्रस्तुत की गई"
+  },
+  "audit.actions.transaction.context.label": {
+    "en": "44450eea8676642f",
+    "text": "एक लेन-देन पहचान किसी दूसरी संक्रिया के लिए प्रस्तुत की गई"
+  },
+  "audit.actions.transaction.unavailable.label": {
+    "en": "a65b3fe92c594971",
+    "text": "लेन-देन रजिस्ट्री से पूछा नहीं जा सका"
+  },
+  "audit.actions.transaction.expired.label": {
+    "en": "24305b365fe7cdaf",
+    "text": "जारी लेन-देन पहचानों ने अपना जीवनकाल पार कर लिया"
+  },
+  "audit.actions.transaction.retired.label": {
+    "en": "e317ed536519e341",
+    "text": "लंबित लेन-देन भुनाइयाँ सेवानिवृत्त की गईं"
   }
 }

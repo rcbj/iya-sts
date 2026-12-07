@@ -36,6 +36,7 @@ const log = bunyan.createLogger({
 
 const DOCUMENT = Symbol.for('iya.api.document');
 const ENDPOINT = Symbol.for('iya.api.endpoint');
+const TRANSACTION = Symbol.for('iya.api.transaction');
 const JS = Symbol.for('iya.api.js');
 const HOISTED = Symbol.for('iya.api.hoisted');
 const COMPONENT = Symbol.for('iya.api.component');
@@ -67,6 +68,102 @@ function listFrom(from) {
   return list.slice();
 }
 
+// The binding fields a transaction declaration may name (#2447). Session is
+// the navigation kind. Resource names a path parameter through resourceFrom.
+const TXN_BINDS = ['realm', 'client', 'subject', 'session', 'operation',
+  'resource'];
+
+// The header a protected operation declares. Required in the document; the
+// registry's own check is what refuses one that was not sent, so a missing
+// header is that refusal and not an undeclared-header refusal.
+const TRANSACTION_HEADER = {
+  name: 'Iya-Transaction-ID',
+  in: 'header',
+  required: true,
+  schema: {
+    type: 'string',
+    minLength: 43,
+    maxLength: 43,
+    pattern: '^[A-Za-z0-9_-]{43}$'
+  },
+  description: 'The transaction identifier this operation redeems. One ' +
+    'use, for this operation and this caller. A second presentation is ' +
+    'refused.'
+};
+
+/**
+ * Checks a `@transactionProtection` value and returns the stored copy.
+ * A wrong shape fails the compile.
+ *
+ * @param options - the decorator's argument
+ * @returns the declaration
+ */
+function transactionSpec(options) {
+  log.debug("Entering transactionSpec().");
+  let problem = '';
+  const bind = options && options.bind;
+  const seen = {};
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    problem = '@transactionProtection takes an object.';
+  } else if (options.type !== 'api' && options.type !== 'navigation') {
+    problem = '@transactionProtection type must be api or navigation.';
+  } else if (!Array.isArray(bind) || bind.length === 0) {
+    problem = '@transactionProtection bind must name a field.';
+  } else {
+    bind.forEach(function (one) {
+      if (problem) {
+        return;
+      }
+      if (TXN_BINDS.indexOf(one) < 0) {
+        problem = '@transactionProtection bind has ' + one + '.';
+      } else if (seen[one]) {
+        problem = '@transactionProtection repeats ' + one + '.';
+      }
+      seen[one] = true;
+    });
+  }
+  if (!problem && options.type === 'navigation' && !seen.session) {
+    problem = '@transactionProtection navigation binds the session.';
+  }
+  if (!problem && options.type === 'api' && seen.session) {
+    problem = '@transactionProtection api does not bind the session.';
+  }
+  if (!problem && typeof options.resourceFrom !== 'string') {
+    problem = '@transactionProtection resourceFrom must be a string.';
+  }
+  if (!problem && seen.resource && options.resourceFrom === '') {
+    problem = '@transactionProtection resource names a parameter.';
+  }
+  if (!problem && !seen.resource && options.resourceFrom !== '') {
+    problem = '@transactionProtection resourceFrom needs a resource bind.';
+  }
+  if (!problem && typeof options.exception !== 'boolean') {
+    problem = '@transactionProtection exception must be boolean.';
+  }
+  if (!problem && typeof options.reason !== 'string') {
+    problem = '@transactionProtection reason must be a string.';
+  }
+  if (!problem && options.exception === true &&
+      String(options.reason).trim() === '') {
+    problem = '@transactionProtection exception needs a reason.';
+  }
+  if (!problem && options.exception === false && options.reason !== '') {
+    problem = '@transactionProtection reason needs an exception.';
+  }
+  if (problem) {
+    log.debug("Leaving transactionSpec(). " + problem);
+    throw new Error(problem);
+  }
+  log.debug("Leaving transactionSpec().");
+  return {
+    type: options.type,
+    bind: bind.slice(),
+    resourceFrom: options.resourceFrom,
+    exception: options.exception,
+    reason: options.reason
+  };
+}
+
 const PRIMITIVES = { string: 'string', integer: 'integer', numeric: 'number',
   boolean: 'boolean' };
 
@@ -78,6 +175,10 @@ export const $decorators = {
     endpoint: function (context, target, path, method, detail) {
       context.program.stateMap(ENDPOINT).set(target,
         { path: path, method: method, detail: detail });
+    },
+    transactionProtection: function (context, target, options) {
+      context.program.stateMap(TRANSACTION).set(target,
+        transactionSpec(options));
     },
     js: function (context, target, extras) {
       context.program.stateMap(JS).set(target, extras);
@@ -376,6 +477,23 @@ function pathsIn(program, namespace) {
       setAt(detail, pointer, applied(schemaOf(program, property.type),
         program.stateMap(JS).get(property)));
     });
+    // A protected operation names the header and the binding (#2447). An
+    // exception keeps the binding on the operation and adds no header.
+    const txn = program.stateMap(TRANSACTION).get(operation);
+    if (txn) {
+      detail['x-iya-transaction'] = {
+        type: txn.type,
+        bind: txn.bind.slice(),
+        resourceFrom: txn.resourceFrom,
+        exception: txn.exception,
+        reason: txn.reason
+      };
+      if (txn.exception !== true) {
+        detail.parameters = detail.parameters || [];
+        detail.parameters.push(JSON.parse(JSON.stringify(
+          TRANSACTION_HEADER)));
+      }
+    }
     paths[endpoint.path] = paths[endpoint.path] || {};
     paths[endpoint.path][endpoint.method] = detail;
   });
@@ -464,6 +582,47 @@ export function everyOperation(program) {
     out[top['x-iya-doc']] = top['x-iya-every-operation'] || [];
   });
   log.debug("Leaving everyOperation().");
+  return out;
+}
+
+/**
+ * The transaction declarations, one object per API document (#2447). A
+ * document with none is an empty object. The runtime reads this file.
+ *
+ * @param program - the compiled program
+ * @returns the map
+ */
+export function transactionMap(program) {
+  log.debug("Entering transactionMap().");
+  const out = {
+    account: {}, management: {}, report: {}, console: {}, authn: {}
+  };
+  program.stateMap(DOCUMENT).forEach(function (top, namespace) {
+    const name = top['x-iya-doc'];
+    if (!Object.prototype.hasOwnProperty.call(out, name)) {
+      out[name] = {};
+    }
+    namespace.operations.forEach(function (operation) {
+      const spec = program.stateMap(TRANSACTION).get(operation);
+      if (!spec) {
+        return;
+      }
+      const endpoint = program.stateMap(ENDPOINT).get(operation);
+      const id = endpoint && endpoint.detail &&
+        endpoint.detail.operationId;
+      if (!id) {
+        return;
+      }
+      out[name][id] = {
+        type: spec.type,
+        bind: spec.bind.slice(),
+        resourceFrom: spec.resourceFrom,
+        exception: spec.exception,
+        reason: spec.reason
+      };
+    });
+  });
+  log.debug("Leaving transactionMap().");
   return out;
 }
 

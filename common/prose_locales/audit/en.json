@@ -23,6 +23,8 @@
   "audit.categories.service.what": "Failures of something this service does on its own rather than in answer to one request: persistence, coordination between processes, the worker pools, key and secret handling, background tasks and outbound requests. Every row carries an error code.",
   "audit.categories.mail.label": "Mail",
   "audit.categories.mail.what": "A message was queued, sent, captured, dead-lettered or refused (a rate ceiling, an opt-out, no address), and the mail channel's own acts: a retry, a test message, a template saved. A row names the recipient and the category, never the body.",
+  "audit.categories.transaction.label": "Transactions",
+  "audit.categories.transaction.what": "A transaction was created, redeemed, settled, revoked, retired, or refused. The row names the hash of the id and, once one exists, the redemption id. It does not carry the id or the status handle.",
   "audit.actions.authentication.label": "A credential was accepted",
   "audit.actions.authentication.refused.label": "A credential was refused",
   "audit.actions.portal.activate.label": "Somebody completed account setup from an activation link",
@@ -656,5 +658,15 @@
   "audit.actions.xacml.pep.cluster.settings.set.label": "A remote PEP cluster's managed settings were set",
   "audit.actions.xacml.pep.cluster.settings.clear.label": "A remote PEP cluster's managed settings were cleared",
   "audit.actions.xacml.pep.cluster.proxy.set.label": "A remote PEP cluster's reverse-proxy configuration was set",
-  "audit.actions.xacml.pep.cluster.proxy.clear.label": "A remote PEP cluster's reverse-proxy configuration was removed"
+  "audit.actions.xacml.pep.cluster.proxy.clear.label": "A remote PEP cluster's reverse-proxy configuration was removed",
+  "audit.actions.transaction.created.label": "A transaction identifier was created",
+  "audit.actions.transaction.redeemed.label": "A transaction identifier was redeemed",
+  "audit.actions.transaction.completed.label": "A redeemed transaction completed",
+  "audit.actions.transaction.failed.label": "A redeemed transaction failed",
+  "audit.actions.transaction.revoked.label": "A transaction identifier was revoked before it was used",
+  "audit.actions.transaction.replay.label": "A transaction identifier was presented again after it was used",
+  "audit.actions.transaction.context.label": "A transaction identifier was presented for a different operation",
+  "audit.actions.transaction.unavailable.label": "The transaction registry could not be asked",
+  "audit.actions.transaction.expired.label": "Issued transaction identifiers passed their lifetime",
+  "audit.actions.transaction.retired.label": "Pending transaction redemptions were retired"
 }

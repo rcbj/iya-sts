@@ -973,6 +973,17 @@ That is refused in two places on purpose: at `/portal/activate`, where the
 combination would be created, and in `credentials.removeKey()`, where it would
 be arrived at later by removing the password. Same rule, both ends.
 
+## Transaction replay protection (#2447)
+
+`sendOnce()` asks `/account-api/transactions` for an identifier only when
+the index loaded for this sign-in marks that call, and then sends
+`Iya-Transaction-ID` on the call. Until that index is loaded, and for
+every operation whose `transaction` is null, the call is unchanged. A
+switch discards the map with the form table. The two probes are the only
+marked operations, and no page calls them, so a portal request does not
+ask for an identifier. `common/web_transactions.ts` reads the refusal's
+`error` and does not translate the sentence.
+
 ## THE PORTAL IS AN OAUTH CLIENT OF THIS SERVICE — A PUBLIC ONE SINCE #568
 
 It was a CONFIDENTIAL OpenID Connect relying party from 2026-09-06 to #568:
@@ -1069,9 +1080,9 @@ authorization request and the sign-out's address are the bytes they were.
 * **A SWITCH** asks over a form typed in, aborts what is in flight —
   `sendOnce()`, `ownerJson()` (the owner token's requests, #607) and the
   token requests — and discards `me`, the page for nobody's locale
-  (`nobody`), the form table, the view, the flash, the owner token and
-  its scopes, and the client's tokens and key; an answer for another
-  subject than the one switched to is refused. **A switch whose sign-in
+  (`nobody`), the form table, the transaction map, the view, the flash,
+  the owner token and its scopes, and the client's tokens and key; an
+  answer for another subject than the one switched to is refused. **A switch whose sign-in
   cannot be started** (a pushed request the network refused) draws
   *Switching accounts failed* and keeps the tab's account, as the
   console's does (#731, `admin-ui/CLAUDE.md` 8c-iv,
