@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "Hindi matanong ang rehistro ng mga transaksyon"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "Tumakbo ang minarkahang operasyon nang walang identifier ng transaksyon"
+  },
   "audit.actions.transaction.unknown.label": {
     "en": "32410ca15f21b118",
     "text": "Iniharap ang identifier ng transaksyon na wala sa registry"

@@ -136,7 +136,7 @@ Scope: `admin:write`.
 
 **Redeems a transaction identifier**
 
-A probe, and the only management operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.
+A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `admin:write`.
 
@@ -225,7 +225,7 @@ Scope: `admin:write`.
 
 **Redeems a transaction identifier bound to the sign-on session**
 
-A probe, and the only management operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.
+A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `admin:write`.
 

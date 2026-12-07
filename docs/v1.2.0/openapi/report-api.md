@@ -539,6 +539,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -845,6 +846,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1038,6 +1040,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1265,6 +1268,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1590,6 +1594,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1887,6 +1892,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The job id. |
+| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -2840,7 +2846,7 @@ Scope: `report:use`, `report:admin`.
 
 **Redeems a transaction identifier**
 
-A probe, and the only reports operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.
+A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `report:use`, `report:admin`.
 
@@ -2972,7 +2978,7 @@ Scope: `report:use`, `report:admin`.
 
 **Redeems a transaction identifier bound to the sign-on session**
 
-A probe, and the only reports operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.
+A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `report:use`, `report:admin`.
 

@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "Hur länge en inlöst transaktion får förbli väntande innan avvecklingsjobbet registrerar dess utfall som okänt. En inlösen förblir väntande när dess process stoppade innan svaret var klart, eller när utfallet inte kunde skrivas. Identifieraren förblir använd."
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Tillämpning av transaktionsidentifierare"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Vad en markerad åtgärd gör när dess anrop saknar Iya-Transaction-ID. on: den avvisas med 400. warn: den körs och granskningsloggen registrerar transaction.missing. off: ingen identifierare efterfrågas eller löses in. Under on och warn löses en skickad identifierare in en gång och en andra användning avvisas. Den här tjänstens egna sidor skickar alltid en. Per realm."
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "Transaktionsidentifierare som skapas per person och fönster"

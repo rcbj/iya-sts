@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "Gaano katagal maaaring manatiling nakabinbin ang na-redeem na transaksyon bago itala ng retire job ang resulta nito bilang hindi alam. Nananatiling nakabinbin ang pag-redeem kapag huminto ang proseso nito bago natapos ang tugon, o hindi naisulat ang resulta. Nananatiling nagamit ang identifier."
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Pagpapatupad ng identifier ng transaksyon"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Bawat realm."
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "Mga identifikador ng transaksyon na nililikha bawat tao bawat bintana"

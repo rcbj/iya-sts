@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "Combien de temps une transaction échangée peut rester en attente avant que la tâche de retrait n’enregistre son résultat comme inconnu. Un échange reste en attente quand son processus s’est arrêté avant la fin de la réponse, ou quand le résultat n’a pas pu être écrit. L’identifiant reste utilisé."
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Application de l’identifiant de transaction"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. Par domaine."
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "Identifiants de transaction créés par personne et par fenêtre"
