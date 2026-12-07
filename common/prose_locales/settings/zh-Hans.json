@@ -204,8 +204,8 @@
     "text": "双向 TLS 基本 URL"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "客户端出示证书的 https 来源——方案和主机，无路径，省略默认端口 443。空（默认）把 RFC 8705 的 mtls_endpoint_aliases 留在公共颁发者上，当该颁发者的握手请求证书时这是对的，而在终止 TLS 的 CDN 之后则是错的。设置后，令牌、吊销、自省、PAR 和 userinfo 别名使用该来源加上领域前缀。颁发者仍是 global.publicBaseUrl（或钉住的 oauth2.issuer）。仍请求证书的自定义监听器仍然优先。主机必须不同于公共颁发者，列在 tls.hostnames 中，并且是请求证书的门。它不放宽登录 cookie。浏览器的证书控件仍要求 certSignIn.handoff。"
+    "en": "5930437178681f92",
+    "text": "客户端出示证书的 https 来源——方案和主机，无路径，省略默认端口 443。空（默认）把 RFC 8705 的 mtls_endpoint_aliases 留在公共颁发者上，当该颁发者的握手请求证书时这是对的，而在终止 TLS 的 CDN 之后则是错的。设置后，每个 RFC 8705 别名都使用该来源加上领域前缀：令牌、吊销、自省、PAR 和 userinfo，以及在开启时的设备授权、CIBA 和授权管理。它属于服务，绝不属于单个领域。颁发者仍是 global.publicBaseUrl（或钉住的 oauth2.issuer）。仍请求证书的自定义监听器仍然优先。主机必须不同于公共颁发者，列在 tls.hostnames 中，并且是请求证书的门。它不放宽登录 cookie。浏览器的证书控件仍要求 certSignIn.handoff。"
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

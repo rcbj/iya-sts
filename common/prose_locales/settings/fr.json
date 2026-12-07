@@ -204,8 +204,8 @@
     "text": "URL de base du TLS mutuel"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "L’origine https — schéma et hôte, sans chemin, le port par défaut 443 omis — où un client présente un certificat. Vide (la valeur par défaut), elle laisse les mtls_endpoint_aliases de la RFC 8705 sur l’émetteur public, ce qui est juste lorsque la négociation de cet émetteur demande un certificat et faux derrière un CDN qui termine TLS. Définie, les alias de jeton, de révocation, d’introspection, de PAR et de userinfo utilisent cette origine plus le préfixe du domaine. L’émetteur reste global.publicBaseUrl (ou le oauth2.issuer épinglé). Un écouteur personnalisé qui demande un certificat l’emporte encore. L’hôte doit différer de l’émetteur public, figurer dans tls.hostnames et être une porte qui demande un certificat. Cela n’élargit pas le cookie de connexion. Le contrôle de certificat du navigateur exige toujours certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "L’origine https — schéma et hôte, sans chemin, le port par défaut 443 omis — où un client présente un certificat. Vide (la valeur par défaut), elle laisse les mtls_endpoint_aliases de la RFC 8705 sur l’émetteur public, ce qui est juste lorsque la négociation de cet émetteur demande un certificat et faux derrière un CDN qui termine TLS. Définie, chaque alias de la RFC 8705 utilise cette origine plus le préfixe du domaine : jeton, révocation, introspection, PAR et userinfo, ainsi qu’autorisation d’appareil, CIBA et gestion des autorisations là où ils sont activés. Le réglage appartient au service, jamais à un seul domaine. L’émetteur reste global.publicBaseUrl (ou le oauth2.issuer épinglé). Un écouteur personnalisé qui demande un certificat l’emporte encore. L’hôte doit différer de l’émetteur public, figurer dans tls.hostnames et être une porte qui demande un certificat. Cela n’élargit pas le cookie de connexion. Le contrôle de certificat du navigateur exige toujours certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

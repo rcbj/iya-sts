@@ -204,8 +204,8 @@
     "text": "Basis-URL für gegenseitiges TLS"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "Der https-Ursprung — Schema und Host, kein Pfad, der Standardport 443 weggelassen — an dem ein Client ein Zertifikat vorlegt. Leer (der Standard) lässt die mtls_endpoint_aliases nach RFC 8705 auf dem öffentlichen Aussteller, was stimmt, wenn der Handshake dieses Ausstellers ein Zertifikat verlangt, und falsch ist hinter einem CDN, das TLS beendet. Gesetzt verwenden die Aliasse für Token, Widerruf, Introspektion, PAR und userinfo diesen Ursprung plus das Realm-Präfix. Der Aussteller bleibt global.publicBaseUrl (oder der festgehaltene oauth2.issuer). Ein eigener Listener, der ein Zertifikat verlangt, gewinnt weiterhin. Der Host muss sich vom öffentlichen Aussteller unterscheiden, in tls.hostnames stehen und eine Tür sein, die ein Zertifikat verlangt. Es weitet das Anmelde-Cookie nicht. Die Zertifikatsteuerung des Browsers verlangt weiterhin certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "Der https-Ursprung — Schema und Host, kein Pfad, der Standardport 443 weggelassen — an dem ein Client ein Zertifikat vorlegt. Leer (der Standard) lässt die mtls_endpoint_aliases nach RFC 8705 auf dem öffentlichen Aussteller, was stimmt, wenn der Handshake dieses Ausstellers ein Zertifikat verlangt, und falsch ist hinter einem CDN, das TLS beendet. Gesetzt verwendet jeder Alias nach RFC 8705 diesen Ursprung plus das Realm-Präfix: Token, Widerruf, Introspektion, PAR und userinfo, und Geräteautorisierung, CIBA und Grant Management, wo sie eingeschaltet sind. Die Einstellung gehört dem Dienst, nie einem einzelnen Realm. Der Aussteller bleibt global.publicBaseUrl (oder der festgehaltene oauth2.issuer). Ein eigener Listener, der ein Zertifikat verlangt, gewinnt weiterhin. Der Host muss sich vom öffentlichen Aussteller unterscheiden, in tls.hostnames stehen und eine Tür sein, die ein Zertifikat verlangt. Es weitet das Anmelde-Cookie nicht. Die Zertifikatsteuerung des Browsers verlangt weiterhin certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",

@@ -60,6 +60,14 @@
 // `authn.cookieDomain`. A direct-name session (`certxfer`) is adopted by a
 // new handle on the public host; the arrival row is not signed in.
 //
+// **A TRANSFER IS ITS ARRIVAL BROWSER'S (#2478).** The navigation token is
+// minted only for a browser holding a session on the public name and
+// carries a keyed digest of that session; the `certxfer` row keeps it as
+// `arrival`, and holder and accept refuse any other browser, and a row
+// with none, with 403 `STS-TLS-0098` before claiming anything. Without it a
+// transfer minted on one person's certificate and sent to another signed
+// the second in as the first: a login CSRF.
+//
 // A ROUTE MODULE (#50's R1): requiring it registers nothing; the composition
 // root calls `registerRoutes()`. `authn/authn.ts` and `tls/tls_server.js` are
 // reached at the request.
