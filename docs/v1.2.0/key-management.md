@@ -94,7 +94,8 @@ specification requires them and the setting that allows them is named on
 In product mode on a new installation, a new RSA key that signs something
 this service verifies must be at least 3072 bits. NIST SP 800-57 puts about
 128 bits of security at RSA-3072 and about 112 at RSA-2048. This applies to
-JOSE (JWS and HTTP message signatures), certificates, PKINIT client
+JOSE (every JWS, RS256 and PS256 included, and HTTP message signatures),
+certificates, PKINIT client
 certificates and XML signatures: SAML 2.0 and 1.1, WS-Federation, WS-Trust,
 the SAML Redirect and SimpleSign bindings, a federation partner's Response
 and an RFC 7522 assertion. Development mode keeps the older behaviour: JOSE

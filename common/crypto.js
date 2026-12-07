@@ -5442,7 +5442,8 @@ function verifyBytes(prepared, key) {
       ? PEER_RSA_RFC_BITS : peerRsaFloorBits()) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
-    throw new Error('this JWS cannot be verified with ' + weakRsa + '.');
+    throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+      weakRsa + '.'), 'STS-KEYS-0274');
   }
   log.debug('Leaving verifyBytes(). ' + spec.family + '.');
   return nodeCrypto.verify(spec.hash, signingInput,
@@ -5745,7 +5746,8 @@ function verifyJws(token, key, opts) {
   // The library path is held to the same two rules as the shared verifier
   // (#202): one canonical spelling of each segment, and — for an HMAC — a
   // key RFC 7518 section 3.2 allows. jsonwebtoken already refuses an RSA
-  // key under 2048 bits by default (its allowInsecureKeySizes).
+  // key under 2048 bits by default (its allowInsecureKeySizes); the peer
+  // floor above it is asked below (#2479).
   const segments = String(token || '').split('.');
   if (segments.length === 3) {
     strictBase64url(segments[0], 'JWS protected header');
@@ -5760,6 +5762,37 @@ function verifyJws(token, key, opts) {
     if (weak) {
       log.debug('Leaving verifyJws(). ' + weak);
       throw new Error('this JWS cannot be verified with ' + weak + '.');
+    }
+  }
+  // THE PEER RSA FLOOR ON THE LIBRARY PATH TOO (#2479). jsonwebtoken holds
+  // RS* and PS* to 2048 on its own and knows nothing of keys.peerRsaMinBits,
+  // so until this an RS256 client assertion, request object or partner ID
+  // Token verified under the 3072 floor the shared verifier holds. The key
+  // is read and asked here, before jsonwebtoken sees it, by the same
+  // `rsaKeyProblem()` `verifyBytes()` asks, with the same two waivers: a
+  // grandfathered key, and `rfcRsaFloor` for a key that is not a partner's
+  // choice (this realm's own, a platform's). Only an asymmetric RSA alg the
+  // caller accepts is asked; jsonwebtoken refuses the rest itself.
+  if (peeked && JWS_ALGS[peeked.alg] &&
+      JWS_ALGS[peeked.alg].family === 'rsa' &&
+      options.algorithms.indexOf(peeked.alg) >= 0) {
+    let rsaKey = null;
+    try {
+      rsaKey = (key && key.type === 'public') ? key
+        : nodeCrypto.createPublicKey(
+            (key && key.kty) ? { key: key, format: 'jwk' } : key);
+    } catch (e) {
+      log.debug("Caught in verifyJws(): " + ((e && e.message) || e));
+      // jsonwebtoken says why a key it cannot read does not verify.
+      rsaKey = null;
+    }
+    const weakRsa = rsaKey ? rsaKeyProblem(rsaKey,
+      options.rfcRsaFloor === true ? PEER_RSA_RFC_BITS
+                                   : peerRsaFloorBits()) : '';
+    if (weakRsa) {
+      log.debug('Leaving verifyJws(). ' + weakRsa);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        weakRsa + '.'), 'STS-KEYS-0274');
     }
   }
   // THE LIBRARY PATH PASSES THE ACCEPT CHOKEPOINT TOO (2026-11-14, found by
@@ -5780,7 +5813,7 @@ function verifyJws(token, key, opts) {
   // attacker also has — became the two best-known JWT vulnerabilities. The
   // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
-  // Ours, not jsonwebtoken's (#2479), which holds RSA to 2048 on its own.
+  // Ours, not jsonwebtoken's (#2479); asked above.
   delete verifyOptions.rfcRsaFloor;
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();

@@ -13,3 +13,10 @@ has its own setting, `keys.peerRsaHonourGrandfathered`, which follows
 `saml.xmlSignatureRsaHonourGrandfathered` until set, and a registered key is
 honoured until the realm's record is made. PKINIT's group 14 refusal names
 the groups a client may retry with.
+
+The floor now also applies to RS256 and PS256 tokens. Until this change
+those were held only to 2048 bits, so in product a partner's 2048-bit
+client assertion, request object or ID Token was still accepted. Such a key
+is now refused (`STS-KEYS-0274`) unless it is grandfathered or
+`keys.peerRsaMinBits` is 2048. Google's instance identity tokens, which
+the GCP node attestor verifies, are held to 2048.

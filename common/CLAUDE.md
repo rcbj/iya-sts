@@ -484,7 +484,12 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    `keys.peerRsaMinBits`** (#2479; per realm, 3072 in product, 2048 in
    development, never below 2048; ASVS 5.0.0 11.2.3, NIST SP 800-57's
    about-128 size): `peerRsaFloorBits()` at the JOSE doors (`verifyBytes`,
-   `httpsigCheckKey`) and in `certificateKeyStrengthProblem()`. It is read
+   `httpsigCheckKey`, and `verifyJws()`'s jsonwebtoken path, asked before
+   the library sees the key; both refusals `STS-KEYS-0274`) and in
+   `certificateKeyStrengthProblem()`. Callers verifying this realm's own
+   tokens pass `rfcRsaFloor` (`verifyOwnJws()`, `oidc_rp.ts`, a JWT-SVID of
+   the realm's own trust domain), and so does the GCP IIT attestor, whose
+   Google keys are 2048 and nobody's choice. It is read
    from the setting, not from `mode.isProduct()`, because an upgraded 1.1.x
    store is given 2048 by `upgrade-1.1.0.sql` (the #1589 precedent) and an
    operator must be able to keep a partner whose key cannot be

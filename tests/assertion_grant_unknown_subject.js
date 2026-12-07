@@ -101,9 +101,10 @@ function childMain() {
     const SAML_ISS = 'urn:test:ug-saml-' + stamp;
     const KNOWN = 'ug-known-' + stamp;
 
-    // The RFC 7523 key: the application's own, in its JWKS.
+    // The RFC 7523 key: the application's own, in its JWKS. 3072 bits:
+    // product holds a peer RSA key to keys.peerRsaMinBits (#2479).
     const pair = nodeCrypto.generateKeyPairSync('rsa',
-                                                { modulusLength: 2048 });
+                                                { modulusLength: 3072 });
     const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                               { kid: 'ug-' + stamp, alg: 'RS256',
                                 use: 'sig' });
