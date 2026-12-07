@@ -933,7 +933,9 @@ class AuthnApi {
    * @param op - the operation
    * @returns nothing
    */
-  async transactions(req: Json, res: Json, op: Operation): Promise<void> {
+  async transactions(req: AuthnRequest<'transactions'>,
+                     res: AuthnAnswering<'transactions'>,
+                     op: Operation): Promise<void> {
     const { log, authn, errorCodes } = this.deps;
     log.debug("Entering AuthnApi.transactions(). " + op.operationId);
     if (!this.bound(req, res)) {

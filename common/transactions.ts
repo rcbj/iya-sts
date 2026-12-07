@@ -56,7 +56,6 @@
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
-import nodeCrypto = require('crypto');
 
 import InstanceSlot = require('./instance_slot');
 
@@ -1850,8 +1849,10 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.hash().");
     log.debug("Leaving Transactions.hash().");
-    return nodeCrypto.createHash('sha256').update(String(secret))
-      .digest('base64url');
+    // Through `common/crypto.js`, the one module that computes a digest
+    // (#453; `tests/crypto_centralised.js`).
+    return String(this.deps.crypto().digest('sha256', String(secret),
+                                            'base64url'));
   }
 
   /**

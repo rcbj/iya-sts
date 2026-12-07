@@ -22,7 +22,7 @@ const log = require('bunyan').createLogger({
   name: 'transaction_registry',
   level: process.env.LOG_LEVEL || 'info' });
 
-const crypto = require('crypto');
+const crypto = require('../common/crypto');
 const Transactions = require('../common/transactions').Transactions;
 
 const PROBE = 'postTransactionsProbe';
@@ -700,9 +700,11 @@ async function checkTheTombstoneTrim(t) {
   }
   await flush();
   t.equal(await reg.purgeBodiesNow(), 4, '16a. four bodies become tombstones');
+  // Distinct and recent: inside the retention, so only the cap deletes.
   let i = 0;
+  const base = Date.now() - 10000;
   reg.rows.forEach(function (row) {
-    row.tombstonedAt = 1000 + (i++);
+    row.tombstonedAt = base + 1000 * (i++);
   });
   t.equal(await reg.purgeTombstonesNow(), 2,
     '16b. the sweep deletes the two oldest beyond a cap of 2');
