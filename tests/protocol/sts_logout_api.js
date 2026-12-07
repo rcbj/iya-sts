@@ -43,16 +43,16 @@
 //      the page); GET with JSON answers the inventory; POST with JSON signs
 //      out; a bad body is JSON invalid_request.
 //   8. THE WHOLE WALK as the page sends it (`authn_signin.signOut()`).
-//   9. ENDING ANOTHER SESSION NEEDS A RECENT SIGN-IN (#1521, #1577): with
-//      `account.recentAuthMinutes` 1 and a sign-in older than that, ending a
-//      second session is refused 403 with a `reauthenticate` view naming
-//      where to sign in, nothing ended, and the JSON door the same; signing
-//      in again there keeps the session, and then the act ends the other
-//      one; signing yourself out everywhere is never asked. The job WAITS
-//      the minute out (the clock is not the job's).
+//   9. A SIGN-OUT NEVER ASKS (#2457): with `account.recentAuthMinutes` 1 and
+//      a sign-in older than that, ending a second session proceeds, the
+//      other session is gone and this one stays, and the JSON door ends a
+//      third the same way; an empty selection proceeds; signing out
+//      everywhere proceeds. The job WAITS the minute out (the clock is not
+//      the job's), so the setting's age cannot be what lets the act through.
 //
-// NOT carried, and why: 9g, the page DRAWING the reauthenticate view (the
-// browser bundle's renderer, class (d)); 6b's byte-for-byte comparison with
+// NOT carried, and why: the page DRAWING no sign-in prompt (the browser
+// bundle's renderer, class (d), held by `logout_api.js` 9f); 6b's
+// byte-for-byte comparison with
 // `fanOutOf()`'s output (a library function; the image it draws is asserted
 // instead).
 //
@@ -650,69 +650,63 @@ async function walkSection() {
 
 async function reauthSection() {
   log.debug("Entering reauthSection().");
-  log.info("=== 9. ending another session needs a recent sign-in ===");
+  log.info("=== 9. a sign-out never asks the person to sign in again ===");
   await setting("account.recentAuthMinutes", 1);
   const name = "lofay-" + STAMP;
   const fay = await signIn(name);
   const fayOther = await signIn(name);
+  const fayThird = await signIn(name);
   const gus = await signIn("logus-" + STAMP);
   const faySession = sessionIdOf(fay.jar);
   const otherSession = sessionIdOf(fayOther.jar);
-  log.info("waiting 65 s, so that both sign-ins are older than a minute");
+  const thirdSession = sessionIdOf(fayThird.jar);
+  log.info("waiting 65 s, so that the sign-ins are older than a minute");
   await sleep(65000);
   let r = await act(fay.jar, { scope: "selected",
                                select: ["session:" + otherSession] },
                     { csrf: (await view(fay.jar)).json.csrf });
   const owed = r.json || {};
-  check("9a. a stale sign-in ending another session is refused (403) with a " +
-        "view naming where to sign in again, and no code", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
-    assert.strictEqual(owed.ok, false);
-    assert.strictEqual(owed.view.state, "reauthenticate");
-    assert.ok(/\/authn\/login/.test(String(owed.view.signIn || "")),
-              owed.view.signIn);
-    assert.strictEqual(owed.errors.length, 1);
+  check("9a. a stale sign-in ending another session proceeds, with no " +
+        "sign-in prompt and no code", function () {
+    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(owed.ok, true);
+    assert.notStrictEqual(owed.view && owed.view.state, "reauthenticate");
+    assert.ok(!(owed.view && owed.view.signIn));
     assert.ok(codeFree(r.text));
   });
-  const both = await alive(fay.jar, otherSession) &&
-               await alive(fay.jar, faySession);
-  check("9b. and nothing was ended", function () {
-    assert.ok(both);
+  const otherGone = !(await alive(fay.jar, otherSession));
+  const ownKept = await alive(fay.jar, faySession);
+  check("9b. the other session ended and this one stayed", function () {
+    assert.ok(otherGone);
+    assert.ok(ownKept);
     assert.ok(!!fay.jar.sts_session);
   });
   r = await call(fay.jar, "POST", "/logout", { headers: {
     "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ scope: "selected",
-                           select: ["session:" + otherSession] }) });
-  check("9c. the JSON door answers the same act the same way", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 200));
-    assert.strictEqual(r.json.error, "reauthentication_required");
-  });
-  const signInAt = /^https?:/.test(owed.view.signIn) ? owed.view.signIn
-    : ORIGIN + owed.view.signIn;
-  const again = await authnSignin.signInWithJar(RB, signInAt,
-    { action: "login", username: name, password: PASSWORD }, fay.jar);
-  check("9d. signing in again where the view said keeps the same session",
-        function () {
-    assert.ok(again.status === 302 || again.status === 303 ||
-              again.status === 200, again.status + " " + again.location);
-    assert.strictEqual(sessionIdOf(fay.jar), faySession);
-  });
-  r = await act(fay.jar, { scope: "selected",
-                           select: ["session:" + otherSession] },
-                { csrf: (await view(fay.jar)).json.csrf });
-  const otherGone = !(await alive(fay.jar, otherSession));
-  const ownKept = await alive(fay.jar, faySession);
-  check("9e. and then the same act ends the other session, and only it",
+                           select: ["session:" + thirdSession] }) });
+  check("9c. the JSON door ends another stale session and does not ask",
         function () {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.notStrictEqual(r.json.error, "reauthentication_required");
+  });
+  const thirdGone = !(await alive(fay.jar, thirdSession));
+  const ownStill = await alive(fay.jar, faySession);
+  check("9d. that session ended and this one stayed", function () {
+    assert.ok(thirdGone);
+    assert.ok(ownStill);
+  });
+  r = await act(fay.jar, { scope: "selected", select: [] },
+                { csrf: (await view(fay.jar)).json.csrf });
+  check("9e. an empty selection on a stale sign-in proceeds", function () {
+    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, true);
-    assert.ok(otherGone);
-    assert.ok(ownKept);
+    assert.notStrictEqual(r.json.view && r.json.view.state, "reauthenticate");
+    assert.ok(!fay.jar.sts_session);
   });
   r = await act(gus.jar, { scope: "global" },
                 { csrf: (await view(gus.jar)).json.csrf });
-  check("9f. signing yourself out everywhere is never asked", function () {
+  check("9f. signing yourself out everywhere proceeds", function () {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, true);
     assert.ok(!gus.jar.sts_session);

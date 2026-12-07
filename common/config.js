@@ -1631,8 +1631,8 @@ const SETTINGS = [
                  'change how a person signs in. On the portal: their second ' +
                  'factors, recovery codes, passkeys, app passwords, ' +
                  'certificates, signing keys, self-issued IDs, email address ' +
-                 'or a wallet credential offer, and ending their other ' +
-                 'sessions; they are sent to sign in again first. For an ' +
+                 'or a wallet credential offer; they are sent to sign in ' +
+                 'again first. For an ' +
                  'administrator: changing a person\'s password, second ' +
                  'factor, passkey, recovery codes, email address or app ' +
                  'passwords through the console or /admin-api, which ' +
