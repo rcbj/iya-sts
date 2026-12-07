@@ -26,12 +26,11 @@
 //      global logout (`POST /admin-api/logout/global`) sends another, with a
 //      new `sid`.
 //   2. THE PRODUCT REALM: the same registration, the same sign-in and the
-//      same sign-out — and NO token reaches the peer, because product mode
-//      does not dial a back-channel address that resolves to a private
-//      network (`mode.dialsInternalAddresses()`), which is where every test
-//      stack keeps the peer. What is asserted is that refusal: the
-//      `logout.backchannel` audit row carrying STS-OAUTH-0534, and nothing
-//      recorded at the peer.
+//      same sign-out — and NO token reaches the peer, because
+//      `security.blockPrivateAddresses` is on and the peer is on a private
+//      network. The default would dial it. What is asserted is that
+//      refusal: the `logout.backchannel` audit row carrying STS-OAUTH-0534,
+//      and nothing recorded at the peer.
 //
 // THE PEER'S TLS IS VERIFIED where a directory is shared with the service:
 // its CA is the realm's `federation.outboundCaFile` (TEST_PEER_CA_FILE, as
@@ -373,7 +372,9 @@ async function development() {
 
 async function product() {
   log.debug("Entering product().");
-  log.info("=== 2. " + PROD + ": product does not dial a private address ===");
+  log.info("=== 2. " + PROD + ": product with private addresses blocked " +
+           "does not dial one ===");
+  await setting(PROD, "security.blockPrivateAddresses", true);
   const tenantId = testPeer.tenantId("bcl-p");
   const view = await testPeer.tenant(tenantId, realmBase(PROD), base,
                                      { bcl: { clientId: APP } });

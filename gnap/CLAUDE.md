@@ -403,7 +403,7 @@ argues the mechanism; what a reader needs here:
   user, query or fragment); the identifier is percent-encoded into its
   segment with `.` encoded too, so neither `/` nor `..` leaves it; the
   request is `federation_http.fetchPublished()` — certificate verified,
-  internal addresses refused in product, no redirect, a timeout, 16 KiB — at
+  private addresses dialled and pinned in product unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address refused, no redirect, a timeout, 16 KiB — at
   most sixteen per request, and nothing in the answer is dialled. It is the
   root CLAUDE.md's sixteenth exception to "does not dial a URL a caller
   supplied".
@@ -1109,7 +1109,7 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/realm_isolation.js` | the GNAP stores are per realm and purged with it, and no module-scope Map |
 | `tests/protocol/sts_gnap_core.js` | the client instance's whole protocol over HTTP, every refusal by its error code — and since #432 phase 7 a reference refused from another client, the subject released once (section 7), and `/portal/gnap` and the per-person `/admin-api` operations (section 15). Its section 6 push listener presents a certificate from a CA the job makes at run time and sets `gnap.pushCaFile` to it (#171; skipped with no directory shared with the service), so the push is VERIFIED in both modes |
 | `tests/outbound_tls.js`, `tests/protocol/sts_outbound_tls.js` | the push finish's transport policy beside SSF's, federation's and XACML's (#171) |
-| `tests/gnap_push_address.js` | the push finish under the outbound address rules (#1614): loopback refused in product with nothing dialled, `security.outboundAllowedHosts` and `federation.outbound` honoured, a public-standing host dialled and PINNED |
+| `tests/gnap_push_address.js` | the push finish under the outbound address rules (#1614): with `security.blockPrivateAddresses` on, loopback refused and nothing dialled; with it off, a private address dialled and pinned; `security.outboundAllowedHosts` and `federation.outbound` honoured; a public-standing host dialled and PINNED |
 | `tests/protocol/sts_gnap_rs.js` | RFC 9767: each token format verified by the job's OWN code, then each accepted, narrowed, rotated, revoked and expired at the test peer's resource server (the demonstration RS until #586/#593); introspection, registration, derivation and (section 4b, #432) the actor chain on a derived token in each format, read by the job's own decoders under the signature or MAC it verifies, mutual TLS (in a realm set to `gnap.mtlsTrust=pinned`, since its certificate is self-signed) |
 | `tests/protocol/sts_gnap_signals.js` | a GNAP-owned stream, CAEP on revoke/modify, and the scope, against an unscoped control stream; section 7 a resource server's stream (#432) |
 | `tests/gnap_catalogue.js` | #432 phases 3 and 4 in process: the catalogue's grammar, the console's `set-access-type` / `remove-access-type`, RFC 9396 reading it (values, required, limits, lifetime, bearer, the introspection view), GNAP's conformance, each built-in rule through the policy in both modes, an issue-stage refusal dropping a right, narrowing through a realm's own policy, `derivableBeyond()`, GNAP introspection per resource server |
@@ -1280,9 +1280,11 @@ URL**, and the bounds above — registration in product, the transport policy,
 all, as an RFC 9101 `request_uri` was until #1609. It now takes
 `federation/federation_http.ts`'s rules, through `gnap_http.ts`'s
 `addressVerdict()`: nothing with `federation.outbound` off, a host
-`security.outboundAllowedHosts` leaves out refused in either mode, and in
-product a name resolving to a loopback, private, link-local or reserved
-address refused — one code for all three, `STS-GNAP-0606`.
+`security.outboundAllowedHosts` leaves out refused in either mode (an empty
+list leaves every host out; `*`, the default, names any host), and in
+product a literal public IP and a cloud metadata address refused, and a
+private, loopback, link-local or reserved address refused when
+`security.blockPrivateAddresses` is on — one code, `STS-GNAP-0606`.
 
 * **Asked twice.** At the grant request (and a modification's), BEFORE
   `startInteraction()`, which stays synchronous — `invalid_interaction`, so a
@@ -1295,16 +1297,18 @@ address refused — one code for all three, `STS-GNAP-0606`.
   finishes as section 4.2.2 says it does when no push arrives.
 * **Registration does not replace it.** In development nothing need be
   registered, and in product a client may register itself.
-* **`gnap.pushAllowHttp` is now inert in product**: it allowed plain http to
-  a loopback address only, and a loopback address is internal. Development
-  is unchanged.
+* **`gnap.pushAllowHttp` delivers plain http to a loopback address in
+  product** unless `security.blockPrivateAddresses` is on or the host list
+  is empty. Development is unchanged: any host, while the list matches.
 * `federation_http` is required LAZILY (`oauth-oidc/request_object.ts`'s
   arrangement), or injected as `federationHttp` in the constructor's deps.
   `tests/outbound_tls.js` stands in for `vetHost()` on the module, so its
   loopback listeners still answer; `tests/gnap_push_address.js` holds the
-  rules; `tests/protocol/sts_gnap_core.js` section 6, in product with a
-  private `GNAP_PUSH_HOST` (every compose stack), asserts the refusal and that
-  nothing was pushed, and the push only on a job host with a public address.
+  rules; `tests/protocol/sts_gnap_core.js` section 6 sets
+  `security.blockPrivateAddresses` and, with a private `GNAP_PUSH_HOST`
+  (every compose stack), asserts `STS-GNAP-0606` and that nothing was
+  pushed. An empty allowlist blocks the push as well. The push runs on a
+  job host with a public address when the switch is off.
 
 ## ZCAP PROOF SUITES (2026-09-22, #43)
 

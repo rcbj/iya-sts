@@ -368,16 +368,24 @@
     "text": "Mga host na maaaring tawagan ng service na ito"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "f1d0447a0b56f74e",
-    "text": "Kung nakatakda, ang outbound request na maiimpluwensyahan ng partner, client o tumatawag ay makakarating lamang sa mga host na ito. Pinaghihiwalay ng kuwit: eksaktong pangalan, o tuldok sa unahan para sa buong domain, gaya ng .example.com. Ang walang laman, ang default, ay nagpapahintulot ng anumang public host. Laging tinatanggihan ang mga internal address sa product mode."
+    "en": "4ffe67cc09c73d03",
+    "text": "`*` ang default at nagpapahintulot ng anumang pangalan ng host. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Ang walang laman ay humaharang sa bawat host, kabilang ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Ang listahan na nagpapangalan ng ibang host ay nag-iiwan sa tatlong iyon na matawagan. Hindi tinatawagan ang public IP address sa product mode. Tinatawagan ang mga pribadong address maliban kung naka-on ang `security.blockPrivateAddresses`. Hindi kailanman tinatawagan ang cloud metadata address sa product mode."
+  },
+  "security.blockPrivateAddresses|label": {
+    "en": "907f1578a2877feb",
+    "text": "Harangan ang mga pribadong address"
+  },
+  "security.blockPrivateAddresses|description": {
+    "en": "0e144cdd309d55b7",
+    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Tinatanggihan ang cloud metadata address sa alinmang kaso. Tinatanggihan ang literal na public IP address sa product mode sa alinmang kaso; pangalanan na lang ang host. Tinatawagan ng development mode ang bawat address anuman ang sabihin nito."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "7d20bbdadf87a668",
-    "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
+    "en": "467add0a4ba23023",
+    "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Ang isang asterisk, na siyang default ng listahang iyon, ay nagpapangalan sa bawat host, kaya ang pag-on nito nang hindi pinapaliit ang listahan ay nagtitiwala sa bawat site sa labas. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
   },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
@@ -3888,8 +3896,8 @@
     "text": "Address ng Android attestation status list"
   },
   "devices.androidStatusUrl|description": {
-    "en": "cc1020f9a3ee8100",
-    "text": "Kung saan dina-download ng `devices.android-status-refresh` job ang Android key attestation status list ng Google (#256): ang sariling address ng Google bilang default. Kinukuha ito sa ilalim ng parehong outbound rules ng bawat inilathalang document (`federation.outbound`, https, tinatanggihan ang mga internal address sa product), nang walang redirect at may sariling cap. Ang walang laman ay walang tinatawagan; puwede pa ring i-upload ang listahan sa Monitoring → Risk."
+    "en": "1cd127a60627a7e7",
+    "text": "Kung saan dina-download ng `devices.android-status-refresh` job ang Android key attestation status list ng Google (#256): ang sariling address ng Google bilang default. Kinukuha ito sa ilalim ng parehong outbound rules ng bawat inilathalang document (`federation.outbound`, https). Tinatanggihan ang public IP address sa product mode, at tinatawagan ang pribadong address maliban kung naka-on ang `security.blockPrivateAddresses`; tinatawagan ang host na ito sa alinmang kaso, nang walang redirect at may sariling cap. Ang walang laman ay walang tinatawagan; puwede pa ring i-upload ang listahan sa Monitoring → Risk."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4776,8 +4784,8 @@
     "text": "Mga panloob na host na maaaring pagkunan ng revocation"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "6e740ba59a3d1db6",
-    "text": "Sa product mode, hindi tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay tumuturo sa isang loopback, pribado, link-local o nakareserbang address (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Gamitin ito para sa isang certificate authority na naglalathala ng revocation nito sa isang panloob na host. Walang laman, ang default, ay walang nakalista. Ang development mode ay tumatawag sa mga panloob na address anuman ang sabihin nito, at nananatiling umiiral ang security.outboundAllowedHosts."
+    "en": "786084cf1de6f158",
+    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin at hindi ini-pin: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5700,8 +5708,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "9401786553c6a654",
-    "text": "I-advertise at isagawa ang OpenID Connect Back-Channel Logout 1.0. Kapag naka-on: sinasabi ng discovery document ang backchannel_logout_supported at backchannel_logout_session_supported, ang ID Token na iniisyu sa isang browser sign-on session ay may dalang `sid`, at kapag natapos ang isang session sa anumang sign-out — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, ang console at /admin-api — bawat relying party dito na nag-register ng backchannel_logout_uri ay pinapadalhan ng POST na Logout Token na pinirmahan gaya ng ID Token nito. Lumalabas ang mga POST pagkatapos sumagot ang sign-out, sa ilalim ng outbound policy (federation.outbound, https na vine-verify ang certificate, at walang internal address sa product mode), at isang audit row ang bawat resulta. Nagpapadala rin ang session na nag-EXPIRE habang naka-on ang oauth2.backchannelLogoutOnExpiry, gayundin ang dini-disable ng administrator. Ang bawat delivery ay isang persisted row na eksaktong isang process ng cluster ang nagpapadala, sinusubukan ulit ng anumang node kahit mag-restart at ginagawang dead letter sa huling pagkabigo (inililista at sinusubukan ulit sa /admin/logout). Kapag naka-off, wala sa mga ito ang nangyayari; nananatili ang `sid` habang naka-on ang oauth2.frontchannelLogout."
+    "en": "c518c1bdec2e17db",
+    "text": "I-advertise at isagawa ang OpenID Connect Back-Channel Logout 1.0. Kapag naka-on: sinasabi ng discovery document ang backchannel_logout_supported at backchannel_logout_session_supported, ang ID Token na iniisyu sa isang browser sign-on session ay may dalang `sid`, at kapag natapos ang isang session sa anumang sign-out — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, ang console at /admin-api — bawat relying party dito na nag-register ng backchannel_logout_uri ay pinapadalhan ng POST na Logout Token na pinirmahan gaya ng ID Token nito. Lumalabas ang mga POST pagkatapos sumagot ang sign-out, sa ilalim ng outbound policy (federation.outbound, https na vine-verify ang certificate, at sa product mode, isang pribadong address ang dina-dial at pini-pin maliban kung naka-on ang security.blockPrivateAddresses, habang tinatanggihan ang isang literal na pampublikong IP address at isang cloud metadata address), at isang audit row ang bawat resulta. Nagpapadala rin ang session na nag-EXPIRE habang naka-on ang oauth2.backchannelLogoutOnExpiry, gayundin ang dini-disable ng administrator. Ang bawat delivery ay isang persisted row na eksaktong isang process ng cluster ang nagpapadala, sinusubukan ulit ng anumang node kahit mag-restart at ginagawang dead letter sa huling pagkabigo (inililista at sinusubukan ulit sa /admin/logout). Kapag naka-off, wala sa mga ito ang nangyayari; nananatili ang `sid` habang naka-on ang oauth2.frontchannelLogout."
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10316,8 +10324,8 @@
     "text": "Pwned Passwords range API"
   },
   "risk.breachApiUrl|description": {
-    "en": "9eb446d420832ce9",
-    "text": "Kung saan ipinapadala ang limang-character na prefix; idinadagdag ang prefix dito. Ang address ng operator — isang mirror, o internal na kopya ng serbisyo — hindi kailanman ng caller. Dumadaan ang bawat request sa mga outbound rule (federation.outbound, vine-verify ang TLS sa product mode)."
+    "en": "ecd9bde4ccd26068",
+    "text": "Kung saan ipinapadala ang limang-character na prefix; idinadagdag ang prefix dito. Ang address ng operator — isang mirror, o internal na kopya ng serbisyo — hindi kailanman ng caller. Dumadaan ang bawat request sa mga outbound rule (`federation.outbound`, vine-verify ang TLS sa product mode). Nananatiling matawagan ang host na ito kapag tinatanggihan ang public IP address o naka-on ang `security.blockPrivateAddresses`."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10356,8 +10364,8 @@
     "text": "Address ng FIDO metadata BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "d07bd120a2594325",
-    "text": "Kung saan dina-download ng `risk.mds-refresh` job ang FIDO MDS3 BLOB (#105) — ang https://mds3.fidoalliance.org/ ay sa FIDO. Sinasabi ng MDS3 section 3.2 na DAPAT kayang i-download ito ng FIDO server. Walang laman — ang default — ay walang dina-dial, at dumarating ang BLOB sa pamamagitan ng upload, ng directory ng dataset o ng install-time loader gaya ng dati. Kinukuha sa pamamagitan ng mga outbound rule na dinaraanan ng bawat inilathalang dokumento (`federation.outbound`, https, tinatanggihan ang mga internal address sa product), nang walang redirect, at ini-import lang sa ilalim ng naka-record na pagtanggap sa mga tuntunin ng `fido-mds3` at pagkatapos ng buong MDS3 verification; ang mas luma o katumbas na serial ay rollback at tinatanggihan."
+    "en": "42c642b6e6c03536",
+    "text": "Kung saan dina-download ng `risk.mds-refresh` job ang FIDO MDS3 BLOB (#105) — ang https://mds3.fidoalliance.org/ ay sa FIDO. Sinasabi ng MDS3 section 3.2 na DAPAT kayang i-download ito ng FIDO server. Walang laman — ang default — ay walang dina-dial, at dumarating ang BLOB sa pamamagitan ng upload, ng directory ng dataset o ng install-time loader gaya ng dati. Kinukuha sa pamamagitan ng mga outbound rule na dinaraanan ng bawat inilathalang dokumento (`federation.outbound`, https). Tinatanggihan ang public IP address sa product mode, at tinatawagan ang pribadong address maliban kung naka-on ang `security.blockPrivateAddresses`; tinatawagan ang host na ito sa alinmang kaso, nang walang redirect, at ini-import lang sa ilalim ng naka-record na pagtanggap sa mga tuntunin ng `fido-mds3` at pagkatapos ng buong MDS3 verification; ang mas luma o katumbas na serial ay rollback at tinatanggihan."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

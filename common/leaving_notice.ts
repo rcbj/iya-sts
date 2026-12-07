@@ -26,9 +26,12 @@
 //     certificate names). rcbj's direction on this ticket was to use that
 //     gate's notion of a trusted destination rather than invent a second
 //     allowlist, so there is no second list: the realm either lets the
-//     hosts it already trusts skip the notice, or it does not. It is drawn
-//     only while `security.leavingNoticeTrustsOutboundHosts` is on in the
-//     ambient realm, which is off by default — so by default every outside
+//     hosts it already trusts skip the notice, or it does not. An entry
+//     `*` names every host, and that is the list's default, so turning the
+//     switch on without narrowing the list trusts every outside site. It
+//     is drawn only while `security.leavingNoticeTrustsOutboundHosts` is
+//     on in the ambient realm, which is off by default — so by default
+//     every outside
 //     site asks, which is what 3.7.3 requires — and drawing it publishes
 //     the list to anybody who loads a page, which the setting's
 //     description says.

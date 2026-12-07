@@ -199,7 +199,8 @@ The walk is bounded:
   only, with no redirects.
 
 Every fetch follows the outbound policy (`federation.outbound`). In product
-mode, internal addresses are refused.
+a private address is dialled and pinned unless `security.blockPrivateAddresses`
+is on, and a literal public IP or cloud metadata address is refused.
 
 ## Trust Marks
 
@@ -332,7 +333,7 @@ starts one:
 
 A crawl fetches a list only from an entity whose chain has already validated,
 through the outbound policy (https, a verified certificate, no redirect, a
-size cap and, in product mode, no internal address). It collects at most
+size cap; in product a private address is dialled and pinned unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address is refused). It collects at most
 `oidfed.collectionMaxEntities` entities and fetches at most
 `oidfed.collectionMaxFetches` lists. The realm keeps the crawl in its
 directory, so every node answers from the same one, for up to

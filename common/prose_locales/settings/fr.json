@@ -368,16 +368,24 @@
     "text": "Hôtes que ce service peut contacter"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "f1d0447a0b56f74e",
-    "text": "Si défini, une requête sortante qu’un partenaire, un client ou un appelant peut influencer ne peut atteindre que ces hôtes. Séparés par des virgules : un nom exact, ou un point initial pour tout un domaine, comme .example.com. Vide, par défaut, autorise tout hôte public. Les adresses internes sont refusées dans tous les cas en mode produit."
+    "en": "4ffe67cc09c73d03",
+    "text": "`*` est la valeur par défaut et autorise tout nom d’hôte. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Vide bloque chaque hôte, y compris les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une liste qui nomme d’autres hôtes laisse ces trois-là joignables. Une adresse IP publique n’est pas contactée en mode produit. Les adresses privées sont contactées sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
+  },
+  "security.blockPrivateAddresses|label": {
+    "en": "907f1578a2877feb",
+    "text": "Bloquer les adresses privées"
+  },
+  "security.blockPrivateAddresses|description": {
+    "en": "0e144cdd309d55b7",
+    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale est refusée en mode produit dans les deux cas ; nommez l’hôte à la place. Le mode développement contacte toute adresse, quoi que dise ce paramètre."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "7d20bbdadf87a668",
-    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Désactivé, par défaut, tout site extérieur demande d’abord."
+    "en": "467add0a4ba23023",
+    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
@@ -3888,8 +3896,8 @@
     "text": "Adresse de la liste d’état des attestations Android"
   },
   "devices.androidStatusUrl|description": {
-    "en": "cc1020f9a3ee8100",
-    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https, adresses internes refusées en mode produit), sans redirection et avec un plafond qui lui est propre. Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
+    "en": "1cd127a60627a7e7",
+    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée sauf si `security.blockPrivateAddresses` est activé ; cet hôte est contacté dans les deux cas, sans redirection et avec un plafond qui lui est propre. Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4776,8 +4784,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "6e740ba59a3d1db6",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat n'est pas appelé lorsque son hôte se résout en une adresse de bouclage, privée, link-local ou réservée (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. À utiliser pour une autorité de certification qui publie sa révocation sur un hôte interne. Vide, la valeur par défaut, n'en liste aucun. Le mode développement appelle les adresses internes quoi que dise ce paramètre, et security.outboundAllowedHosts s'applique toujours."
+    "en": "786084cf1de6f158",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et ne sont pas épinglés : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5700,8 +5708,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "9401786553c6a654",
-    "text": "Annoncer et mettre en œuvre OpenID Connect Back-Channel Logout 1.0. Activé : le document de découverte indique backchannel_logout_supported et backchannel_logout_session_supported, un jeton d’identité émis sur une session d’authentification unique de navigateur porte `sid`, et lorsqu’une session se termine par une déconnexion quelconque — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console et /admin-api — chaque partie de confiance de cette session ayant enregistré un backchannel_logout_uri reçoit par POST un Logout Token signé comme son jeton d’identité. Les POST partent après que la déconnexion a répondu, via la politique sortante (federation.outbound, https avec le certificat vérifié, et aucune adresse interne en mode produit), et chaque résultat est une ligne d’audit. Une session qui EXPIRE envoie aussi tant que oauth2.backchannelLogoutOnExpiry est activé, de même qu’une session qu’un administrateur désactive. Chaque livraison est une ligne persistée qu’exactement un processus du cluster envoie, retentée par n’importe quel nœud à travers les redémarrages et mise en lettres mortes en cas d’échec définitif (listée et retentée sur /admin/logout). Désactivé, rien de tout cela ne se produit ; `sid` demeure tant que oauth2.frontchannelLogout est activé."
+    "en": "c518c1bdec2e17db",
+    "text": "Annoncer et mettre en œuvre OpenID Connect Back-Channel Logout 1.0. Activé : le document de découverte indique backchannel_logout_supported et backchannel_logout_session_supported, un jeton d’identité émis sur une session d’authentification unique de navigateur porte `sid`, et lorsqu’une session se termine par une déconnexion quelconque — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console et /admin-api — chaque partie de confiance de cette session ayant enregistré un backchannel_logout_uri reçoit par POST un Logout Token signé comme son jeton d’identité. Les POST partent après que la déconnexion a répondu, via la politique sortante (federation.outbound, https avec le certificat vérifié, et, en mode produit, une adresse privée composée et épinglée sauf si security.blockPrivateAddresses est activé, tandis qu’une adresse IP publique littérale et une adresse de métadonnées infonuagique sont refusées), et chaque résultat est une ligne d’audit. Une session qui EXPIRE envoie aussi tant que oauth2.backchannelLogoutOnExpiry est activé, de même qu’une session qu’un administrateur désactive. Chaque livraison est une ligne persistée qu’exactement un processus du cluster envoie, retentée par n’importe quel nœud à travers les redémarrages et mise en lettres mortes en cas d’échec définitif (listée et retentée sur /admin/logout). Désactivé, rien de tout cela ne se produit ; `sid` demeure tant que oauth2.frontchannelLogout est activé."
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10316,8 +10324,8 @@
     "text": "API de plages Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "9eb446d420832ce9",
-    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (federation.outbound, TLS vérifié en mode produit)."
+    "en": "ecd9bde4ccd26068",
+    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (`federation.outbound`, TLS vérifié en mode produit). Cet hôte reste joignable lorsqu’une adresse IP publique est refusée ou que `security.blockPrivateAddresses` est activé."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10356,8 +10364,8 @@
     "text": "Adresse du BLOB de métadonnées FIDO"
   },
   "risk.mdsUrl|description": {
-    "en": "d07bd120a2594325",
-    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https, adresses internes refusées en produit), sans redirection, et importé uniquement sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
+    "en": "42c642b6e6c03536",
+    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée sauf si `security.blockPrivateAddresses` est activé ; cet hôte est contacté dans les deux cas, sans redirection, et importé uniquement sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

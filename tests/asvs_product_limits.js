@@ -494,8 +494,20 @@ function childMain() {
     // --- 17. L2: the push dialer, the issuance gate, PKCE, LDAP (#1492-#1496) -
     const ssfHttp = require(ROOT_DIR + '/ssf/ssf_http');
     r = await ssfHttp.pushSet('https://127.0.0.1:9/set', 'token', {});
+    note(!r.ok && !/own network/.test(String(r.why)),
+         'product: a push to a private address is not refused for being ' +
+         'private', JSON.stringify(r));
+    config.setOverride('security.blockPrivateAddresses', true);
+    r = await ssfHttp.pushSet('https://127.0.0.1:9/set', 'token', {});
     note(!r.ok && /internal|private|loopback|reserved/i.test(String(r.why)),
-         'product: a push to an internal address is refused', JSON.stringify(r));
+         'product: with security.blockPrivateAddresses, that push is ' +
+         'refused', JSON.stringify(r));
+    r = await ssfHttp.pushSet('https://8.8.8.8:9/set', 'token', {});
+    note(!r.ok && r.errorCode === 'STS-SSF-0158' &&
+         /public IP/.test(String(r.why)),
+         'product: a push to a literal public IP is refused',
+         JSON.stringify(r));
+    config.clearOverride('security.blockPrivateAddresses');
     const gate = require(ROOT_DIR + '/common/issuance_gate');
     gate.setDecider(function () {
       throw new Error('planted');

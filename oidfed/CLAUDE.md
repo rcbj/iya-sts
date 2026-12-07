@@ -136,8 +136,9 @@ is also a row in the root `CLAUDE.md`'s non-goal index. The bounds:
 - `oidfed.maxFetchesPerResolution` in total;
 - loop detection;
 - `fetchPublished()`'s outbound policy: https, a verified certificate, no
-  redirect, a size cap and a timeout, with internal addresses refused in
-  product mode.
+  redirect, a size cap and a timeout. In product a private address is
+  dialled and pinned unless `security.blockPrivateAddresses` is on, and a
+  literal public IP or cloud metadata address is refused.
 
 **This service's own realms are resolved IN PROCESS** (`localEntity()`). They
 are never dialled over HTTP.

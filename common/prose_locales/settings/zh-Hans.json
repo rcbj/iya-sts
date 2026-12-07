@@ -368,16 +368,24 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "f1d0447a0b56f74e",
-    "text": "如果设置，合作方、客户端或调用方可影响的出站请求只能访问这些主机。以逗号分隔：精确名称，或以点开头表示整个域，如 .example.com。默认为空，允许任何公共主机。产品模式下始终拒绝内部地址。"
+    "en": "4ffe67cc09c73d03",
+    "text": "`*` 是默认值，允许任何主机名。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。空值阻止每一台主机，包括 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机。列出其他主机的列表仍让这三台保持可连接。产品模式下不连接公共 IP 地址。除非开启 `security.blockPrivateAddresses`，否则会连接专用地址。产品模式下从不连接云元数据地址。"
+  },
+  "security.blockPrivateAddresses|label": {
+    "en": "907f1578a2877feb",
+    "text": "阻止专用地址"
+  },
+  "security.blockPrivateAddresses|description": {
+    "en": "0e144cdd309d55b7",
+    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址在产品模式下无论开关如何都会被拒绝；请改用主机名。无论此项如何设置，开发模式都会连接每个地址。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "对本服务可连接的主机跳过离开提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "7d20bbdadf87a668",
-    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。关闭（默认）时，每个外部站点都会先询问。"
+    "en": "467add0a4ba23023",
+    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。单个星号是该列表的默认值，表示每一台主机，因此在不收窄列表的情况下开启此项会信任每一个外部站点。关闭（默认）时，每个外部站点都会先询问。"
   },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
@@ -3888,8 +3896,8 @@
     "text": "Android 证明状态列表地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "cc1020f9a3ee8100",
-    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https，在产品模式下拒绝内部地址），不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
+    "en": "1cd127a60627a7e7",
+    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且除非开启 `security.blockPrivateAddresses`，否则会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4776,8 +4784,8 @@
     "text": "可从中获取吊销信息的内部主机"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "6e740ba59a3d1db6",
-    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机解析为环回、私有、链路本地或保留地址时，不会连接它（STS-PKI-0326）。此处列出的主机仍会被连接：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。适用于在内部主机上发布吊销信息的证书颁发机构。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会连接内部地址，且 security.outboundAllowedHosts 仍然适用。"
+    "en": "786084cf1de6f158",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接且不会固定：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。字面公共 IP 地址仍会被拒绝，除非列在此处。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接每个地址，且 `security.outboundAllowedHosts` 仍然适用。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5700,8 +5708,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "9401786553c6a654",
-    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下不允许内部地址），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
+    "en": "c518c1bdec2e17db",
+    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下会拨打并固定专用地址，除非打开了 security.blockPrivateAddresses；字面公共 IP 地址和云元数据地址一律拒绝），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10316,8 +10324,8 @@
     "text": "Pwned Passwords 范围 API"
   },
   "risk.breachApiUrl|description": {
-    "en": "9eb446d420832ce9",
-    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（federation.outbound，在产品模式下验证 TLS）。"
+    "en": "ecd9bde4ccd26068",
+    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）。当公共 IP 地址被拒绝或开启 `security.blockPrivateAddresses` 时，此主机仍保持可连接。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10356,8 +10364,8 @@
     "text": "FIDO 元数据 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "d07bd120a2594325",
-    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`、https，在产品模式下拒绝内部地址），不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
+    "en": "42c642b6e6c03536",
+    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且除非开启 `security.blockPrivateAddresses`，否则会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

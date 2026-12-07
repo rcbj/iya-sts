@@ -622,6 +622,7 @@ async function run(t) {
             JSON.stringify(prodPlain.errors));
     const prodRefused = await kit.withSettings(config,
       { 'global.mode': 'product', 'saml2.mdqImportWithoutAnchors': true,
+        'security.blockPrivateAddresses': true,
         'saml2.mdqBaseUrl': base.replace(/^http:/, 'https:') + '/mdq/' },
       function () {
         return spMetadata.mdqImport(prodName, { origin: 'operator' });

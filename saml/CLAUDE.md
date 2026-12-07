@@ -1300,9 +1300,11 @@ consumption; with none, halfway to validUntil), or **fresh**.
   entry with no URL refreshes from MDQ. **In product what an answer may
   REGISTER depends on who started the lookup** (#112) — see the last section.
 * **The address rule now applies here too**: every fetch asks
-  `federation_http.ts`'s `vetHost()`, so product mode refuses a host that
-  resolves to an internal address (`STS-SAML-0079`) and pins the connection to
-  the address it checked. The SP-metadata fetcher had never asked.
+  `federation_http.ts`'s `vetHost()`, so product mode dials a private
+  address and pins the connection to the address it checked, unless
+  `security.blockPrivateAddresses` is on (`STS-SAML-0079`). A literal
+  public IP or cloud metadata address is refused. The SP-metadata fetcher
+  had never asked.
 
 ### The artifact's caller (SAML 2.0 and 1.1)
 

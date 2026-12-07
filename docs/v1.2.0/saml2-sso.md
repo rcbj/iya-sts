@@ -428,7 +428,7 @@ With either set, an unsigned or unverifiable document is refused. An
 `EntitiesDescriptor` aggregate is read for the one entity the application is.
 Every fetch goes through the federation outbound policy: HTTPS, the
 `federation.outbound` switch, the timeout, no redirects,
-`saml2.spMetadataMaxBytes`, and — in product — no internal addresses.
+`saml2.spMetadataMaxBytes`. In product a private address is dialled and pinned unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address is refused.
 
 ### Metadata Query Protocol (MDQ)
 

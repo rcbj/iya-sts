@@ -453,7 +453,7 @@ model FederationRelationship {
     kind: "single",
     role: "service-provider",
     from: "this register",
-    what: "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (no internal address in product mode, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses."
+    what: "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (a private address dialled and pinned in product unless security.blockPrivateAddresses is on, and a literal public IP or cloud metadata address refused, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses."
   })
   fedWebFinger?: string;
   @attr(#{

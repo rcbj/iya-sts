@@ -67,10 +67,14 @@
 // status code is the whole answer, the body is drained and discarded — and
 // what goes out is a token saying one of that client's own sessions ended.
 // The request-forwarder risk is what is left, and it is bounded the way the
-// RFC 9728 import bounds it: in product mode the name is resolved ONCE, every
-// address it resolves to is checked against the internal ranges below, and
-// the connection is pinned to the address that was checked
-// (`mode.dialsInternalAddresses()`). It keeps every other rule here — the kill
+// RFC 9728 import bounds it: in product mode the name is resolved ONCE and
+// the connection is pinned to the address that was checked. A private,
+// loopback, link-local or reserved address is dialled unless
+// `security.blockPrivateAddresses` is on (`mode.dialsInternalAddresses()`).
+// A literal public IP is not dialled (`mode.blocksPublicIpEndpoints()`).
+// A cloud metadata address is not dialled. The hosts of
+// `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` stay
+// diallable. It keeps every other rule here — the kill
 // switch, https with the certificate verified (#171), no redirect, the
 // body cap, a timeout — and it reads its URL off a record by an attribute
 // name from its OWN list, `SENDABLE`, never from `DIALLABLE`.
@@ -153,8 +157,10 @@ import url = require('url');
 import dns = require('dns');
 import net = require('net');
 import config = require('./../common/config');
-// Whether an internal address may be dialled: development yes, product no.
-// A LEAF that requires only `config`.
+// Whether an internal address may be dialled. Development always says yes.
+// Product says yes unless `security.blockPrivateAddresses` is on, and it
+// refuses a literal public IP (`blocksPublicIpEndpoints()`). A leaf that
+// requires only `config`.
 import mode = require('./../common/mode');
 import helpers = require('./../common/helpers');
 import InstanceSlot = require('./../common/instance_slot');
@@ -249,8 +255,8 @@ const INTERNAL = (function () {
 
 // What `vetHost()` answers: an address to pin the connection to (empty in
 // development, where nothing is pinned), or the reason it may not be dialled.
-// `kind` is `internal` or `unresolved` on a refusal, so each caller can name
-// the refusal with a code of its own.
+// `kind` is `internal`, `public-ip`, `metadata` or `unresolved` on a refusal,
+// so each caller can name the refusal with a code of its own.
 interface VettedHost {
   ok: boolean;
   address: string;
@@ -261,8 +267,8 @@ interface VettedHost {
 
 // What `deliverForm()` answers. It never rejects. `kind` names the failure
 // for a caller that codes it in its own vocabulary: `outbound-off`, `url`,
-// `internal`, `unresolved`, `redirect`, `status`, `timeout`, `network`,
-// `build`, `attribute` — or '' on success.
+// `internal`, `public-ip`, `metadata`, `unresolved`, `redirect`, `status`,
+// `timeout`, `network`, `build`, `attribute` — or '' on success.
 interface DeliveryResult {
   ok: boolean;
   status: number;
@@ -320,7 +326,11 @@ interface FederationHttpDeps {
   dns?: typeof dns;
   net?: typeof net;
   mode?: { dialsInternalAddresses(): boolean;
-          skipsOutboundTlsVerification(): boolean };
+          skipsOutboundTlsVerification(): boolean;
+          // Absent means false. A test that stubs only
+          // `dialsInternalAddresses()` keeps the old product refusal of an
+          // internal address and does not start refusing a public IP.
+          blocksPublicIpEndpoints?(): boolean };
 }
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
@@ -348,8 +358,11 @@ const OUTBOUND_TRANSPORT = {
  *
  * Every request is held to the kill switch (`federation.outbound`), the
  * transport policy, a body cap and a timeout, follows no redirect and, in
- * product mode, refuses an internal address with the connection pinned to the
- * one checked.
+ * product mode, pins the connection to the address that was checked. A
+ * private address is dialled unless `security.blockPrivateAddresses` is on.
+ * A literal public IP address is not dialled. A cloud metadata address is
+ * not dialled. The hosts of this service's own risk downloads stay
+ * diallable.
  */
 class FederationHttp {
 
@@ -593,18 +606,19 @@ class FederationHttp {
   }
 
   // -------------------------------------------------------------------------
-  // WHY AN ADDRESS MAY NOT BE DIALLED IN PRODUCT MODE, or ''. An IPv4-mapped
-  // IPv6 address is judged as the IPv4 address inside it, whichever of its
-  // two spellings arrived, because `::ffff:127.0.0.1` reaches loopback
-  // exactly as `127.0.0.1` does. Moved from the RFC 9728 import, unchanged.
+  // WHICH ADDRESSES COUNT AS INTERNAL, or ''. An IPv4-mapped IPv6 address
+  // is judged as the IPv4 address inside it, whichever of its two spellings
+  // arrived, because `::ffff:127.0.0.1` reaches loopback exactly as
+  // `127.0.0.1` does. Product refuses one only when
+  // `security.blockPrivateAddresses` is on. The ranges are unchanged from
+  // the RFC 9728 import.
   // -------------------------------------------------------------------------
   /**
-   * Says why an IP address may not be dialled in product mode: a loopback,
-   * private, link-local or reserved address, an IPv4-mapped IPv6 address judged
-   * as the IPv4 inside it.
+   * Classifies an IP address as loopback, private, link-local or reserved.
+   * An IPv4-mapped IPv6 address is judged as the IPv4 inside it.
    *
    * @param address - the IP address
-   * @returns the problem, or the empty string when it may be dialled
+   * @returns the problem, or the empty string when the address is public
    */
   internalAddressProblem(address: unknown): string {
     const { log } = this.deps;
@@ -635,33 +649,120 @@ class FederationHttp {
       : '';
   }
 
+  /**
+   * Tells whether a host is a cloud metadata name or the metadata address.
+   *
+   * The names are the ones audit export refuses, copied here so this module
+   * does not require it. `169.254.169.254` and an IPv4-mapped spelling of
+   * it count, and so does a suffix of a listed name.
+   *
+   * @param host - the host name or address
+   * @returns true for a cloud metadata host
+   */
+  metadataHost(host: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.metadataHost().");
+    let name = String(host || '').replace(/^\[|\]$/g, '')
+      .replace(/%.*$/, '').replace(/\.$/, '').toLowerCase();
+    const names = ['metadata.google.internal', 'metadata.azure.com',
+      'instance-data', 'instance-data.ec2.internal'];
+    for (let i = 0; i < names.length; i++) {
+      if (name === names[i] || name.endsWith('.' + names[i])) {
+        log.debug("Leaving FederationHttp.metadataHost(). Yes.");
+        return true;
+      }
+    }
+    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(name);
+    const mappedHex =
+      /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(name);
+    if (mappedDotted) {
+      name = mappedDotted[1];
+    } else if (mappedHex) {
+      const high = parseInt(mappedHex[1], 16);
+      const low = parseInt(mappedHex[2], 16);
+      name = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    }
+    const metadata = name === '169.254.169.254';
+    log.debug("Leaving FederationHttp.metadataHost(). " + metadata);
+    return metadata;
+  }
+
+  /**
+   * Tells whether a host is one this service pulls risk data from.
+   *
+   * The host of `devices.androidStatusUrl`, `risk.mdsUrl` or
+   * `risk.breachApiUrl`. An empty URL names nobody. The host only: the
+   * path is not part of the exemption. A cloud metadata address is not
+   * exempt; `vetHost()` asks that first.
+   *
+   * @param host - the host name or address
+   * @returns true when the host is one of those three
+   */
+  ownedRiskHost(host: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.ownedRiskHost().");
+    const named = String(host || '').replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '').toLowerCase();
+    const keys = ['devices.androidStatusUrl', 'risk.mdsUrl',
+      'risk.breachApiUrl'];
+    let owned = false;
+    for (let i = 0; i < keys.length && !owned; i++) {
+      const raw = String(this.deps.config.value(keys[i]) || '').trim();
+      if (!raw) {
+        continue;
+      }
+      try {
+        const one = String(new URL(raw).hostname || '')
+          .replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+        owned = !!one && one === named;
+      } catch (e) {
+        log.debug("Caught in FederationHttp.ownedRiskHost(): " +
+                  ((e && e.message) || e));
+      }
+    }
+    log.debug("Leaving FederationHttp.ownedRiskHost(). " + owned);
+    return owned;
+  }
+
   // -------------------------------------------------------------------------
   // RESOLVE ONCE, AND SAY WHICH ADDRESS THE CONNECTION MAY USE.
   //
-  // `security.outboundAllowedHosts`, where it is set, is asked FIRST AND IN
-  // BOTH MODES (#1526, #1550; #1577): the setting says an influenced request
-  // may reach only those hosts, and `revocation_status.js`'s `hostAllowed()`
-  // has always applied it in both. Until #1577 the development return below
-  // came first, so a list an operator set was ignored there.
+  // `security.outboundAllowedHosts` is asked FIRST AND IN BOTH MODES
+  // (#1526, #1550; #1577). An empty list blocks every host, a risk
+  // download included. `*` (the fresh default) allows any host name.
+  // A non-empty list that leaves a host out still lets a risk-download
+  // host through: those URLs are operator settings, and the download has
+  // to be able to run. `federation.outbound` is the caller's check,
+  // before this, and is not skipped.
   //
-  // Then, in development (`mode.dialsInternalAddresses()`), the name is
-  // resolved by the connection itself and nothing is pinned, so a listed
-  // internal host is still dialled. In product every address the name
-  // resolves to is checked and the first is what the request connects to —
-  // resolving twice is how a name that answered a public address to the
-  // check answers a private one to the connection. Never rejects.
+  // Development (private addresses allowed, and a public IP not blocked)
+  // then returns unpinned, including metadata. Product pins every address
+  // it dials. A cloud metadata name or address is refused. A risk-download
+  // host is then pinned, even when it is private or a public IP. Otherwise
+  // a private address is refused only when `security.blockPrivateAddresses`
+  // is on, and a literal public IP is refused. A host name that resolves
+  // to a public address is dialled and pinned.
+  //
+  // A mode stub that implements only `dialsInternalAddresses()` false is
+  // the old product path: an internal address is refused, a public IP
+  // literal is pinned, and a missing `blocksPublicIpEndpoints` is false
+  // rather than inferred from the other predicate. Never rejects.
   // -------------------------------------------------------------------------
   /**
    * Resolves a host once and says which address the connection may use.
    *
-   * A host `security.outboundAllowedHosts` leaves out is refused in either
-   * mode. Otherwise, in development nothing is checked or pinned; in product
-   * every address the name resolves to is checked and the first is pinned.
+   * An empty `security.outboundAllowedHosts` refuses every host, in either
+   * mode, including a risk-download host. `*` allows any host name. A
+   * non-empty list that leaves a host out refuses it, unless it is a host
+   * this service's own risk downloads use. In development nothing further
+   * is checked or pinned. In product a private address is dialled and
+   * pinned unless `security.blockPrivateAddresses` is on, a
+   * literal public IP is refused, and a cloud metadata address is refused.
    * Never rejects.
    *
    * @param hostname - the host name or IP literal
-   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind, why
-   *   }` with `kind` `internal` or `unresolved`
+   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
+   *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
   vetHost(hostname: unknown): Promise<VettedHost> {
     const { log } = this.deps;
@@ -671,51 +772,123 @@ class FederationHttp {
     const modeModule = this.deps.mode || mode;
     log.debug("Entering FederationHttp.vetHost(). hostname=" + hostname);
     const host = String(hostname || '').replace(/^\[|\]$/g, '');
-    // THE HOSTS THIS SERVICE MAY DIAL, where the operator names them (#1526,
-    // ASVS 5.0.0 13.2.4), in either mode. Empty allows any host the mode
-    // otherwise allows, as before.
+    const allowPrivate = modeModule.dialsInternalAddresses();
+    const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
+      'function' && !!modeModule.blocksPublicIpEndpoints();
+    const owned = self.ownedRiskHost(host);
+    // THE HOSTS THIS SERVICE MAY DIAL (#1526, ASVS 5.0.0 13.2.4), in either
+    // mode. Empty blocks every host, a risk-download host included. `*`
+    // names every host; the address rules below still apply. A non-empty
+    // list that does not name this host still lets a risk download through.
     const allowed: string[] = [].concat(
       this.deps.config.value('security.outboundAllowedHosts') || [])
       .join(',').split(',').map(function (one: string) {
         return one.trim().toLowerCase();
       }).filter(Boolean);
     const named = host.toLowerCase();
-    if (allowed.length && !allowed.some(function (one) {
+    const onList = allowed.some(function (one) {
+      if (one === '*') {
+        return true;
+      }
       return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
-    })) {
+    });
+    if (!allowed.length || (!owned && !onList)) {
       log.debug("Leaving FederationHttp.vetHost(). Not on the list.");
       return Promise.resolve({ ok: false, address: '', family: 0,
         kind: 'internal',
         why: '"' + host + '" is not in security.outboundAllowedHosts.' });
     }
-    if (modeModule.dialsInternalAddresses()) {
-      log.debug("Leaving FederationHttp.vetHost(). Development: not pinned.");
+    if (allowPrivate && !blockPublic) {
+      log.debug("Leaving FederationHttp.vetHost(). Not pinned.");
       return Promise.resolve({ ok: true, address: '', family: 0 });
     }
-    const judge = function (addresses): VettedHost {
-      log.debug("Entering judge().");
+    const internalWhy = function (bad: string[]): string {
+      log.debug("Entering internalWhy().");
+      const why = '"' + host + '" resolves to ' +
+        (bad.length ? bad.join('; ') : 'no address') +
+        '. This service is running as a product ' +
+        '(global.mode=product), so an outbound request may ' +
+        'not reach an address inside this service\'s own ' +
+        'network.';
+      log.debug("Leaving internalWhy().");
+      return why;
+    };
+    const legacy = !allowPrivate && !blockPublic;
+    const judgeLegacy = function (addresses): VettedHost {
+      log.debug("Entering judgeLegacy().");
       const bad = addresses.map(function (one) {
         return self.internalAddressProblem(one.address);
       }).filter(function (one) { return !!one; });
       if (bad.length || !addresses.length) {
-        log.debug("Leaving judge(). Refused.");
+        log.debug("Leaving judgeLegacy(). Refused.");
         return { ok: false, address: '', family: 0,
                  kind: bad.length ? 'internal' : 'unresolved',
-                 why: '"' + host + '" resolves to ' +
-                      (bad.length ? bad.join('; ') : 'no address') +
-                      '. This service is running as a product ' +
+                 why: internalWhy(bad) };
+      }
+      log.debug("Leaving judgeLegacy(). ok.");
+      return { ok: true, address: addresses[0].address,
+               family: addresses[0].family };
+    };
+    const judge = function (addresses): VettedHost {
+      log.debug("Entering judge().");
+      if (!addresses.length) {
+        log.debug("Leaving judge(). Unresolved.");
+        return { ok: false, address: '', family: 0, kind: 'unresolved',
+                 why: internalWhy([]) };
+      }
+      if (addresses.some(function (one) {
+        return self.metadataHost(one.address);
+      })) {
+        log.debug("Leaving judge(). Metadata.");
+        return { ok: false, address: '', family: 0, kind: 'metadata',
+                 why: '"' + host + '" resolves to a cloud metadata ' +
+                      'address. This service is running as a product ' +
                       '(global.mode=product), so an outbound request may ' +
-                      'not reach an address inside this service\'s own ' +
-                      'network.' };
+                      'not reach it.' };
+      }
+      if (owned) {
+        log.debug("Leaving judge(). A risk download host.");
+        return { ok: true, address: addresses[0].address,
+                 family: addresses[0].family };
+      }
+      if (!allowPrivate) {
+        const bad = addresses.map(function (one) {
+          return self.internalAddressProblem(one.address);
+        }).filter(function (one) { return !!one; });
+        if (bad.length) {
+          log.debug("Leaving judge(). Private.");
+          return { ok: false, address: '', family: 0, kind: 'internal',
+                   why: internalWhy(bad) };
+        }
+      }
+      if (blockPublic && netModule.isIP(host) &&
+          self.internalAddressProblem(host) === '' &&
+          !self.metadataHost(host)) {
+        log.debug("Leaving judge(). Public IP.");
+        return { ok: false, address: '', family: 0, kind: 'public-ip',
+                 why: '"' + host + '" is a public IP address. This ' +
+                      'service is running as a product ' +
+                      '(global.mode=product), so an outbound request may ' +
+                      'not reach a public IP endpoint. Name the host ' +
+                      'instead.' };
       }
       log.debug("Leaving judge(). ok.");
       return { ok: true, address: addresses[0].address,
                family: addresses[0].family };
     };
+    if (!legacy && self.metadataHost(host)) {
+      log.debug("Leaving FederationHttp.vetHost(). Metadata.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+        kind: 'metadata',
+        why: '"' + host + '" is a cloud metadata address. This service ' +
+             'is running as a product (global.mode=product), so an ' +
+             'outbound request may not reach it.' });
+    }
+    const use = legacy ? judgeLegacy : judge;
     const literal = netModule.isIP(host);
     if (literal) {
       log.debug("Leaving FederationHttp.vetHost(). A literal address.");
-      return Promise.resolve(judge([{ address: host, family: literal }]));
+      return Promise.resolve(use([{ address: host, family: literal }]));
     }
     log.debug("Leaving FederationHttp.vetHost(). Resolving.");
     return new Promise<VettedHost>(function (resolve) {
@@ -728,7 +901,7 @@ class FederationHttp {
                          error.message });
           return;
         }
-        resolve(judge(addresses || []));
+        resolve(use(addresses || []));
       });
     });
   }
@@ -1821,9 +1994,11 @@ class FederationHttp {
   //      empty list refuses every agent, which is stricter than SPIRE, whose
   //      empty list allows any name;
   //   2. the kill switch;
-  //   3. in product mode every address the name resolves to is checked
-  //      against the internal ranges and the connection is pinned to the one
-  //      checked (`vetHost()`), as the RFC 9728 import does;
+  //   3. `vetHost()`: the host list first (empty blocks the name; a single
+  //      asterisk, the default, allows any host name), then in product the
+  //      connection is pinned, a literal public IP and a cloud metadata
+  //      address are refused, and a private address is refused only when
+  //      `security.blockPrivateAddresses` is on, as the RFC 9728 import does;
   //   4. no redirect, 64 bytes of body (SPIRE reads 64), a 10-second timeout
   //      (SPIRE's);
   //   5. nothing is sent but the request line and a User-Agent, and what
@@ -1840,9 +2015,11 @@ class FederationHttp {
    * attesting agent named, after the caller matched the host name against the
    * allowed patterns.
    *
-   * Kill switch, internal-address refusal in product mode with the connection
-   * pinned, no redirect, 64 bytes of body and a 10-second timeout. Never
-   * rejects.
+   * Kill switch, then vetHost(): the host list first, then in product the
+   * connection pinned, a literal public IP and a cloud metadata address
+   * refused, and a private address refused only when
+   * security.blockPrivateAddresses is on. No redirect, 64 bytes of body and
+   * a 10-second timeout. Never rejects.
    *
    * @param hostname - the host the agent named
    * @param port - the port it serves on

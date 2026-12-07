@@ -35,8 +35,9 @@
 //      on first use;
 //  10. a did:web enrolled by proof, inside its own enrolment only, once, and
 //      proved again to re-pin a changed key;
-//  11. what a fetch may reach: an internal address refused in product, and
-//      a by-value did:web with no key to pin refused.
+//  11. what a fetch may reach: a private address refused in product when
+//      security.blockPrivateAddresses is on, and a by-value did:web with
+//      no key to pin refused.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -266,12 +267,14 @@ async function prerequisites(t, expect) {
   const insideDid = 'did:web:127.0.0.1%3A9:inside';
   const insidePair = keyPair();
   config.setOverride('global.mode', 'product');
+  config.setOverride('security.blockPrivateAddresses', true);
   let inside;
   try {
     inside = await real.verifyIdToken(tokenFor(insidePair, insideDid),
                                       enrolling('siop-dave').expect);
   } finally {
     config.clearOverride('global.mode');
+    config.clearOverride('security.blockPrivateAddresses');
   }
   t.check(!inside.ok && inside.errorCode === 'STS-VC-0128' &&
           inside.checks.some(function (c) {

@@ -166,7 +166,9 @@ and ONLY the test environments set it, in `envs/testidp.tfvars`,
 `--target=aws-ephemeral` and `aws-cluster.yml` apply). A job's realm that
 turns revocation checking back on presents certificates whose CRL the JOB
 serves (`tests/protocol/test_crl_host.js`), and in the callback task that is
-the task's private address, which a product node refuses unless it is listed
+the task's private address. Product dials a private revocation host and pins
+it. A host in `pki.revocationInternalHosts` is dialled and not pinned, and
+is still dialled when `security.blockPrivateAddresses` is on
 (`STS-PKI-0326`). The address is not known until the task starts, so
 `runner/run-in-task.sh` serves the lists at the task's private DNS NAME
 (`TEST_CRL_HOST`, from the metadata's `PrivateDNSName`, or built from the

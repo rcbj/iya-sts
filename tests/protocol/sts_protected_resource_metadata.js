@@ -47,9 +47,10 @@
 //      followed (0082); a 404 (0083); a body over the cap (0084);
 //      federation.outbound off (0078) and plain http with
 //      federation.outboundAllowHttp off (0079), neither dialled; in product
-//      plain http refused whatever that setting says, and an https URL on a
-//      private address or a name resolving to loopback refused (0080) with
-//      nothing reaching this job's listener.
+//      plain http refused whatever that setting says, and, with
+//      security.blockPrivateAddresses on, an https URL on a private address
+//      or a name resolving to loopback refused (0080) with nothing reaching
+//      this job's listener.
 //   J. THE CREATE-TIME CHECKS: a create refusing a permission that is not a
 //      scope token (STS-REG-0013), a repeat (0014), permissions with no base
 //      URI (0015), a base URI that is not absolute (0012), an operator error
@@ -419,12 +420,14 @@ async function wellKnownSection(server) {
 
 async function internalSection(server) {
   log.debug("Entering internalSection().");
-  log.info("=== C. internal addresses (product) ===");
+  log.info("=== C. internal addresses (product, private addresses blocked) ===");
+  await setting(PROD, "security.blockPrivateAddresses", true);
   const internal = ["127.0.0.1", "10.1.2.3", "172.31.255.255", "192.168.0.1",
                     "169.254.169.254", "100.64.0.1", "0.0.0.0", "[::1]",
                     "[fe80::1]", "[fd12:3456::1]", "[::ffff:127.0.0.1]",
                     "[::ffff:7f00:1]", "[::ffff:a00:1]", "[64:ff9b::a00:1]"];
   const before = server.hits;
+  try {
   for (const host of internal) {
     const r = await load(PROD, { url: "https://" + host + ":" + server.port +
       "/.well-known/oauth-protected-resource" });
@@ -438,6 +441,9 @@ async function internalSection(server) {
         function () {
     assert.strictEqual(server.hits - before, 0);
   });
+  } finally {
+    await reset(PROD, "security.blockPrivateAddresses");
+  }
   log.debug("Leaving internalSection().");
 }
 
@@ -656,6 +662,7 @@ async function fetchSection(server) {
   });
 
   await setting(PROD, "federation.outboundAllowHttp", true);
+  await setting(PROD, "security.blockPrivateAddresses", true);
   before = server.hits;
   const plain = await load(PROD, { url: wellKnown });
   check("G. PRODUCT: plain http is refused whatever " +
@@ -683,6 +690,7 @@ async function fetchSection(server) {
         "assertion the pinning is for", function () {
     assert.strictEqual(server.hits - before, 0);
   });
+  await reset(PROD, "security.blockPrivateAddresses");
   log.debug("Leaving fetchSection().");
 }
 

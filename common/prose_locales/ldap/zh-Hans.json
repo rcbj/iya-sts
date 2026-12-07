@@ -544,8 +544,8 @@
     "text": "如果此客户端要求上述通知中带有 `iss` 和 `sid`，则为 TRUE——Front-Channel Logout 1.0 第 2 节的 frontchannel_logout_session_required。这很重要，因为在一个浏览器中有多个会话的 RP 没有 sid 就无法分辨是哪个会话结束了，而 RFC 7591 第 2 节规定省略的布尔值为 FALSE 而不是未知——因此这里缺少值表示客户端没有要求，这与客户端尚未注册是不同的事实。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "用户注销时本服务 POST 注销令牌的位置——OpenID Connect Back-Channel Logout 1.0 第 2.2 节的 backchannel_logout_uri。凡是此客户端曾在其上获得授权响应的会话被注销，都会在注销应答之后，按出站策略（https 且验证证书；产品模式下不允许内部地址）以服务器到服务器的方式发送一个。与前端通道 URI 一样是单值的：规范为每个客户端定义一个。https 且不带片段；仅当客户端为机密客户端且出站策略允许通过 http 发送时才可用 http（federation.outboundAllowHttp，开发模式；第 2.2 节，#123）。"
+    "en": "219ecdd46107eeac",
+    "text": "用户注销时本服务 POST 注销令牌的位置——OpenID Connect Back-Channel Logout 1.0 第 2.2 节的 backchannel_logout_uri。凡是此客户端曾在其上获得授权响应的会话被注销，都会在注销应答之后，按出站策略（https 且验证证书；产品模式下拨打并固定私有地址，除非开启 security.blockPrivateAddresses，并拒绝字面公共 IP 与云元数据地址）以服务器到服务器的方式发送一个。与前端通道 URI 一样是单值的：规范为每个客户端定义一个。https 且不带片段；仅当客户端为机密客户端且出站策略允许通过 http 发送时才可用 http（federation.outboundAllowHttp，开发模式；第 2.2 节，#123）。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "客户端的公钥，以 JWKS 文档形式——private_key_jwt 据以验证的依据（RFC 7591 `jwks`）。这是 RFC 9700 第 2.5 节推荐的非对称凭据，也是这里唯一一个不是机密的凭据属性：它是公钥材料，对任何读取它的人都毫无价值，这正是优先选择它而不是共享密钥的全部意义。"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`，https。自 #120 起在需要密钥时按 federation/federation_http.ts 的出站策略（https、不跟随重定向、大小上限、产品模式下拒绝内部地址）获取，缓存 oauth2.clientJwksCacheS，对于未知的 kid 最多每 oauth2.clientJwksRefetchS 重新获取一次。绝不与 `oauthJwks` 并存：RFC 7591 第 2 节只允许二者之一。"
+    "en": "7f17368fa96a03d9",
+    "text": "RFC 7591 `jwks_uri`，https。自 #120 起在需要密钥时按 federation/federation_http.ts 的出站策略（https、不跟随重定向、大小上限、产品模式下拨打并固定私有地址，除非开启 security.blockPrivateAddresses，并拒绝字面公共 IP 与云元数据地址）获取，缓存 oauth2.clientJwksCacheS，对于未知的 kid 最多每 oauth2.clientJwksRefetchS 重新获取一次。绝不与 `oauthJwks` 并存：RFC 7591 第 2 节只允许二者之一。"
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

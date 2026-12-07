@@ -3170,8 +3170,9 @@ const JOBS = [
   { file: 'sts_jar_admin_client.js',     browser: false },
   // #293 WP3 (2026-10-13): OpenID Connect Back-Channel Logout delivered to
   // the test peer's `bcl` role (tests/peer/peer_bcl.js), which verifies each
-  // Logout Token as a relying party must; a product realm refusing the
-  // peer's private address (STS-OAUTH-0534). Needs the peer (`testPeer`).
+  // Logout Token as a relying party must; a product realm with
+  // security.blockPrivateAddresses refusing the peer's private address
+  // (STS-OAUTH-0534). Needs the peer (`testPeer`).
   { file: 'sts_backchannel_logout.js',   browser: false,
     testPeer: true },
   // SEVERAL SIGNED-IN ACCOUNTS IN ONE BROWSER (#561), over HTTP in a

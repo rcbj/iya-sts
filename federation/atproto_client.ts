@@ -30,8 +30,10 @@
 // **did:plc only, and only the issuer the relationship names.** A did:web
 // would be a host a caller's kind of value names, and the PLC directory is one
 // address an operator chose (`federation.atprotoPlcDirectory`). What a DID's
-// document names is dialled through `fetchPublished()`, so product mode refuses
-// an internal address: the twenty-fourth URL in `federation/CLAUDE.md`.
+// document names is dialled through `fetchPublished()`, so product dials a
+// private address and pins it unless security.blockPrivateAddresses is on,
+// and refuses a literal public IP or cloud metadata address: the
+// twenty-fourth URL in `federation/CLAUDE.md`.
 //
 // A public client (`token_endpoint_auth_method: none`), because nothing is kept
 // past the sign-in: the access token is dropped, and no refresh token is asked

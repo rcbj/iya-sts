@@ -7575,9 +7575,10 @@ class FederationSp {
   // identifier names it. What bounds it:
   //
   //   * off by default, per relationship;
-  //   * the outbound policy of fetchPublished() — https only, verified; no
-  //     internal address in product mode, the connection pinned to the
-  //     address checked; no redirect; the cap and the timeout;
+  //   * the outbound policy of fetchPublished() — https only, verified; in
+  //     product a private address dialled and pinned unless
+  //     security.blockPrivateAddresses is on, a literal public IP or cloud
+  //     metadata address refused; no redirect; the cap and the timeout;
   //   * the issuer found must BEGIN WITH fedPeer, so it can only select
   //     within the partner an administrator configured, and its discovery
   //     document must name it exactly (Discovery 4.3);

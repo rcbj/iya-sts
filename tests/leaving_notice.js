@@ -112,6 +112,26 @@ async function checkDecide(t) {
   } finally {
     config.clearOverride('security.outboundAllowedHosts');
   }
+  config.setOverride('security.outboundAllowedHosts', '*');
+  try {
+    const star = LeavingNotice.outboundAllowedHosts();
+    const starGate = (await http.vetHost('elsewhere.example')).ok === true;
+    const starMine = WebLeaving.hostListed('elsewhere.example', star);
+    t.equal(starGate && starMine, true,
+            'A16a. * matches a host in both grammars');
+  } finally {
+    config.clearOverride('security.outboundAllowedHosts');
+  }
+  config.setOverride('security.outboundAllowedHosts', '');
+  try {
+    const none = LeavingNotice.outboundAllowedHosts();
+    const noneGate = (await http.vetHost('elsewhere.example')).ok === true;
+    const noneMine = WebLeaving.hostListed('elsewhere.example', none);
+    t.equal(noneGate || noneMine, false,
+            'A16b. an empty list matches nothing in either grammar');
+  } finally {
+    config.clearOverride('security.outboundAllowedHosts');
+  }
   log.debug("Leaving checkDecide().");
 }
 
@@ -149,6 +169,14 @@ function checkShell(t) {
   t.check(plain.indexOf('data-sts-own-origins') < 0 &&
           plain.indexOf('data-sts-trusted-hosts') < 0,
           'B1. with nothing configured the shell carries neither attribute');
+  config.setOverride('security.leavingNoticeTrustsOutboundHosts', 'true');
+  try {
+    t.check(draw().indexOf('data-sts-trusted-hosts="*"') > 0,
+            'B1a. with the switch on and the default list, the shell ' +
+            'trusts every host');
+  } finally {
+    config.clearOverride('security.leavingNoticeTrustsOutboundHosts');
+  }
   config.setOverride('security.outboundAllowedHosts',
                      'docs.partner.test,.partner.example');
   try {

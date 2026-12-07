@@ -38,8 +38,9 @@
 // `security.outboundAllowedHosts`, the hosts this service may dial, which
 // `federation/federation_http.ts`'s `vetHost()` and
 // `common/revocation_status.js`'s `hostAllowed()` hold every influenced
-// outbound request to, in the same grammar (an exact name, or a leading dot
-// for a whole domain). It reaches the page only while the realm turns
+// outbound request to, in the same grammar (an exact name, a leading dot
+// for a whole domain, or `*` for every host; an empty list names none).
+// It reaches the page only while the realm turns
 // `security.leavingNoticeTrustsOutboundHosts` on, which is off by default,
 // so by default every outside site asks. Another scheme — a wallet's
 // `openid-credential-offer://`, `mailto:`, a `data:` download — is not a
@@ -129,7 +130,8 @@ class WebLeaving {
 
   /**
    * Whether a host is on a list in the outbound gate's grammar: an exact
-   * name, or a leading dot for every name under a domain.
+   * name, a leading dot for every name under a domain, or `*` for every
+   * host. An empty list names none.
    *
    * @param host - the host name
    * @param list - the entries, lower case
@@ -141,6 +143,9 @@ class WebLeaving {
       return false;
     }
     return (list || []).some(function (one: string): boolean {
+      if (one === '*') {
+        return true;
+      }
       return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
     });
   }

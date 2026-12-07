@@ -262,12 +262,11 @@ async function test() {
     log.debug("Leaving test(). No peer.");
     return;
   }
-  // IN DEVELOPMENT MODE, SAID RATHER THAN INHERITED (2026-09-27). The
-  // relying party is the test peer, reached by its name on the stack's
-  // private network — an internal address — and product mode never dials
-  // inside its own network (`federation_http.ts`). A realm created with no
-  // mode takes the process's, which is product in the single-node and
-  // cluster modes.
+  // IN DEVELOPMENT MODE, SAID RATHER THAN INHERITED (2026-09-27). A realm
+  // created with no mode takes the process's, which is product in the
+  // single-node and cluster modes. This job's peer delivery is the
+  // development case. Product dials a private address unless
+  // security.blockPrivateAddresses is on.
   await ok(root + "/admin-api/realms/create", { id: REALM,
     domain: REALM + ".example.net", name: "Provider commands " + TAG,
     overrides: { "global.mode": "development" } },

@@ -324,8 +324,8 @@
     "text": "签署请求对象所用的算法：RS256（默认）、PS256 或 ES256（使用本领域的密钥），或 none——未签名的对象，Core 6.2 只允许通过 https 按引用传递；警告：此时合作伙伴只能凭获取时的 TLS 判断该对象出自本服务。"
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "仅限 OPENID CONNECT，需配合 fedDiscovery。TRUE 会响应 /federation/webfinger/{id}：由某人输入一个标识符（acct:user@host 或 URL），本服务向该主机询问此人的 OpenID 提供方是谁（OpenID Connect Discovery 1.0 第 2 节，RFC 7033）。警告：所拨打的主机由调用方选择——这是本服务在联合请求中唯一一个经过论证的此类例外，受出站策略约束（产品模式下不访问内部地址、不跟随重定向、有上限）。找到的签发方必须以 fedPeer 开头，从而被限定在管理员配置的合作伙伴范围内；此人会看到该签发方，只有按下按钮才会继续。FALSE 为默认值，予以拒绝。"
+    "en": "b4a91b1e8480fdce",
+    "text": "仅限 OPENID CONNECT，需配合 fedDiscovery。TRUE 会响应 /federation/webfinger/{id}：由某人输入一个标识符（acct:user@host 或 URL），本服务向该主机询问此人的 OpenID 提供方是谁（OpenID Connect Discovery 1.0 第 2 节，RFC 7033）。警告：所拨打的主机由调用方选择——这是本服务在联合请求中唯一一个经过论证的此类例外，受出站策略约束（产品模式下拨打并固定私有地址，除非开启 security.blockPrivateAddresses，并拒绝字面公共 IP 与云元数据地址、不跟随重定向、有上限）。找到的签发方必须以 fedPeer 开头，从而被限定在管理员配置的合作伙伴范围内；此人会看到该签发方，只有按下按钮才会继续。FALSE 为默认值，予以拒绝。"
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",

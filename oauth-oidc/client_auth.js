@@ -71,7 +71,7 @@
 // by reference (`jwks_uri`), and OpenID Connect Registration expects the
 // reference to be honoured. The SSRF argument that refused it is answered by
 // the outbound policy it is fetched under (`federation_http.ts`: https, no
-// redirect, a size cap, internal addresses refused in product mode) rather
+// redirect, a size cap, private addresses dialled and pinned in product unless security.blockPrivateAddresses is on, and a literal public IP or cloud metadata address refused) rather
 // than by a refusal, and what `wreqptr` still gets is different: that URL is
 // chosen by the REQUEST, this one was REGISTERED. `client_jwks.js` holds the
 // fetch and its cache.

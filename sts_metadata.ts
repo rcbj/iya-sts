@@ -3185,9 +3185,11 @@ const SPECS: Spec[] = [
               'section 2.8), taken over when the node sending it dies, and ' +
               'dead-lettered on a final failure — listed, paged and retried ' +
               'from /admin/logout and /admin-api/logout. Through the ' +
-              'outbound policy (https with the certificate verified, no ' +
-              'internal address in ' +
-              'product mode); one audit row per outcome and a periodic ' +
+              'outbound policy (https with the certificate verified; a ' +
+              'private address dialled and pinned in product unless ' +
+              'security.blockPrivateAddresses is on, and a literal ' +
+              'public IP or cloud metadata address refused); one audit ' +
+              'row per outcome and a periodic ' +
               'summary line. Front-channel logout cannot follow an expiry: ' +
               'it needs the browser. oauth2.backchannelLogout turns the ' +
               'members, the claim contribution and the fan-out off ' +
@@ -9131,8 +9133,11 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'OpenID Connect Discovery 1.0 section 2 (#930), for a ' +
           'relationship with fedWebFinger and fedDiscovery on: a form for ' +
           'an identifier (acct:user@host or a URL), and its answer — ' +
-          'WebFinger at that host under the outbound policy (no internal ' +
-          'address in product mode, no redirect, the cap), an issuer that ' +
+          'WebFinger at that host under the outbound policy (a private ' +
+          'address dialled and pinned in product unless ' +
+          'security.blockPrivateAddresses is on, and a literal public IP ' +
+          'or cloud metadata address refused, no redirect, the cap), an ' +
+          'issuer that ' +
           'must begin with fedPeer, its discovery document, and a link the ' +
           'person must follow to sign in there. Off, 403.' },
   { path: '/federation/fragment.js', group: 'Federation',

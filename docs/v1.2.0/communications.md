@@ -67,8 +67,10 @@ A signed or configured record names these. A request cannot.
 ## Outbound: locations a caller can name
 
 Some URLs below are supplied by a caller, such as GNAP's push address. In each
-case the listed condition decides whether it is dialled, and in product mode an
-internal address is always refused.
+case the listed condition decides whether it is dialled. In product mode a
+private, loopback, link-local or reserved address is dialled and the
+connection pinned, unless `security.blockPrivateAddresses` is on. A literal
+public IP address and a cloud metadata address are refused.
 
 | What | Condition |
 |---|---|
@@ -86,8 +88,9 @@ internal address is always refused.
 | A Bluesky account's data server | Reached only with a DID the relationship's issuer answered, from `federation.atprotoPlcDirectory` |
 | The embedded debugger's requests | The administrator using the debugger names each one (token endpoints, KDCs, directories, TLS handshakes). They are made by the debugger's own api process, which holds none of the service's secrets. In product it may dial only this service and the addresses in `debugger.allowedDestinations`; in development private addresses are allowed. Its own address guard applies, not the rules in the next paragraph. See [The embedded debugger](debugger/access.md) |
 
-These requests follow the same rules in product mode: no redirects, internal
-and private addresses refused with the connection pinned, a response size cap
+These requests follow the same rules in product mode: no redirects, a private
+address dialled and the connection pinned unless `security.blockPrivateAddresses`
+is on, a literal public IP address and a cloud metadata address refused, a response size cap
 (`federation.maxResponseBytes`) and a timeout (`federation.outboundTimeoutMs`).
 Each is https with verified TLS, except SPIFFE's `http_challenge`, which fetches
 a 64-byte value over plain HTTP by its nature. `federation.outbound` turns off
@@ -95,21 +98,78 @@ the partner back channels.
 
 ### Limit the hosts this service dials
 
-**A hardening step: fill `security.outboundAllowedHosts`.** It is empty by
-default, which allows any public host, so that a new partner works the day
-it is configured. A deployment that knows its partners should list them: a
-comma-separated list of exact host names, or a leading dot for a whole domain
-(`.example.com`, every name under it), for example
+A fresh instance allows the calls a new deployment needs. Two settings narrow
+them: `security.outboundAllowedHosts` and `security.blockPrivateAddresses`.
+
+**What a fresh instance dials.** `security.outboundAllowedHosts` is `*`, the
+exact token for any host name. `security.blockPrivateAddresses` is off. The
+host list is asked first, in both modes. Development dials every address the
+list allows and leaves the connection unpinned. Product pins the connection
+to the address that was checked.
+
+| What is asked | Development | Product |
+|---|---|---|
+| A host name the list allows | Dialled, unpinned | Dialled, and the connection is pinned |
+| A private, loopback, link-local or reserved address | Dialled, unpinned | Dialled and pinned, unless `security.blockPrivateAddresses` is on |
+| A literal public IP address | Dialled, unpinned | Refused. Name the host |
+| A cloud metadata address (`169.254.169.254`, `metadata.google.internal`, `metadata.azure.com`, `instance-data`, `instance-data.ec2.internal`) | Dialled while the list matches | Refused. Private addresses being allowed does not change this, and a risk URL that points at one is refused too |
+
+`*` is that exact token. A name is allowed when one entry is `*`, when it
+equals an entry, or when it ends with an entry that starts with a dot
+(`.example.com` is every name under that domain). A token that is only a dot
+matches no host name.
+
+**Empty blocks every host.** A list that is empty, or only spaces and commas,
+blocks every host this list governs, in both modes. That includes the three
+downloads this service makes for itself — the hosts of
+`devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` — and the
+CRL, OCSP and LDAP revocation addresses a certificate names. Nothing on the
+list is dialled.
+
+**A named list still leaves those three diallable.** Replace `*` with the
+partners, clients and receivers you mean, for example
 `idp.partner.example,.trusted-partners.example,receiver.siem.example`. A
-request a partner, client or caller can influence to any other host is
-refused before its name is resolved, in either mode; in development a listed
-host is still dialled even when it is an internal address. Collect the list
-from the federation relationships, the clients' registered callbacks, the
-Shared Signals streams and the claims providers, then set it on Server
-configuration (`/admin/config`, *Web security*) or with `POST /admin-api/config/set`, and
-watch the log for refusals. The CRL and OCSP addresses a certificate names
-obey the same list in either mode: an http(s) address whose host is not on it
-is not dialled. See [PKI](pki.md).
+request whose host is absent from that list is refused before the name is
+resolved, in either mode. The three risk-download hosts stay diallable,
+including when one of them is a literal public IP or a private address and
+`security.blockPrivateAddresses` is on. A cloud metadata address stays
+refused in product, and an empty list blocks the three hosts as well.
+`federation.outbound` off stops the partner back channels before the list is
+asked.
+
+**Revocation hosts an operator names.** In product a private revocation
+address is dialled and pinned unless `security.blockPrivateAddresses` is on.
+A host in `pki.revocationInternalHosts` is dialled and left unpinned, and is
+still dialled when that switch is on. A literal public IP stays refused
+unless it is listed there. `security.outboundAllowedHosts` applies to those
+fetches as well. `pki.revocationInternalHosts` is a separate list. See
+[PKI](pki.md).
+
+**GNAP.** A push to plain `http` on a loopback address is delivered in
+product unless `security.blockPrivateAddresses` is on or the host list is
+empty.
+
+**How to close the network.**
+
+* Replace `*` with the exact host names, and a leading dot for a whole
+  domain, of the partners, clients, receivers and revocation hosts you dial.
+* Clear the list to stop every dial this list governs, including the three
+  risk downloads and the revocation fetches.
+* Turn `security.blockPrivateAddresses` on to refuse a private, loopback,
+  link-local or reserved address in product. A cloud metadata address and a
+  literal public IP stay refused in product with the switch off.
+
+Set the list on Server configuration (`/admin/config`, *Web security*), with
+`POST /admin-api/config/set`, or with `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`.
+The private-address switch is `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES`. Collect
+the names from the federation relationships, the clients' registered
+callbacks, the Shared Signals streams and the claims providers, then watch
+the log for refusals.
+
+With `security.leavingNoticeTrustsOutboundHosts` on, a `*` entry trusts every
+outside host on the portal, the front page, the reports application and the
+console. The switch is off by default. See
+[Browser pages](product-security.md#browser-pages).
 
 ## Outbound TLS
 

@@ -7211,8 +7211,10 @@ plan. The `resource` is the default name, `oauthPermissionBaseUri` and
 `oauthAudience`; `scopes_supported` becomes `oauthPermission` with the resource
 prefix taken off; `oauthClientId` and the identifier are a random client_id in
 the registration shape; OAuth 2.0 is ticked. rcbj chose all four recommended
-answers: Admin Write plus the outbound policy with internal addresses refused in
-product, section 3.3 refused in product and warned in development, the document
+answers: Admin Write plus the outbound policy (in product a private address
+dialled and pinned unless `security.blockPrivateAddresses` is on, a literal
+public IP or cloud metadata address refused), section 3.3 refused in product
+and warned in development, the document
 kept on the entry (`oauthResourceMetadata`, `oauthResourceMetadataUrl`), and
 the prefix stripped.
 

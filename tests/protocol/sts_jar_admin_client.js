@@ -478,16 +478,17 @@ async function product(plainHost) {
   const secure = await clientHost(await testCa.listenerCertificate(ca, HOST));
   try {
     await makeClient(PROD, secure);
-    // A PRODUCT REALM DIALS NOTHING AT A PRIVATE ADDRESS (2026-10-13). The
-    // jwks_uri, and since ASVS 5.0.0 1.3.6 the request_uri itself, go
-    // through the federation outbound policy, which in product resolves the
-    // name once and refuses a loopback, private, link-local or reserved
-    // address (`mode.dialsInternalAddresses()`), with no override. The
-    // compose stacks' `tests` container is such an address, so there the
-    // product half asserts that refusal; only a job host with a public
+    // A PRODUCT REALM WITH security.blockPrivateAddresses DIALS NOTHING AT
+    // A PRIVATE ADDRESS (2026-10-13). The jwks_uri, and since ASVS 5.0.0
+    // 1.3.6 the request_uri itself, go through the federation outbound
+    // policy, which then resolves the name once and refuses a loopback,
+    // private, link-local or reserved address. The compose stacks' `tests`
+    // container is such an address, so there the product half turns the
+    // setting on and asserts that refusal; only a job host with a public
     // address can see the object verified (the first full run on develop
-    // 754d4c29 failed asserting the success).
+    // 754d4c29 failed asserting the success). The default dials it.
     if (await isPrivateHost(HOST)) {
+      await setting(PROD, "security.blockPrivateAddresses", true);
       await privateKeysRefused(PROD, secure);
     } else {
       await goodRequest(PROD, secure);

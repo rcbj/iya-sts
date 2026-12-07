@@ -125,9 +125,14 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   so behind a proxy set both. See
   [TLS](tls.md#reverse-proxies-and-load-balancers).
 * **Outbound requests.** A request a partner, client or caller can influence
-  never reaches a loopback, private, link-local or reserved address. Set
-  `security.outboundAllowedHosts` to limit it to named hosts as well. See
-  [Communications](communications.md#outbound-locations-a-caller-can-name).
+  reaches a private, loopback, link-local or reserved address, and product
+  mode pins the connection, unless `security.blockPrivateAddresses` is on.
+  A literal public IP address and a cloud metadata address are not dialled.
+  `security.outboundAllowedHosts` is `*` by default, which allows any host
+  name; emptying it blocks every host. Set it to named hosts to limit the
+  calls further. Development dials every host the list names and leaves the
+  connection unpinned. See
+  [Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
 * **Dependencies.** Every outbound call has a timeout, and a request a person
   or client is waiting on does not retry. Delivery that must happen is queued
   and retried in the background. [Dependencies, limits and
@@ -305,6 +310,8 @@ outside site asks by default; to let the hosts this service already trusts
 for outbound requests open without the notice, turn on
 `security.leavingNoticeTrustsOutboundHosts`, which uses the
 `security.outboundAllowedHosts` list and writes that list into those pages.
+A `*` entry, which is that list's default, trusts every host, so turn the
+switch on only after the list names the hosts you mean.
 On the sign-in screen, its steps and the consent screen, the outside links
 that are the page's own ask the same way: a client's privacy policy and
 terms of service (`policy_uri`, `tos_uri`) and the realm logo's link

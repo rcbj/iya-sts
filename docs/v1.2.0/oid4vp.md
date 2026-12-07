@@ -526,7 +526,9 @@ never the Self-Issued OP itself.
   enrolment — started from a session they hold — a `did:web` nobody has
   enrolled is resolved, once per enrolment, after the token's other checks
   passed (`STS-VC-0128` if it cannot be fetched, or for a second fetch).
-  In product mode an address inside the service's own network is refused.
+  In product mode a private address is dialled and pinned unless
+  `security.blockPrivateAddresses` is on, and a literal public IP or cloud
+  metadata address is refused.
 * **A preferred DID, released as a claim.** A person may mark ONE DID they
   proved with their wallet as *preferred* on `/portal/self-issued` (an
   administrator may too, from the person's page or with

@@ -332,8 +332,8 @@
     "text": "يُستورَد مستند جُلب من URL مع تحذير عندما لا يطابق `resource` الخاص به well-known URL الذي جاء منه (القسم 3.3) أو لم يكن https، ويجوز أن يُحل URL إلى عنوان loopback أو عنوان خاص."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "يُرفض كلاهما، ولا يُطلب URL يُحل إلى عنوان loopback أو خاص أو link-local أو محجوز — يُحل الاسم مرة واحدة ويُثبَّت الاتصال على العنوان الذي فُحص. يُرفض المستند المشوَّه في كلا الوضعين."
+    "en": "03c04a39709e8349",
+    "text": "يُرفض كلاهما. يُطلب عنوان خاص أو استرجاع أو محلي للرابط أو محجوز ويُثبَّت الاتصال على العنوان الذي فُحص، ما لم يكن security.blockPrivateAddresses مفعّلًا. لا يُطلب عنوان IP عام حرفي. لا يُطلب عنوان بيانات تعريف سحابية. يُرفض المستند المشوَّه في كلا الوضعين."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -368,8 +368,8 @@
     "text": "تحترم إنهاءات دفع GNAP وتسليمات دفع SSF والقنوات الخلفية للاتحاد وتنبيهات PEP في XACML إعدادات …SkipTlsVerification الخاصة بها (التحقق متوقف، مع تحذير في كل طلب) وإعدادات …AllowHttp الخاصة بها (http عادي إلى أي مضيف). يُحترَم أيضًا spiffe.k8sSkipKubeletVerification الخاص بـ SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "يُتجاهَل كل إعداد …SkipTlsVerification، وكذلك spiffe.k8sSkipKubeletVerification — يُسجَّل مرة واحدة مع رمزه — ويُرفض عند الكتابة عبر /admin و/admin-api (STS-CORE-0103)؛ ويُوصل إلى CA خاص عبر …CaFile الخاص بالعائلة مع التحقق مفعّلًا. يُرفض http العادي لـ SSF والاتحاد وXACML مهما قال …AllowHttp، ولا يُسمح به لإنهاء دفع GNAP إلا إلى عنوان loopback (RFC 9635 القسم 2.5.2.1) — وهو ما ترفضه قواعد العناوين الصادرة، فلا يُسلَّم أي دفع عبر http العادي (#1614)."
+    "en": "488b08bda1dd4507",
+    "text": "يُتجاهَل كل إعداد …SkipTlsVerification، وكذلك spiffe.k8sSkipKubeletVerification — يُسجَّل مرة واحدة مع رمزه — ويُرفض عند الكتابة عبر /admin و/admin-api (STS-CORE-0103)؛ ويُوصل إلى CA خاص عبر …CaFile الخاص بالعائلة مع التحقق مفعّلًا. يُرفض http العادي لـ SSF والاتحاد وXACML مهما قال …AllowHttp، ولا يُسمح به لإنهاء دفع GNAP إلا إلى عنوان loopback (RFC 9635 القسم 2.5.2.1). يُسلَّم دفع الاسترجاع ذلك ما لم يكن security.blockPrivateAddresses مفعّلًا، وعندها ترفضه قواعد العناوين الصادرة (#1614)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

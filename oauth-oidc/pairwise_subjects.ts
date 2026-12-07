@@ -38,8 +38,10 @@
 // redirect_uris are included" in the JSON array it serves). That is an
 // OUTBOUND REQUEST to a URL a client registered, argued with the others in
 // `federation/CLAUDE.md`: it is fetched through `federation_http.ts`'s
-// `fetchPublished()` — the outbound kill switch, https only, internal addresses
-// refused in product mode, no redirect, a size cap, a timeout — once, at
+// `fetchPublished()` — the outbound kill switch, https only, a private
+// address dialled and pinned in product unless
+// security.blockPrivateAddresses is on, a literal public IP or cloud
+// metadata address refused, no redirect, a size cap, a timeout — once, at
 // registration, never while issuing.
 //
 // A LIBRARY (rule 3): it registers no route.

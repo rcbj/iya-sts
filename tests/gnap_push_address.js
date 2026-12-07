@@ -14,9 +14,11 @@
 // `federation/federation_http.ts`'s `outboundAllowed()`, `vetHost()` and
 // `pinnedLookup()`. In process, against listeners on loopback:
 //
-//   A. PRODUCT: a push to a loopback address is refused STS-GNAP-0606 and
+//   A. PRODUCT: a push to a loopback address is dialled. With
+//      `security.blockPrivateAddresses` it is refused STS-GNAP-0606 and
 //      NOTHING reaches the listener; `addressVerdict()`, which the grant
-//      request asks, refuses it the same way.
+//      request asks, refuses it the same way. A literal public IP is
+//      refused the same code.
 //   B. `security.outboundAllowedHosts` leaving the host out refuses it, in
 //      development too.
 //   C. `federation.outbound` off refuses it, and nothing is dialled.
@@ -80,7 +82,8 @@ async function run(t) {
                     '/push';
 
   const touched = ['global.mode', 'gnap.pushFinish', 'federation.outbound',
-                   'security.outboundAllowedHosts', transport.allowHttpKey,
+                   'security.outboundAllowedHosts',
+                   'security.blockPrivateAddresses', transport.allowHttpKey,
                    transport.caFileKey];
   const set = function (key, value) {
     const result = config.setOverride(key, value);
@@ -104,23 +107,35 @@ async function run(t) {
     set(transport.allowHttpKey, true);
     set(transport.caFileKey, caFile);
 
-    t.log.info('=== A. product: a loopback address is not dialled ===');
+    t.log.info('=== A. product: loopback is dialled unless blocked ===');
     set('global.mode', 'product');
     let before = seen.length;
     let r = await push(plainUri);
+    t.check(r.ok, 'A1. product dials a loopback finish URI by default',
+            r.why);
+    t.equal(seen.length, before + 1, 'A2. and it reached the listener');
+    set('security.blockPrivateAddresses', true);
+    before = seen.length;
+    r = await push(plainUri);
     t.check(!r.ok && r.code === 'STS-GNAP-0606',
-            'A1. a push to 127.0.0.1 is refused STS-GNAP-0606', r.why);
+            'A3. with security.blockPrivateAddresses, a push to 127.0.0.1 ' +
+            'is refused STS-GNAP-0606', r.why);
     t.check(/loopback, private, link-local or reserved/.test(r.why),
-            'A2. and the reason names the internal-address rule', r.why);
-    t.equal(seen.length, before, 'A3. and nothing reached the listener');
+            'A4. and the reason names the private-address rule', r.why);
+    t.equal(seen.length, before, 'A5. and nothing reached the listener');
     const verdict = await gnapHttp.addressVerdict(plainUri);
     t.check(!verdict.ok && verdict.errorCode === 'STS-GNAP-0606',
-            'A4. addressVerdict(), which the grant request asks, refuses it',
+            'A6. addressVerdict(), which the grant request asks, refuses it',
             JSON.stringify(verdict));
+    const publicIp = await gnapHttp.addressVerdict('https://8.8.8.8/push');
+    t.check(!publicIp.ok && publicIp.errorCode === 'STS-GNAP-0606' &&
+            /public IP/.test(publicIp.why || ''),
+            'A7. a literal public IP is refused', JSON.stringify(publicIp));
     const notUrl = await gnapHttp.addressVerdict('not a url');
     t.check(notUrl.ok,
-            'A5. a URI that is not a URL is left to urlVerdict()',
+            'A8. a URI that is not a URL is left to urlVerdict()',
             JSON.stringify(notUrl));
+    config.clearOverride('security.blockPrivateAddresses');
 
     t.log.info('=== B. security.outboundAllowedHosts ===');
     set('global.mode', 'development');
@@ -163,7 +178,7 @@ async function run(t) {
             'was pinned, since the name resolves nowhere');
     fedHttp.vetHost = realVetHost;
 
-    t.log.info('=== E. development, no list: loopback still dialled ===');
+    t.log.info('=== E. development, default list: loopback still dialled ===');
     set('global.mode', 'development');
     before = seen.length;
     r = await push(plainUri);
@@ -184,8 +199,9 @@ async function run(t) {
 module.exports = {
   name: 'gnap_push_address',
   describe: 'GNAP\'s push finish URI under the outbound policy\'s address ' +
-            'rules: refused when internal in product, outside ' +
-            'security.outboundAllowedHosts or with federation.outbound ' +
-            'off, and pinned when dialled (#1614)',
+            'rules: dialled to a private address in product unless ' +
+            'security.blockPrivateAddresses is on, refused for a literal ' +
+            'public IP, outside security.outboundAllowedHosts or with ' +
+            'federation.outbound off, and pinned when dialled (#1614)',
   run: run
 };

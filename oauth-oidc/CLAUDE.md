@@ -24,7 +24,7 @@ libraries that decide things on its behalf.
 | `oauth2_monitor_admin.ts` | **THE ONE FILE HERE BESIDE `oauth2.ts` THAT REGISTERS ROUTES**: `GET` and `POST /admin/oauth2/monitor`, in the console's shell. Required at 18f in `common/protocol_stack.ts`, never from `oauth2.ts`, which would drag the console in front of the authorization server. |
 | `web_oauth2_monitor.ts`, `web_grants.ts` | **The renderers of `/admin/oauth2/monitor` and `/admin/grants` since #446**: `web_` modules a browser can load, each drawing its page from the management API's answer alone (`admin-ui/CLAUDE.md`, *The static console's renderers*). `web_oauth2_monitor.ts` owns the page's path, the filter's `STATES` and the `BACK_PARAMS` a Withdraw carries back, which `oauth2_monitor_console.ts` and `oauth2_monitor_admin.ts` read from it — a `web_` module may require no server module, so the table a page is drawn from lives with the renderer. |
 | `oauth2_monitor_api.ts` | `GET /admin-api/oauth2/monitor` and `POST /admin-api/oauth2/monitor/{action}`, `ROUTES` spread into `mgmt-api/admin_api.ts` beside ACME's; requires its model lazily. Codes `STS-ADMIN-0700..0705` and `STS-API-0100..0102`; `tests/protocol/sts_oauth2_monitor.js` drives both doors. |
-| `protected_resource_metadata.ts` | **RFC 9728, CONSUMED (2026-09-13).** Reads a protected resource's metadata document — pasted, uploaded or fetched from an administrator's URL — checks every section 2 member and section 3.3, compares `authorization_servers` with the realm's issuers, and proposes the application `/admin/applications/new` creates. The fetch takes `federation_http.ts`'s policy and, in product mode, resolves once, refuses an internal address and pins the connection (`mode.dialsInternalAddresses()`) — the check and the resolution moved INTO `federation_http.ts` on 2026-09-17, when the back-channel delivery needed them too, and this module keeps its own refusal codes; section 3.3 and a non-https `resource` are refused in product and warned in development (`mode.acceptsNonconformingResourceMetadata()`); malformed is refused in both. `signed_metadata` is decoded, never verified or applied. Its file header argues each decision. |
+| `protected_resource_metadata.ts` | **RFC 9728, CONSUMED (2026-09-13).** Reads a protected resource's metadata document — pasted, uploaded or fetched from an administrator's URL — checks every section 2 member and section 3.3, compares `authorization_servers` with the realm's issuers, and proposes the application `/admin/applications/new` creates. The fetch takes `federation_http.ts`'s policy and, in product mode, resolves once, dials a private address and pins the connection unless `security.blockPrivateAddresses` is on, and refuses a literal public IP and a cloud metadata address (`mode.dialsInternalAddresses()`, `mode.blocksPublicIpEndpoints()`) — the check and the resolution moved INTO `federation_http.ts` on 2026-09-17, when the back-channel delivery needed them too, and this module keeps its own refusal codes; section 3.3 and a non-https `resource` are refused in product and warned in development (`mode.acceptsNonconformingResourceMetadata()`); malformed is refused in both. `signed_metadata` is decoded, never verified or applied. Its file header argues each decision. |
 | `jwt_access_token.ts` | **RFC 9068, both halves (2026-09-13).** The `at+jwt` header, the issuer and default audience the minter uses and every resource server here checks, and the audience-and-scope plan behind section 3's refusals. In every mode — see 3ah. |
 | `backchannel_logout.ts` | **OpenID Connect Back-Channel Logout 1.0 (#36, 2026-09-17).** Plans, signs, encrypts and delivers a Logout Token to every relying party on an ending (or EXPIRING) session that registered a `backchannel_logout_uri`. Each delivery is a row of a persisted, replicated store: retried with backoff by any node across restarts, sent once through a claimed lease, dead-lettered on a final failure. See 3aq. **The RELYING PARTY's half — receiving a federation partner's Logout Token, and Front-Channel and RP-Initiated Logout towards a partner — is `../federation/federation_slo.ts` (#167)**, because there this service is a client of somebody else's OpenID Provider. |
 | `id_token_encryption.ts` | **The encrypted ID Token (OIDC Core 10.2, 2026-09-17)** — signed then encrypted to the key in the client's inline `jwks`, and the same protection on a back-channel Logout Token. See 3as. |
@@ -2902,8 +2902,10 @@ named authorization server (`/:as/oauth2/register/:client_id`).
 
 **THE `jwks_uri` IS FETCHED WHERE A KEY IS NEEDED.** `client_jwks.js` holds
 it: `federation_http.fetchPublished()` (https, no redirect, the cap, the kill
-switch, internal addresses refused and the connection pinned in product
-mode), a per-realm cache of 256 sets for `oauth2.clientJwksCacheS`, and a
+switch, a private address dialled and pinned in product unless
+`security.blockPrivateAddresses` is on, a literal public IP or cloud
+metadata address refused), a per-realm cache of 256 sets for
+`oauth2.clientJwksCacheS`, and a
 fetch again for a `kid` the set lacks at most every
 `oauth2.clientJwksRefetchS`. A failed fetch logs `STS-OAUTH-0599` and the
 verification that needed it refuses with its own code. Two kinds of reader:
@@ -3848,7 +3850,9 @@ produced is one good for a day and renewable.
    OWN.** `deliverForm()` reads the address off a record by an attribute name
    from its own `SENDABLE` list, keeps the kill switch, the https rule, no
    redirect and the cap, discards the body, and in product mode resolves once,
-   refuses an internal address and pins the connection.
+   dials a private address and pins the connection unless
+   `security.blockPrivateAddresses` is on, and refuses a literal public IP
+   and a cloud metadata address.
 
    **THE TOKEN.** `iss` is the issuer the client's ID Token was issued under,
    recorded per client on the session by `frontchannel.noteClient()` (a session
@@ -4867,7 +4871,9 @@ both modes, with an `/admin-api` test control that product closes.
   `client_notification_token` as a Bearer, through
   `federation_http.deliverJson()` so the outbound policy applies to the
   registered endpoint (`oauthBackchannelClientNotificationEndpoint`, https —
-  development dials an internal address, product refuses one). A failure
+  development dials a private address, and product dials one and pins it
+  unless `security.blockPrivateAddresses` is on, while a literal public IP
+  and a cloud metadata address are refused). A failure
   worth retrying waits `cibaNotifyBackoffMs`, doubling; a 4xx, or
   `cibaNotifyAttempts` failures, is DEAD (0636). A push is minted at the
   moment of approval (`cibaPushTokens()`, reached lazily); a denial, an

@@ -1364,8 +1364,9 @@ leave a rule or the default naming a profile that does not exist is refused
 ### Limit where this service dials
 
 The profiles decide HOW a connection is made. Which hosts a partner, a client
-or a caller can make this service dial is `security.outboundAllowedHosts`,
-empty by default. Filling it is a hardening step:
+or a caller can make this service dial is `security.outboundAllowedHosts`.
+The fresh default is `*`, which allows any host name; emptying the list
+blocks every host. Filling it with the hosts you dial is a hardening step:
 [Communication inventory](communications.md#limit-the-hosts-this-service-dials).
 
 ## Related
