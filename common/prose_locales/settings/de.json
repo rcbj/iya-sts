@@ -5668,8 +5668,8 @@
     "text": "Anspruchsaggregation"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Ob das Benutzerportal Verbundene Anspruchsquellen (`/portal/claim-sources`) anbietet, die Anspruchsaggregation von OpenID Connect (#147). Standardmäßig an. Sie schaltet die Ansprüche nicht ab, die dieser Vertrauensbereich selbst herausgibt."
+    "en": "d89c1bd295eb25c3",
+    "text": "Ob das Benutzerportal „Verbundene Claim-Quellen“ anbietet (`/portal/claim-sources`), wo eine Person einen Claims Provider für die Claims-Aggregation von OpenID Connect verknüpft (#147). Standardmäßig an. Aus blendet diese Seite aus und lehnt eine neue Verknüpfung und ihren Rückruf ab; eine Person kann weiterhin eine Verknüpfung lösen. Es stoppt weder die Claims aus bereits bestehenden Verknüpfungen noch die Claims, die dieser Realm selbst herausgibt."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Ausstellung verifizierbarer Nachweise anbieten"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Ob dieser Vertrauensbereich die Ausstellung von OpenID4VCI-Nachweisen anbietet, einschließlich Zu Ihrer Wallet hinzufügen im Benutzerportal (`/portal/wallet`). Standardmäßig an, und so verhält sich der Vertrauensbereich heute. Er schaltet weder die W3C-VC-API (`vcApi.enabled`) noch die Wallet-Anmeldung (`oid4vp.signIn`) oder die selbst ausgestellte Anmeldung (`oid4vp.signInSelfIssued`) ab."
+    "en": "a1dc33c879c3b303",
+    "text": "Ob das Benutzerportal „Zu Ihrer Wallet hinzufügen“ anbietet (`/portal/wallet`), wo eine Person ein Credential-Angebot anfordert und ein ihr ausgestelltes Credential entfernt. Standardmäßig an. Aus blendet diese Seite aus und lehnt die eigenen Angebots- und Entfernungsanfragen des Portals ab. Die OpenID4VCI-Endpunkte bleiben an und antworten weiter einer Wallet, die ein Angebot hält; ebenso die W3C VC API (`vcApi.enabled`), die Wallet-Anmeldung (`oid4vp.signIn`) und die selbst ausgestellte Anmeldung (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Eine Person benennen lassen, wer für sie handeln darf"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Ob das Benutzerportal Wer darf für Sie handeln (`/portal/delegate`) anbietet, wo eine Person benennt, wer für sie handeln darf (`stsMayAct`, der Anspruch `may_act`). Standardmäßig an. Die Obergrenze aufgezeichneter Vorgänge bleibt `delegation.maxRecords`; dies ist kein Schalter für dieses Audit."
+    "en": "68d18a52e524f305",
+    "text": "Ob das Benutzerportal „Wer für Sie handeln darf“ anbietet (`/portal/delegate`), wo eine Person benennt, wer für sie handeln darf (`stsMayAct`, der Claim `may_act`). Standardmäßig an. Aus blendet diese Seite aus und lehnt die eigenen Such- und Änderungsanfragen des Portals ab. Eine bereits benannte Partei bleibt benannt und wird weiter als `may_act` herausgegeben; der Token-Austausch und die anderen Delegationsmechanismen hängen nicht an diesem Schalter. Die Obergrenze für aufgezeichnete Vorgänge bleibt `delegation.maxRecords`; dies ist kein Schalter für dieses Audit."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

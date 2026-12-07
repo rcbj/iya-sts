@@ -5668,8 +5668,8 @@
     "text": "Agregación de reivindicaciones"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Si el portal de usuario ofrece Fuentes de reivindicaciones conectadas (`/portal/claim-sources`), la agregación de reivindicaciones de OpenID Connect (#147). Activado de forma predeterminada. No desactiva las reivindicaciones que este dominio de confianza publica por sí mismo."
+    "en": "d89c1bd295eb25c3",
+    "text": "Si el portal de usuario ofrece Fuentes de claims conectadas (`/portal/claim-sources`), donde una persona vincula un Claims Provider para la agregación de claims de OpenID Connect (#147). Activado de forma predeterminada. Desactivado oculta esa página y rechaza un vínculo nuevo y su retorno; una persona aún puede desvincular. No detiene los claims de vínculos ya hechos ni los claims que este realm emite por sí mismo."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Ofrecer la emisión de credenciales verificables"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Si este dominio de confianza ofrece la emisión de credenciales OpenID4VCI, incluido Añadir a su billetera en el portal de usuario (`/portal/wallet`). Activado de forma predeterminada, que es como se comporta hoy el dominio de confianza. No desactiva la API W3C VC (`vcApi.enabled`), el inicio de sesión con billetera (`oid4vp.signIn`) ni el inicio de sesión autoemitido (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Si el portal de usuario ofrece Añadir a su cartera (`/portal/wallet`), donde una persona pide una oferta de credencial y elimina una credencial emitida a su nombre. Activado de forma predeterminada. Desactivado oculta esa página y rechaza las solicitudes de oferta y eliminación del propio portal. No desactiva los endpoints de OpenID4VCI, que siguen respondiendo a una cartera que tenga una oferta, ni la W3C VC API (`vcApi.enabled`), el inicio de sesión con cartera (`oid4vp.signIn`) o el inicio de sesión autoemitido (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Dejar que una persona nombre quién puede actuar por ella"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Si el portal de usuario ofrece Quién puede actuar por usted (`/portal/delegate`), donde una persona nombra quién puede actuar por ella (`stsMayAct`, la reivindicación `may_act`). Activado de forma predeterminada. El tope de actos registrados sigue siendo `delegation.maxRecords`; esto no es un interruptor de esa auditoría."
+    "en": "68d18a52e524f305",
+    "text": "Si el portal de usuario ofrece Quién puede actuar por usted (`/portal/delegate`), donde una persona nombra quién puede actuar en su nombre (`stsMayAct`, el claim `may_act`). Activado de forma predeterminada. Desactivado oculta esa página y rechaza las búsquedas y los cambios del propio portal. Una parte ya nombrada sigue nombrada y se sigue emitiendo como `may_act`; el intercambio de tokens y los demás mecanismos de delegación no dependen de este interruptor. El límite de actos registrados sigue siendo `delegation.maxRecords`; esto no es un interruptor de esa auditoría."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

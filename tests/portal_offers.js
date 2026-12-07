@@ -16,6 +16,7 @@
 // An administrator's portalPages switch hides a column page even then
 // (#2452), and on does not bring a protocol-off page back. Each column
 // page is turned on and off on its own. Pages outside the column are not.
+// The claim-source callback follows its switch like the link (#2486).
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -999,6 +1000,68 @@ async function run(t) {
           'C15. the switch off refuses a new link and unlink stays the ' +
           'no-link refusal',
           (blocked.code || '') + ' / ' + (unlinked.code || unlinked.threw));
+        // THE PROVIDER'S CALLBACK FOLLOWS THE SAME OFFER (#2486): a link
+        // started before the switch went off is not finished either. The
+        // callback is driven directly, with a response that records what
+        // it was told, and a base so no request header is needed.
+        const backed = new claimsMod.PortalClaimSources(Object.assign({},
+          claimsMod.PortalClaimSources.defaultDeps(), {
+            baseUrlOf: function () {
+              return 'https://portal-offers.example';
+            } }));
+        const answer = function () {
+          const res = { headers: {}, cookies: [], statusCode: 0,
+            ended: false };
+          res.status = function (n) {
+            res.statusCode = n;
+            return res;
+          };
+          res.set = function (name, value) {
+            res.headers[String(name).toLowerCase()] = value;
+            return res;
+          };
+          res.append = function (name, value) {
+            if (String(name).toLowerCase() === 'set-cookie') {
+              res.cookies.push(String(value));
+            }
+            return res;
+          };
+          res.end = function () {
+            res.ended = true;
+            res.headersSent = true;
+            return res;
+          };
+          return res;
+        };
+        const request = { method: 'GET', headers: {},
+          query: { code: 'c' + stamp, state: 's' + stamp },
+          originalUrl: '/portal/claim-sources/callback' };
+        const offRes = answer();
+        const offThrew = await call(function () {
+          return backed.callback(request, offRes);
+        });
+        const offWhere = String(offRes.headers.location || '');
+        t.check(!(offThrew && offThrew.threw) &&
+          errorCodes.codeOf(offRes) === 'STS-PORTAL-0639' &&
+          offRes.statusCode === 303 &&
+          offWhere.indexOf('/portal/claim-sources?problem=') > 0 &&
+          offRes.cookies.length === 1 &&
+          /Max-Age=0/.test(offRes.cookies[0]),
+          'C15b. the switch off refuses the provider callback too, back ' +
+          'to the page with the binding cookie spent',
+          errorCodes.codeOf(offRes) + ' ' + offRes.statusCode + ' ' +
+          offWhere + ' ' + offRes.cookies.join(' | '));
+        set('oauth2.claimsAggregation', true);
+        const onRes = answer();
+        await call(function () {
+          return backed.callback(request, onRes);
+        });
+        t.check(errorCodes.codeOf(onRes) !== '' &&
+          errorCodes.codeOf(onRes) !== 'STS-PORTAL-0639',
+          'C15c. with the switch on the callback passes the offer and ' +
+          'refuses an unknown link on its own terms',
+          errorCodes.codeOf(onRes));
+        set('oauth2.claimsAggregation', false);
       }
 
       set('profilePhoto.selfService', false);
@@ -1050,6 +1113,6 @@ module.exports = {
   name: 'portal_offers',
   describe: 'user-portal pages, tabs and enrolment follow each protocol ' +
     'switch, a held credential can still be removed, and each column ' +
-    'page can be shown and hidden (#2446, #2452)',
+    'page can be shown and hidden (#2446, #2452, #2486)',
   run: run
 };

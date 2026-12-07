@@ -5668,8 +5668,8 @@
     "text": "Pag-aggregate ng mga claim"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Kung inaalok ng user portal ang Connected claim sources (`/portal/claim-sources`), ang OpenID Connect claims aggregation (#147). Naka-on bilang default. Hindi nito pinapatay ang mga claim na inilalabas mismo ng trust realm na ito."
+    "en": "d89c1bd295eb25c3",
+    "text": "Kung iniaalok ng user portal ang Mga konektadong pinagmumulan ng claim (`/portal/claim-sources`), kung saan nili-link ng isang tao ang isang Claims Provider para sa claims aggregation ng OpenID Connect (#147). Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang bagong link at ang callback nito; maaari pa ring mag-unlink ang tao. Hindi nito pinahihinto ang mga claim mula sa mga link na nagawa na, o ang mga claim na inilalabas mismo ng realm na ito."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Mag-alok ng pag-issue ng verifiable credential"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Kung nag-aalok ang trust realm na ito ng pag-issue ng credential sa OpenID4VCI, kasama ang Add to your wallet sa user portal (`/portal/wallet`). Naka-on bilang default, na siyang asal ng realm ngayon. Hindi nito pinapatay ang W3C VC API (`vcApi.enabled`), ang wallet sign-in (`oid4vp.signIn`) o ang self-issued sign-in (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Kung iniaalok ng user portal ang Idagdag sa iyong wallet (`/portal/wallet`), kung saan humihingi ang isang tao ng alok ng credential at nag-aalis ng credential na inisyu sa kanila. Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang sariling mga kahilingan ng portal na mag-alok at mag-alis. Hindi nito pinapatay ang mga endpoint ng OpenID4VCI, na patuloy na sumasagot sa wallet na may hawak na alok, o ang W3C VC API (`vcApi.enabled`), ang pag-sign in gamit ang wallet (`oid4vp.signIn`) o ang self-issued na pag-sign in (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Hayaan ang isang tao na pangalanan kung sino ang maaaring kumilos para sa kanya"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Kung inaalok ng user portal ang Who may act for you (`/portal/delegate`), kung saan pinapangalanan ng isang tao kung sino ang maaaring kumilos para sa kanya (`stsMayAct`, ang claim na `may_act`). Naka-on bilang default. Ang hangganan ng mga naitalang gawa ay nananatiling `delegation.maxRecords`; hindi ito switch ng audit na iyon."
+    "en": "68d18a52e524f305",
+    "text": "Kung iniaalok ng user portal ang Sino ang maaaring kumilos para sa iyo (`/portal/delegate`), kung saan pinangangalanan ng isang tao kung sino ang maaaring kumilos para sa kanila (`stsMayAct`, ang claim na `may_act`). Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang sariling mga kahilingan ng portal na maghanap at magbago. Nananatiling nakapangalan ang partidong napangalanan na at patuloy na inilalabas bilang `may_act`; hindi saklaw ng switch na ito ang token exchange at ang iba pang mekanismo ng delegasyon. Ang limitasyon sa mga naitalang kilos ay nananatiling `delegation.maxRecords`; hindi ito switch para sa audit na iyon."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

@@ -11537,8 +11537,11 @@ const SETTINGS = [
     env: 'STS_OAUTH2_CLAIMS_AGGREGATION', type: 'bool', dflt: true,
     runtime: true,
     description: 'Whether the user portal offers Connected claim sources ' +
-                 '(`/portal/claim-sources`), OpenID Connect claims ' +
-                 'aggregation (#147). On by default. It does not turn off ' +
+                 '(`/portal/claim-sources`), where a person links a ' +
+                 'Claims Provider for OpenID Connect claims aggregation ' +
+                 '(#147). On by default. Off hides that page and refuses a ' +
+                 'new link and its callback; a person may still unlink. It ' +
+                 'does not stop the claims from links already made, nor ' +
                  'the claims this realm releases itself.' },
   // THE `did` CLAIM (#693, phase 2): a person's preferred, proved DID
   // released to a client they consented to. Off by default, and
@@ -14671,17 +14674,21 @@ const SETTINGS = [
                  'are compared as A-labels and addresses as addresses.' },
 
   // --- OID4VCI -------------------------------------------------------------
-  // #2446: whether the portal offers Add to your wallet. Not vcApi.enabled
-  // (the W3C VC API), and not wallet sign-in or self-issued sign-in.
+  // #2446: whether the portal offers Add to your wallet. Its one reader is
+  // portal/portal_offers.ts's walletOn(): the page, and the portal's own
+  // offer and remove operations. The OpenID4VCI endpoints never read it
+  // (#2486), so the description says only what it does.
   { key: 'oid4vci.enabled', group: 'OID4VCI',
     label: 'Offer verifiable credential issuance',
     env: 'OID4VCI_ENABLED', type: 'bool', dflt: true, runtime: true,
-    description: 'Whether this realm offers OpenID4VCI credential ' +
-                 'issuance, including Add to your wallet on the user ' +
-                 'portal (`/portal/wallet`). On by default, which is how ' +
-                 'the realm behaves today. It does not turn off the W3C ' +
-                 'VC API (`vcApi.enabled`), wallet sign-in ' +
-                 '(`oid4vp.signIn`) or self-issued sign-in ' +
+    description: 'Whether the user portal offers Add to your wallet ' +
+                 '(`/portal/wallet`), where a person asks for a credential ' +
+                 'offer and removes a credential issued to them. On by ' +
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own offer and remove requests. It does not turn off the ' +
+                 'OpenID4VCI endpoints, which go on answering a wallet ' +
+                 'holding an offer, nor the W3C VC API (`vcApi.enabled`), ' +
+                 'wallet sign-in (`oid4vp.signIn`) or self-issued sign-in ' +
                  '(`oid4vp.signInSelfIssued`).' },
   // A WALLET IS INVOKED BY ITS SCHEME, NOT BY AN ADDRESS (2026-10-12, rcbj:
   // "the goal is to actually have this button be usable"). Until then the
@@ -20836,9 +20843,13 @@ const SETTINGS = [
     description: 'Whether the user portal offers Who may act for you ' +
                  '(`/portal/delegate`), where a person names who may act ' +
                  'for them (`stsMayAct`, the `may_act` claim). On by ' +
-                 'default. The cap on recorded acts stays ' +
-                 '`delegation.maxRecords`; this is not a switch for that ' +
-                 'audit.' },
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own search and change requests. A party already named ' +
+                 'stays named and goes on being released as `may_act`, ' +
+                 'and the token exchange and the other delegation ' +
+                 'mechanisms are not this switch. The cap on recorded acts ' +
+                 'stays `delegation.maxRecords`; this is not a switch for ' +
+                 'that audit.' },
   { key: 'delegation.maxRecords', group: 'Delegation',
     label: 'Maximum delegation acts held',
     env: 'DELEGATION_MAX_RECORDS', type: 'int', dflt: 2000, runtime: true,
