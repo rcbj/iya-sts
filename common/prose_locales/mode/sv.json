@@ -431,18 +431,6 @@
     "en": "83ca2ed6f0591c63",
     "text": "Bara P-256, P-384, P-521 och brainpoolP256r1 och större verifierar, och secp256k1 där keys.acceptedSigningAlgorithms eller keys.signingAlgorithms nämner ES256K; alla andra kurvor avvisas (STS-KEYS-0077) och ett certifikat på en sådan registreras inte."
   },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "En XML-signatur verifieras endast med en RSA-nyckel på minst saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Inget golv (saml.xmlSignatureMinRsaBits är 0), så en partner med en 1024-bitarsnyckel kan provas."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "En RSA-nyckel under 3072 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
-  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Ingen Kerberos-nyckel, -biljett eller -utväxling använder en enctype som RFC 8429 utfasar (rc4-hmac)"
@@ -1586,5 +1574,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "inställningen är endast för utvecklingsläge."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "En XML-signatur verifieras endast med en RSA-nyckel på minst saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Inget golv (saml.xmlSignatureMinRsaBits är 0), så en partner med en 1024-bitarsnyckel kan provas."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "En RSA-nyckel under 3072 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
   }
 }

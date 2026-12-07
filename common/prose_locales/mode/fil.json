@@ -431,18 +431,6 @@
     "en": "83ca2ed6f0591c63",
     "text": "P-256, P-384, P-521 at brainpoolP256r1 at mas malaki lang ang nagbe-verify, at ang secp256k1 kung saan pinangangalanan ng keys.acceptedSigningAlgorithms o ng keys.signingAlgorithms ang ES256K; tinatanggihan ang anumang ibang curve (STS-KEYS-0077) at hindi inirerehistro ang isang certificate na nasa isa sa mga ito."
   },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
-  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Walang Kerberos key, ticket o exchange na gumagamit ng enctype na dine-deprecate ng RFC 8429 (rc4-hmac)"
@@ -1586,5 +1574,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "para sa development mode lang ang setting."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
   }
 }

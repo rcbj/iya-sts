@@ -431,18 +431,6 @@
     "en": "83ca2ed6f0591c63",
     "text": "只有 P-256、P-384、P-521 以及 brainpoolP256r1 及更大的曲线可以验证，secp256k1 仅在 keys.acceptedSigningAlgorithms 或 keys.signingAlgorithms 列出 ES256K 时可以；其他任何曲线都会被拒绝（STS-KEYS-0077），使用这类曲线的证书不会被登记。"
   },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "小于 3072 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
-  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "任何 Kerberos 密钥、票据或交换都不使用 RFC 8429 弃用的加密类型（rc4-hmac）"
@@ -1586,5 +1574,17 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "该设置仅适用于开发模式。"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "小于 3072 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
   }
 }
