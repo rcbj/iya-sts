@@ -103,6 +103,10 @@ in a release whose notes say so.
 
 ### JOSE and JWT signing
 
+[Post-quantum JWT signatures](post-quantum-jwt-signatures.md) shows the two
+settings that sign a realm's access tokens and an application's ID tokens
+with ML-DSA, in a video where both are verified on idptools.com.
+
 **Today.** A realm holds one key per JWS algorithm (`keys.signerModel`
 `per-algorithm`): an RSA key, six curve keys and eleven post-quantum keys.
 The post-quantum keys are ML-DSA-44, -65 and -87 (RFC 9964 for JOSE, FIPS

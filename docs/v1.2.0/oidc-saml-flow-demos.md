@@ -12,6 +12,8 @@ Every video was recorded against iya-sts 1.2.0 in **product mode**, on its own f
 
 **Not shown:** the password grant (product mode refuses it), the client credentials grant (no person signs in), and the SAML artifact binding and profile, which need a server of the service provider's own; idptools.com has none.
 
+Every token in these ten is signed with RS256, the default. [Post-quantum JWT signatures](post-quantum-jwt-signatures.md) has the same code flow with its access token and ID token signed with ML-DSA, and both verified on idptools.com.
+
 | # | Flow | Video |
 |---|---|---|
 | 1 | [Authorization code with PKCE](#1-authorization-code-with-pkce) | 2 min 57 s |

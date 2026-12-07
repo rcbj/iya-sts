@@ -62,6 +62,7 @@
     - { title: Cryptographic inventory, url: /crypto-inventory.html }
     - { title: Keys in a hardware security module, url: /hsm.html }
     - { title: Post-quantum migration plan, url: /post-quantum-migration.html }
+    - { title: "Post-quantum JWT signatures (ML-DSA), with a video", url: /post-quantum-jwt-signatures.html }
 
 - section: Specifications and reference
   items:
