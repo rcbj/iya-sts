@@ -294,8 +294,9 @@ async function run(t) {
       authnNav.bind.indexOf('operation') >= 0),
     '0e7. authn declares its navigation probe, bound the same way',
     JSON.stringify(authnNav));
-  t.equal(reg.declaration('authn', 'signInWithPassword'), null,
-    '0e8. a sign-in act is not protected');
+  const signIn = reg.declaration('authn', 'signInWithPassword');
+  t.check(!!(signIn && signIn.type === 'api'),
+    '0e8. a sign-in act is marked (#2491)', JSON.stringify(signIn));
   t.equal(reg.declaration('console', 'getConsoleOperations'), null,
     '0e9. the console document declares nothing');
   const gnapProbe = reg.declaration('gnap', 'postGnapTransactionsProbe');
@@ -304,8 +305,10 @@ async function run(t) {
       gnapProbe.bind.indexOf('operation') >= 0),
     '0e10. gnap declares its api probe, bound to the session and the ' +
       'operation', JSON.stringify(gnapProbe));
-  t.equal(reg.declaration('gnap', 'enterUserCode'), null,
-    '0e11. spending a user code is not protected');
+  const userCode = reg.declaration('gnap', 'enterUserCode');
+  t.check(!!(userCode && userCode.type === 'api'),
+    '0e11. spending a user code is marked (#2491)',
+    JSON.stringify(userCode));
   t.equal(reg.declaration('gnap', 'postGnapTransactions'), null,
     '0e12. gnap create is not protected');
   t.check(!!(api && api.bind && api.bind.indexOf('session') >= 0),

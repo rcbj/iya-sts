@@ -846,14 +846,43 @@ class AuthnApi {
 
   // ---------------------------------------------------------------------------
   // A MARKED SIGN-IN, SIGN-OUT OR CONSENT ACT REDEEMS ITS IDENTIFIER FIRST
-  // (#2491), here rather than in each of a dozen handlers. The CSRF binding
-  // and the body are checked BEFORE the registry is asked, as the probes
-  // always were, so a page of another origin or a malformed body cannot
-  // consume an identifier; the handler then checks both again, which costs
-  // a comparison and changes nothing. The caller is the browser's sign-on
-  // session (`AuthnTransactions.cookieCaller()`). The transaction doors
-  // themselves are never marked; they redeem inside `transactions()`.
+  // (#2491), here rather than in each of a dozen handlers. When the call
+  // carries an identifier, the CSRF binding and the body are checked BEFORE
+  // the registry is asked, as the probes always were, so a page of another
+  // origin or a malformed body cannot consume it; the handler then checks
+  // both again, which costs a comparison and changes nothing. The caller
+  // is the browser's sign-on session (`AuthnTransactions.cookieCaller()`).
+  // The transaction doors themselves are never marked; they redeem inside
+  // `transactions()`.
   // ---------------------------------------------------------------------------
+  /**
+   * Whether the model marks this operation, so its handler waits for the
+   * identifier's redeem.
+   *
+   * @param op - the operation
+   * @returns whether it is marked
+   */
+  marked(op: Operation): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.marked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.marked(). Not an act.");
+      return false;
+    }
+    let decl: Json = null;
+    try {
+      decl = require('../common/transactions')
+        .declaration('authn', String(op.operationId));
+    } catch (e) {
+      // The registry not loading is treated as marked, so the redeem step
+      // answers 503 rather than an act running unasked.
+      log.debug("Caught in AuthnApi.marked(): " + ((e && e.message) || e));
+      decl = {};
+    }
+    log.debug("Leaving AuthnApi.marked(). " + !!decl);
+    return !!decl;
+  }
+
   /**
    * Redeems the identifier of a marked operation. True where the handler
    * may run; otherwise the refusal was sent.
@@ -886,11 +915,16 @@ class AuthnApi {
       log.debug("Leaving AuthnApi.redeemIfMarked(). Not marked.");
       return true;
     }
-    if (!this.bound(req, res)) {
+    // Only a call that carries an identifier is checked here first: one
+    // without has nothing to consume, and the registry either lets it run
+    // (`warn`, `off`) or refuses it (`on`) before the handler's own checks.
+    const carried = String((req.headers &&
+      req.headers['iya-transaction-id']) || '') !== '';
+    if (carried && !this.bound(req, res)) {
       log.debug("Leaving AuthnApi.redeemIfMarked(). Not bound.");
       return false;
     }
-    if (op.body && !this.bodyOf(req, res, op)) {
+    if (carried && op.body && !this.bodyOf(req, res, op)) {
       log.debug("Leaving AuthnApi.redeemIfMarked(). The body.");
       return false;
     }
@@ -2199,13 +2233,17 @@ class AuthnApi {
           log.debug('Leaving ' + op.method + ' ' + op.path + '. Its shape.');
           return;
         }
-        self.redeemIfMarked(req, res, op).then(function (go: boolean) {
-          if (!go) {
-            return undefined;
-          }
-          return (self as Json)[op.handler](req, res, op);
-        })
-          .catch(function (e: Json) {
+        // An operation the model does not mark runs at once, as it always
+        // did; a marked one waits for its identifier (#2491).
+        const ran = self.marked(op)
+          ? self.redeemIfMarked(req, res, op).then(function (go: boolean) {
+            if (!go) {
+              return undefined;
+            }
+            return (self as Json)[op.handler](req, res, op);
+          })
+          : Promise.resolve((self as Json)[op.handler](req, res, op));
+        ran.catch(function (e: Json) {
             log.debug("Caught in AuthnApi route: " +
                       ((e && e.message) || e));
             self.failed(res, e, op);
