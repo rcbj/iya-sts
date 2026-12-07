@@ -3418,7 +3418,9 @@ roles `REPORT_USE` and `REPORT_ADMIN`, held through the seeded groups
 ### Transactions
 
 One registry for the installation (#2447). A trust realm cannot override
-these: an identifier is redeemed once for every realm. Server configuration
+these: an identifier is redeemed once for every realm. The one exception is
+`transactions.enforce`, which each realm sets for itself (#2491): it only
+decides what a call without an identifier does. Server configuration
 (`/admin/config`) draws the group. [Transaction replay protection](transactions.md)
 is how the user portal uses it.
 
@@ -3433,6 +3435,7 @@ is how the user portal uses it.
 | `transactions.pendingRetireS` | `STS_TRANSACTIONS_PENDING_RETIRE_S` | `900` | yes | How long a redeemed transaction may stay pending before the `transactions.retire-pending` job records its outcome as unknown. The identifier stays used. |
 | `transactions.createsPerSubject` | `STS_TRANSACTIONS_CREATES_PER_SUBJECT` | `60` | yes | How many transaction identifiers one subject may create in a `transactions.createWindowS` window. 0 turns this budget off. It does not turn redemption off. |
 | `transactions.createWindowS` | `STS_TRANSACTIONS_CREATE_WINDOW_S` | `60` | yes | The window `transactions.createsPerSubject` is counted in, in seconds. |
+| `transactions.enforce` | `STS_TRANSACTIONS_ENFORCE` | `warn` | yes | What a marked operation does when its call carries no `Iya-Transaction-ID`, in this realm. `warn` runs it and records `transaction.missing` in the audit log; `on` refuses it with 400 `transaction_required`; `off` asks for no identifier. A sent identifier is held to every rule unless this is `off`. `warn` is the default so callers written before 1.2.0 keep working; find them in the audit log, then set `on`. |
 
 ### Cluster
 
