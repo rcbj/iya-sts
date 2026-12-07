@@ -245,6 +245,9 @@ const JOBS = [
   // (every product mode). `local: true`: the listener and its gate are ours.
   // Its client and person are deleted on a pass.
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
+  // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
+  // alias, the handoff and the edge certificate view are ours.
+  { file: 'sts_mtls_direct_name.js',     browser: false, local: true },
   // LANGUAGE-TAGGED CLAIMS (#1328): claims_locales on an authorization
   // request and on UserInfo, in a realm of its own so the default realm's
   // discovery snapshots stay en-US. `local: true`: the attribute, the

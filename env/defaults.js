@@ -60,6 +60,7 @@ var config = {
     proxyProtocol: "off",          // PROXY protocol on the TCP listeners; restart to apply
     proxyProtocolTimeoutMs: 30000, // PROXY protocol header timeout (ms)
     publicBaseUrl: "",             // Public base URL
+    mtlsBaseUrl: "",               // Mutual TLS base URL
     corsOrigins: ""                // Origins treated as this service's own
   },
 

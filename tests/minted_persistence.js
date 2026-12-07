@@ -702,6 +702,39 @@ async function body(t, dir) {
   t.check(nulKeyed.get('\u0000issuer') &&
           nulKeyed.get('\u0000issuer').issuer === 'https://x.example',
           'while the NUL-keyed value is still held in memory');
+  // A request that writes a NUL key is refused, and the sibling it wrote
+  // in the same operation is put back. A write with no record stays the
+  // memory-only valve above (#2454).
+  const writeScope = require('../persistence/write_scope');
+  const nulGuilty = writeScope.record();
+  const nulInnocent = writeScope.record();
+  const nulOther = realms.map({ persist: 'test.nulother' });
+  writeScope.run(nulGuilty, function () {
+    nulKeyed.set('ordinary2', { n: 2 });
+    nulKeyed.set('\u0000issuer2', { issuer: 'https://y.example' });
+  });
+  writeScope.run(nulInnocent, function () {
+    nulOther.set('fine', { n: 1 });
+  });
+  await minted.flush();
+  const nulLost = writeScope.lostFor(nulGuilty);
+  t.check(nulLost.length === 1 && /"test\.nulkey"/.test(nulLost[0]) &&
+          nulLost[0].indexOf('issuer2') < 0 &&
+          nulLost[0].indexOf('ordinary2') < 0,
+          'a request that wrote a NUL key lost that operation, named by ' +
+          'the store and never the key', JSON.stringify(nulLost));
+  t.check(writeScope.lostFor(nulInnocent).length === 0,
+          'the request that wrote a clean key lost nothing');
+  t.check(!nulKeyed.get('ordinary2') && !nulKeyed.get('\u0000issuer2'),
+          'both of the refused operation\'s keys are gone from memory');
+  t.check(!strict.rows.has('test.nulkey\u0000default\u0000' +
+          minted.keyColumnOf('test.nulkey', 'default', 'ordinary2')),
+          'and the sibling was not written');
+  t.check(strict.rows.has('test.nulother\u0000default\u0000' +
+          minted.keyColumnOf('test.nulother', 'default', 'fine')),
+          'the other request\'s row was written');
+  t.equal(refusedWrites, 0,
+          'the store was never handed the NUL key');
   nulKeyed.delete('\u0000issuer');
   nulKeyed.delete('ordinary');
   minted.reset();
@@ -773,7 +806,6 @@ async function body(t, dir) {
   // ASVS 5.0.0 2.3.3, #1590's smaller option: the dropped row is the
   // failure of the request that WROTE it, and of no other — two requests
   // writing at once, interleaved, each in its own record.
-  const writeScope = require('../persistence/write_scope');
   const guilty = writeScope.record();
   const innocent = writeScope.record();
   writeScope.run(innocent, function () {
@@ -840,6 +872,75 @@ async function body(t, dir) {
             return r.handle === 'test.poison';
           }),
           'a restore (a second process) reads the revocation and not the poison');
+  revStore.delete('rev');
+  minted.reset();
+  replication.reset();
+
+  // 5c-i-b. ONE REQUEST'S EARLIER ROW IS PUT BACK (#2454). The first
+  // flush committed `kept`. The request then changed it and wrote the
+  // poison. The probe names the poison and does not write; memory returns
+  // to the committed value, and the other request's revocation commits.
+  t.log.info('=== 5c-i-b. a request\'s poison restores its earlier row ===');
+  minted.setDriver(poison, 'postgres');
+  const dropsOwned = [];
+  minted.setPoisonAuditor(function (drop) {
+    log.debug("Entering poisonAuditor().");
+    dropsOwned.push(drop);
+    log.debug("Leaving poisonAuditor().");
+  });
+  poisonStore.set('kept', { n: 1 });
+  await minted.flush();
+  const keptColumn = minted.keyColumnOf('test.poison', 'default', 'kept');
+  t.check(poison.rows.has('test.poison\u0000default\u0000' + keptColumn),
+          '5c-i-b. the earlier value of kept is in the store');
+  poison.probeMinted = function (upserts, deletes) {
+    log.debug("Entering probeMinted().");
+    const bad = upserts.concat(deletes).some(function (row) {
+      return row.journalKey === 'wedge';
+    });
+    if (bad) {
+      log.debug("Leaving probeMinted(). The poison row.");
+      return Promise.reject(Object.assign(
+        new Error('invalid input syntax for type bigint: "9.22e+21"'),
+        { code: '22P02' }));
+    }
+    log.debug("Leaving probeMinted().");
+    return Promise.resolve();
+  };
+  const ownedGuilty = writeScope.record();
+  const ownedInnocent = writeScope.record();
+  writeScope.run(ownedGuilty, function () {
+    poisonStore.set('kept', { n: 2 });
+    poisonStore.set('wedge', { ttl: 9.223372038648674e+21 });
+  });
+  writeScope.run(ownedInnocent, function () {
+    revStore.set('rev', { jti: 'r2' });
+  });
+  await minted.flush();
+  const ownedLost = writeScope.lostFor(ownedGuilty);
+  t.check(ownedLost.length === 1 && /"test\.poison"/.test(ownedLost[0]) &&
+          !/wedge/.test(ownedLost[0]),
+          '5c-i-b. the request lost the operation, never the key',
+          JSON.stringify(ownedLost));
+  t.check(writeScope.lostFor(ownedInnocent).length === 0,
+          '5c-i-b. the other request lost nothing');
+  t.check(poisonStore.get('kept') && poisonStore.get('kept').n === 1,
+          '5c-i-b. kept is back to the value the operation replaced');
+  t.check(!poisonStore.get('wedge'),
+          '5c-i-b. the poison key is gone from memory');
+  t.check(poison.rows.has('test.poison\u0000default\u0000' + keptColumn),
+          '5c-i-b. the store still holds the first write of kept');
+  t.check(!poison.rows.has('test.poison\u0000default\u0000' +
+          minted.keyColumnOf('test.poison', 'default', 'wedge')),
+          '5c-i-b. the poison was not written');
+  t.check(poison.rows.has('test.rev\u0000default\u0000' + revKey),
+          '5c-i-b. the other request\'s revocation is in the store');
+  t.check(dropsOwned.length === 1 && dropsOwned[0].code === '22P02' &&
+          dropsOwned[0].rows === 1,
+          '5c-i-b. the post-mortem names one poison row',
+          JSON.stringify(dropsOwned));
+  delete poison.probeMinted;
+  poisonStore.delete('kept');
   revStore.delete('rev');
   minted.reset();
   replication.reset();

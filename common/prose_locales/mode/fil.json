@@ -404,7 +404,7 @@
     "text": "Ang RSA key na mas mababa sa 2048 bit (RFC 7518 section 3.3, RFC 8230 section 5 para sa COSE) at ang HMAC key na mas maikli kaysa sa hash output nito (RFC 7518 section 3.2) — isang maikling client_secret sa ilalim ng client_secret_jwt — ay nagve-verify pa rin, kaya masusubok ang client na may hawak nito. MAS MAHINA KAYSA SA SPECIFICATION: parehong MUST ang mga ito."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
+    "en": "8b12ac348a51bb5b",
     "text": "Pareho silang tinatanggihan sa pagsuri ng signature, sa shared verifier, sa verifyJws() at (RSA) para sa WebAuthn key. Ang ginawang client_secret ay 48 random byte bilang default (oauth2.registeredSecretBytes), sapat ang haba para sa HS512. Sa PAREHONG mode, tinatanggihan ang walang lamang HMAC key, ang RSA exponent na mas mababa sa 3 o even (isang forgery, hindi mahinang key), ang RSA modulus na may ROCA fingerprint (CVE-2017-15361), ang JWK na ang use ay hindi \"sig\" o ang key_ops ay walang \"verify\", at ang segment na hindi canonical na base64url."
   },
   "mode.requirements.unapproved-curves.what": {
@@ -1584,7 +1584,7 @@
     "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
   },
   "mode.requirements.xml-rsa-floor.product": {
-    "en": "c247aba28f522ebb",
-    "text": "Tinatanggihan ang RSA key na mas mababa sa 2048 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
+    "en": "ff5ca754c3f0f442",
+    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
   }
 }

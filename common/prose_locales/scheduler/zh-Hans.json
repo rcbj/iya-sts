@@ -948,8 +948,8 @@
     "text": "记录低于 RSA 下限的 XML 签名密钥"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "每个领域执行一次，记录其 SAML 应用、联合合作方和已存储证书所持有的小于 2048 位的 RSA 密钥，使它们在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证 XML 签名；领域记录完成后即关闭（#2404）。"
+    "en": "339f59277049741e",
+    "text": "每个领域执行一次，记录其 SAML 应用、联合合作方和已存储证书所持有的小于 3072 位的 RSA 密钥，使它们在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证 XML 签名；领域记录完成后即关闭（#2404）。"
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

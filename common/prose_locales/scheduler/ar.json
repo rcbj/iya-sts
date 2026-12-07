@@ -948,8 +948,8 @@
     "text": "تسجيل مفاتيح توقيع XML الأقل من حد RSA الأدنى"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 2048 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
+    "en": "339f59277049741e",
+    "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 3072 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

@@ -78,7 +78,7 @@ In product mode the service signs and accepts only these, and
 
 | Family | Approved | Notes |
 |---|---|---|
-| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. In product, peers' keys are accepted from 2048 bits in JOSE, certificates, PKINIT and XML signatures. See [Peers' RSA keys](#peers-rsa-keys) |
+| RSA | RSASSA-PKCS1-v1_5 and RSASSA-PSS with SHA-256, SHA-384 or SHA-512 | 3072-bit keys are generated in product. In product, a new peer key is accepted from 3072 bits in JOSE, certificates, PKINIT and XML signatures. PKINIT does not accept 2048-bit MODP group 14. See [Peers' RSA keys](#peers-rsa-keys) |
 | ECDSA | P-256, P-384 and P-521; brainpool curves of 256 bits and more for XML | secp256k1 (ES256K) only where `keys.signingAlgorithms` or `keys.acceptedSigningAlgorithms` lists it |
 | EdDSA | Ed25519 and Ed448 | Off by default (`keys.eddsaSigning`) |
 | Post-quantum | ML-DSA-44, -65 and -87 (FIPS 204); SLH-DSA (FIPS 205); the ML-DSA composites | |
@@ -91,46 +91,66 @@ specification requires them and the setting that allows them is named on
 
 ### Peers' RSA keys
 
-In product mode an RSA key that signs something this service verifies must be
-at least 2048 bits. This applies to JOSE (JWS and COSE), certificates, PKINIT
-and, since 1.2.0, XML signatures: SAML 2.0 and 1.1, WS-Federation, WS-Trust,
-the SAML Redirect and SimpleSign bindings, a federation partner's Response and
-an RFC 7522 assertion. Development mode has no floor, so a partner on any key
-can be exercised.
+In product mode a new RSA key that signs something this service verifies must
+be at least 3072 bits. NIST SP 800-57 puts about 128 bits of security at
+RSA-3072 and about 112 at RSA-2048. This applies to JOSE (JWS, COSE and HTTP
+signatures), certificates, PKINIT client certificates and XML signatures:
+SAML 2.0 and 1.1, WS-Federation, WS-Trust, the SAML Redirect and SimpleSign
+bindings, a federation partner's Response and an RFC 7522 assertion.
+Development mode keeps the older behaviour: JOSE does not apply the size
+check, certificates stay at 2048 bits, XML has no floor, and PKINIT still
+accepts group 14.
 
-The JOSE, certificate and PKINIT floor is fixed. The XML floor is the
-per-realm setting `saml.xmlSignatureMinRsaBits` (2048 in product, 0 in
-development). A signature made with a smaller key is refused before any
-cryptography, under `STS-KEYS-0255`. The refusal is logged once per key, with
-the certificate's subject and the key's digest.
+The JOSE, certificate and PKINIT client-certificate floor is fixed at 3072
+in product. The XML floor is the per-realm setting
+`saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development). A signature
+made with a smaller key is refused before any cryptography, under
+`STS-KEYS-0255`. The refusal is logged once per key, with the certificate's
+subject and the key's digest.
 
-**To accept one partner that still signs with a 1024-bit key**, add that
+PKINIT in product does not agree a key over RFC 3526 group 14 (2048-bit
+MODP). Groups 15 to 18 and the elliptic curves (P-256, P-384 and P-521) stay.
+Group 14 is not a stored key, so nothing grandfathered it.
+
+**To accept one partner that still signs XML with a smaller key**, add that
 digest (the lowercase hex SHA-256 of the key's SubjectPublicKeyInfo, as the
 log line prints it) to `saml.xmlSignatureRsaExemptKeys`. Prefer that to
-lowering `saml.xmlSignatureMinRsaBits`, which lowers it for every partner of
-the realm. You can compute the digest yourself:
+lowering `saml.xmlSignatureMinRsaBits`, which lowers the floor for every XML
+partner of the realm and does not change JOSE, certificates or PKINIT. You
+can compute the digest yourself:
 
 ```bash
 openssl x509 -in partner.pem -pubkey -noout \
   | openssl pkey -pubin -outform DER | openssl dgst -sha256
 ```
 
-**A key registered before 1.2.0 is grandfathered.** The first time 1.2.0 runs
-in a realm, the job `saml.xml-rsa-grandfather` records the RSA keys under 2048
-bits that its SAML applications, RFC 7522 issuers, federation partners, SAML
-metadata trust anchors and people's stored certificates hold. It records
-only where minted state persists (product on a database store), and a realm
-created on 1.2.0 is recorded empty. Those keys keep verifying through 1.2.x
-while
+**A key already registered is grandfathered.** The job
+`saml.xml-rsa-grandfather` records two passes, only where minted state
+persists (product on a database store). The first, from 1.2.0, records RSA
+keys under 2048 bits. The second records keys under 3072 bits: the same
+certificates, plus the `jwks` and `assertion_jwks` an application stores. A
+`jwks_uri` is not stored and is not recorded. A realm created on this release
+is recorded empty.
+
+Each pass reads applications' signing certificates, federation
+`fedSigningCertificate`, SAML metadata trust anchors and people's stored
+certificates. A truststore certificate is not in that snapshot. An unrecorded
+2048-bit trust anchor fails in product; list its digest in
+`saml.xmlSignatureRsaExemptKeys` to keep an XML signature it makes.
+
+Those keys keep verifying XML signatures through 1.2.x while
 `saml.xmlSignatureRsaHonourGrandfathered` is on (the default), with a warning
-(`STS-SAML-0122`). `/admin/saml2`, `/admin/federation` and the mode page list
-each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to keep it.
-A key registered after the job ran is refused (`STS-KEYS-0256`), and so is a
-grandfathered key registered on another partner. A metadata trust anchor
-under the floor that is not grandfathered is not used, and the log says so
-once (`STS-SAML-0124`). 1.3.0 turns
-`saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key stops
-verifying then unless it is in the exempt list.
+(`STS-SAML-0122`). A key under 2048 bits is not waived for JOSE or for a
+certificate: 2048 bits stays the minimum RFC 7518 states. A key of at least
+2048 bits that the second pass recorded keeps verifying there too, while the
+honour setting is on. `/admin/saml2`, `/admin/federation` and the mode page
+list each one and the value to add to `saml.xmlSignatureRsaExemptKeys` to
+keep it. A key registered after the job ran is refused (`STS-KEYS-0256` for
+an XML signing certificate), and so is a grandfathered key registered on
+another partner. A metadata trust anchor under the floor that is not
+grandfathered is not used, and the log says so once (`STS-SAML-0124`). 1.3.0
+turns `saml.xmlSignatureRsaHonourGrandfathered` off, so a grandfathered key
+stops verifying then unless it is in the exempt list.
 
 ### Kerberos keys derived from a password
 

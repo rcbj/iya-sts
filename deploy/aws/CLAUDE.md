@@ -906,9 +906,13 @@ dialling its own public name never meets the WAF or an edge.
 
 **WHAT CHANGED FOR A CALLER.**
 * CloudFront ends TLS, so **no client certificate reaches a node through it**.
-  `GET /tls/sign-in` and RFC 8705 at the public name stop working until a client
-  can be sent to the direct name; the session cookie is host-only and
-  `mtls_endpoint_aliases` is not published (the follow-up on #1336).
+  The task definition sets `STS_MTLS_BASE_URL` to `https://<direct_host>`
+  when CloudFront is on (#1342). The token, revocation, introspection, PAR
+  and userinfo aliases move onto that origin; the issuer stays the public
+  name. The cookie domain is not widened (`authn.cookieDomain` is not set;
+  a `__Host-` cookie cannot carry a `Domain`), and Terraform does not turn
+  `certSignIn.handoff` on. `GET /tls/sign-in` and RFC 8705 at the public
+  name still do not see a client certificate.
 * **The revocation addresses in NEW certificates name the direct host**
   (`pki_public_url`, `PKI_DISTRIBUTION_LDAP_HOST`). A certificate issued before
   this names the public host, which now redirects port 80 to HTTPS. Revocation is

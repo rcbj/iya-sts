@@ -948,8 +948,8 @@
     "text": "XML-Signaturschlüssel unter der RSA-Untergrenze erfasst"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "Erfasst einmal pro Realm die RSA-Schlüssel unter 2048 Bit, die seine SAML-Anwendungen, Föderationspartner und gespeicherten Zertifikate halten, damit sie bis einschließlich 1.2.x XML-Signaturen prüfen, solange saml.xmlSignatureRsaHonourGrandfathered an ist; aus, sobald der Realm erfasst ist (#2404)."
+    "en": "339f59277049741e",
+    "text": "Erfasst einmal pro Realm die RSA-Schlüssel unter 3072 Bit, die seine SAML-Anwendungen, Föderationspartner und gespeicherten Zertifikate halten, damit sie bis einschließlich 1.2.x XML-Signaturen prüfen, solange saml.xmlSignatureRsaHonourGrandfathered an ist; aus, sobald der Realm erfasst ist (#2404)."
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

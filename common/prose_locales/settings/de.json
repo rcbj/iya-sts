@@ -92,8 +92,8 @@
     "text": "Weitergeleiteten Headern vertrauen"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "Glauben Sie X-Forwarded-Proto und X-Forwarded-Host — das setzt ein TLS-beendender Reverse-Proxy, um zu sagen, was der CLIENT verwendet hat. Schalten Sie es EIN, wenn etwas vor diesem Dienst steht, sonst veröffentlicht die Metadaten http://-URLs an Clients, die ihn über https erreicht haben, und jeder DPoP-Nachweis wird abgelehnt, weil er den echten Endpunkt nennt. Lassen Sie es AUS, wenn nichts davor steht: ohne Proxy sind das gewöhnliche Header, die jeder Client setzen kann, und ihnen zu glauben lässt einen Aufrufer wählen, für was dieser Dienst seinen eigenen Issuer und seine eigenen Endpunkte hält. Überwachung → TLS-Verbindung zeigt, was eine Anfrage tatsächlich trug und was davon geglaubt wurde. HINWEIS: dieser Dienst liest ein Client-Zertifikat in keinem Modus aus einem Header (X-Client-Cert und seine Verwandten) — ein weitergeleitetes Zertifikat ist ein Zertifikat, das jeder fälschen kann."
+    "en": "d44f516181f84aa3",
+    "text": "Glauben Sie X-Forwarded-Proto und X-Forwarded-Host — das setzt ein TLS-beendender Reverse-Proxy, um zu sagen, was der CLIENT verwendet hat. Schalten Sie es EIN, wenn etwas vor diesem Dienst steht, sonst veröffentlicht die Metadaten http://-URLs an Clients, die ihn über https erreicht haben, und jeder DPoP-Nachweis wird abgelehnt, weil er den echten Endpunkt nennt. Lassen Sie es AUS, wenn nichts davor steht: ohne Proxy sind das gewöhnliche Header, die jeder Client setzen kann, und ihnen zu glauben lässt einen Aufrufer wählen, für was dieser Dienst seinen eigenen Issuer und seine eigenen Endpunkte hält. Überwachung → TLS-Verbindung zeigt, was eine Anfrage tatsächlich trug und was davon geglaubt wurde. Ein Client-Zertifikat wird aus der TLS-Verbindung gelesen. Das weitergeleitete Zertifikat nach RFC 9440 wird nur von einem Proxy gelesen, der zugleich durch tls.trustedProxyCertificates und tls.trustedProxyAddresses festgehalten ist. Eine Adresse in global.edgeProxies ist niemals dieser Proxy: ein Zertifikat-Header vom Rand eines CDN ist kein Client-Zertifikat."
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "Schema, Host und Port, unter denen dieser Dienst erreicht wird, so wie ein Client ihn nennen soll — https://idp.example.com, ohne Pfad. Leer (der Standard) liest es aus jeder Anfrage, und genau das lässt einen Prozess unter jedem Namen, unter dem er erreicht wird, richtig antworten. Gesetzt ist es die Basis jedes Issuers, jeder Metadaten-URL, jeder Umleitung und jedes Origins, die dieser Dienst bildet, welchen Host-Header eine Anfrage auch trug — das will ein bereitgestellter Identitätsanbieter, und es hat auch Vorrang vor global.trustProxy. Das Pfadpräfix eines Vertrauensbereichs wird weiterhin angehängt."
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "Basis-URL für gegenseitiges TLS"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "Der https-Ursprung — Schema und Host, kein Pfad, der Standardport 443 weggelassen — an dem ein Client ein Zertifikat vorlegt. Leer (der Standard) lässt die mtls_endpoint_aliases nach RFC 8705 auf dem öffentlichen Aussteller, was stimmt, wenn der Handshake dieses Ausstellers ein Zertifikat verlangt, und falsch ist hinter einem CDN, das TLS beendet. Gesetzt verwenden die Aliasse für Token, Widerruf, Introspektion, PAR und userinfo diesen Ursprung plus das Realm-Präfix. Der Aussteller bleibt global.publicBaseUrl (oder der festgehaltene oauth2.issuer). Ein eigener Listener, der ein Zertifikat verlangt, gewinnt weiterhin. Der Host muss sich vom öffentlichen Aussteller unterscheiden, in tls.hostnames stehen und eine Tür sein, die ein Zertifikat verlangt. Es weitet das Anmelde-Cookie nicht. Die Zertifikatsteuerung des Browsers verlangt weiterhin certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -6300,8 +6308,8 @@
     "text": "Kleinster RSA-Schlüssel, von dem eine XML-Signatur angenommen wird (Bit)"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "Eine XML-Signatur, die dieser Dienst PRÜFT — die Anfrage oder die Metadaten eines SAML-Dienstanbieters, die Response eines Föderationspartners, eine RFC-7522-Assertion, WS-Trust, WS-Federation, das Redirect-Binding — und die mit einem RSA-Schlüssel erstellt wurde, der kleiner als dieser Wert ist, wird vor jeder Kryptografie abgelehnt (STS-KEYS-0255) und einmal pro Schlüssel protokolliert, mit dem Subjekt des Zertifikats und dem Schlüssel-Digest, mit dem er ausgenommen werden kann. Im Produktivmodus ist der Standard 2048, die Untergrenze, die JOSE, Zertifikate und PKINIT bereits einhalten; im Entwicklungsmodus 0, keine Untergrenze. Um einen alten Partner zu akzeptieren, tragen Sie seinen Schlüssel in saml.xmlSignatureRsaExemptKeys ein, statt diesen Wert für jeden Partner des Realms zu senken."
+    "en": "73157511d9b3e635",
+    "text": "Eine XML-Signatur, die dieser Dienst PRÜFT — die Anfrage oder die Metadaten eines SAML-Dienstanbieters, die Response eines Föderationspartners, eine RFC-7522-Assertion, WS-Trust, WS-Federation, das Redirect-Binding — und die mit einem RSA-Schlüssel erstellt wurde, der kleiner als dieser Wert ist, wird vor jeder Kryptografie abgelehnt (STS-KEYS-0255) und einmal pro Schlüssel protokolliert, mit dem Subjekt des Zertifikats und dem Schlüssel-Digest, mit dem er ausgenommen werden kann. Im Produktivmodus ist der Standard 3072, die Untergrenze, die JOSE, Zertifikate und PKINIT bereits einhalten; im Entwicklungsmodus 0, keine Untergrenze. Um einen alten Partner zu akzeptieren, tragen Sie seinen Schlüssel in saml.xmlSignatureRsaExemptKeys ein, statt diesen Wert für jeden Partner des Realms zu senken."
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

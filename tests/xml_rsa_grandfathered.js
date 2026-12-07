@@ -145,6 +145,8 @@ async function run(t) {
    'freshAnchor'].forEach(function (name) {
     keys[name] = rsaKey(1024, 'gf-' + name);
   });
+  keys.held = rsaKey(2048, 'gf-held');
+  keys.late2048 = rsaKey(2048, 'gf-late2048');
   const digest = function (key) {
     log.debug("Entering digest().");
     log.debug("Leaving digest().");
@@ -170,6 +172,9 @@ async function run(t) {
           attribute: 'samlSigningCertificate', mode: 'add',
           value: keys.sp.cert.b64 });
         applications.updateApplication(sp, {
+          attribute: 'samlSigningCertificate', mode: 'add',
+          value: keys.held.cert.b64 });
+        applications.updateApplication(sp, {
           attribute: 'oauthSamlAssertionSigningCertificate', mode: 'set',
           value: keys.rfc7522.cert.pem });
         federation.create({ fedId: fedId, fedRole: 'service-provider',
@@ -194,6 +199,10 @@ async function run(t) {
     t.check(!beforeStep.ok && beforeStep.code === 'STS-KEYS-0255',
             'A1. before the upgrade step a registered 1024-bit key is ' +
             'refused STS-KEYS-0255', JSON.stringify(beforeStep));
+    const heldBefore = verifyIn('product', keys.held);
+    t.check(!heldBefore.ok && heldBefore.code === 'STS-KEYS-0255',
+            'A1b. a registered 2048-bit key is refused until the 3072-bit ' +
+            'pass records it', JSON.stringify(heldBefore));
     const done = await grandfathered.recordOnce({ anywhere: true });
     t.check(done.recorded === true && done.configured.count >= 4 &&
             done.people.count >= 1,
@@ -211,6 +220,10 @@ async function run(t) {
     t.check(['rfc7522', 'fed', 'person', 'anchor'].every(function (name) {
       return verifyIn('product', keys[name]).ok;
     }), 'A5. the RFC 7522, partner, stored and anchor keys verify too');
+    const heldAfter = verifyIn('product', keys.held);
+    t.check(heldAfter.ok,
+            'A5b. a 2048-bit key registered before the step verifies after ' +
+            'the 3072-bit pass', JSON.stringify(heldAfter));
     const anchors = kit.withSettings(config, { 'global.mode': 'product' },
       function () {
         return spMetadata.trustAnchorsFor({});
@@ -236,6 +249,14 @@ async function run(t) {
     t.check(!newSp.ok && errorCodes.codeOf(newSp) === 'STS-KEYS-0256',
             'B1. a 1024-bit certificate registered after the upgrade is ' +
             'refused STS-KEYS-0256', JSON.stringify(newSp));
+    const late2048 = prod(function () {
+      return applications.updateApplication(other, {
+        attribute: 'samlSigningCertificate', mode: 'add',
+        value: keys.late2048.cert.b64 });
+    });
+    t.check(!late2048.ok && errorCodes.codeOf(late2048) === 'STS-KEYS-0256',
+            'B1b. a 2048-bit certificate registered after the step is ' +
+            'refused STS-KEYS-0256', JSON.stringify(late2048));
     const new7522 = prod(function () {
       return applications.updateApplication(other, {
         attribute: 'oauthSamlAssertionSigningCertificate', mode: 'set',

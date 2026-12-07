@@ -263,6 +263,10 @@ const SCREEN_OPERATIONS = [
     handler: 'index' },
   { method: 'GET', path: API + '/openapi.json', operationId: 'getOpenApi',
     access: 'public', handler: 'openApi' },
+  // BEFORE `/:id`: Express would treat "pending" as an id. No placement
+  // row — the arrival session is this cell's (#1342).
+  { method: 'GET', path: API + '/pending', operationId: 'getNoStep',
+    access: 'public', handler: 'noStep' },
   { method: 'GET', path: API + '/pending/:id', operationId: 'getScreen',
     access: 'pending', handler: 'screen' },
   { method: 'GET', path: API + '/pending/:id/partners',
@@ -807,6 +811,43 @@ class AuthnApi {
       version: shown ? String(version.load().version || '') :
         AuthnApi.API_VERSION }));
     log.debug("Leaving AuthnApi.openApi().");
+  }
+
+  /**
+   * `GET /authn-api/pending`: the sign-in shell with no pending id (#1342).
+   * An empty mutual-TLS base is the missing-id refusal. A base with the
+   * handoff off answers `{ ok, csrf, view }` and neither navigation field.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns nothing
+   */
+  noStep(req: AuthnRequest<'noStep'>, res: AuthnAnswering<'noStep'>): void {
+    const { log, authn, errorCodes } = this.deps;
+    log.debug("Entering AuthnApi.noStep().");
+    const base = String(require('../common/config')
+      .value('global.mtlsBaseUrl') || '').trim();
+    if (!base) {
+      errorCodes.mark(res, 'STS-AUTHN-0001');
+      this.refuse(res, 400, Sentence.say('refusals.authn.apiNotSignInId'));
+      log.debug("Leaving AuthnApi.noStep(). No base.");
+      return;
+    }
+    const csrf = this.csrfOf(req);
+    if (!csrf) {
+      errorCodes.mark(res, 'STS-AUTHN-0327');
+      this.refuse(res, 403, Sentence.say('refusals.authn.apiNoSession'));
+      log.debug("Leaving AuthnApi.noStep(). No session.");
+      return;
+    }
+    const offered = authn.certificateNavigation();
+    const body: Json = { ok: true, csrf: csrf, view: offered.view };
+    if (offered.navigationToken) {
+      body.navigationToken = offered.navigationToken;
+      body.signInAction = offered.signInAction;
+    }
+    authn.answerJson(res, 200, body);
+    log.debug("Leaving AuthnApi.noStep().");
   }
 
   /**

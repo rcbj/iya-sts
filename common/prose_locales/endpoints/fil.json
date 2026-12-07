@@ -479,6 +479,14 @@
     "en": "801f4e0b4934b5df",
     "text": "Certificate sign-in sa sarili nitong listener"
   },
+  "endpoints.route./authn/certificate/accept.name": {
+    "en": "130c6d22a0ec27af",
+    "text": "Tanggapin ang pagpapatuloy ng sertipiko"
+  },
+  "endpoints.route./authn/certificate/holder.name": {
+    "en": "15c6f90d7f378c82",
+    "text": "Ang may hawak ng pagpapatuloy ng sertipiko"
+  },
   "endpoints.route./tls/server-certificate.name": {
     "en": "9458f47a8a347911",
     "text": "Ang server certificate (PEM)"
@@ -2042,6 +2050,10 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "Ang dokumentong OpenAPI ng sign-in API"
+  },
+  "endpoints.route./authn-api/pending.name": {
+    "en": "f71b7fabd42e861d",
+    "text": "Ang shell ng pag-sign in na walang nakabinbing id"
   },
   "endpoints.route./authn-api/pending/:id.name": {
     "en": "25b5fd300153bbe4",

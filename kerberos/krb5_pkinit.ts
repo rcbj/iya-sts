@@ -1532,7 +1532,7 @@ class Krb5Pkinit {
       kdfs: cryptoLib.PKINIT_KDFS.map(function (one: Json) {
         return one.label;
       }),
-      keyAgreement: cryptoLib.PKINIT_DH_GROUPS.map(function (one: Json) {
+      keyAgreement: cryptoLib.pkinitAcceptedGroups().map(function (one: Json) {
         return one.label;
       }),
       rsaKeyTransport: 'not implemented (no forward secrecy)',

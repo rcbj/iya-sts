@@ -101,8 +101,9 @@ function emailRow(path: string, page: string): Json {
 const PAGES = [
   { path: '/authn/login',
     operation: function (query: Json): string {
-      return '/authn-api/pending/' + encodeURIComponent(String(query.authn ||
-                                                               ''));
+      return query.authn
+        ? '/authn-api/pending/' + encodeURIComponent(String(query.authn))
+        : '/authn-api/pending';
     },
     render: function (view: Json, ctx: Json): string {
       return WebAuthnLogin.render(view, ctx);

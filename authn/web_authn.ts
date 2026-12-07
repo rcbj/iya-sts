@@ -216,6 +216,11 @@ class AuthnSurface extends WebSurface {
   private pollTimer: Json;
   // The wallet sign-in's pages' runtime (#574).
   private walletFlow: Json;
+  // A certificate continuation the fragment carried (#1342), stripped
+  // before any act body is built. A transfer wins over a navigation token.
+  private certcont: string;
+  private certxfer: string;
+  private certHandoff: string;
 
   /**
    * Makes the runtime.
@@ -237,6 +242,9 @@ class AuthnSurface extends WebSurface {
     this.notice = '';
     this.pollTimer = null;
     this.walletFlow = new WebVcSignin.Flow(this);
+    this.certcont = '';
+    this.certxfer = '';
+    this.certHandoff = '';
   }
 
   /**
@@ -400,8 +408,10 @@ class AuthnSurface extends WebSurface {
    * @returns nothing
    */
   async route(): Promise<void> {
+    this.keepCertificateReturn();
     if (!this.embeddedHere()) {
       await super.route();
+      await this.offerCertificateReturn();
       return;
     }
     const path = this.surfacePath(this.env.location.pathname) || '';
@@ -423,6 +433,7 @@ class AuthnSurface extends WebSurface {
     this.lastAnswer = state;
     this.view = { page: page, query: query, json: state.view };
     this.drawView();
+    await this.offerCertificateReturn();
   }
 
   /**
@@ -576,8 +587,182 @@ class AuthnSurface extends WebSurface {
   pageQuery(): Json {
     const query = WebPage.queryOf(this.env.location.search);
     const hash = String(this.env.location.hash || '').replace(/^#/, '');
-    return this.stepsHidden() && hash
+    const merged = this.stepsHidden() && hash
       ? Object.assign(query, WebPage.queryOf('?' + hash)) : query;
+    // A certificate return is a confirmation, never an act field (#1342).
+    delete merged.certcont;
+    delete merged.certxfer;
+    delete merged.h;
+    return merged;
+  }
+
+  /**
+   * Saves `certcont`, `certxfer` and `h` from the fragment and takes them
+   * off the address before a page query is read (#1342).
+   */
+  private keepCertificateReturn(): void {
+    const loc = this.env.location;
+    if (!loc) {
+      return;
+    }
+    const hash = String(loc.hash || '').replace(/^#/, '');
+    if (!hash) {
+      return;
+    }
+    const params = new URLSearchParams(hash);
+    const cont = params.get('certcont');
+    const xfer = params.get('certxfer');
+    const id = params.get('h');
+    if (cont) {
+      this.certcont = String(cont);
+    }
+    if (xfer) {
+      this.certxfer = String(xfer);
+    }
+    if ((cont || xfer) && id) {
+      this.certHandoff = String(id);
+    }
+    if (!cont && !xfer) {
+      return;
+    }
+    params.delete('certcont');
+    params.delete('certxfer');
+    params.delete('h');
+    const rest = params.toString();
+    const next = String(loc.pathname || '') + String(loc.search || '') +
+      (rest ? '#' + rest : '');
+    if (this.env.history && this.env.history.replaceState) {
+      this.env.history.replaceState(null, '', next);
+    }
+    loc.hash = rest ? '#' + rest : '';
+  }
+
+  /**
+   * After the page is drawn: a saved transfer asks who the certificate was,
+   * and a navigation token is filled only when no transfer was saved.
+   */
+  private async offerCertificateReturn(): Promise<void> {
+    if (this.certxfer && this.certHandoff) {
+      this.hideCertificate('kc-certificate-nav');
+      await this.confirmTransfer();
+      return;
+    }
+    if (this.certcont && this.certHandoff) {
+      this.hideCertificate('kc-certificate');
+      const named = this.view && this.view.json &&
+        this.view.json.certificate && this.view.json.certificate.name;
+      this.showContinueAs(String(named || ''));
+      return;
+    }
+    const token = this.lastAnswer && this.lastAnswer.navigationToken;
+    const input = this.env.document && this.env.document.getElementById
+      ? this.env.document.getElementById('navigation-token') : null;
+    if (token && input) {
+      input.value = String(token);
+    }
+  }
+
+  /**
+   * Hides a certificate control so the confirmation is the only click.
+   *
+   * @param id - the element
+   */
+  private hideCertificate(id: string): void {
+    const doc = this.env.document;
+    const el = doc && doc.getElementById ? doc.getElementById(id) : null;
+    if (el && el.style) {
+      el.style.display = 'none';
+    }
+  }
+
+  /**
+   * Asks the public host who the direct-name certificate signed in, and
+   * draws the confirmation. Writes nothing on the handoff.
+   */
+  private async confirmTransfer(): Promise<void> {
+    const res = await this.env.fetch(this.url('/authn/certificate/holder?h=' +
+      encodeURIComponent(this.certHandoff)), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Accept': 'application/json',
+                 'Content-Type': 'application/json',
+                 'X-CSRF-Token': String((this.lastAnswer &&
+                   this.lastAnswer.csrf) || '') },
+      body: JSON.stringify({ continuation: this.certxfer }) });
+    const json = await res.json().catch(function () {
+      return null;
+    });
+    if (json && json.name) {
+      this.showContinueAs(String(json.name));
+    }
+  }
+
+  /**
+   * The confirmation button. One click posts the continuation; nothing is
+   * redeemed while the page is drawing.
+   *
+   * @param name - the holder, for the button's sentence
+   */
+  private showContinueAs(name: string): void {
+    const doc = this.env.document;
+    if (!doc || !doc.createElement || !doc.getElementById) {
+      return;
+    }
+    let box = doc.getElementById('kc-certificate-confirm');
+    if (!box) {
+      box = doc.createElement('div');
+      box.id = 'kc-certificate-confirm';
+      const host = doc.getElementById('kc-certificate') ||
+        doc.getElementById('kc-certificate-nav');
+      const parent = host && host.parentNode ? host.parentNode
+        : doc.body;
+      if (parent && parent.appendChild) {
+        parent.appendChild(box);
+      }
+    }
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.id = 'kc-certificate-accept';
+    button.textContent = this.t.text('authn.options.certificateButton',
+      { name: String(name || '') });
+    const self = this;
+    button.addEventListener('click', function () {
+      self.acceptCertificateReturn();
+    });
+    if (box.appendChild) {
+      box.appendChild(button);
+    }
+  }
+
+  /**
+   * Posts the saved continuation. A 303 is the caller's redirect; a transfer
+   * that answers JSON goes to this realm's front door.
+   */
+  private async acceptCertificateReturn(): Promise<void> {
+    const which = this.certxfer ? 'certxfer' : 'certcont';
+    const continuation = this.certxfer || this.certcont;
+    const res = await this.env.fetch(this.url(
+      '/authn/certificate/accept?h=' +
+      encodeURIComponent(this.certHandoff)), {
+      method: 'POST', credentials: 'same-origin', redirect: 'manual',
+      headers: { 'Accept': 'application/json',
+                 'Content-Type': 'application/json',
+                 'X-CSRF-Token': String((this.lastAnswer &&
+                   this.lastAnswer.csrf) || '') },
+      body: JSON.stringify({ continuation: continuation }) });
+    const loc = res.headers && res.headers.get
+      ? res.headers.get('Location') : '';
+    if ((res.status === 303 || res.type === 'opaqueredirect') && loc &&
+        this.env.location && this.env.location.assign) {
+      this.env.location.assign(loc);
+      return;
+    }
+    const json = await res.json().catch(function () {
+      return null;
+    });
+    if (json && json.ok && which === 'certxfer' && this.env.location &&
+        this.env.location.assign) {
+      this.env.location.assign(this.url('/'));
+    }
   }
 
   /**

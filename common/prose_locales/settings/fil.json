@@ -92,8 +92,8 @@
     "text": "Pagkatiwalaan ang mga forwarded header"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "Paniwalaan ang X-Forwarded-Proto at X-Forwarded-Host — na siyang itinatakda ng isang TLS-terminating reverse proxy para sabihin kung ano ang ginamit ng CLIENT. I-ON ito kapag may nasa harap ng serbisyong ito, kung hindi ay maglalathala ang metadata ng mga http:// URL sa mga client na umabot dito sa https at tatanggihan ang bawat DPoP proof dahil pinangangalanan nito ang tunay na endpoint. Iwanan itong OFF kapag wala: kung walang proxy, ordinaryong header lang ang mga iyon na kayang itakda ng sinumang client, at ang paniniwala sa mga iyon ay hinahayaan ang isang caller na pumili kung ano ang akala ng serbisyong ito na sarili nitong issuer at mga endpoint. Ipinapakita ng Monitoring → TLS connection kung ano talaga ang dala ng isang request at kung ano ang pinaniwalaan dito. TANDAAN na hindi kailanman nagbabasa ang serbisyong ito ng client certificate mula sa isang header (X-Client-Cert at mga kamag-anak nito) sa alinmang mode — ang forwarded na certificate ay certificate na kayang pekein ng kahit sino."
+    "en": "d44f516181f84aa3",
+    "text": "Paniwalaan ang X-Forwarded-Proto at X-Forwarded-Host — na siyang itinatakda ng isang TLS-terminating reverse proxy para sabihin kung ano ang ginamit ng CLIENT. I-ON ito kapag may nasa harap ng serbisyong ito, kung hindi ay maglalathala ang metadata ng mga http:// URL sa mga client na umabot dito sa https at tatanggihan ang bawat DPoP proof dahil pinangangalanan nito ang tunay na endpoint. Iwanan itong OFF kapag wala: kung walang proxy, ordinaryong header lang ang mga iyon na kayang itakda ng sinumang client, at ang paniniwala sa mga iyon ay hinahayaan ang isang caller na pumili kung ano ang akala ng serbisyong ito na sarili nitong issuer at mga endpoint. Ipinapakita ng Monitoring → TLS connection kung ano talaga ang dala ng isang request at kung ano ang pinaniwalaan dito. Binabasa ang client certificate mula sa koneksyon ng TLS. Ang forwarded na certificate ng RFC 9440 ay binabasa lamang mula sa isang proxy na naka-pin nang sabay ng tls.trustedProxyCertificates at ng tls.trustedProxyAddresses. Ang isang address sa global.edgeProxies ay hindi kailanman ang proxy na iyon: ang isang certificate header mula sa gilid ng isang CDN ay hindi isang client certificate."
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -198,6 +198,14 @@
   "global.publicBaseUrl|description": {
     "en": "c6a5bafc2817dc61",
     "text": "Ang scheme, host at port kung saan naaabot ang serbisyong ito, ayon sa dapat na pagpapangalan ng client — https://idp.example.com, walang path. Ang walang laman (ang default) ay binabasa ito mula sa bawat request, na siyang nagpapahintulot sa iisang process na sumagot nang tama sa bawat pangalang ginagamit para maabot ito. Kapag itinakda, ito ang base ng bawat issuer, metadata URL, redirect at origin na binubuo ng serbisyong ito, anumang Host header ang dala ng isang request — na siyang gusto ng isang naka-deploy na identity provider, at nangingibabaw rin ito sa global.trustProxy. Idinadagdag pa rin ang path prefix ng isang trust realm."
+  },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "Base URL ng mutual TLS"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "879f4459f0c1fdc6",
+    "text": "Ang https na origin — scheme at host, walang path, tinanggal ang default na port 443 — kung saan nagpapakita ng certificate ang isang client. Bakante (ang default), iniiwan nito ang mtls_endpoint_aliases ng RFC 8705 sa pampublikong issuer, na tama kapag ang handshake ng issuer na iyon ay humihingi ng certificate at mali sa likod ng isang CDN na nagtatapos ng TLS. Kapag nakatakda, ginagamit ng mga alias ng token, revocation, introspection, PAR at userinfo ang origin na ito kasama ang prefix ng realm. Ang issuer ay nananatiling global.publicBaseUrl (o ang naka-pin na oauth2.issuer). Nangunguna pa rin ang isang custom na listener na humihingi ng certificate. Dapat iba ang host sa pampublikong issuer, nakalista sa tls.hostnames, at isang pinto na humihingi ng certificate. Hindi nito pinalalawak ang sign-on cookie. Ang kontrol ng certificate sa browser ay nangangailangan pa rin ng certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -6300,8 +6308,8 @@
     "text": "Pinakamaliit na RSA key na pinagmumulan ng tinatanggap na XML signature (bits)"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "Ang XML signature na VINE-VERIFY ng serbisyong ito — ang request o metadata ng isang SAML service provider, ang Response ng isang federation partner, isang RFC 7522 assertion, WS-Trust, WS-Federation, ang Redirect binding — na ginawa gamit ang RSA key na mas maliit dito ay tinatanggihan bago ang anumang cryptography (STS-KEYS-0255), at nilo-log nang isang beses bawat key na binabanggit ang subject ng certificate at ang key digest na pang-exempt dito. Ang default sa product mode ay 2048, ang floor na sinusunod na ng JOSE, mga certificate at PKINIT; sa development ay 0, walang floor. Para tumanggap ng isang lumang partner, ilista ang key nito sa saml.xmlSignatureRsaExemptKeys sa halip na ibaba ito para sa bawat partner ng realm."
+    "en": "73157511d9b3e635",
+    "text": "Ang XML signature na VINE-VERIFY ng serbisyong ito — ang request o metadata ng isang SAML service provider, ang Response ng isang federation partner, isang RFC 7522 assertion, WS-Trust, WS-Federation, ang Redirect binding — na ginawa gamit ang RSA key na mas maliit dito ay tinatanggihan bago ang anumang cryptography (STS-KEYS-0255), at nilo-log nang isang beses bawat key na binabanggit ang subject ng certificate at ang key digest na pang-exempt dito. Ang default sa product mode ay 3072, ang floor na sinusunod na ng JOSE, mga certificate at PKINIT; sa development ay 0, walang floor. Para tumanggap ng isang lumang partner, ilista ang key nito sa saml.xmlSignatureRsaExemptKeys sa halip na ibaba ito para sa bawat partner ng realm."
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

@@ -399,7 +399,21 @@ operator also needs to know:
   `invalid_token`), and `/oauth2/introspect` reports the `cnf`. A registration
   asking for `tls_client_certificate_bound_access_tokens` while the main port
   is not TLS is refused. A **public** client's refresh token is bound to its
-  certificate (section 4).
+  certificate (section 4). Presenting a bound token at the public name,
+  where that certificate is not on the connection, stays invalid
+  (`STS-OAUTH-0091`).
+* **Behind a CDN the certificate endpoints move, and the issuer does not.**
+  Set `global.mtlsBaseUrl` to the direct https origin. The five
+  `mtls_endpoint_aliases` — token, revocation, introspection, PAR and
+  userinfo — are that origin plus the realm prefix. Leave it empty while
+  `global.edgeProxies` is set and no custom listener asks for a
+  certificate, and the service omits `tls_client_auth`,
+  `self_signed_tls_client_auth` and
+  `tls_client_certificate_bound_access_tokens` rather than promising a
+  handshake the edge cannot carry (`STS-TLS-0092`). A custom listener that
+  asks still names the aliases. Discovery fetched on the direct host
+  redirects to the public issuer. See
+  [Presenting a client certificate](cdn.md#presenting-a-client-certificate).
 * **`/admin-api` tokens for a client that declares a certificate are always
   bound** (#1050). A client whose entry declares `tls_client_auth` or
   `self_signed_tls_client_auth` — alone or beside another method — or

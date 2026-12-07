@@ -285,6 +285,116 @@ async function theLostWindow(t) {
   log.debug("Leaving theLostWindow().");
 }
 
+// One request's realm fields, and one request's settings, stand or fall
+// together. A permanent failure writes none of that request and puts
+// memory back. The other request still commits (#2454).
+async function theOperation(t) {
+  log.debug("Entering theOperation().");
+  const writeScope = require('../persistence/write_scope');
+  const cause = Object.assign(new Error('too long'), { code: '22001' });
+  const guiltyId = ID + '-g';
+  const innocentId = ID + '-i';
+  const madeGuilty = realms.create({ id: guiltyId, name: 'before' });
+  const madeInnocent = realms.create({ id: innocentId, name: 'other' });
+  t.check(madeGuilty.ok && madeInnocent.ok,
+          'the two realms of one operation exist',
+          JSON.stringify([madeGuilty, madeInnocent]));
+  const guilty = writeScope.record();
+  const innocent = writeScope.record();
+  const guiltyUpdated = writeScope.run(guilty, function () {
+    return realms.update(guiltyId, {
+      name: 'after', description: 'changed'
+    });
+  });
+  const innocentUpdated = writeScope.run(innocent, function () {
+    return realms.update(innocentId, { description: 'kept' });
+  });
+  t.check(guiltyUpdated.ok && innocentUpdated.ok,
+          'both realm updates were accepted',
+          JSON.stringify([guiltyUpdated, innocentUpdated]));
+  const sent = [];
+  await persistence.saveRealmsIsolated({
+    removed: [],
+    upserts: [
+      { row: { id: guiltyId, name: 'after', description: 'changed',
+               overrides: {} },
+        name: true, description: true, set: {}, cleared: [] },
+      { row: { id: innocentId, name: 'other', description: 'kept',
+               overrides: {} },
+        name: false, description: true, set: {}, cleared: [] }
+    ]
+  }, function (part) {
+    const row = part.upserts && part.upserts[0] && part.upserts[0].row;
+    if (row && row.id === guiltyId) {
+      return Promise.reject(Object.assign(new Error('too long'),
+                                          { code: '22001' }));
+    }
+    sent.push(part);
+    return Promise.resolve();
+  }, cause);
+  t.check(sent.length === 1 && sent[0].upserts[0].row.id === innocentId,
+          'only the other realm was written', JSON.stringify(sent));
+  t.check(realms.get(guiltyId).name === 'before' &&
+          realms.get(guiltyId).description === '',
+          'the refused realm is back to the name and description it had');
+  t.check(realms.get(innocentId).description === 'kept',
+          'the other realm keeps the description it wrote');
+  t.check(writeScope.lostFor(guilty).length >= 1,
+          'the request that wrote the refused realm is told',
+          JSON.stringify(writeScope.lostFor(guilty)));
+  t.check(writeScope.lostFor(innocent).length === 0,
+          'the request that wrote the other realm lost nothing');
+
+  const profile = 'saml11.defaultProfile';
+  const beforeFormat = config.value(KEY);
+  const beforeProfile = config.value(profile);
+  const formatSource = config.sourceOf(KEY);
+  const profileSource = config.sourceOf(profile);
+  const settingsGuilty = writeScope.record();
+  const setFormat = writeScope.run(settingsGuilty, function () {
+    return config.setOverride(KEY, 'urn:x:plain');
+  });
+  const setProfile = writeScope.run(settingsGuilty, function () {
+    return config.setOverride(profile, 'artifact');
+  });
+  t.check(setFormat.ok && setProfile.ok,
+          'both settings of one request were accepted',
+          JSON.stringify([setFormat, setProfile]));
+  const settingSaves = [];
+  await persistence.saveOverridesIsolated({
+    set: { [KEY]: 'urn:x:plain', [profile]: 'artifact' },
+    cleared: [],
+    live: {}
+  }, function (part) {
+    settingSaves.push(part);
+    return Promise.reject(Object.assign(new Error('too long'),
+                                        { code: '22001' }));
+  }, cause);
+  t.check(settingSaves.length === 1 &&
+          settingSaves[0].set[KEY] === 'urn:x:plain' &&
+          settingSaves[0].set[profile] === 'artifact',
+          'both settings were one save', JSON.stringify(settingSaves));
+  t.check(config.value(KEY) === beforeFormat &&
+          config.value(profile) === beforeProfile,
+          'both settings are back to the values the request replaced');
+  t.check(writeScope.lostFor(settingsGuilty).length >= 1,
+          'the request that wrote the settings is told',
+          JSON.stringify(writeScope.lostFor(settingsGuilty)));
+  if (config.sourceOf(KEY) !== formatSource) {
+    config.clearOverride(KEY);
+  }
+  if (config.sourceOf(profile) !== profileSource) {
+    config.clearOverride(profile);
+  }
+  if (realms.get(guiltyId)) {
+    realms.remove(guiltyId);
+  }
+  if (realms.get(innocentId)) {
+    realms.remove(innocentId);
+  }
+  log.debug("Leaving theOperation().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   try {
@@ -293,9 +403,16 @@ async function run(t) {
     await theRealmBackstop(t);
     await theSettingsBackstop(t);
     await theLostWindow(t);
+    await theOperation(t);
   } finally {
     if (realms.get(ID)) {
       realms.remove(ID);
+    }
+    if (realms.get(ID + '-g')) {
+      realms.remove(ID + '-g');
+    }
+    if (realms.get(ID + '-i')) {
+      realms.remove(ID + '-i');
     }
   }
   log.debug("Leaving run().");

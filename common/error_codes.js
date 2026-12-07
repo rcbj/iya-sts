@@ -2064,7 +2064,9 @@ const CODES = [
   { code: 'STS-STORE-0063',
     summary: 'A minted store journalled a key holding a NUL character, which ' +
       'PostgreSQL text cannot hold; the row is left out of the write rather ' +
-      'than failing every write after it.',
+      'than failing every write after it. A key no request owns stays in ' +
+      'memory. A request that wrote one is refused with the rest of its ' +
+      'rows, and memory is put back (STS-STORE-0183, #2454).',
     spec: 'none — logged' },
   { code: 'STS-STORE-0064',
     summary: 'A minted store\'s expiresAt hook threw while its row was being ' +
@@ -2224,14 +2226,17 @@ const CODES = [
       'reader would wait for numbers no transaction will commit.',
     spec: '' },
   { code: 'STS-STORE-0092',
-    summary: 'One minted row was DROPPED after a flush bisect isolated it as ' +
-      'the row whose commit fails with a permanent data error (a value a ' +
-      'column can never hold — an out-of-range bigint expiry, a value too ' +
-      'long, a MariaDB strict-mode refusal) that would wedge the realm\'s ' +
-      'every later write if re-journalled; every other row in the batch ' +
-      'committed, the realm keeps flushing, and a post-mortem audit row ' +
-      'records what was dropped. A request waiting for that commit is ' +
-      'answered as failed (STS-STORE-0183).',
+    summary: 'A minted flush hit a row whose commit fails with a permanent ' +
+      'data error (a value a column can never hold — an out-of-range ' +
+      'bigint expiry, a value too long, a MariaDB strict-mode refusal) ' +
+      'that would wedge the realm\'s every later write if re-journalled. ' +
+      'A write no request owns is bisected: that row is dropped, every ' +
+      'other row of its group committed, and the poison stays in memory ' +
+      '(#1347). A request\'s rows are one save (#2454): none of them are ' +
+      'written and memory is put back to the state before the request. ' +
+      'The realm keeps flushing, and a post-mortem audit row names the ' +
+      'poison. A request waiting for that commit is answered as failed ' +
+      '(STS-STORE-0183).',
     spec: '' },
   { code: 'STS-STORE-0100',
     summary: 'A value was refused on MariaDB because it is longer than its ' +
@@ -2324,21 +2329,25 @@ const CODES = [
       'The first few are named, then a count per run.',
     spec: '' },
   { code: 'STS-STORE-0168',
-    summary: 'A directory flush dropped one row whose value the database ' +
-      'can never store (a NUL byte, or another permanent data error) and ' +
-      'committed every other row of the batch (#1391). The entry stays in ' +
-      'this process\'s memory and is absent from the store; the dropped ' +
-      'row is kept out of the shadow, so an identical retry is sent again ' +
-      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    summary: 'A directory flush hit a row the database can never store (a ' +
+      'NUL byte, or another permanent data error) (#1391, #2454). A write ' +
+      'no request owns is bisected: that row is dropped, every other row ' +
+      'of the batch committed, and the entry stays in this process\'s ' +
+      'memory. A request\'s rows are one save: none of them are written ' +
+      'and memory is put back. The dropped rows stay out of the shadow, ' +
+      'so an identical retry is sent again and refused again ' +
+      '(STS-STORE-0183).',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   { code: 'STS-STORE-0169',
-    summary: 'A realm or settings save dropped one value the database can ' +
-      'never store (a NUL, half of a surrogate pair, or another permanent ' +
-      'data error) and committed everything else in the flush (#1463). The ' +
-      'value stays in this process\'s memory and is absent from the store; ' +
-      'it is kept out of the shadow, so an identical retry is sent again ' +
-      'and refused again (STS-STORE-0183). Nothing in memory is rolled back.',
+    summary: 'A realm or settings save hit a value the database can never ' +
+      'store (a NUL, half of a surrogate pair, or another permanent data ' +
+      'error) (#1463, #2454). A value no request owns is dropped and ' +
+      'everything else in the flush is still written; it stays in memory. ' +
+      'A request\'s fields are one save: none of them are written and ' +
+      'memory is put back. The dropped value stays out of the shadow, so ' +
+      'an identical retry is sent again and refused again ' +
+      '(STS-STORE-0183).',
     spec: 'none — logged; a request waiting for the commit is refused ' +
       '(STS-STORE-0183)' },
   // ===== CLUSTER ===========================================================
@@ -2435,14 +2444,16 @@ const CODES = [
     spec: 'Log line' },
   { code: 'STS-STORE-0183',
     summary: 'A request that waited for its commit wrote a value the store ' +
-      'can never hold, and the flush\'s isolation dropped it while the ' +
-      'rest committed (STS-STORE-0092, 0168, 0169). The request is ' +
-      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590): no ' +
-      'Retry-After, and an identical retry is refused again because the ' +
-      'dropped value stays out of the shadow. Only the request whose own ' +
-      'keys were dropped is refused, and only when that request\'s latest ' +
-      'write of the key is the one the flush took. Nothing in memory is ' +
-      'rolled back.',
+      'can never hold (STS-STORE-0092, 0168, 0169). The request is ' +
+      'answered as a PERMANENT failure (ASVS 5.0.0 2.3.3, #1590, #2454): ' +
+      'no Retry-After. None of that request\'s rows in the save are ' +
+      'written, and memory is put back to the state before the request. ' +
+      'The dropped keys stay out of the shadow, so an identical retry is ' +
+      'sent again. Only the request whose own keys were dropped is ' +
+      'refused, and only when that request\'s latest write of the key is ' +
+      'the one the flush took. A write no request waits for is still ' +
+      'isolated on its own and refuses nobody; its poison stays in ' +
+      'memory.',
     spec: 'HTTP 500 server_error with no Retry-After; LDAP ' +
       'unwillingToPerform (53); Kerberos KRB_ERR_GENERIC (60)' },
   { code: 'STS-STORE-0184',
@@ -4386,7 +4397,7 @@ const CODES = [
   { code: 'STS-KEYS-0255',
     summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
       'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
-      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'than saml.xmlSignatureMinRsaBits (3072 in product), and the key is ' +
       'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
       'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
       'certificate\'s subject and the key digest that exempts it.',
@@ -13830,17 +13841,22 @@ const CODES = [
   { code: 'STS-SAML-0122',
     summary: 'An XML signature by an RSA key under ' +
       'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
-      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
-      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
-      'per process, and once when a realm\'s keys are recorded. The key ' +
-      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'already registered when that floor was first recorded ' +
+      '(grandfathered, #2404, #2461) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. A key under 2048 ' +
+      'bits was recorded when 1.2.0 first ran; a key under 3072 bits was ' +
+      'recorded when that floor first ran. Logged once per key per ' +
+      'process, and once when a realm\'s keys are recorded. The key stops ' +
+      'verifying in 1.3.0 unless its digest is added to ' +
       'saml.xmlSignatureRsaExemptKeys.',
     spec: 'none (a warning; the signature verifies)' },
   { code: 'STS-SAML-0123',
-    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
-      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
-      'job) could not be made: a directory read failed. Nothing was ' +
-      'recorded, so those keys are refused until a later run records them.',
+    summary: 'The one-time record of the RSA keys under the XML signature ' +
+      'floor a realm had already registered (the saml.xml-rsa-grandfather ' +
+      'job, first the keys under 2048 bits and then the keys under 3072) ' +
+      'could not be made: a directory read failed. Nothing of that pass ' +
+      'was recorded, so those keys are refused until a later run records ' +
+      'them.',
     spec: 'none (the job fails and runs again)' },
   { code: 'STS-SAML-0124',
     summary: 'A configured SAML metadata trust anchor ' +
@@ -20095,6 +20111,51 @@ const CODES = [
       '(a dialer held to TLS 1.2 against a profile with disableTls12): ' +
       'they could complete no handshake. Logged once per change of state.',
     spec: 'a warning log line; the dialer\'s own failure' },
+  { code: 'STS-TLS-0091',
+    summary: 'A write of global.mtlsBaseUrl was refused: not an https ' +
+      'origin with a host and no path, query or userinfo (the default ' +
+      'port 443 omitted), the same host as the pinned public issuer, a ' +
+      'host absent from tls.hostnames, the public issuer not yet pinned, ' +
+      'or the main port does not ask for a client certificate and no ' +
+      'custom listener does (#1342). Nothing is stored.',
+    spec: '' },
+  { code: 'STS-TLS-0092',
+    summary: 'global.edgeProxies is set, global.mtlsBaseUrl is empty and ' +
+      'no custom listener asks for a client certificate, so mutual TLS is ' +
+      'not advertised: the two RFC 8705 methods leave the three ' +
+      'auth-method lists and tls_client_certificate_bound_access_tokens ' +
+      'is omitted (#1342). Logged once per process when that state begins.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0093',
+    summary: 'A cross-host certificate handoff arrived with no proof, or ' +
+      'with a proof that does not match the one minted for that handoff ' +
+      '(#1342). The row is not consumed.',
+    spec: 'HTTP 400' },
+  { code: 'STS-TLS-0094',
+    summary: 'A certificate handoff continue, or POST /tls/sign-in, ' +
+      'arrived from an address in global.edgeProxies. The certificate on ' +
+      'that connection is the edge\'s, not a viewer\'s (#1342).',
+    spec: 'HTTP 403' },
+  { code: 'STS-TLS-0095',
+    summary: 'A navigation token or a continuation named nothing this ' +
+      'service minted: unknown, expired or already used, and it was never ' +
+      'a handoff id (#1342). A handoff row that is no longer issued stays ' +
+      'STS-TLS-0074. A direct-name transfer that could not be minted is ' +
+      'the same code.',
+    spec: 'HTTP 400; HTTP 500 when the transfer cannot be minted; the ' +
+      'code is not in the body' },
+  { code: 'STS-TLS-0096',
+    summary: 'An address in global.edgeProxies is also pinned as an RFC ' +
+      '9440 trusted proxy, so a forwarded client certificate from that ' +
+      'peer is not adopted (#1342). Logged once per process. An edge peer ' +
+      'is never that proxy.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0097',
+    summary: 'POST /authn/certificate/holder or POST ' +
+      '/authn/certificate/accept arrived with no Origin, an Origin other ' +
+      'than the pinned public issuer, or an X-CSRF-Token that is not the ' +
+      'arrival session\'s (#1342). Nothing is written.',
+    spec: 'HTTP 403; the code is not in the body' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
