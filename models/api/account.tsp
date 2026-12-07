@@ -612,7 +612,8 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
                   `values`:#{`type`:"array",`items`:#{`type`:"string"}},
                   `bytes`:#{`type`:"integer"},
                   `editable`:#{`type`:"boolean"},
-                  `multi`:#{`type`:"boolean"}
+                  `multi`:#{`type`:"boolean"},
+                  `seen`:#{`type`:"string"}
                 }
               }
             },
@@ -654,7 +655,7 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
     `operationId`:"getOverview",
     `tags`:#["Overview"],
     `summary`:"Who you are, this session, and how you sign in",
-    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable` and `multi`, and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are on by default, and uid, dn and cn are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
+    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable`, `multi` and `seen` (a token of the values shown, which a change sends back), and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are off by default, and uid, dn, cn and what an access policy or a verification relies on are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
     `parameters`:#[
       #{
         `name`:"done",
@@ -1016,7 +1017,7 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
     `operationId`:"setDirectoryAttribute",
     `tags`:#["Overview"],
     `summary`:"Replaces your own values of one directory attribute Overview shows",
-    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are on by default. uid, dn and cn are never accepted, and neither is a password, a binary value or mail. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
+    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows and offers as editable: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are off by default. uid, dn and cn are never accepted, nor a password, a binary value or mail, nor an attribute an access policy, identity assurance or the attribute policy relies on (employeeType, departmentNumber, ou, o, employeeNumber, title, manager and the birth details among them). `seen` is the row's `seen` from the Overview: the values are replaced in one write, and only while the attribute still holds what the page showed; otherwise the answer is 409 and nothing is written. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
     `parameters`:#[
 
     ],
@@ -1037,6 +1038,10 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
         `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `409`:#{
+        `description`:"The attribute changed after the Overview showed it, so nothing was written; draw the page again.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -1045,14 +1050,18 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
     `x-mirrors`:"POST /portal/directory-attribute",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"sn",`values`:#["Lovelace"]}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"telephoneNumber",`values`:#["+44 20 7946 0000"],`seen`:"T1zm1yWx2a8vYb6dB7m9p0Xc3kHq9Lw2nR5sJ4tU6vE"}}}}
   })
 op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
     @js(#{
       `maxLength`:64,
       `description`:"The directory attribute's name, one Overview shows and the matching switch allows."
     }) `attribute`: string;
-    `values`?: post_account_api_attributes_b_application_json_values_h12
+    `values`?: post_account_api_attributes_b_application_json_values_h12;
+    @js(#{
+      `maxLength`:64,
+      `description`:"The `seen` the Overview carried on this attribute's row: a token of the values it showed."
+    }) `seen`: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{
@@ -1064,6 +1073,9 @@ op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
