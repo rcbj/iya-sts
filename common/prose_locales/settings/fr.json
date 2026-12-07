@@ -6308,8 +6308,8 @@
     "text": "Plus petite clé RSA dont une signature XML est acceptée (bits)"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "Une signature XML que ce service VÉRIFIE — la requête ou les métadonnées d’un fournisseur de services SAML, la Response d’un partenaire de fédération, une assertion RFC 7522, WS-Trust, WS-Federation, la liaison Redirect — faite avec une clé RSA plus petite que cette valeur est refusée avant toute opération cryptographique (STS-KEYS-0255), et journalisée une fois par clé en nommant le sujet du certificat et l’empreinte de clé qui l’exempte. Le mode produit vaut 2048 par défaut, le plancher que JOSE, les certificats et PKINIT appliquent déjà ; le mode développement, 0, sans plancher. Pour accepter un ancien partenaire, listez sa clé dans saml.xmlSignatureRsaExemptKeys plutôt que d’abaisser ce réglage pour tous les partenaires du domaine."
+    "en": "73157511d9b3e635",
+    "text": "Une signature XML que ce service VÉRIFIE — la requête ou les métadonnées d’un fournisseur de services SAML, la Response d’un partenaire de fédération, une assertion RFC 7522, WS-Trust, WS-Federation, la liaison Redirect — faite avec une clé RSA plus petite que cette valeur est refusée avant toute opération cryptographique (STS-KEYS-0255), et journalisée une fois par clé en nommant le sujet du certificat et l’empreinte de clé qui l’exempte. Le mode produit vaut 3072 par défaut, le plancher que JOSE, les certificats et PKINIT appliquent déjà ; le mode développement, 0, sans plancher. Pour accepter un ancien partenaire, listez sa clé dans saml.xmlSignatureRsaExemptKeys plutôt que d’abaisser ce réglage pour tous les partenaires du domaine."
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

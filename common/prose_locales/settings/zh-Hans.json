@@ -6308,8 +6308,8 @@
     "text": "接受 XML 签名的最小 RSA 密钥（位）"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "本服务验证的 XML 签名——SAML 服务提供方的请求或元数据、联合伙伴的 Response、RFC 7522 断言、WS-Trust、WS-Federation、Redirect 绑定——如果由小于此值的 RSA 密钥生成，会在任何密码运算之前被拒绝（STS-KEYS-0255），并按每个密钥记录一次日志，写明证书主题以及可用于豁免该密钥的摘要。产品模式默认 2048，即 JOSE、证书和 PKINIT 已采用的下限；开发模式默认 0，即无下限。要接受某一个旧伙伴，请把它的密钥列入 saml.xmlSignatureRsaExemptKeys，而不是为该领域的所有伙伴降低此值。"
+    "en": "73157511d9b3e635",
+    "text": "本服务验证的 XML 签名——SAML 服务提供方的请求或元数据、联合伙伴的 Response、RFC 7522 断言、WS-Trust、WS-Federation、Redirect 绑定——如果由小于此值的 RSA 密钥生成，会在任何密码运算之前被拒绝（STS-KEYS-0255），并按每个密钥记录一次日志，写明证书主题以及可用于豁免该密钥的摘要。产品模式默认 3072，即 JOSE、证书和 PKINIT 已采用的下限；开发模式默认 0，即无下限。要接受某一个旧伙伴，请把它的密钥列入 saml.xmlSignatureRsaExemptKeys，而不是为该领域的所有伙伴降低此值。"
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",

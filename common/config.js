@@ -12789,14 +12789,15 @@ const SETTINGS = [
                  'where it is read (logged once, STS-CORE-0106) and turning ' +
                  'it on is refused (STS-CORE-0103).' },
 
-  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01): XML signatures had no RSA floor.
-  // Product holds them to JOSE's 2048; development keeps none, so a partner
-  // on any key can be exercised, as the XML ECDSA curve rule does.
-  // `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
+  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01; the floor moved to 3072 in #2461).
+  // Product holds a new XML signature to 3072 bits, the same floor a new
+  // peer key meets in JOSE, certificates and PKINIT. Development keeps
+  // none, so a partner on any key can be exercised, as the XML ECDSA curve
+  // rule does. `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
   { key: 'saml.xmlSignatureMinRsaBits', group: 'SAML',
     label: 'Smallest RSA key an XML signature is accepted from (bits)',
     env: 'STS_SAML_XML_SIGNATURE_MIN_RSA_BITS', type: 'int',
-    dflt: strongerInProduct(2048, 0), derived: true,
+    dflt: strongerInProduct(3072, 0), derived: true,
     min: 0, max: 16384, runtime: true,
     description: 'An XML signature this service VERIFIES — a SAML service ' +
                  'provider\'s request or metadata, a federation partner\'s ' +
@@ -12805,7 +12806,7 @@ const SETTINGS = [
                  'this is refused before any cryptography (STS-KEYS-0255), ' +
                  'and logged once per key naming the certificate\'s subject ' +
                  'and the key digest to exempt it with. Product mode ' +
-                 'defaults to 2048, the floor JOSE, certificates and PKINIT ' +
+                 'defaults to 3072, the floor JOSE, certificates and PKINIT ' +
                  'already hold; development to 0, no floor. To accept one ' +
                  'old partner, list its key in ' +
                  'saml.xmlSignatureRsaExemptKeys rather than lowering this ' +

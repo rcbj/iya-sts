@@ -888,11 +888,15 @@ function xmlEcdsaCurveProblem(key) {
 // 11.2.3, rcbj's decision of 2026-12-01). Until then an XML signature (SAML,
 // WS-Federation, WS-Trust, the Redirect binding) verified with an RSA key of
 // any size, on the argument that XMLDSig names no floor and partners still
-// sign with 1024-bit keys. JOSE, certificates and PKINIT already hold 2048
-// (`rsaKeyProblem()`'s `minimumBits`); XML is held there too now, in
-// product, by `saml.xmlSignatureMinRsaBits` (2048 in product, 0 — no floor —
-// in development, where a partner on any key is exercised, as the curve rule
-// above does), per realm.
+// sign with 1024-bit keys. A NEW peer key is held to 3072 bits in product
+// (NIST SP 800-57's example of about 128 bits of security; RSA-2048 is about
+// 112): JOSE through `rsaKeyProblem()`, certificates through
+// `certificateKeyStrengthProblem()`, PKINIT's client certificate through
+// that door, and XML through `saml.xmlSignatureMinRsaBits` (3072 in product,
+// 0 — no floor — in development, where a partner on any key is exercised, as
+// the curve rule above does), per realm. RFC 7518 and RFC 8230 still say
+// 2048 MUST, and that remains the floor a grandfathered key must meet and
+// the floor development keeps for certificates.
 //
 // ONE OLD PARTNER IS LET THROUGH BY ITS KEY, NOT BY LOWERING THE REALM:
 // `saml.xmlSignatureRsaExemptKeys` lists the SHA-256 of a key's
@@ -920,9 +924,11 @@ const XML_RSA_FLOOR_LOG_LIMIT = 256;
 const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
 
 // A KEY REGISTERED BEFORE THE FLOOR (#2404, rcbj's decision on the review of
-// #2408): `common/xml_rsa_grandfathered.js` records, once per realm, the
-// digests of the RSA keys under 2048 bits that were registered when 1.2.0
-// first ran, and they keep verifying through the 1.2.x line while
+// #2408, and #2461's second pass): `common/xml_rsa_grandfathered.js`
+// records, once per realm, the digests of the RSA keys under 2048 bits that
+// were registered when 1.2.0 first ran, and then the keys under 3072 bits
+// (including a stored JWKS) that were registered when that floor first ran.
+// They keep verifying through the 1.2.x line while
 // `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
 // per-realm store this LEAF may not require (rule 3r), so the module hands
 // in how a digest is asked: `(thumbprint, partner) => boolean`, in the
@@ -1021,9 +1027,10 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
     log.warn(errorCodes.tag('STS-SAML-0122') + 'an XML signature by a ' +
              bits + '-bit RSA key, under the ' + floor + ' bits ' +
              'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
-             'key was registered before 1.2.0 (grandfathered). This stops ' +
-             'in 1.3.0: add ' + thumbprint + ' to ' +
-             'saml.xmlSignatureRsaExemptKeys to keep it. Logged once per key.');
+             'key was already registered when that floor was first recorded ' +
+             '(grandfathered). This stops in 1.3.0: add ' + thumbprint +
+             ' to saml.xmlSignatureRsaExemptKeys to keep it. Logged once ' +
+             'per key.');
   }
   log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
   return true;
@@ -4717,6 +4724,42 @@ const ROCA_SUBGROUPS = ROCA_PRIMES.map(function (p) {
   return { p: BigInt(p), members: members };
 });
 
+// A new peer RSA key in product (#2461, ASVS 5.0.0 11.2.3). 3072 bits is
+// NIST SP 800-57's example of about 128 bits of security. 2048 bits is the
+// RFC 7518 / RFC 8230 floor (about 112 bits): development's size check, and
+// the smallest key grandfathering may still waive.
+const PEER_RSA_FLOOR_BITS = 3072;
+const PEER_RSA_RFC_BITS = 2048;
+
+// peerRsaFloorBits() is a hot path: every RSA verification that asks the
+// peer floor; no Entering/Leaving pair.
+function peerRsaFloorBits() {
+  return mode.isProduct() ? PEER_RSA_FLOOR_BITS : PEER_RSA_RFC_BITS;
+}
+
+// A key the 2048 or the 3072 record already holds, and whose grandfathering
+// is still honoured. A thumbprint that cannot be taken is not grandfathered.
+// Asked only when a key is already under the product floor, so the debug
+// lines are the refusal's, not every verification's.
+function peerRsaGrandfathered(publicKey) {
+  log.debug("Entering peerRsaGrandfathered().");
+  if (config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+    log.debug("Leaving peerRsaGrandfathered(). Not honoured.");
+    return false;
+  }
+  let held = false;
+  try {
+    held = !!(publicKey && xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null));
+  } catch (e) {
+    log.debug("Caught in peerRsaGrandfathered(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  log.debug("Leaving peerRsaGrandfathered(). " + held);
+  return held;
+}
+
 // rsaKeyProblem() is a hot path: every RSA verification; no Entering/Leaving
 // pair.
 function rsaKeyProblem(publicKey, minimumBits) {
@@ -4740,6 +4783,19 @@ function rsaKeyProblem(publicKey, minimumBits) {
   }
   const bits = Number(details.modulusLength || 0);
   if (minimumBits && bits < minimumBits && !mode.usesBrokenAlgorithms()) {
+    // A key under the RFC floor is never waived, including one the 3072
+    // pass recorded because it was already under 2048. RFC 7518 is cited
+    // only for that floor: it does not require 3072.
+    if (bits >= PEER_RSA_RFC_BITS && minimumBits > PEER_RSA_RFC_BITS &&
+        peerRsaGrandfathered(publicKey)) {
+      return '';
+    }
+    if (minimumBits > PEER_RSA_RFC_BITS && bits >= PEER_RSA_RFC_BITS) {
+      return 'a ' + bits + '-bit RSA key, under the ' + minimumBits +
+        '-bit floor product mode holds a new peer key to (NIST SP 800-57 ' +
+        'puts about 128 bits of security at RSA-3072; RSA-2048 is about ' +
+        '112 bits)';
+    }
     return 'a ' + bits + '-bit RSA key, where ' + minimumBits + ' bits or ' +
       'more MUST be used (RFC 7518 section 3.3, RFC 8230 section 5)';
   }
@@ -5329,8 +5385,8 @@ function verifyBytes(prepared, key) {
     throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
       wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
   }
-  const weakRsa = spec.family === 'rsa' ? rsaKeyProblem(publicKey, 2048)
-                                        : '';
+  const weakRsa = spec.family === 'rsa'
+    ? rsaKeyProblem(publicKey, peerRsaFloorBits()) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
     throw new Error('this JWS cannot be verified with ' + weakRsa + '.');
@@ -14271,9 +14327,10 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       return false;
     }
     const type = String(publicKey.asymmetricKeyType || '');
-    // RFC 8230 section 5: 2048 bits or more, and never an exponent or a
-    // modulus that makes a forgery (#202, see rsaKeyProblem()).
-    const weak = rsaKeyProblem(publicKey, 2048);
+    // RFC 8230 section 5: 2048 bits or more, and in product a new key at
+    // 3072 (NIST SP 800-57). Never an exponent or a modulus that makes a
+    // forgery (#202, see rsaKeyProblem()).
+    const weak = rsaKeyProblem(publicKey, peerRsaFloorBits());
     if (weak) {
       log.debug("Leaving verifyCoseSignature(). " + weak);
       return false;
@@ -17285,7 +17342,7 @@ function httpsigCheckKey(name, entry, key, purpose) {
     } else if (purpose === 'verify') {
       // The checks every RSA verification here makes (#202): an exponent
       // or a modulus that makes a forgery.
-      const weak = rsaKeyProblem(key, 2048);
+      const weak = rsaKeyProblem(key, peerRsaFloorBits());
       if (weak) {
         problem = 'is ' + weak;
       }
@@ -20674,6 +20731,21 @@ const PKINIT_DH_GROUPS = [
     label: 'RFC 3526 group 18 (8192-bit MODP)' }
 ];
 
+// The groups a realm accepts now. The constant stays the whole table:
+// development still exercises a client that offers only group 14. Product
+// drops MODP groups under 3072 bits (group 14, about 112-bit security).
+// Asked at the exchange, not at load: the mode is the request's realm.
+function pkinitAcceptedGroups() {
+  log.debug("Entering pkinitAcceptedGroups().");
+  const groups = mode.isProduct()
+    ? PKINIT_DH_GROUPS.filter(function (one) {
+      return one.kind !== 'modp' || one.bits >= PEER_RSA_FLOOR_BITS;
+    })
+    : PKINIT_DH_GROUPS;
+  log.debug("Leaving pkinitAcceptedGroups(). " + groups.length);
+  return groups;
+}
+
 // RFC 8636 section 6's KDFs, strongest first — the order the KDC picks from
 // the client's unordered set.
 /**
@@ -21486,7 +21558,7 @@ function pkinitKeyAgreement(clientSpkiDer) {
   };
   const p = stripped(domain[0]);
   const g = stripped(domain[1]);
-  const group = PKINIT_DH_GROUPS.filter(function (one) {
+  const group = pkinitAcceptedGroups().filter(function (one) {
     if (one.kind !== 'modp') {
       return false;
     }
@@ -21496,9 +21568,10 @@ function pkinitKeyAgreement(clientSpkiDer) {
   })[0];
   if (!group) {
     log.debug("Leaving pkinitKeyAgreement(). Group refused.");
+    const named = mode.isProduct() ? 'groups 15 to 18' : 'groups 14 to 18';
     return { ok: false, reason: 'params',
              why: 'the Diffie-Hellman group (' + (p.length * 8) + '-bit ' +
-                  'modulus) is not one of RFC 3526\'s groups 14 to 18; ' +
+                  'modulus) is not one of RFC 3526\'s ' + named + '; ' +
                   'group 2 and any group of the client\'s own are refused' };
   }
   const dh = nodeCrypto.getDiffieHellman(group.node);
@@ -21657,7 +21730,7 @@ function pkinitEphemeralParameters() {
  */
 function pkinitDhParameters() {
   log.debug("Entering pkinitDhParameters().");
-  const out = PKINIT_DH_GROUPS.map(function (group) {
+  const out = pkinitAcceptedGroups().map(function (group) {
     if (group.kind === 'ec') {
       return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.ecPublicKey),
                               pkinitOidDer(group.oid)]);
@@ -22164,9 +22237,22 @@ function certificateKeyStrengthProblem(parsed, facts) {
     }
   } else if (facts.keyAlg === 'rsa' || facts.keyAlg === 'rsa-pss') {
     problem = rsaKeyProblem(parsed.publicKey, 0);
-    if (!problem && facts.keyBits < CERT_MINIMUM_RSA_BITS) {
-      problem = 'a ' + facts.keyBits + '-bit RSA key, where ' +
-                CERT_MINIMUM_RSA_BITS + ' bits or more are required';
+    // Development keeps refusing under 2048, in every mode, as before.
+    // Product holds a new certificate to 3072 and waives only a
+    // grandfathered key that still meets the RFC floor. A key under 2048
+    // that the 3072 pass also recorded is not waived here.
+    const certFloor = mode.isProduct() ? PEER_RSA_FLOOR_BITS
+                                        : CERT_MINIMUM_RSA_BITS;
+    if (!problem && facts.keyBits < certFloor &&
+        !(facts.keyBits >= CERT_MINIMUM_RSA_BITS &&
+          peerRsaGrandfathered(parsed.publicKey))) {
+      problem = certFloor > CERT_MINIMUM_RSA_BITS &&
+                facts.keyBits >= CERT_MINIMUM_RSA_BITS
+        ? 'a ' + facts.keyBits + '-bit RSA key, under the ' + certFloor +
+          '-bit floor product mode holds a new certificate to (NIST SP ' +
+          '800-57 puts about 128 bits of security at RSA-3072)'
+        : 'a ' + facts.keyBits + '-bit RSA key, where ' + certFloor +
+          ' bits or more are required';
     }
   } else if (facts.keyAlg === 'ec') {
     if (XML_ECDSA_CURVES.indexOf(facts.curve) === -1) {
@@ -25472,6 +25558,7 @@ module.exports = {
   PKINIT_CMS_DIGEST_OIDS: PKINIT_CMS_DIGEST_OIDS,
   PKINIT_CMS_SIGNATURES: PKINIT_CMS_SIGNATURES,
   PKINIT_DH_GROUPS: PKINIT_DH_GROUPS,
+  pkinitAcceptedGroups: pkinitAcceptedGroups,
   PKINIT_KDFS: PKINIT_KDFS,
   pkinitCertificateIds: pkinitCertificateIds,
   pkinitReadSignedData: pkinitReadSignedData,

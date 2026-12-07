@@ -4397,7 +4397,7 @@ const CODES = [
   { code: 'STS-KEYS-0255',
     summary: 'An XML signature (SAML, WS-Federation, WS-Trust, the Redirect ' +
       'binding, an RFC 7522 assertion) was made with an RSA key smaller ' +
-      'than saml.xmlSignatureMinRsaBits (2048 in product), and the key is ' +
+      'than saml.xmlSignatureMinRsaBits (3072 in product), and the key is ' +
       'not listed in saml.xmlSignatureRsaExemptKeys. It was refused before ' +
       'any cryptography (ASVS 5.0.0 11.2.3). Logged once per key with the ' +
       'certificate\'s subject and the key digest that exempts it.',
@@ -13841,17 +13841,22 @@ const CODES = [
   { code: 'STS-SAML-0122',
     summary: 'An XML signature by an RSA key under ' +
       'saml.xmlSignatureMinRsaBits was ACCEPTED because the key was ' +
-      'registered in this realm before 1.2.0 (grandfathered, #2404) and ' +
-      'saml.xmlSignatureRsaHonourGrandfathered is on. Logged once per key ' +
-      'per process, and once when a realm\'s keys are recorded. The key ' +
-      'stops verifying in 1.3.0 unless its digest is added to ' +
+      'already registered when that floor was first recorded ' +
+      '(grandfathered, #2404, #2461) and ' +
+      'saml.xmlSignatureRsaHonourGrandfathered is on. A key under 2048 ' +
+      'bits was recorded when 1.2.0 first ran; a key under 3072 bits was ' +
+      'recorded when that floor first ran. Logged once per key per ' +
+      'process, and once when a realm\'s keys are recorded. The key stops ' +
+      'verifying in 1.3.0 unless its digest is added to ' +
       'saml.xmlSignatureRsaExemptKeys.',
     spec: 'none (a warning; the signature verifies)' },
   { code: 'STS-SAML-0123',
-    summary: 'The one-time record of the RSA keys under 2048 bits a realm ' +
-      'had registered when 1.2.0 first ran (the saml.xml-rsa-grandfather ' +
-      'job) could not be made: a directory read failed. Nothing was ' +
-      'recorded, so those keys are refused until a later run records them.',
+    summary: 'The one-time record of the RSA keys under the XML signature ' +
+      'floor a realm had already registered (the saml.xml-rsa-grandfather ' +
+      'job, first the keys under 2048 bits and then the keys under 3072) ' +
+      'could not be made: a directory read failed. Nothing of that pass ' +
+      'was recorded, so those keys are refused until a later run records ' +
+      'them.',
     spec: 'none (the job fails and runs again)' },
   { code: 'STS-SAML-0124',
     summary: 'A configured SAML metadata trust anchor ' +

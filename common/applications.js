@@ -4350,6 +4350,39 @@ function xmlSigningCertificatesOfRealm() {
   return out;
 }
 
+/**
+ * Lists every JWKS an application in the ambient realm stores
+ * (`oauthJwks`, `oauthAssertionJwks`). A `jwks_uri` is not stored here and
+ * is not returned: a key this realm has not kept is a new key. Read off the
+ * directory, as `xmlSigningCertificatesOfRealm()` is.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function storedJwksOfRealm() {
+  log.debug("Entering storedJwksOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving storedJwksOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['oauthjwks', 'oauthassertionjwks'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('utf8')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving storedJwksOfRealm(). " + out.length + ".");
+  return out;
+}
+
 // Every origin any application in the ambient realm lists — what a request
 // that names no client is judged against.
 /**
@@ -20479,6 +20512,7 @@ module.exports = {
   choiceProblem: choiceProblem,
   corsOriginsOfRealm: corsOriginsOfRealm,
   xmlSigningCertificatesOfRealm: xmlSigningCertificatesOfRealm,
+  storedJwksOfRealm: storedJwksOfRealm,
   redirectOriginsOfRealm: redirectOriginsOfRealm,
   ssfAllowedEventProblem: ssfAllowedEventProblem,
   // THE SEALED ATTRIBUTE AND THE PREFIX TEST THAT RECOGNISES ONE. Exported for

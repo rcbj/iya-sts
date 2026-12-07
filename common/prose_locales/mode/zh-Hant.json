@@ -404,7 +404,7 @@
     "text": "小於 2048 位元的 RSA 金鑰（RFC 7518 第 3.3 節，COSE 為 RFC 8230 第 5 節），以及短於其雜湊輸出的 HMAC 金鑰（RFC 7518 第 3.2 節）——即 client_secret_jwt 下過短的 client_secret——仍可通過驗證，因此可以測試持有此類金鑰的用戶端。「比規格寬鬆」：兩者都是 MUST。"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
+    "en": "8b12ac348a51bb5b",
     "text": "兩者都會在簽章檢查時被拒絕，包括共用驗證程式、verifyJws() 中，以及（RSA）WebAuthn 金鑰。產生的 client_secret 預設為 48 個隨機位元組（oauth2.registeredSecretBytes），長度足以用於 HS512。在「兩種」模式下，空的 HMAC 金鑰、小於 3 或為偶數的 RSA 指數（這是偽造，而非弱金鑰）、帶有 ROCA 指紋的 RSA 模數（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 缺少 \"verify\" 的 JWK，以及不是標準 base64url 的區段，都會被拒絕。"
   },
   "mode.requirements.unapproved-curves.what": {
@@ -1584,7 +1584,7 @@
     "text": "無下限（saml.xmlSignatureMinRsaBits 為 0），因此可以演練持有 1024 位元金鑰的合作方。"
   },
   "mode.requirements.xml-rsa-floor.product": {
-    "en": "c247aba28f522ebb",
-    "text": "小於 2048 位元的 RSA 金鑰會被拒絕（STS-KEYS-0255），帶有此類金鑰的憑證不予註冊（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前註冊的金鑰在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證；每個都列在下方。"
+    "en": "ff5ca754c3f0f442",
+    "text": "小於 3072 位元的 RSA 金鑰會被拒絕（STS-KEYS-0255），帶有此類金鑰的憑證不予註冊（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前註冊的金鑰在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證；每個都列在下方。"
   }
 }

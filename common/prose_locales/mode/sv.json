@@ -404,7 +404,7 @@
     "text": "En RSA-nyckel under 2048 bitar (RFC 7518 avsnitt 3.3, RFC 8230 avsnitt 5 för COSE) och en HMAC-nyckel kortare än sin hashutdata (RFC 7518 avsnitt 3.2) — en kort client_secret under client_secret_jwt — verifieras fortfarande, så att en klient som har en kan testas. SVAGARE ÄN SPECIFIKATIONEN: båda är MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
+    "en": "8b12ac348a51bb5b",
     "text": "Båda avvisas vid signaturkontrollen, i den delade verifieraren, i verifyJws() och (RSA) för en WebAuthn-nyckel. En skapad client_secret är 48 slumpmässiga byte som standard (oauth2.registeredSecretBytes), tillräckligt lång för HS512. I BÅDA lägena avvisas en tom HMAC-nyckel, en RSA-exponent under 3 eller jämn (en förfalskning, inte en svag nyckel), en RSA-modul med ROCA-fingeravtrycket (CVE-2017-15361), en JWK vars use inte är \"sig\" eller vars key_ops saknar \"verify\", och ett segment som inte är kanonisk base64url."
   },
   "mode.requirements.unapproved-curves.what": {
@@ -1584,7 +1584,7 @@
     "text": "Inget golv (saml.xmlSignatureMinRsaBits är 0), så en partner med en 1024-bitarsnyckel kan provas."
   },
   "mode.requirements.xml-rsa-floor.product": {
-    "en": "c247aba28f522ebb",
-    "text": "En RSA-nyckel under 2048 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
+    "en": "ff5ca754c3f0f442",
+    "text": "En RSA-nyckel under 3072 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
   }
 }

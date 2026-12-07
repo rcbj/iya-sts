@@ -948,8 +948,8 @@
     "text": "XML-signaturnycklar under RSA-golvet registrerade"
   },
   "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "242fec32a53aadc0",
-    "text": "En gång per realm registreras de RSA-nycklar under 2048 bitar som dess SAML-applikationer, federationspartner och lagrade certifikat har, så att de fortsätter verifiera XML-signaturer genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; av när realmen är registrerad (#2404)."
+    "en": "339f59277049741e",
+    "text": "En gång per realm registreras de RSA-nycklar under 3072 bitar som dess SAML-applikationer, federationspartner och lagrade certifikat har, så att de fortsätter verifiera XML-signaturer genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; av när realmen är registrerad (#2404)."
   },
   "sched.jobs.krb5.keytab-export-backfill.title": {
     "en": "24d1ceb8c63a942c",

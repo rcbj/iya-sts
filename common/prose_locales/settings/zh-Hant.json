@@ -6308,8 +6308,8 @@
     "text": "接受 XML 簽章的最小 RSA 金鑰（位元）"
   },
   "saml.xmlSignatureMinRsaBits|description": {
-    "en": "7ebc775aa331278b",
-    "text": "本服務驗證的 XML 簽章——SAML 服務提供者的請求或中繼資料、聯合夥伴的 Response、RFC 7522 斷言、WS-Trust、WS-Federation、Redirect 繫結——若由小於此值的 RSA 金鑰產生，會在任何密碼運算之前遭拒（STS-KEYS-0255），並依每把金鑰記錄一次日誌，寫明憑證主體以及可用來豁免該金鑰的摘要。產品模式預設 2048，即 JOSE、憑證與 PKINIT 已採用的下限；開發模式預設 0，即無下限。若要接受某一個舊夥伴，請將其金鑰列入 saml.xmlSignatureRsaExemptKeys，而不是為該領域的所有夥伴降低此值。"
+    "en": "73157511d9b3e635",
+    "text": "本服務驗證的 XML 簽章——SAML 服務提供者的請求或中繼資料、聯合夥伴的 Response、RFC 7522 斷言、WS-Trust、WS-Federation、Redirect 繫結——若由小於此值的 RSA 金鑰產生，會在任何密碼運算之前遭拒（STS-KEYS-0255），並依每把金鑰記錄一次日誌，寫明憑證主體以及可用來豁免該金鑰的摘要。產品模式預設 3072，即 JOSE、憑證與 PKINIT 已採用的下限；開發模式預設 0，即無下限。若要接受某一個舊夥伴，請將其金鑰列入 saml.xmlSignatureRsaExemptKeys，而不是為該領域的所有夥伴降低此值。"
   },
   "saml.xmlSignatureRsaExemptKeys|label": {
     "en": "d46aebf01f46a811",
