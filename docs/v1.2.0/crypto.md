@@ -66,6 +66,7 @@ Discovery, the authorization server document, the JWK Set, OpenID4VCI metadata a
 
 ## Related
 
+- [Post-quantum JWT signatures](post-quantum-jwt-signatures.md) for ML-DSA on access tokens and ID tokens, step by step and in a video
 - [Certificate authority](pki.md) for `pki.signatureAlgorithm`, which chooses what the CA issues with
 - [PKI use cases](pki-use-cases.md) for how a certificate is validated
 - [Error codes](error-codes.md) for what each refusal means
