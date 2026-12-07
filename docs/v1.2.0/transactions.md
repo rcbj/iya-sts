@@ -55,6 +55,13 @@ token issued on that session matches. A token issued on another sign-on
 session is refused with `transaction_context`, including a token for the
 same person and the same client. The access token itself is not stored.
 
+The identifier is bound to that one operation as well. Create stores the
+operation it was asked for. A call to any other operation is refused and
+does not use the identifier up. When that other operation is the same
+kind, the refusal is `transaction_context`. When it is the other kind,
+the refusal is `transaction_type`. The operation it was created for can
+still redeem it, once, from the same sign-on session.
+
 Two probes exist so a deployment can prove this without marking a real
 operation: `POST /account-api/transactions/probe` (`api`) and
 `POST /account-api/transactions/probe-navigation` (`navigation`). Each

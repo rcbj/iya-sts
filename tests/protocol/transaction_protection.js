@@ -18,6 +18,8 @@
 //      /account-api/me is still the undeclared-header 400.
 //   3. Create, redeem, redeem again. The second is 409 transaction_replay.
 //      A token from another sign-on session is 403 transaction_context.
+//      The same identifier on the other probe is 403 transaction_type,
+//      and the original operation can still redeem it.
 //      Status of the first, after it finished, is COMPLETED.
 //   4. Revoke, then redeem: transaction_revoked.
 //   5. A token that holds only account:read may create, and is then
@@ -285,10 +287,20 @@ async function test() {
         "transaction_context");
       assert.ok(codeFree(foreign.text));
     });
+  const otherOp = await call(session, "POST",
+    "/account-api/transactions/probe-navigation", undefined,
+    { "Iya-Transaction-ID": id });
+  check("3c. another operation is transaction_type and stays issued",
+    function () {
+      assert.strictEqual(otherOp.status, 403, otherOp.text.slice(0, 300));
+      assert.strictEqual(otherOp.json && otherOp.json.error,
+        "transaction_type");
+      assert.ok(codeFree(otherOp.text));
+    });
   const won = await call(session, "POST",
     "/account-api/transactions/probe", undefined,
     { "Iya-Transaction-ID": id });
-  check("3c. the probe redeems it and returns a redemption id",
+  check("3d. the probe redeems it and returns a redemption id",
     function () {
       assert.strictEqual(won.status, 200, won.text.slice(0, 300));
       assert.strictEqual(won.json && won.json.ok, true);
@@ -298,7 +310,7 @@ async function test() {
   const again = await call(session, "POST",
     "/account-api/transactions/probe", undefined,
     { "Iya-Transaction-ID": id });
-  check("3d. the same identifier again is transaction_replay",
+  check("3e. the same identifier again is transaction_replay",
     function () {
       assert.strictEqual(again.status, 409, again.text.slice(0, 300));
       assert.strictEqual(again.json && again.json.error,
@@ -306,7 +318,7 @@ async function test() {
       assert.ok(codeFree(again.text));
     });
   const done = await settle(session, handle);
-  check("3e. status of the finished redeem is COMPLETED", function () {
+  check("3f. status of the finished redeem is COMPLETED", function () {
     assert.strictEqual(done.status, 200, done.text.slice(0, 300));
     assert.strictEqual(done.json.redemption, "REDEEMED");
     assert.strictEqual(done.json.outcome, "COMPLETED");

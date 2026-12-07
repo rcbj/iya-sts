@@ -265,6 +265,12 @@ presenting token's `jti` to resolve to the same session
 (`STS-TXN-0012`). A later token of that session matches. The access
 token itself is not stored.
 
+Every identifier is also bound to the one operation named at create.
+Redeem on any other operation is refused and leaves the identifier
+issued: `STS-TXN-0012` when the kind matches, `STS-TXN-0013` when it
+does not. The operation it was created for can still redeem it, once,
+on that session.
+
 `run()` calls `enforce()` after the body has been validated and before the
 handler. A schema refusal does not redeem the identifier. A missing header
 on a marked operation is `STS-TXN-0007` from the registry, not the

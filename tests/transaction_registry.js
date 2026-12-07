@@ -193,14 +193,26 @@ function createInput(sub) {
   };
 }
 
-function enforceInput(sub, header, res, box, method, jti) {
+function enforceInput(sub, header, res, box, method, jti, operationId) {
   log.debug("Entering enforceInput().");
   log.debug("Leaving enforceInput().");
   return {
-    document: 'account', operationId: PROBE,
+    document: 'account', operationId: operationId || PROBE,
     method: method || 'POST', req: request(header), res: res,
     caller: caller(sub, jti), refuse: refuseOf(box)
   };
+}
+
+function issuedRow(reg, sub) {
+  log.debug("Entering issuedRow().");
+  let found = null;
+  reg.rows.forEach(function (row) {
+    if (row.subject === sub && row.redemption === 'ISSUED') {
+      found = row;
+    }
+  });
+  log.debug("Leaving issuedRow().");
+  return found;
 }
 
 async function redeem(reg, sub, id, res, box) {
@@ -233,6 +245,12 @@ async function run(t) {
     JSON.stringify(api && api.bind));
   t.check(!!(nav && nav.bind && nav.bind.indexOf('session') >= 0),
     '0g. the navigation probe binds it too',
+    JSON.stringify(nav && nav.bind));
+  t.check(!!(api && api.bind && api.bind.indexOf('operation') >= 0),
+    '0h. the api probe binds its operation',
+    JSON.stringify(api && api.bind));
+  t.check(!!(nav && nav.bind && nav.bind.indexOf('operation') >= 0),
+    '0i. the navigation probe binds its operation',
     JSON.stringify(nav && nav.bind));
 
   const sub = 'urn:uuid:txn-redeem';
@@ -433,6 +451,39 @@ async function run(t) {
     '11g. create with no sign-on session writes nothing');
   t.equal(bare.status, 403, '11h. that create is 403');
   t.equal(bare.code, 'STS-TXN-0004', '11i. coded STS-TXN-0004');
+
+  const opSub = 'urn:uuid:txn-operation';
+  const forOp = await reg.create(createInput(opSub));
+  t.equal(forOp.ok, true, '12a. create for the operation check issues one');
+  const otherKind = capture();
+  t.equal(await reg.enforce(enforceInput(opSub, forOp.body.transactionId,
+    response(), otherKind, 'POST', undefined,
+    'postTransactionsProbeNavigation')), false,
+    '12b. the navigation probe does not redeem an api identifier');
+  t.equal(otherKind.status, 403, '12c. the other operation is 403');
+  t.equal(otherKind.code, 'STS-TXN-0013',
+    '12d. a different kind is STS-TXN-0013');
+  t.equal(otherKind.extra.error, 'transaction_type',
+    '12e. the class is transaction_type');
+  const row = issuedRow(reg, opSub);
+  t.equal(row && row.redemption, 'ISSUED',
+    '12f. that refusal leaves the identifier issued');
+  const savedOp = row.operation;
+  row.operation = 'postTransactionsProbeNavigation';
+  const otherOp = capture();
+  t.equal(await redeem(reg, opSub, forOp.body.transactionId,
+    response(), otherOp), false,
+    '12g. the same kind on another operation does not redeem');
+  t.equal(otherOp.status, 403, '12h. that operation is 403');
+  t.equal(otherOp.code, 'STS-TXN-0012', '12i. coded STS-TXN-0012');
+  t.equal(otherOp.extra.error, 'transaction_context',
+    '12j. the class is transaction_context');
+  t.equal(row.redemption, 'ISSUED',
+    '12k. the identifier is still issued');
+  row.operation = savedOp;
+  t.equal(await redeem(reg, opSub, forOp.body.transactionId,
+    response(), capture()), true,
+    '12l. the operation it was created for still redeems it');
   log.debug("Leaving run().");
 }
 

@@ -34,6 +34,11 @@ function run(t) {
   t.check(map.account.postTransactionsProbeNavigation.bind
       .indexOf('session') >= 0,
     '1g. the navigation probe binds it too');
+  t.check(map.account.postTransactionsProbe.bind.indexOf('operation') >= 0,
+    '1h. the api probe binds its operation');
+  t.check(map.account.postTransactionsProbeNavigation.bind
+      .indexOf('operation') >= 0,
+    '1i. the navigation probe binds its operation');
 
   const spec = require('../account-api/account_api_spec');
   const header = spec.transactionHeader('postTransactionsProbe');

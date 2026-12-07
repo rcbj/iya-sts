@@ -69,8 +69,8 @@ function listFrom(from) {
 }
 
 // The binding fields a transaction declaration may name (#2447). Every
-// declaration binds the sign-on session. Resource names a path parameter
-// through resourceFrom.
+// declaration binds the sign-on session and the one operation it redeems.
+// Resource names a path parameter through resourceFrom.
 const TXN_BINDS = ['realm', 'client', 'subject', 'session', 'operation',
   'resource'];
 
@@ -125,6 +125,9 @@ function transactionSpec(options) {
   }
   if (!problem && !seen.session) {
     problem = '@transactionProtection binds the session.';
+  }
+  if (!problem && !seen.operation) {
+    problem = '@transactionProtection binds the operation.';
   }
   if (!problem && typeof options.resourceFrom !== 'string') {
     problem = '@transactionProtection resourceFrom must be a string.';

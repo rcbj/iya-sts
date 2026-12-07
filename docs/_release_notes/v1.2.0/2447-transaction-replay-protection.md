@@ -6,7 +6,9 @@ issue: 2447
 
 The Account API can redeem a transaction identifier once for the whole
 installation. The identifier is bound to the sign-on session of the token
-that created it. A token from another sign-on session cannot redeem it.
+that created it, and to the one operation it was created for. A token
+from another sign-on session cannot redeem it, and neither can another
+operation.
 The user portal sends `Iya-Transaction-ID` only when the account index
 says that operation redeems one. No existing account operation is marked,
 so a portal call is unchanged until one is.

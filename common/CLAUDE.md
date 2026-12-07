@@ -18525,6 +18525,10 @@ that lookup is empty. Redeem requires the presenting token's `jti` to
 resolve to the same session. A later token of that session matches. The
 access token is not a column. A declaration cannot leave the session
 unbound: both kinds name `session`, and the library binds it either way.
+Both kinds name `operation` too. Create stores that operation, and a
+redeem on any other operation is refused and leaves the identifier
+issued. The operation it was created for can still redeem it, once,
+on that session.
 
 GET, HEAD and OPTIONS never redeem. There is no development-mode bypass.
 A request worker whose store cannot redeem fails closed and does not

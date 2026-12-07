@@ -34,6 +34,11 @@
 // presenting token's `jti` to resolve to the same session. A later token
 // of that session matches. The access token itself is not a column.
 //
+// EVERY IDENTIFIER REDEEMS ONE OPERATION. Create stores the operation it
+// was asked for. Redeem matches that operation. A different operation is
+// refused and leaves the identifier issued, so the operation it was
+// created for can still redeem it, once, on that same session.
+//
 // TWO WORDS THE DESIGN USED AND THIS FILE DOES NOT. Audit outcomes are
 // `success`, `refused` and `error` (`common/audit.js`); a row recorded as
 // `failure` would be rewritten, so a failed settle is `error`. Refusals are
@@ -375,6 +380,8 @@ class Transactions {
       clientId: String(caller.clientId || ''),
       subject: String(caller.sub || ''),
       sessionId: sessionId,
+      // The one operation this identifier may redeem. A later call names
+      // its own operation, and a different one does not match.
       operation: operationId,
       resource: resource
     };
@@ -1275,7 +1282,8 @@ class Transactions {
 
   /**
    * The binding a redeem must match. The session is the sign-on session of
-   * the token's `jti`, on every redeem. Resource is empty unless the
+   * the token's `jti`, on every redeem. The operation is the operation
+   * this call is, on every redeem. Resource is empty unless the
    * declaration binds it.
    *
    * @param decl - the declaration
