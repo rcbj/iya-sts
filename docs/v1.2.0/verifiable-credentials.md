@@ -1138,6 +1138,7 @@ changes it, under
 
 ## Related
 
+* [Verifiable credentials with idptools.com](verifiable-credential-videos.md): two videos, issuance and presentation
 * [OpenID4VCI and status lists](oid4vci.md) and
   [Configuring OpenID4VCI](configure-oid4vci.md)
 * [OpenID4VP, wallet sign-in and DIDs](oid4vp.md) and
