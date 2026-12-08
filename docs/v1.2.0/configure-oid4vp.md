@@ -121,9 +121,23 @@ is verified and the verdict recorded, and nobody is signed in. Taken from
 **Console:** on the **Verifier request** tab, under **Start a verification**,
 choose the **Format** (`dc+sd-jwt`), **Request** (by reference), and
 optionally the **Client Identifier Prefix**, **Response type**, **Response
-mode** and **Device**, then click **Start**. The request appears under **Open
-verifications**, and its **Outcome** changes from *waiting for the wallet* to
-*accepted* or *refused*.
+mode** and **Device**, then click **Start**. Under the form, **Hand it to a
+wallet** shows what a wallet needs:
+
+* a **QR code** of the `openid4vp://` request URI, to scan with a wallet on
+  another device;
+* the **Request URI** in a read-only field with a **Copy** button, which
+  copies it to the clipboard (or, where the browser refuses, selects the
+  field so you can copy it yourself);
+* **Open in a wallet on this device**, a link to the wallet URL, when the
+  start answered one;
+* the request's **State**.
+
+A request by value can be longer than any QR code holds; the panel then
+says so, and a start with **Request** set to `reference` gives a short URI.
+The request appears under **Open verifications**, and its **Outcome** changes
+from *waiting for the wallet* to *accepted* or *refused* (reload the page to
+see it).
 
 **API** (needs `admin:write` to start, `admin:read` to read):
 ```bash

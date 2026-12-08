@@ -204,8 +204,8 @@
     "text": "URL base de TLS mutuo"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "El origen https — esquema y host, sin ruta, omitido el puerto predeterminado 443 — donde un cliente presenta un certificado. Vacío (el valor predeterminado), deja los mtls_endpoint_aliases de la RFC 8705 en el emisor público, lo cual es correcto cuando el protocolo de enlace de ese emisor pide un certificado y erróneo detrás de una CDN que termina TLS. Definido, los alias de token, revocación, introspección, PAR y userinfo usan este origen más el prefijo del dominio. El emisor sigue siendo global.publicBaseUrl (o el oauth2.issuer fijado). Un escucha personalizado que pide un certificado sigue ganando. El host debe diferir del emisor público, figurar en tls.hostnames y ser una puerta que pide un certificado. No amplía la cookie de inicio de sesión. El control de certificado del navegador sigue exigiendo certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "El origen https — esquema y host, sin ruta, omitido el puerto predeterminado 443 — donde un cliente presenta un certificado. Vacío (el valor predeterminado), deja los mtls_endpoint_aliases de la RFC 8705 en el emisor público, lo cual es correcto cuando el protocolo de enlace de ese emisor pide un certificado y erróneo detrás de una CDN que termina TLS. Definido, todo alias de la RFC 8705 usa este origen más el prefijo del dominio: token, revocación, introspección, PAR y userinfo, y autorización de dispositivos, CIBA y gestión de concesiones donde están activados. Es del servicio, nunca de un solo dominio. El emisor sigue siendo global.publicBaseUrl (o el oauth2.issuer fijado). Un escucha personalizado que pide un certificado sigue ganando. El host debe diferir del emisor público, figurar en tls.hostnames y ser una puerta que pide un certificado. No amplía la cookie de inicio de sesión. El control de certificado del navegador sigue exigiendo certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4792,8 +4792,8 @@
     "text": "Hosts internos desde los que se puede obtener la revocación"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos y no se fijan: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal sigue rechazándose salvo que esté listada aquí. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta cualquier dirección sin fijarla diga lo que diga este ajuste, y `security.outboundAllowedHosts` sigue aplicándose."
+    "en": "24b83b72243f23e0",
+    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos, y se siguen rechazando cuando uno es, o se resuelve a, una dirección de metadatos de la nube: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal sigue rechazándose salvo que esté listada aquí. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta cualquier dirección sin fijarla diga lo que diga este ajuste, y `security.outboundAllowedHosts` sigue aplicándose."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5668,8 +5668,8 @@
     "text": "Agregación de reivindicaciones"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Si el portal de usuario ofrece Fuentes de reivindicaciones conectadas (`/portal/claim-sources`), la agregación de reivindicaciones de OpenID Connect (#147). Activado de forma predeterminada. No desactiva las reivindicaciones que este dominio de confianza publica por sí mismo."
+    "en": "d89c1bd295eb25c3",
+    "text": "Si el portal de usuario ofrece Fuentes de claims conectadas (`/portal/claim-sources`), donde una persona vincula un Claims Provider para la agregación de claims de OpenID Connect (#147). Activado de forma predeterminada. Desactivado oculta esa página y rechaza un vínculo nuevo y su retorno; una persona aún puede desvincular. No detiene los claims de vínculos ya hechos ni los claims que este realm emite por sí mismo."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Ofrecer la emisión de credenciales verificables"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Si este dominio de confianza ofrece la emisión de credenciales OpenID4VCI, incluido Añadir a su billetera en el portal de usuario (`/portal/wallet`). Activado de forma predeterminada, que es como se comporta hoy el dominio de confianza. No desactiva la API W3C VC (`vcApi.enabled`), el inicio de sesión con billetera (`oid4vp.signIn`) ni el inicio de sesión autoemitido (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Si el portal de usuario ofrece Añadir a su cartera (`/portal/wallet`), donde una persona pide una oferta de credencial y elimina una credencial emitida a su nombre. Activado de forma predeterminada. Desactivado oculta esa página y rechaza las solicitudes de oferta y eliminación del propio portal. No desactiva los endpoints de OpenID4VCI, que siguen respondiendo a una cartera que tenga una oferta, ni la W3C VC API (`vcApi.enabled`), el inicio de sesión con cartera (`oid4vp.signIn`) o el inicio de sesión autoemitido (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Dejar que una persona nombre quién puede actuar por ella"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Si el portal de usuario ofrece Quién puede actuar por usted (`/portal/delegate`), donde una persona nombra quién puede actuar por ella (`stsMayAct`, la reivindicación `may_act`). Activado de forma predeterminada. El tope de actos registrados sigue siendo `delegation.maxRecords`; esto no es un interruptor de esa auditoría."
+    "en": "68d18a52e524f305",
+    "text": "Si el portal de usuario ofrece Quién puede actuar por usted (`/portal/delegate`), donde una persona nombra quién puede actuar en su nombre (`stsMayAct`, el claim `may_act`). Activado de forma predeterminada. Desactivado oculta esa página y rechaza las búsquedas y los cambios del propio portal. Una parte ya nombrada sigue nombrada y se sigue emitiendo como `may_act`; el intercambio de tokens y los demás mecanismos de delegación no dependen de este interruptor. El límite de actos registrados sigue siendo `delegation.maxRecords`; esto no es un interruptor de esa auditoría."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

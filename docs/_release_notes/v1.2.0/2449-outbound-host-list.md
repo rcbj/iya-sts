@@ -3,6 +3,17 @@ title: "an empty outbound host list blocks every host, and product dials a priva
 kind: behaviour-change
 issue: 2449
 ---
+> **Upgrade warning: product now dials private and link-local addresses.**
+> Before 1.2.0 product refused every loopback, private, link-local and
+> reserved address. From 1.2.0 it dials them unless
+> `security.blockPrivateAddresses` is on. A URL a caller supplies (a
+> `jwks_uri`, a `request_uri`, a back-channel logout address, a CRL address
+> in a certificate) can then reach anything inside your network that the
+> service's host can reach. Cloud metadata addresses stay refused in product,
+> but a provider may add one. **On a cloud deployment, set
+> `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES=true` before you upgrade**, and name
+> any internal revocation host in `pki.revocationInternalHosts`. See
+> [Cloud metadata addresses](communications.md#limit-the-hosts-this-service-dials).
 
 A fresh instance still dials the hosts a deployment needs.
 `security.outboundAllowedHosts` is `*`, the exact token for any host name,
