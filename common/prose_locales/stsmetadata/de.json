@@ -1032,8 +1032,8 @@
     "text": "NON-SPEC-Tür zu Abschnitt 4 (#578). GET antwortet, was die Genehmigungsseite den angemeldeten Ressourcenbesitzer fragt, als Fakten, oder schickt den Browser zurück auf die Seite, auf der zuerst eine Anmeldung oder ein Step-up nötig ist; POST ist die Antwort — die Rechte, die angehakt blieben, die Grenzen in der gesenkten Höhe und ob gesagt wird, wer sie sind — gebunden wie jede Aktion, und nennt die Finish-URI, zu der zu gehen ist, oder was zu sagen ist."
   },
   "stsmetadata.endpoints./gnap-api/transactions.what": {
-    "en": "277002df9ee22803",
-    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte GNAP-Interaktionsoperation aus, nach der CSRF-Bindung. Eine Interaktionsseite legt kein Zugriffstoken vor, sodass ein Aufruf ohne eines abgelehnt wird und nichts gespeichert wird. Hier wird nichts eingelöst."
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte GNAP-Interaktionsoperation aus, nach der CSRF-Bindung, gebunden an die Anmeldesitzung des Browsers (#2491). Hier wird nichts eingelöst."
   },
   "stsmetadata.endpoints./gnap-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
@@ -3616,8 +3616,8 @@
     "text": "NICHT-SPEZ (2026-10-12). Das Neu beginnen jeder Schrittseite: der Schritt wird mit allem beendet, was er hielt, keine Sitzung wird gestartet, und die anhängige Anmeldung, die er trägt, wird für den Anmeldebildschirm zurückgestellt, sodass die ursprüngliche Anfrage weiterhin zum Abschluss kommt."
   },
   "stsmetadata.endpoints./authn-api/transactions.what": {
-    "en": "34111643c5d85473",
-    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Anmeldeoperation aus, nach der CSRF-Bindung. Ein Anmeldebildschirm legt kein Zugriffstoken vor, sodass ein Aufruf ohne eines abgelehnt wird und nichts gespeichert wird. Hier wird nichts eingelöst."
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Anmeldeoperation aus, nach der CSRF-Bindung, gebunden an die Anmeldesitzung des Browsers (#2491). Hier wird nichts eingelöst."
   },
   "stsmetadata.endpoints./authn-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
