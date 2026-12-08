@@ -14400,16 +14400,16 @@
     "text": "Uppdatera centrala LDAP-attribut"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "På, standardvärdet, låter Översikt en person ändra de attribut som kontot måste ha, utom uid, dn och cn, som katalogen sätter på sitt eget sätt. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Av, standardvärdet, visar Översikt de attribut som kontot måste ha och låter inte personen ändra dem. På får personen ändra dem, utom uid, dn och cn, som katalogen sätter på sitt eget sätt, och utom ett attribut som en åtkomstpolicy, identitetssäkring eller attributpolicyn förlitar sig på. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Uppdatera utökade LDAP-attribut"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "På, standardvärdet, låter Översikt en person ändra varje attribut som den sidan visar om dem, utom de obligatoriska och utom uid, dn och cn. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut som definitionen redan låter dem ändra förblir ändringsbart oavsett."
+    "en": "e618d0f91868df13",
+    "text": "Av, standardvärdet, visar Översikt de övriga attribut den listar och låter inte personen ändra dem. På får personen ändra kontaktuppgifterna och de andra textattribut som sidan visar, utom de obligatoriska, uid, dn och cn, och utom ett attribut som en åtkomstpolicy, identitetssäkring eller attributpolicyn förlitar sig på: bland dem employeeType, departmentNumber, ou, o, employeeNumber, title, manager och födelseuppgifterna. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut kan bara ändras där dess definition säger det, vad detta än säger."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",

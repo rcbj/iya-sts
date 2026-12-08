@@ -14400,16 +14400,16 @@
     "text": "Actualizar los atributos LDAP básicos"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie los atributos que su cuenta debe tener, excepto uid, dn y cn, que el directorio fija a su manera. Desactivado, no puede cambiar esos atributos requeridos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un valor requerido sigue sin poder vaciarse."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Desactivado, el valor predeterminado, Resumen muestra los atributos que la cuenta debe tener y no permite que la persona los cambie. Activado, la persona puede cambiarlos, excepto uid, dn y cn, que el directorio fija a su manera, y excepto un atributo en el que se basa una política de acceso, la garantía de identidad o la política de atributos. Una contraseña, un valor binario y mail se quedan en sus propias páginas. Un valor obligatorio sigue sin poder vaciarse."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Actualizar los atributos LDAP ampliados"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie cada atributo que esa página muestra sobre ella, excepto los requeridos y excepto uid, dn y cn. Desactivado, no puede cambiar esos atributos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un atributo personalizado que la definición ya deja editar sigue siendo editable de cualquier modo."
+    "en": "e618d0f91868df13",
+    "text": "Desactivado, el valor predeterminado, Resumen muestra los demás atributos que lista y no permite que la persona los cambie. Activado, la persona puede cambiar los datos de contacto y los demás atributos de texto que muestra esa página, excepto los obligatorios, uid, dn y cn, y excepto un atributo en el que se basa una política de acceso, la garantía de identidad o la política de atributos: entre ellos employeeType, departmentNumber, ou, o, employeeNumber, title, manager y los datos de nacimiento. Una contraseña, un valor binario y mail se quedan en sus propias páginas. Un atributo personalizado solo es editable donde su definición lo dice, diga esto lo que diga."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",

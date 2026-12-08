@@ -2480,6 +2480,21 @@ const CODES = [
       'the next rotation repairs the store. Otherwise the password held is ' +
       'kept (#2412).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0187',
+    summary: 'A request reached the write scope\'s bound on the keys held ' +
+      'with a before-image, or on the keys a request owns. That request ' +
+      'was taken off the undo path: its rows are isolated one by one as ' +
+      'before #2454, a value the store drops still refuses it, and ' +
+      'nothing it wrote is put back. Counted on the persistence status ' +
+      '(#2483).',
+    spec: 'none — an error in the log; the request is answered as ' +
+      'without the undo' },
+  { code: 'STS-STORE-0188',
+    summary: 'A refused request had keys in a save another flush had ' +
+      'already sent. They were left as that save will store them rather ' +
+      'than put back, so memory, the shadow and the store agree; the ' +
+      'request is still refused (#2483).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -18244,6 +18259,12 @@ const CODES = [
       'publishes the configured offer only, and a write is refused ' +
       '(#1328).',
     spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0303',
+    summary: 'A replace of every value of a person\'s attribute was ' +
+      'refused because the attribute no longer held the values the ' +
+      'caller was shown (its seen token did not match). Nothing was ' +
+      'written (#2484).',
+    spec: 'HTTP 409 JSON on POST /account-api/directory-attribute' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -32022,9 +32043,16 @@ const CODES = [
     spec: 'HTTP 403 JSON' },
   { code: 'STS-PORTAL-0641',
     summary: 'Overview refused a change to uid, dn or cn, to a secret or ' +
-      'binary value, to mail, or to a name that page does not edit ' +
-      '(#2452).',
+      'binary value, to mail, to an attribute an access policy, identity ' +
+      'assurance or the attribute policy relies on (#2484), or to a name ' +
+      'that page does not edit (#2452).',
     spec: 'HTTP 400 JSON' },
+  { code: 'STS-PORTAL-0642',
+    summary: 'Overview could not read the realm\'s stored policies or the ' +
+      'person\'s identity-assurance records, which say what it must not ' +
+      'offer to change, so it offered no attribute for that request ' +
+      '(#2484).',
+    spec: 'none — logged; Overview draws every attribute read-only' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

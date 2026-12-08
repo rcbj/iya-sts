@@ -733,7 +733,7 @@ then each page as a frame. Every section starts collapsed. A section other
 than Your account draws its own switch, `portalPages.section.<key>`, before
 its pages. Today a frame holds that page's show switch, and Overview's
 frame also holds `portalPages.overview.updateCore` and `updateExtended`,
-both on by default. A later `portalPages.<key>.*` is drawn in the same
+both off by default since #2484 (`portal/CLAUDE.md`). A later `portalPages.<key>.*` is drawn in the same
 frame, and a setting no page names is drawn under Other, so a homed key is
 not left off the page. Off hides that page, and off on a section hides
 every page in it, even when the person holds a credential that would keep

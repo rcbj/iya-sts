@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6381** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6385** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 125
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 186
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 187
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 18
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
@@ -99,7 +99,7 @@ is an ordinary outcome.
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 326
 * [Management API (`STS-API`)](#sts-api) — 98
-* [User portal (`STS-PORTAL`)](#sts-portal) — 126
+* [User portal (`STS-PORTAL`)](#sts-portal) — 127
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
@@ -496,6 +496,8 @@ Raised from: persistence/.
 | `STS-STORE-0184` | The database login's new password was not sent to the database: this process has no database whose password it can change, or no verifier could be made for it (#2412). | none — the rotation fails and pushes the held password back |
 | `STS-STORE-0185` | The database refused, or did not answer, the role's change of its own password (ALTER ROLE / SET PASSWORD). The rotation checks with a login whether it happened (#2412). | none — the rotation verifies, then pushes the held password back |
 | `STS-STORE-0186` | The database refuses the password its secret store holds. Where the previous value beside it (<field>Previous) is accepted, new connections use that: a rotation of the database login was interrupted between its push and the change at the database, and the next rotation repairs the store. Otherwise the password held is kept (#2412). | none — a warning in the log |
+| `STS-STORE-0187` | A request reached the write scope's bound on the keys held with a before-image, or on the keys a request owns. That request was taken off the undo path: its rows are isolated one by one as before #2454, a value the store drops still refuses it, and nothing it wrote is put back. Counted on the persistence status (#2483). | none — an error in the log; the request is answered as without the undo |
+| `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
 
 ## STS-CLUSTER
 
@@ -3808,6 +3810,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0300` | A person's stsLocalizedClaims could not be read (it is not JSON, or not an object, or a cell is not a language of one of the eight claims). Issuance treats the unreadable document as absent and skips a bad cell; the value is not logged (#1328). | none — logged |
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
+| `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
 
 ## STS-ATTR
 
@@ -6772,7 +6775,8 @@ Raised from: portal/.
 | `STS-PORTAL-0638` | A person set a new password from a reset link and their other sessions could not be ended; the password is set (#2123, ASVS 5.0.0 7.4.3). | — |
 | `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment, a new link or the provider callback that would finish one (#2486). A credential already held can still be removed (#2446). | — |
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
-| `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, or to a name that page does not edit (#2452). | HTTP 400 JSON |
+| `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, to an attribute an access policy, identity assurance or the attribute policy relies on (#2484), or to a name that page does not edit (#2452). | HTTP 400 JSON |
+| `STS-PORTAL-0642` | Overview could not read the realm's stored policies or the person's identity-assurance records, which say what it must not offer to change, so it offered no attribute for that request (#2484). | none — logged; Overview draws every attribute read-only |
 
 ## STS-ACCOUNT
 

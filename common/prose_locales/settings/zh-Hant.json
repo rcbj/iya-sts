@@ -14400,16 +14400,16 @@
     "text": "更新核心 LDAP 屬性"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "開啟（預設）時，總覽允許此人變更其帳戶必須持有的屬性，但 uid、dn 和 cn 除外，目錄以自己的方式設定它們。關閉時，他們不能從總覽變更這些必要屬性。密碼、二進位值和 mail 留在各自的頁面上。必要的值仍然不能被清空。"
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "關閉（預設）時，概覽顯示帳戶必須持有的屬性，但不允許本人變更。開啟時，本人可以變更這些屬性，但 uid、dn 和 cn 除外（目錄以自己的方式設定它們），存取原則、身分保證或屬性原則所依賴的屬性也除外。密碼、二進位值和 mail 仍在各自的頁面上。必要的值仍不能清空。"
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "更新擴充 LDAP 屬性"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "開啟（預設）時，總覽允許此人變更該頁面顯示的關於其本人的每個屬性，必要屬性和 uid、dn、cn 除外。關閉時，他們不能從總覽變更這些屬性。密碼、二進位值和 mail 留在各自的頁面上。定義已經允許其編輯的自訂屬性無論開關如何都保持可編輯。"
+    "en": "e618d0f91868df13",
+    "text": "關閉（預設）時，概覽顯示它列出的其他屬性，但不允許本人變更。開啟時，本人可以變更該頁面顯示的聯絡資訊和其他文字屬性，但必要屬性、uid、dn 和 cn 除外，存取原則、身分保證或屬性原則所依賴的屬性也除外：其中包括 employeeType、departmentNumber、ou、o、employeeNumber、title、manager 以及出生資訊。密碼、二進位值和 mail 仍在各自的頁面上。自訂屬性只有在其定義允許時才可編輯，無論此處如何設定。"
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
