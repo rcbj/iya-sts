@@ -273,12 +273,14 @@ async function checks(t, tag, touched) {
   const snWrite = await postDir({ attribute: 'sn', values: ['Byron'] });
   const cnWrite = await postDir({ attribute: 'cn', values: ['Ada Byron'] });
   const mailWrite = await postDir({ attribute: 'mail',
-                              values: ['other@poa.example.test'] });
+                                    values: ['other@poa.example.test'] });
   const secretWrite = await postDir({ attribute: 'userPassword',
-                                values: ['secret'] });
-  const binaryWrite = await postDir({ attribute: 'jpegPhoto', values: ['abcd'] });
+                                      values: ['secret'] });
+  const binaryWrite = await postDir({ attribute: 'jpegPhoto',
+                                      values: ['abcd'] });
   const titleOff = await postDir({ attribute: 'roomNumber', values: ['12'] });
-  const customDoor = await postDir({ attribute: 'badgeColour', values: ['red'] });
+  const customDoor = await postDir({ attribute: 'badgeColour',
+                                     values: ['red'] });
   const coreView = overview.overview(caller);
   t.check(coreOn.ok === true && snWrite.status === 200 &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
@@ -432,13 +434,13 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
   };
   const first = seenOf(overview, caller, 'telephoneNumber');
   const several = await write({ attribute: 'telephoneNumber',
-                         values: ['+1 555 0100', '+1 555 0101',
-                                  '+1 555 0102'],
-                         seen: first });
+                               values: ['+1 555 0100', '+1 555 0101',
+                                        '+1 555 0102'],
+                               seen: first });
   const stale = await write({ attribute: 'telephoneNumber',
-                        values: ['+1 555 0199'], seen: first });
+                              values: ['+1 555 0199'], seen: first });
   const empty = await write({ attribute: 'telephoneNumber',
-                        values: ['+1 555 0197'], seen: '' });
+                              values: ['+1 555 0197'], seen: '' });
   t.check(several.status === 200 &&
           stale.status === 409 && stale.code === 'STS-LDAP-0303' &&
           empty.status === 409 && empty.code === 'STS-LDAP-0303' &&
@@ -453,7 +455,7 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
   // the values changed under the caller the write is made, last write
   // winning, and it is still one replace of the whole list.
   const none = await write({ attribute: 'telephoneNumber',
-                       values: ['+1 555 0198', '+1 555 0199'] });
+                             values: ['+1 555 0198', '+1 555 0199'] });
   t.check(none.status === 200 &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             JSON.stringify(['+1 555 0198', '+1 555 0199']),
@@ -463,7 +465,7 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
                           attributeOf(person, 'telephoneNumber')]));
   const now = seenOf(overview, caller, 'telephoneNumber');
   const replaced = await write({ attribute: 'telephoneNumber',
-                           values: ['+1 555 0101'], seen: now });
+                                 values: ['+1 555 0101'], seen: now });
   t.check(replaced.status === 200 &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             '["+1 555 0101"]',
