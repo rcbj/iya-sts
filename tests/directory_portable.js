@@ -25,8 +25,8 @@
 //      counts, the data-key counts and the key rows equal what a fresh count
 //      of the table gives; two stores (two pools, as two nodes) writing one
 //      entry merge; four guarded writers over the two decide exactly one
-//      holder a round (#2503); a row another node commits between the lock and the
-//      insert is replaced (blind) or merged after COMMIT (merged); twenty
+//      holder a round (#2503); a row another node commits between the
+//      lock and the insert is replaced (blind) or merged after COMMIT (merged); twenty
 //      concurrent flushes of one container keep the counts; a removed realm
 //      takes its rows, key rows and counts; a long DN is refused with
 //      nothing written; a long lookup value is found; and the data-key
