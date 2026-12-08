@@ -157,8 +157,12 @@ function checkTheScopeUpgrade(t) {
   const code = upgrade.split('\n').filter(function (line) {
     return !/^\s*--/.test(line);
   }).join('\n');
+  // The scope step's two writes, then the peer RSA floor's (#2479), each
+  // read up to its own `;` so a following step's SET does not count.
   const steps = code.split('EXECUTE IMMEDIATE').filter(function (one) {
-    return /'INSERT /.test(one) && /@sts_upgrade_scope_/.test(one);
+    const statement = one.split(';')[0];
+    return /'INSERT /.test(statement) &&
+      /@sts_upgrade_(scope|floor)_/.test(statement);
   });
   // A statement's own text, up to its `;`: the SET that names the outbound
   // step's variables follows the scope step's last statement in one chunk.
