@@ -311,11 +311,11 @@ async function run(t) {
 
   const stamp = String(Date.now());
   const keyA = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-a',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
   const keyB = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-b',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
   const keyC = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-c',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
 
   const newSp = function (name, certs) {
     log.debug("Entering newSp().");

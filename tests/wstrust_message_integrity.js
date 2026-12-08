@@ -183,7 +183,7 @@ async function childBody() {
   t.check(back && back.ok, 'precondition: the application was created',
           JSON.stringify(back));
   const made = await tlsClient.issue('', { label: 'alice',
-    keyAlg: 'rsa-2048', purpose: 'message-signing', username: 'wmialice' });
+    keyAlg: 'rsa-3072', purpose: 'message-signing', username: 'wmialice' });
   t.check(made.ok, 'precondition: a message-signing certificate',
           JSON.stringify(made.errors || ''));
   const alice = { certPem: made.issued.certificatePem,
@@ -191,7 +191,7 @@ async function childBody() {
   // An encryption recipient: a key pair of its own, so development
   // encrypts to it (product's paranoid PKI is #1668's business, not this).
   const encKeys = nodeCrypto.generateKeyPairSync('rsa',
-                                                  { modulusLength: 2048 });
+                                                  { modulusLength: 3072 });
   const encKeyPem = encKeys.privateKey.export({ type: 'pkcs8',
                                                 format: 'pem' });
 

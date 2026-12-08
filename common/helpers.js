@@ -6095,6 +6095,10 @@ function verifyOwnJws(token, opts) {
                                         : ownRsaCertificates('jose'),
                                       header.kid);
   const options = ownVerifyOptions(header, opts);
+  // This realm's key is held to RFC 2048, not the product peer floor.
+  // The flag reaches verifyBytes only for an algorithm jsonwebtoken
+  // does not check. RS256 stays on jsonwebtoken's own 2048 floor.
+  options.serviceKey = true;
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -6138,7 +6142,7 @@ function verifyOwnCompactJws(token, opts) {
   for (let i = 0; i < candidates.length; i++) {
     try {
       const out = stsCrypto.verifyCompactJws(token, candidates[i].certPem,
-                                             opts);
+        Object.assign({}, opts, { serviceKey: true }));
       log.debug("Leaving verifyOwnCompactJws().");
       return out;
     } catch (e) {
@@ -6175,7 +6179,7 @@ function verifyOwnXml(xml, opts) {
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     const answer = stsCrypto.verifyXmlSignature(xml, Object.assign({}, opts,
-      { certPem: candidates[i].certPem }));
+      { certPem: candidates[i].certPem, serviceKey: true }));
     if (answer && answer.ok) {
       log.debug("Leaving verifyOwnXml(). The " + candidates[i].role +
                 " key verified it.");
