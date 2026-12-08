@@ -113,6 +113,8 @@ EXECUTE IMMEDIATE IF(
 -- stored names nothing, and a realm's own empty value becomes `*`. A list
 -- that names hosts is left alone. A change-log row follows each write that
 -- changed something (ROW_COUNT(): 1 inserted, 2 updated, 0 unchanged).
+-- The stored `*` is a runtime override, above the environment and the
+-- appconfig files (postgres/upgrade-1.1.0.sql says what that hides).
 -- ---------------------------------------------------------------------------
 SET @sts_upgrade_outbound_tables := (
   SELECT COUNT(*) FROM information_schema.tables
