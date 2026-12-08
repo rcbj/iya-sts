@@ -989,6 +989,289 @@ function releaseClaimsAlone(list) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A GUARDED DIRECTORY WRITE: THE COMPARE DECIDED BY THE STORE (#2503,
+// 2026-12-08).
+//
+// A door that compares before it writes — a person's `seen` token
+// (`ldap/person_editor.ts`, #2484), a password hash upgraded only while the
+// entry still holds the hash that verified (`common/credentials.ts`), Kerberos
+// keys written only while the password they came from is still stored
+// (`kerberos/krb5_person_keys.ts`) — compared against THIS process's copy, in
+// one synchronous turn. That is atomic in one thread and nowhere else: request
+// workers and nodes share only the store, so two writers on two processes
+// could each pass their own compare, and the flush's merge kept the later.
+//
+// **THE COMPARE IS FINISHED WHERE THE ROW IS LOCKED.** The door writes as it
+// always did and then, IN THE SAME SYNCHRONOUS TURN, names the attributes it
+// compared and wrote here. The flush that carries the entry hands them to the
+// driver as the upsert's `guard`; the driver already reads every row it
+// writes under `SELECT … FOR UPDATE` and merges against it, and
+// `directory_merge.js` now asks one more question there: is each compared
+// attribute in the store still what this process based its change on? If not,
+// somebody outside this process wrote it after this process last saw the
+// store, the compare did not hold, and the guarded attributes take the
+// stored values (the rest of the entry merges as before). The answer is the
+// promise this returns: `{ held: true }`, or `{ held: false, conflicts }`,
+// and the door refuses (or, for an internal upgrade, drops what it was about
+// to do on top). No new statement, no new column, no new lock: the row lock
+// and the merge are the flush's own, one indexed read of the row it was
+// already reading (constant cost).
+//
+// **THE CHANGE LOG CAN ARRIVE FIRST.** Another process's row may be applied
+// here (`applyDirectoryChange()`) between the write and the flush; the
+// applier advances the shadow to the stored row, so the flush's base would
+// then match the store and the guard would hold over a value its compare never
+// saw. The applier therefore asks the same question of the pending guards
+// before it advances the base, and a guard that fails there is BROKEN: its
+// attributes take the stored values at once and its answer is `held: false`
+// whenever it settles.
+//
+// **WHERE NO OTHER PROCESS CAN WRITE** — memory or ldif, which have no
+// request workers and no cluster — the in-process compare was the whole
+// truth, and the answer is `held: true` at once.
+//
+// **A WRITE WITHOUT A GUARD IS WHAT IT WAS**: last-writer-wins through the
+// merge, as in 1.1.
+//
+// Bounded: `GUARDS_MAX` pending at once, the oldest never evicted (an
+// evicted guard would answer nobody); past it a new one is refused at once,
+// `held: false`, STS-STORE-0190 — only a store that has stopped committing
+// lets them pile up, and every write is answered 503 then anyway.
+// ---------------------------------------------------------------------------
+const GUARDS_MAX = 10000;
+// normalised DN key -> [{ compared, written, through, resolve, broken }]
+let pendingGuards = new Map();
+let pendingGuardCount = 0;
+
+function lowerNames(list) {
+  log.debug("Entering lowerNames().");
+  const out = [];
+  [].concat(list || []).forEach(function (name) {
+    const lower = String(name || '').trim().toLowerCase();
+    if (lower && out.indexOf(lower) < 0) {
+      out.push(lower);
+    }
+  });
+  log.debug("Leaving lowerNames().");
+  return out;
+}
+
+/**
+ * Asks the store to decide a compare this process just made: called IN THE
+ * SAME SYNCHRONOUS TURN as the write of `key`, it answers once the flush
+ * carrying that write has committed whether every `compared` attribute was
+ * still, in the store, what this process based the write on (#2503). When it
+ * was not, the `compared` and `written` attributes have taken the stored
+ * values here and in the store.
+ *
+ * @param key - the entry's normalised DN (the store's key)
+ * @param compared - the attributes the caller compared before writing
+ * @param written - the attributes it wrote, if others than `compared`
+ * @returns a promise of `{ held, conflicts, error }`; it never rejects
+ */
+function guardDirectoryWrite(key, compared, written) {
+  log.debug("Entering guardDirectoryWrite().");
+  const id = String(key || '');
+  const names = lowerNames(compared);
+  const wrote = lowerNames(written).filter(function (name) {
+    return names.indexOf(name) < 0;
+  });
+  if (!id || !names.length || !enabled() || !driver ||
+      !storeModes.isDatabase(activeMode)) {
+    log.debug("Leaving guardDirectoryWrite(). Decided in this process.");
+    return Promise.resolve({ held: true, conflicts: [] });
+  }
+  if (pendingGuardCount >= GUARDS_MAX) {
+    log.warn(errorCodes.tag('STS-STORE-0190') + 'persistence: a guarded ' +
+             'directory write of ' + id.slice(0, 80) + ' was refused: ' +
+             GUARDS_MAX + ' are already waiting for the store to decide ' +
+             'them, which only a store that has stopped committing allows.');
+    log.debug("Leaving guardDirectoryWrite(). Too many waiting.");
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'too many guarded writes waiting' });
+  }
+  // WHAT THIS WRITE LEFT in each attribute it names, so a flush can tell an
+  // attribute a later write of this process changed again (it keeps that
+  // later value when this guard fails: `guardOf()`).
+  const live = entryAt(realms.currentId(), id);
+  // An entry not found here leaves no record, and a failed guard then takes
+  // back everything it names: the safe reading.
+  const left = live ? valuesOf(live, names.concat(wrote)) : null;
+  const answer = new Promise(function (resolve) {
+    const list = pendingGuards.get(id) || [];
+    list.push({ compared: names, written: wrote, through: dirGeneration,
+                left: left, resolve: resolve, broken: null });
+    pendingGuards.set(id, list);
+    pendingGuardCount += 1;
+  });
+  schedule();
+  log.debug("Leaving guardDirectoryWrite(). " + names.length +
+            " compared, decided at the commit.");
+  return answer;
+}
+
+// Each named attribute's value in `entry`, as text (`same()`'s reading).
+function valuesOf(entry, names) {
+  log.debug("Entering valuesOf().");
+  const attributes = (entry && entry.attributes) || {};
+  const out = {};
+  names.forEach(function (name) {
+    out[name] = JSON.stringify(attributes[name] === undefined
+      ? null : attributes[name]);
+  });
+  log.debug("Leaving valuesOf().");
+  return out;
+}
+
+// The guards on one key as the driver's `guard`: one clause each, so a clause
+// that fails takes back only what its own write compared and wrote — and of
+// that, only what `entry` (the row being sent, or the live entry) still holds
+// as the guarded write left it. An attribute a later write here changed again
+// keeps the later value: that write did not ask for this guard, and a write
+// that asks for none is last-writer-wins.
+function guardOf(list, entry) {
+  log.debug("Entering guardOf().");
+  log.debug("Leaving guardOf().");
+  return list.map(function (one) {
+    const clause = { compared: one.compared, written: one.written };
+    if (one.left) {
+      const now = valuesOf(entry, Object.keys(one.left));
+      clause.yields = Object.keys(one.left).filter(function (name) {
+        return now[name] === one.left[name];
+      });
+    }
+    return clause;
+  });
+}
+
+// The guards whose writes are covered by generation `takenAt`, taken off the
+// pending list: `takeClaimReleases()`'s rule.
+function takeGuards(takenAt) {
+  log.debug("Entering takeGuards().");
+  const taken = new Map();
+  if (!pendingGuardCount) {
+    log.debug("Leaving takeGuards(). None waiting.");
+    return taken;
+  }
+  pendingGuards.forEach(function (list, id) {
+    const mine = list.filter(function (one) {
+      return one.through <= takenAt;
+    });
+    if (!mine.length) {
+      return;
+    }
+    taken.set(id, mine);
+    const rest = list.filter(function (one) {
+      return one.through > takenAt;
+    });
+    pendingGuardCount -= mine.length;
+    if (rest.length) {
+      pendingGuards.set(id, rest);
+    } else {
+      pendingGuards.delete(id);
+    }
+  });
+  log.debug("Leaving takeGuards(). " + taken.size + " key(s).");
+  return taken;
+}
+
+// Guards a failed flush carried go back to wait for the retry.
+function returnGuards(taken) {
+  log.debug("Entering returnGuards().");
+  taken.forEach(function (list, id) {
+    pendingGuards.set(id, list.concat(pendingGuards.get(id) || []));
+    pendingGuardCount += list.length;
+  });
+  log.debug("Leaving returnGuards().");
+}
+
+// The upserts a flush sends, each carrying the guard of its key. A row that
+// gets one is a COPY: the window's rows are the window's.
+function withGuards(upserts, taken) {
+  log.debug("Entering withGuards().");
+  if (!taken.size) {
+    log.debug("Leaving withGuards(). None.");
+    return upserts;
+  }
+  log.debug("Leaving withGuards().");
+  return upserts.map(function (row) {
+    const list = taken.get(String(row.key));
+    return list ? Object.assign({}, row, { guard: guardOf(list, row.entry) })
+                : row;
+  });
+}
+
+// Marks broken every guard of `list` that compared or wrote one of
+// `conflicts`, the attributes that took the stored values.
+function breakGuards(list, conflicts) {
+  log.debug("Entering breakGuards().");
+  (list || []).forEach(function (one) {
+    const hit = one.compared.concat(one.written).filter(function (name) {
+      return conflicts.indexOf(name) >= 0;
+    });
+    if (hit.length && !one.broken) {
+      one.broken = hit;
+    }
+  });
+  log.debug("Leaving breakGuards().");
+}
+
+// Answers the guards a flush took: from the store's outcomes for their keys,
+// a broken mark, or a row that was dropped. A key no upsert carried wrote
+// nothing (a later local write undid it), and holds.
+function settleGuards(taken, outcomes, skipped) {
+  log.debug("Entering settleGuards().");
+  if (!taken || !taken.size) {
+    log.debug("Leaving settleGuards(). None.");
+    return;
+  }
+  const conflictsOf = new Map();
+  (outcomes || []).forEach(function (one) {
+    if (one && one.conflicts && one.conflicts.length) {
+      conflictsOf.set(String(one.key),
+                      (conflictsOf.get(String(one.key)) || [])
+                        .concat(one.conflicts));
+    }
+  });
+  const droppedKeys = new Set();
+  (skipped || new Set()).forEach(function (id) {
+    droppedKeys.add(String(id).split('\n').slice(1).join('\n'));
+  });
+  let refused = 0;
+  taken.forEach(function (list, id) {
+    const found = conflictsOf.get(id) || [];
+    if (found.length) {
+      breakGuards(list, found);
+    }
+    list.forEach(function (one) {
+      if (droppedKeys.has(id)) {
+        refused += 1;
+        one.resolve({ held: false, conflicts: [],
+                      error: 'the write was dropped by the store' });
+      } else if (one.broken) {
+        refused += 1;
+        one.resolve({ held: false, conflicts: one.broken.slice() });
+      } else {
+        one.resolve({ held: true, conflicts: [] });
+      }
+    });
+    const brokenNames = list.reduce(function (all, one) {
+      return all.concat(one.broken || []);
+    }, []);
+    if (list.some(function (one) {
+      return !!one.broken;
+    })) {
+      log.info(errorCodes.tag('STS-STORE-0189') + 'persistence: a guarded ' +
+               'write of ' + id.slice(0, 80) + ' did not hold: another ' +
+               'process changed ' + lowerNames(brokenNames).join(', ') +
+               ' after this one last read it. ' +
+               'The stored values stand, here too.');
+    }
+  });
+  log.debug("Leaving settleGuards(). " + refused + " did not hold.");
+}
+
 /**
  * Reports that a directory entry changed, and schedules a flush.
  *
@@ -2496,6 +2779,12 @@ function applyDirectoryOutcomes(changes, outcomes) {
     sentJson.set(row.realm + '\n' + row.key, row.json);
   });
   outcomes.forEach(function (one) {
+    // A GUARD THAT DID NOT HOLD (#2503) breaks every later guard of this
+    // process on the same attributes, not yet sent: each compared against
+    // the value that was just refused, which the store never held.
+    if (one.conflicts && one.conflicts.length) {
+      breakGuards(pendingGuards.get(String(one.key)), one.conflicts);
+    }
     // A windowed key's outcome is the window's (#349): `committed()` took it.
     if (directory.window && directory.window.isWindowed(one.realm, one.key)) {
       return;
@@ -2734,6 +3023,9 @@ function flush() {
     // its failure put a dirty bit back.
     dirCommittedAt = dirGeneration;
     settleDirWaiters(null);
+    // A GUARDED WRITE (#2503) whose write committed already, or never
+    // reached the store: what its compare met here is all there was.
+    settleGuards(takeGuards(dirGeneration), null, null);
     // A CREATE'S CLAIMS (#628) whose writes have all committed already —
     // the ordinary case for a door that answers after its commit — have no
     // transaction to ride, and are given back on their own.
@@ -2812,6 +3104,9 @@ function flush() {
   // The claims this flush's directory transaction gives back (#628): taken
   // when the transaction is sent, and answered when it settles.
   let carriedReleases = [];
+  // The guarded writes (#2503) this flush's directory transaction decides:
+  // taken with the claims, answered when it settles, returned on a failure.
+  let carriedGuards = new Map();
   // When it began, for the `FLUSH directory` timer (#820).
   const flushStartedAt = Date.now();
 
@@ -2969,8 +3264,12 @@ function flush() {
     // THE WINDOW'S ROWS GO IN THE SAME TRANSACTION (#349), each with the base
     // the window kept — the store merges against it exactly as against the
     // shadow's — and the shadow is never advanced by them.
-    const sentUpserts = windowWrites
+    // AND EACH ROW A GUARDED WRITE TOUCHED CARRIES ITS GUARD (#2503): the
+    // driver decides the compare against the row it locks.
+    carriedGuards = takeGuards(takenAt);
+    const unguarded = windowWrites
       ? changes.upserts.concat(windowed.upserts) : changes.upserts;
+    const sentUpserts = withGuards(unguarded, carriedGuards);
     const sentDeletes = windowWrites
       ? changes.deletes.concat(windowed.deletes.map(function (row) {
         return { realm: row.realm, key: row.key };
@@ -3026,6 +3325,10 @@ function flush() {
         tagged.push({ del: row });
       });
       const dropped = [];
+      // WHAT THE STORE DECIDED IN EACH SLICE (#2503): a guarded write's
+      // answer is one of them, so they are kept and applied as the whole
+      // flush's would have been.
+      const decided = [];
       const saveSlice = function (slice) {
         log.debug('Entering saveSlice(). ' + slice.length);
         const ups = [];
@@ -3041,6 +3344,11 @@ function flush() {
         return commitDirectory({
           upserts: ups, deletes: dels, touched: sentTouched,
           removedRealms: [], releaseClaims: [], all: null
+        }).then(function (result) {
+          ((result && result.outcomes) || []).forEach(function (one) {
+            decided.push(one);
+          });
+          return result;
         });
       };
       const isolateSlice = function (slice) {
@@ -3199,7 +3507,7 @@ function flush() {
           return outcome;
         }
         return tail().then(function () {
-          return { done: true, dropped: dropped };
+          return { done: true, dropped: dropped, outcomes: decided };
         }, function (tailErr) {
           return { done: false, err: tailErr };
         });
@@ -3223,6 +3531,10 @@ function flush() {
         win.committed(windowed, result && result.outcomes, skipped || null);
       }
       applyDirectoryOutcomes(changes, result && result.outcomes);
+      // After the outcomes, so a door that hears "did not hold" finds the
+      // stored values in memory already.
+      settleGuards(carriedGuards, result && result.outcomes, skipped || null);
+      carriedGuards = new Map();
       log.debug('Leaving directoryWritten().');
     };
     return commitDirectory(directoryPayload).then(function (result) {
@@ -3241,7 +3553,7 @@ function flush() {
             skipped.add(String(row.realm || '') + '\n' + String(row.key));
           }
         });
-        directoryWritten(null, skipped);
+        directoryWritten({ outcomes: outcome.outcomes || [] }, skipped);
       });
     });
   }).then(function () {
@@ -3250,6 +3562,9 @@ function flush() {
     // handed over while its transaction ran. Given back on their own, and a
     // failure to do so is not this flush's failure.
     const alone = takeClaimReleases(takenAt);
+    // GUARDED WRITES NO ROW OF THIS FLUSH CARRIED (#2503): their entry came
+    // out equal to the store's, so nothing was written to refuse.
+    settleGuards(takeGuards(takenAt), null, null);
     return alone.length ? releaseClaimsAlone(alone) : null;
   }).then(function () {
     // THE DIRECTORY, THE REALMS AND THE SETTINGS HAVE COMMITTED; the minted
@@ -3327,6 +3642,10 @@ function flush() {
       // The window's keys are still changed; the next flush takes them.
       win.failed(windowed);
     }
+    // THE GUARDED WRITES IT CARRIED (#2503) ride the retry, as the journal
+    // does: rolled back, nothing was decided.
+    returnGuards(carriedGuards);
+    carriedGuards = new Map();
     directoryDirty = directoryDirty || wantDirectory;
     realmsDirty = realmsDirty || wantRealms;
     configDirty = configDirty || wantConfig;
@@ -6891,8 +7210,17 @@ function applyDirectoryChange(change) {
     const pending = live ? JSON.stringify(live) !== base : base !== null;
     let keep = null;
     if (pending) {
+      // A GUARDED WRITE NOT YET SENT (#2503) is decided here as the flush
+      // would decide it: the shadow is about to become this row, after
+      // which the flush's base would match the store and the guard hold
+      // over a value its compare never saw.
+      const guards = pendingGuards.get(String(key)) || null;
       const verdict = directoryMerge.mergeEntry(
-        base ? JSON.parse(base) : null, live, row ? row.entry : null);
+        base ? JSON.parse(base) : null, live, row ? row.entry : null,
+        guards ? guardOf(guards, live) : null);
+      if (verdict.conflicts && verdict.conflicts.length) {
+        breakGuards(guards, verdict.conflicts);
+      }
       keep = verdict.outcome === 'mine' || verdict.outcome === 'merged'
         ? verdict.entry : null;
       if (!live) {
@@ -8562,6 +8890,9 @@ module.exports = {
   // A create's claims, given back in the transaction that commits it (#628);
   // see the note above `releaseClaimsAtCommit()`.
   releaseClaimsAtCommit: releaseClaimsAtCommit,
+  // A directory write's compare, decided by the store (#2503); see the note
+  // above `guardDirectoryWrite()`.
+  guardDirectoryWrite: guardDirectoryWrite,
   directoryChanged: directoryChanged,
   realmsChanged: realmsChanged,
   configChanged: configChanged,

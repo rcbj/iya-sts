@@ -13940,6 +13940,19 @@ class AdminActions {
         numberWord(KERBEROS_PRINCIPAL_ACTIONS.length) +
         ': ' + KERBEROS_PRINCIPAL_ACTIONS.join(', ') + '.'] });
     }
+    if (result && typeof result.then === 'function') {
+      // A GUARDED DROP (#2503) answers once the store has decided its write,
+      // so this answers a promise too; both callers resolve whatever this
+      // returns, as for `reset-person-keytab`.
+      log.debug("Leaving AdminActions.kerberosPrincipalsAction(). Decided " +
+                "by the store.");
+      return Promise.resolve(result).then(function (answer) {
+        if (answer && answer.ok) {
+          answer.trustRealm = realms.currentId();
+        }
+        return self.refusedBy('STS-ADMIN-0602', answer);
+      });
+    }
     if (result && result.ok) {
       result.trustRealm = realms.currentId();
     }

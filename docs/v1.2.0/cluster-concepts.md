@@ -476,7 +476,7 @@ one has its own way of being kept in step:
 
 Without care, the later of two writes to one row would replace the earlier
 one whole, and whatever the other node put there would be lost. The store
-avoids that in four ways.
+avoids that in the ways below.
 
 ```
   CLAIM: a value used once            node-a ──claim code X──▶ ┐
@@ -508,6 +508,15 @@ avoids that in four ways.
   list both changed (group members, object classes) is merged by value.
   Of two creations of one entry, the first committed is kept, with what
   the second added to it.
+- **A write that depends on what it read is decided by the store.** Some
+  writes are only right if the entry has not changed since it was read: a
+  password hash upgraded at sign-in only while the hash it verified is
+  stored, Kerberos keys written only while their password is. Such a write
+  names what it compared, and the store decides it against the stored entry
+  under the same row lock it merges with. Of several nodes or request
+  workers making the same change from the same reading, exactly one holds;
+  the others take the stored values and do not report success. A write that
+  names nothing merges as above, the later value winning, as in 1.1.
 - **Creates claim their names.** An LDAP add, a SCIM create and the
   management API's user and group creates claim the entry's name across the
   cluster before they check whether it exists, in active-active mode. A
