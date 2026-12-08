@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6388** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6390** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -55,7 +55,7 @@ is an ordinary outcome.
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 129
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 90
+* [Cells and residency (`STS-CELL`)](#sts-cell) — 92
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
@@ -644,6 +644,8 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0211` | A provider's server-to-server notification could not reach every cell (#727): it is answered 503 and its once-ever claim is released, so the provider's retry is accepted and fanned out again. | HTTP 503 with Retry-After |
 | `STS-CELL-0212` | A synchronous call to another cell answered more than cells.maxAnswerBytes: the connection was closed and the call failed without reading the answer (#2220). | — |
 | `STS-CELL-0213` | keys.previousCellKekProvider is set and its location is empty, or no cell key is configured for it to be the previous one of (#2220); the service does not start. | Log line (fatal at start) |
+| `STS-CELL-0214` | A guarded directory write to a person projected into this cell could not be decided at their home cell: it was unreachable, answered without a decision, or is a version that does not know projection-write-guarded (#2503). The write is refused: the guarded attributes go back to what was projected, and nothing is written unguarded. | — |
+| `STS-CELL-0215` | At a person's home cell, a guarded write sent from a visiting cell did not hold: an attribute it compared changed after that cell read it (#2503). The values at home stand, and the visiting cell is told. | — |
 
 ## STS-SCHED
 

@@ -516,7 +516,11 @@ avoids that in the ways below.
   under the same row lock it merges with. Of several nodes or request
   workers making the same change from the same reading, exactly one holds;
   the others take the stored values and do not report success. A write that
-  names nothing merges as above, the later value winning, as in 1.1.
+  names nothing merges as above, the later value winning, as in 1.1. In a
+  deployment of cells, such a write to a person visiting from another cell
+  is decided by their home cell, and the visiting cell waits for the answer.
+  If home cannot be asked, or runs a version that cannot decide it, the
+  write is refused (`STS-CELL-0214`). It is never written unchecked.
 - **Creates claim their names.** An LDAP add, a SCIM create and the
   management API's user and group creates claim the entry's name across the
   cluster before they check whether it exists, in active-active mode. A
