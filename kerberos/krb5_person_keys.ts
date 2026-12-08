@@ -196,7 +196,21 @@ interface DirectoryHooks {
   writeService(identifier: string, keys: string | null,
                info: string | null): boolean;
   serviceKeyInfos(): Json[];
+  // A COMPARE THE STORE DECIDES (#2503), called in the same turn as a
+  // `writePerson()` or `writeService()` that compared first: settles
+  // `{ held }` once that write has committed. `name` is a username or an
+  // entry's DN (a service's, from `readService()`). Optional: without it
+  // every compare is this process's.
+  guardWrite?(name: string, compared: string[],
+              written?: string[]): Promise<{ held: boolean;
+                                            conflicts?: string[] }>;
 }
+
+// THE ATTRIBUTES A KEY WRITE COMPARES (#2503): the password the keys come
+// from, and the record it replaces (an operator's "drop previous versions",
+// or another process's derivation, must not be written back over).
+const KEY_ATTRIBUTES = ['stsKrb5Keys', 'stsKrb5KeyInfo'];
+const KEY_COMPARED = ['userPassword'].concat(KEY_ATTRIBUTES);
 
 // What this file reads of the (JavaScript) principal database.
 interface PrincipalDatabase {
@@ -1610,8 +1624,45 @@ class Krb5PersonKeys {
   // Same keys, same kvno, nothing retired, no `update` signal: to a KDC and to
   // a keytab nothing changed.
   // ---------------------------------------------------------------------------
-  private restamp(name: string, record: Json, info: Json,
-                  stamp: string): Json {
+  // -------------------------------------------------------------------------
+  // A KEY WRITE'S COMPARE, FINISHED BY THE STORE (#2503). Every write of a
+  // person's keys here reads the entry, checks it is still the password and
+  // the record the keys were built against, and writes, with no await
+  // between: atomic in this process. Another request worker or node may
+  // have set a password or derived keys that this process has not applied
+  // yet, so the write is guarded and the store says whether it stood. Called
+  // in the same turn as the write; a directory without `guardWrite` decides
+  // in this process, as before.
+  // -------------------------------------------------------------------------
+  private keyWriteHeld(name: string, compared: string[],
+                       written: string[] = KEY_ATTRIBUTES): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyWriteHeld(). name=' + name);
+    const directory = this.directory;
+    if (!directory || typeof directory.guardWrite !== 'function') {
+      log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). In this process.');
+      return Promise.resolve(true);
+    }
+    log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). The store decides.');
+    return directory.guardWrite(name, compared, written)
+      .then(function (verdict) {
+        if (verdict && verdict.held) {
+          return true;
+        }
+        log.info('krb5-keys: the Kerberos key write for ' + name + ' did ' +
+                 'not hold: another process changed ' +
+                 ((verdict && verdict.conflicts) || []).join(', ') +
+                 ' first, and what it wrote stands (#2503).');
+        return false;
+      }, function (e) {
+        log.debug('Caught in Krb5PersonKeys.keyWriteHeld(): ' +
+                  ((e && e.message) || e));
+        return false;
+      });
+  }
+
+  private async restamp(name: string, record: Json, info: Json,
+                        stamp: string): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug('Entering Krb5PersonKeys.restamp(). name=' + name);
     const sealed = this.sealRecord(Object.assign({}, record,
@@ -1633,6 +1684,10 @@ class Krb5PersonKeys {
                 'written to their entry.');
       log.debug('Leaving Krb5PersonKeys.restamp(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.restamp(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
     }
     log.info('krb5-keys: ' + name + '\'s Kerberos keys (kvno ' +
              record.kvno + ') were re-stamped for its upgraded password ' +
@@ -1808,6 +1863,12 @@ class Krb5PersonKeys {
       });
       log.debug('Leaving Krb5PersonKeys.derive(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    // WHETHER IT STOOD (#2503): `again` above is this process's copy, and a
+    // password set or keys derived in another process may not be in it yet.
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.derive(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
     }
     // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
     // holds was the current one until this write (#2404). Said once, here,
@@ -2444,7 +2505,8 @@ class Krb5PersonKeys {
                        context: ActContext | null | undefined,
                        write: (keysValue: string,
                                infoValue: string) => boolean,
-                       ttlS?: number): Json {
+                       ttlS?: number,
+                       settle?: () => Promise<boolean>): Json | Promise<Json> {
     const { log, audit } = this.deps;
     log.debug('Entering Krb5PersonKeys.dropPrevious(). ' + kind + '=' +
               label);
@@ -2486,6 +2548,81 @@ class Krb5PersonKeys {
     const kvnos = live.map(function (one) {
       return Number(one.kvno);
     });
+    if (settle) {
+      // A GUARDED WRITE (#2503): the store decides whether the keys this
+      // read are still the stored ones, and the drop is audited and
+      // answered only once it has. A derivation or another drop elsewhere
+      // first, and nothing here is dropped: the act is refused, and the
+      // keys the other process wrote stand.
+      const self = this;
+      log.debug('Leaving Krb5PersonKeys.dropPrevious(). Decided by the ' +
+                'store.');
+      return settle().then(function (held) {
+        if (!held) {
+          return self.refusal('STS-ADMIN-0999', 'The Kerberos keys of ' +
+                              label + ' were changed by another request ' +
+                              'while their previous versions were being ' +
+                              'dropped, so nothing was dropped. Look at ' +
+                              'them again and retry.');
+        }
+        return self.droppedPrevious(kind, label, context, kvnos,
+                                    opened.record);
+      });
+    }
+    log.debug('Leaving Krb5PersonKeys.dropPrevious(). Written.');
+    return this.droppedPrevious(kind, label, context, kvnos, opened.record);
+  }
+
+  // A SERVICE'S (OR THE KRBTGT'S) KEY WRITE, GUARDED (#2503): the write
+  // made through `write`, then in the same turn the store asked to decide it
+  // against the keys `current` was read with, by the entry's DN. `settle`
+  // answers false for a write that was never made.
+  private guardedServiceWrite(current: Json,
+                              write: (keysValue: string,
+                                      infoValue: string) => boolean): {
+    current: Json;
+    write: (keysValue: string, infoValue: string) => boolean;
+    settle: () => Promise<boolean>;
+  } {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.guardedServiceWrite().');
+    const self = this;
+    const attributes = [SERVICE_KEYS_ATTRIBUTE, SERVICE_INFO_ATTRIBUTE];
+    let held: Promise<boolean> | null = null;
+    log.debug('Leaving Krb5PersonKeys.guardedServiceWrite().');
+    return {
+      current: current,
+      write: function (keysValue, infoValue) {
+        const written = write(keysValue, infoValue);
+        if (written && current && current.dn) {
+          held = self.keyWriteHeld(String(current.dn), attributes,
+                                   attributes);
+        }
+        return written;
+      },
+      settle: function () {
+        return held || Promise.resolve(false);
+      }
+    };
+  }
+
+  // An answer that may be a promise (a guarded write's), finished by `fn`
+  // now or once it settles.
+  private static whenAnswered(result: Json | Promise<Json>,
+                              fn: (one: Json) => Json): Json | Promise<Json> {
+    if (result && typeof (result as any).then === 'function') {
+      return (result as Promise<Json>).then(fn);
+    }
+    return fn(result as Json);
+  }
+
+  // A drop that was written (and, guarded, held): audited, logged, answered.
+  private droppedPrevious(kind: string, label: string,
+                          context: ActContext | null | undefined,
+                          kvnos: number[], record: Json): Json {
+    const { log, audit } = this.deps;
+    log.debug('Entering Krb5PersonKeys.droppedPrevious(). ' + kind + '=' +
+              label);
     audit.audit({
       action: 'admin.krb5.previous.dropped',
       actor: String((context || {}).actor || ''),
@@ -2502,10 +2639,10 @@ class Krb5PersonKeys {
              ' (' + (kvnos.join(', ') || 'only expired ones were left') +
              '); a ticket under any of them is now refused ' +
              'KRB_AP_ERR_BADKEYVER.');
-    log.debug('Leaving Krb5PersonKeys.dropPrevious(). ' + kvnos.length +
+    log.debug('Leaving Krb5PersonKeys.droppedPrevious(). ' + kvnos.length +
               ' dropped.');
     return { ok: true, dropped: kvnos.length, kvnos: kvnos, principal: label,
-             currentKvno: Number(opened.record.kvno),
+             currentKvno: Number(record.kvno),
              message: kvnos.length
                ? 'Dropped previous kvno ' + kvnos.join(', ') + ' of ' +
                  label + '. ' +
@@ -2513,7 +2650,7 @@ class Krb5PersonKeys {
                  'under ' + (kvnos.length === 1 ? 'it' : 'any of ' +
                      'them') +
                  ' is now refused KRB_AP_ERR_BADKEYVER; kvno ' +
-                 opened.record.kvno +
+                 record.kvno +
                  ' is untouched.'
                : label + ' kept only previous versions already past their ' +
                  'window; they are removed from storage now.' };
@@ -2524,9 +2661,11 @@ class Krb5PersonKeys {
    *
    * @param name - the username
    * @param context - who acted and through which door
-   * @returns the directory write's result, or a refusal
+   * @returns the directory write's result, or a refusal; a PROMISE of it
+   *   once the write is made, because the store decides it (#2503)
    */
-  dropPreviousPersonKeys(name: unknown, context?: ActContext): Json {
+  dropPreviousPersonKeys(name: unknown,
+                         context?: ActContext): Json | Promise<Json> {
     const { log, principals } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousPersonKeys(). name=' +
@@ -2558,21 +2697,33 @@ class Krb5PersonKeys {
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
+    // GUARDED (#2503): the write is the read's previous versions taken out,
+    // so it holds only while the stored keys are the ones read here.
+    const self = this;
+    let held: Promise<boolean> | null = null;
     const result = this.dropPrevious('person', who + '@' + principals.REALM,
       current, context,
       function (keysValue, infoValue) {
-        return directory.writePerson(who, keysValue, infoValue);
+        const written = directory.writePerson(who, keysValue, infoValue);
+        if (written) {
+          held = self.keyWriteHeld(who, KEY_ATTRIBUTES);
+        }
+        return written;
+      }, undefined, function () {
+        return held || Promise.resolve(false);
       });
-    if (result.ok) {
-      result.username = who;
-      if (result.dropped) {
-        this.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
-                        result.kvnos.join(', ') + ' dropped');
+    const answered = function (one: Json): Json {
+      if (one.ok) {
+        one.username = who;
+        if (one.dropped) {
+          self.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
+                          one.kvnos.join(', ') + ' dropped');
+        }
       }
-    }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). ok=' +
-              result.ok);
-    return result;
+      return one;
+    };
+    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys().');
+    return Krb5PersonKeys.whenAnswered(result, answered);
   }
 
   /**
@@ -2583,7 +2734,8 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousServiceKeys(raw: unknown, context?: ActContext): Json {
+  dropPreviousServiceKeys(raw: unknown,
+                          context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousServiceKeys().');
@@ -2612,17 +2764,20 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('service', spn.identifier,
-      directory.readService(spn.identifier), context,
-      function (keysValue, infoValue) {
+    // GUARDED (#2503), as a person's drop is: on the service's own entry.
+    const guarded = this.guardedServiceWrite(
+      directory.readService(spn.identifier), function (keysValue, infoValue) {
         return directory.writeService(spn.identifier, keysValue, infoValue);
       });
-    if (result.ok) {
-      result.spn = spn.spn;
-    }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys(). ok=' +
-              result.ok);
-    return result;
+    const result = this.dropPrevious('service', spn.identifier,
+      guarded.current, context, guarded.write, undefined, guarded.settle);
+    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys().');
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = spn.spn;
+      }
+      return one;
+    });
   }
 
   // =========================================================================
@@ -3484,7 +3639,7 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousKrbtgtKeys(context?: ActContext): Json {
+  dropPreviousKrbtgtKeys(context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     const identifier = this.krbtgtIdentifier();
@@ -3500,17 +3655,20 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('krbtgt', identifier,
-      directory.readService(identifier), context,
-      function (keysValue, infoValue) {
+    // GUARDED (#2503): the krbtgt's entry, as a service's is.
+    const guarded = this.guardedServiceWrite(
+      directory.readService(identifier), function (keysValue, infoValue) {
         return directory.writeService(identifier, keysValue, infoValue);
-      }, this.krbtgtTtlSeconds());
-    if (result.ok) {
-      result.spn = identifier.replace(/@[^@]*$/, '');
-    }
-    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys(). ok=" +
-              result.ok);
-    return result;
+      });
+    const result = this.dropPrevious('krbtgt', identifier, guarded.current,
+      context, guarded.write, this.krbtgtTtlSeconds(), guarded.settle);
+    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys().");
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = identifier.replace(/@[^@]*$/, '');
+      }
+      return one;
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -3881,16 +4039,17 @@ class Krb5PersonKeys {
    * NOW, read and written with no await between (a compare-and-set within
    * this process): the keys go back exactly as they are read, so a mark
    * never carries an older key generation back over a newer one. A mark at
-   * a lower kvno than the one held is never written over it.
+   * a lower kvno than the one held is never written over it. The store
+   * finishes the compare across processes (#2503).
    *
    * @param name - the username
    * @param kvno - the version the keytab holds
    * @param at - when it was made
    * @param options - `{ backfill }`: only where nothing is marked yet
-   * @returns true when the mark was written
+   * @returns true (or a promise of it) when the mark was written and stood
    */
   private writeKeytabMark(name: string, kvno: number, at: Date,
-                          options: Json): boolean {
+                          options: Json): Promise<boolean> | boolean {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
@@ -3909,7 +4068,9 @@ class Krb5PersonKeys {
     const written = directory.writePerson(name, current.keys || null,
                                           JSON.stringify(info));
     log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). ' + written);
-    return written;
+    // AND WHETHER IT STOOD (#2503): the keys go back as this process read
+    // them, so a derivation in another process meanwhile must win.
+    return written ? this.keyWriteHeld(name, KEY_ATTRIBUTES) : false;
   }
 
   /**

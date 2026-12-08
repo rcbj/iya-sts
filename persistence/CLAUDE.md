@@ -2290,6 +2290,104 @@ service deployed as cells each tier has its own sweep since #1313 — see
 caught (the wholesale realm delete, `removedHere` ignored, the tombstone guard,
 the list merge, the session rank).
 
+### A GUARDED DIRECTORY WRITE: THE COMPARE DECIDED BY THE STORE (#2503, 2026-12-08)
+
+**A door that reads an entry, compares, and writes in one turn is a
+compare-and-set in ONE process, and the directory has as many processes as
+there are request workers and nodes.** Each process holds its own copy, so
+two workers could both find the hash they verified, or a `seen` token they
+were sent (#2484, #2492), still in place and both write. The flush's merge
+then kept the later write and the earlier one's caller had been told it
+succeeded. The two-step argument "nothing yields between the read and the
+write" was true and was not enough.
+
+**The fix uses the row lock the flush already takes, not a new claim.** The
+driver already reads the stored row `FOR UPDATE` and merges against it
+(`directoryMerge.mergeEntry(base, mine, theirs)`). A guarded write adds the
+question "is every attribute I compared still what my base says?" to that
+same merge:
+
+* **The door writes as before, then in the SAME synchronous turn calls
+  `persistence.guardDirectoryWrite(key, compared, written)`** (through
+  `ldap_server.js`'s `guardDirectoryWrite(dn, …)`, which every slot that
+  needs it is handed: `person_editor`'s `guard`, credentials' and
+  `krb5_person_keys`' `guardWrite`). The guard records the `dirGeneration`
+  its write moved, so the flush that carries the write also carries the
+  guard (`takeGuards(takenAt)`). It returns a promise of
+  `{ held, conflicts }`.
+* **The flush attaches `guard`, one clause per guarded write, to a COPY of
+  the upsert row**, and both drivers (`persistence_postgres.js`,
+  `directory_portable.js`, the two halves under `persistence_tiered.js`)
+  pass it to `mergeEntry`. A clause fails when a compared attribute in the
+  stored row is no longer what the base held. A failed clause's compared AND
+  written attributes take the stored values, the rest of the entry still
+  merges, and the outcome is `merged` with `conflicts` naming them, which
+  `applyDirectoryOutcomes()` writes back into this process's memory. A row
+  deleted or replaced by another entry fails every clause.
+* **The change-log applier asks the same question first.** A row from
+  another process applied here BEFORE this process's flush advances the base
+  to it, after which the flush could not see the change; so
+  `applyDirectoryChange()` hands the pending guards to its merge and breaks
+  the ones it overtook (`breakGuards()`).
+* **A store no other process writes decides at once**: memory and ldif
+  (one process) answer `held: true` without waiting, as does a write that
+  changed nothing.
+* **A failed flush returns its guards** to the pending list with its
+  journal; a row the poison-row bisect drops answers `held: false`; the
+  pending list is bounded at 10,000 (`GUARDS_MAX`) and refuses the next
+  guard at once (`STS-STORE-0190`). A guard that did not hold is an info line
+  (`STS-STORE-0189`); the door decides what the caller is told.
+
+**A write without a guard is last-writer-wins, exactly as in 1.1.** Nothing
+is changed for a caller that does not ask, there is no schema change and no
+upgrade script: the guard travels in the flush's payload, never in a
+column. The cost is one comparison per guarded attribute inside a merge the
+flush already does on a row it already holds; nothing is scanned.
+
+**Where it is used.** The password-hash upgrade on sign-in
+(`common/credentials.ts`, compared `userPassword`: the Kerberos re-stamp and
+its info line wait for `held`), the Kerberos key derivation and re-stamp
+(`kerberos/krb5_person_keys.ts`, compared `userPassword` and the two key
+attributes), the keytab mark and an administrator's "drop previous
+versions" of a person's, a service principal's or the krbtgt's keys
+(compared the key attributes, the service ones by the entry's DN; a drop
+overtaken elsewhere is refused `STS-ADMIN-0999`), and **the portal's `seen`
+token** (#2484, `PersonEditor.replaceValues()`): `directory.guard(person.dn,
+[attribute])` right after its `write()`, answering `STS-LDAP-0303` 409 when
+`held` is false, the audit row after the answer.
+
+**A guarded write to a person PROJECTED into a visiting cell is refused**
+(`persistence_tiered.js`, `directoryMerge.refuseGuarded()`): the entry is
+never written in that cell, and its change goes home as `projection-write`
+(`common/cell_sessions.ts`), which carries the changed values and no
+compare, fire-and-forget after the flush. So nothing can decide the guard;
+its attributes go back to what was projected, `held` is false, and the rest
+of the change still goes home. No caller reaches it today: credentials are
+left out of a projection and a sign-in restarts at home, so the guarded doors
+(the hash upgrade, the Kerberos keys) never write one. Deciding it at home
+instead would need `projection-write` to carry the compared values and the
+flush to wait for home's answer, a change to the protocol between cells,
+which is rcbj's to decide when a door that writes a projected person's
+profile asks for a guard.
+
+**An unguarded write keeps last-writer-wins even beside a failed guard.**
+There is one row per key per flush, so a guarded write and a later write of
+the same attribute in this process ride together. Each guard records what its
+write left in every attribute it names (`left`), and `guardOf()` gives the
+driver as a clause's `yields` only the attributes the row still holds as
+the guard left them: one a later write changed again keeps that later value
+when the clause fails, while the clause still fails and its door still
+hears `held: false`. An entry not found when the guard is made records
+nothing, and a failed clause takes back everything it names.
+
+`tests/directory_guarded_writes.js` holds the rule, two store clients racing
+(exactly one of four guarded writers holds, 60 rounds), this process against
+two others (one of three, 40 rounds), the applier path, an unguarded write
+winning last alone and beside an overtaken guard, and the projected person.
+`tests/directory_portable.js` C22g races four guarded writers over two pools
+against a real MariaDB (`STS_TEST_MARIADB_URL`), and
+`tests/kerberos_person_keys.js` the refused drop.
+
 ### The front process catches up on a settings write (#2019; rcbj, 2026-11-23)
 
 **A realm row or a setting a request worker wrote reached the front process

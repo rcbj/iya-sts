@@ -661,8 +661,31 @@ async function productChild() {
   config.clearOverride('krb5.retainedKeyTtlS');
   out.ttlRestored4 = brief(await tgsReq(toAlice4, 'kpbob',
                                         ['krbtgt', principals.REALM]));
+  // A DROP ANOTHER PROCESS OVERTOOK (#2503): the store answers that the
+  // keys read here are no longer the stored ones. The write is a stand-in
+  // that touches nothing, so the real drop below still finds kvno 4.
+  const realHooks = personKeys.currentDirectory();
+  personKeys.setDirectory(Object.assign({}, realHooks, {
+    writePerson: function () {
+      return true;
+    },
+    guardWrite: function () {
+      return Promise.resolve({ held: false, conflicts: ['stskrb5keys'] });
+    }
+  }));
+  let raced = null;
+  try {
+    raced = await actions.kerberosPrincipalsAction(
+      { action: 'drop-previous-person-keys', username: 'kpalice' },
+      { actor: 'test', via: 'api' });
+  } finally {
+    personKeys.setDirectory(realHooks);
+  }
+  out.dropRaced = { ok: raced && raced.ok,
+                    code: require(R + '/common/error_codes').codeOf(raced),
+                    dropped: raced && raced.dropped };
   // DROP NOW, through the console's own action.
-  const droppedPerson = actions.kerberosPrincipalsAction(
+  const droppedPerson = await actions.kerberosPrincipalsAction(
     { action: 'drop-previous-person-keys', username: 'kpalice' },
     { actor: 'test', via: 'api' });
   out.dropPerson = { ok: droppedPerson.ok, dropped: droppedPerson.dropped,
@@ -675,7 +698,7 @@ async function productChild() {
   out.afterDropListed = (personKeys.listPeople().filter(function (p) {
     return p.username === 'kpalice';
   })[0] || {}).retained || null;
-  const droppedAgain = actions.kerberosPrincipalsAction(
+  const droppedAgain = await actions.kerberosPrincipalsAction(
     { action: 'drop-previous-person-keys', username: 'kpalice' },
     { actor: 'test', via: 'api' });
   out.dropAgain = { ok: droppedAgain.ok, dropped: droppedAgain.dropped };
@@ -897,8 +920,34 @@ async function productChild() {
     out.servicesListed = (personKeys.listServices().filter(function (s) {
       return s.spn === 'HTTP/web.example.com';
     })[0] || {}).retained || null;
+    // A DROP ANOTHER PROCESS OVERTOOK (#2503), as for a person, by the
+    // service entry's DN.
+    const serviceHooks = personKeys.currentDirectory();
+    const serviceGuards = [];
+    personKeys.setDirectory(Object.assign({}, serviceHooks, {
+      writeService: function () {
+        return true;
+      },
+      guardWrite: function (name, compared) {
+        serviceGuards.push({ name: name, compared: compared });
+        return Promise.resolve({ held: false,
+                                 conflicts: ['krb5servicekeys'] });
+      }
+    }));
+    let racedService = null;
+    try {
+      racedService = await actions.kerberosPrincipalsAction(
+        { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
+        { actor: 'test', via: 'api' });
+    } finally {
+      personKeys.setDirectory(serviceHooks);
+    }
+    out.dropServiceRaced = {
+      ok: racedService && racedService.ok,
+      code: require(R + '/common/error_codes').codeOf(racedService),
+      guards: serviceGuards };
     // DROP NOW, and kvno 4 goes the way kvno 3 did while 5 carries on.
-    const droppedService = actions.kerberosPrincipalsAction(
+    const droppedService = await actions.kerberosPrincipalsAction(
       { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
       { actor: 'test', via: 'api' });
     out.dropService = { ok: droppedService.ok, dropped: droppedService.dropped,
@@ -1249,6 +1298,12 @@ function previousPersonVersionsAreKept(t, r) {
           'clearing that override gives back only what the bound it was ' +
           'RETIRED under still allows, which here is the ' +
           'version', JSON.stringify(r.ttlRestored4));
+  t.check(r.dropRaced && r.dropRaced.ok === false &&
+          r.dropRaced.code === 'STS-ADMIN-0999' &&
+          r.dropRaced.dropped === undefined,
+          'A DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS REFUSED ' +
+          '(STS-ADMIN-0999), nothing reported dropped (#2503)',
+          JSON.stringify(r.dropRaced));
   t.check(r.dropPerson.ok === true && r.dropPerson.dropped === 1 &&
           JSON.stringify(r.dropPerson.kvnos) === '[4]',
           'drop-previous-person-keys drops kvno 4',
@@ -1350,6 +1405,13 @@ function previousServiceVersionsAreKept(t, r) {
           r.servicesListed[0].etypes.length === PRODUCT_ENCTYPES,
           'the service list shows kvno 4 kept',
           JSON.stringify(r.servicesListed));
+  t.check(r.dropServiceRaced && r.dropServiceRaced.ok === false &&
+          r.dropServiceRaced.code === 'STS-ADMIN-0999' &&
+          r.dropServiceRaced.guards.length === 1 &&
+          /,/.test(r.dropServiceRaced.guards[0].name),
+          'A SERVICE DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS ' +
+          'REFUSED (STS-ADMIN-0999), guarded by the service entry\'s DN ' +
+          '(#2503)', JSON.stringify(r.dropServiceRaced));
   t.check(r.dropService.ok === true && r.dropService.dropped === 1 &&
           JSON.stringify(r.dropService.kvnos) === '[4]',
           'drop-previous-service-keys drops kvno 4',

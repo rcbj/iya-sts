@@ -335,9 +335,16 @@ async function run(t) {
           } else {
             settingKeys[key] = true;
           }
+          // The Overview's two self-edit switches are the one pair a
+          // fresh install leaves OFF (#2484): a person editing their own
+          // directory attributes is something an administrator opts in
+          // to. Every other page is shown with no override.
+          const offByDefault =
+            full === 'portalPages.overview.updateCore' ||
+            full === 'portalPages.overview.updateExtended';
           if (row.type !== 'bool') {
             missing.push('row:' + full);
-          } else if (row.dflt !== true) {
+          } else if (row.dflt !== !offByDefault) {
             missing.push('row:' + full);
           }
         }
@@ -380,7 +387,8 @@ async function run(t) {
       t.check(column.length === 33 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
-        'name the same pages, and each is shown with no override',
+        'name the same pages, and each is shown with no override (the ' +
+        'Overview self-edits stay off until an administrator opts in)',
         missing.concat(extra).join(', '));
       const ownedKeys = [];
       PortalKit.NAV.forEach(function (section) {

@@ -450,7 +450,7 @@ async function keytabChild() {
   }
   // --- G2. a person's Kerberos keys over CAEP (#236) ---
   if (product) {
-    out.dropped = brief(personKeys.dropPreviousPersonKeys('ktowner',
+    out.dropped = brief(await personKeys.dropPreviousPersonKeys('ktowner',
       { actor: 'kt-admin', via: 'api' }));
     out.cleared = brief(personKeys.clearPersonKeys('ktowner',
       { actor: 'kt-admin', via: 'api' }));

@@ -1741,6 +1741,19 @@ so no deployment has keys at 210,000.)
   waits for `cluster_barrier.catchUp()`, queues behind the person's
   derivations here, and `writeKeytabMark()` reads the entry and writes it
   in one turn, so a stale copy cannot carry an older key generation back.
+  **Since #2503 that one turn is GUARDED** (`persistence/CLAUDE.md`, *A
+  guarded directory write*): the mark on the key attributes, a derivation
+  and a re-stamp on `userPassword` and the keys, so a change another worker
+  or node made first is decided by the store and the write yields
+  (`why: 'superseded'`). An administrator's `dropPreviousPersonKeys()` is
+  guarded on the key attributes too, and answers a PROMISE once it has
+  written: a drop another process overtook is refused `STS-ADMIN-0999`,
+  with no audit row of its own and no CAEP signal (the management API's
+  `api.change` row carries the code, as for every refusal of the action).
+  A service principal's and the krbtgt's drops are guarded the same way by
+  their entry's DN (`guardWrite` takes a username or a DN), on
+  `krb5ServiceKeys` and `krb5ServiceKeyInfo`, and `kerberosPrincipalsAction()`
+  answers a promise for any of the three.
   **Exports made on 1.1.0 left no mark** (the review's B1), only their
   `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
   (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's

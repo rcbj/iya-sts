@@ -127,11 +127,11 @@ const MULTI = ['member', 'uniquemember', 'memberof', 'objectclass',
 
 // A HOT PATH, AND EVERY FUNCTION IN THIS FILE IS ON IT: `same()`, `uuidOf()`,
 // `countOf()`, `listOf()`, `mergeValues()`, `mergeAttributes()`,
-// `mergeEntry()` and `canonicalJson()` run once per attribute, or once per
-// entry, of every row a flush writes. So no Entering/Leaving pair in any of
-// them, for the reason `usernameKeysOf()` in ldap_server.js gives — at `debug`
-// the pairs would be several lines per attribute of every entry a bulk load
-// writes, and would drown the log.
+// `mergeEntry()`, the guard's six helpers and `canonicalJson()`
+// run once per attribute, or once per entry, of every row a flush writes. So
+// no Entering/Leaving pair in any of them, for the reason `usernameKeysOf()`
+// in ldap_server.js gives — at `debug` the pairs would be several lines per
+// attribute of every entry a bulk load writes, and would drown the log.
 function same(a, b) {
   return JSON.stringify(a === undefined ? null : a) ===
          JSON.stringify(b === undefined ? null : b);
@@ -248,9 +248,13 @@ function mergeAttributes(base, mine, theirs) {
  * @param base - the entry as this process last wrote or applied it, or null
  * @param mine - the live entry this process wants to write, or null
  * @param theirs - the row in the store, read under lock, or null
+ * @param guard - optional (#2503): a clause `{ compared, written }` of
+ * lower-cased attribute names, or a list of them; a clause holds while every
+ * compared attribute in the store is still the base's
  * @returns `{ outcome, entry }`, where outcome is 'mine' (write mine),
  * 'merged' (write `entry`), 'theirs' (write nothing, adopt `entry` here) or
- * 'deleted' (write nothing, remove the entry here)
+ * 'deleted' (write nothing, remove the entry here); with `conflicts`, every
+ * attribute that took theirs, when a clause of the guard did not hold
  */
 // ---------------------------------------------------------------------------
 // TWO PROCESSES CREATED ONE ENTRY, AND NEITHER KNEW (2026-10-02). With no
@@ -313,12 +317,135 @@ function mergeCreations(mine, theirs) {
   return { outcome: 'merged', entry: merged };
 }
 
-function mergeEntry(base, mine, theirs) {
+// ---------------------------------------------------------------------------
+// A GUARDED WRITE: THE COMPARE IS DECIDED HERE, AGAINST THE ROW UNDER LOCK
+// (#2503, 2026-12-08).
+//
+// A door that compares before it writes (`ldap/person_editor.ts`'s `seen`
+// token, a password hash upgraded only while the entry still holds the hash
+// that verified, Kerberos keys written only while the password they were
+// derived from is still the stored one) compared against THIS PROCESS'S copy
+// of the entry. Request workers and nodes share only the store, so two
+// writers on two processes could each pass their own compare, and the merge
+// above then kept the later one: the lost update the compare exists to stop.
+//
+// `guard` is one clause `{ compared, written }` or a list of them (several
+// writes of one entry in one flush), each lower-cased attribute names: a
+// clause holds only while every `compared` attribute in the store is still
+// what this process based its change on (`base`), which is exactly "nobody
+// outside this process changed it since I last saw the store". A process's
+// own writes are already serialised in it (the door's compare and write run
+// in one turn), so the base is the right yardstick: anything the store holds
+// that the base does not was written elsewhere and not seen by the compare.
+// When a clause fails its write does NOT hold: its `compared` and `written`
+// attributes take THEIRS, the rest of the entry merges as it always did, and
+// the answer carries `conflicts` — every attribute that took theirs — so the
+// door can refuse.
+//
+// A clause may carry `yields`, the attributes that take theirs when it fails
+// (default: compared and written). `persistence.js` leaves out an attribute
+// a LATER write of this process changed again after the guarded one, in the
+// same flush: that later write is its own, unguarded or with a clause of its
+// own, and an unguarded write stays last-writer-wins whatever another write
+// in its flush was guarded on. The failed clause still reports every name
+// it covers, so its door hears that its compare did not hold.
+//
+// No guard, no change: a write without one stays last-writer-wins by the rules
+// above, as in 1.1. A row gone from the store (`deleted`) or replaced by a
+// different entry (`theirs`) fails every clause.
+// ---------------------------------------------------------------------------
+function clausesOf(guard) {
+  if (!guard) {
+    return [];
+  }
+  return (Array.isArray(guard) ? guard : [guard]).filter(function (one) {
+    return one && one.compared && one.compared.length;
+  });
+}
+
+// Every attribute a clause names, compared or written.
+function namesOf(clauses) {
+  const out = [];
+  clauses.forEach(function (one) {
+    one.compared.concat(one.written || []).forEach(function (name) {
+      if (out.indexOf(name) < 0) {
+        out.push(name);
+      }
+    });
+  });
+  return out;
+}
+
+// The clauses whose compared attributes moved between base and theirs.
+function failedClauses(clauses, base, theirs) {
+  const b = (base && base.attributes) || {};
+  const t = (theirs && theirs.attributes) || {};
+  return clauses.filter(function (one) {
+    return one.compared.some(function (name) {
+      return !same(t[name], b[name]);
+    });
+  });
+}
+
+// The attributes the failed clauses put back to theirs: each clause's
+// `yields` where it says, else everything it names.
+function yieldsOf(clauses) {
+  const out = [];
+  clauses.forEach(function (one) {
+    const names = Array.isArray(one.yields)
+      ? one.yields : one.compared.concat(one.written || []);
+    names.forEach(function (name) {
+      if (out.indexOf(name) < 0) {
+        out.push(name);
+      }
+    });
+  });
+  return out;
+}
+
+// The merged attributes with `names` put back to theirs.
+function yieldGuarded(attributes, names, theirs) {
+  const t = (theirs && theirs.attributes) || {};
+  const out = Object.assign({}, attributes);
+  names.forEach(function (name) {
+    if (t[name] === undefined) {
+      delete out[name];
+    } else {
+      out[name] = t[name];
+    }
+  });
+  return out;
+}
+
+// A GUARDED WRITE THAT CANNOT BE DECIDED HERE is refused whole: a person
+// PROJECTED into a visiting cell is never written in that cell, and its
+// change goes home as `projection-write`, which carries no compare (#98,
+// `common/cell_sessions.ts`). The tiered driver asks this for such a row:
+// mine with every clause's attributes put back to the base (what was
+// projected), and every name the clauses cover as `conflicts`. The rest of
+// the change still goes home.
+function refuseGuarded(base, mine, guard) {
+  const clauses = clausesOf(guard);
+  if (!clauses.length || !mine) {
+    return { entry: mine, conflicts: [] };
+  }
+  const before = typeof base === 'string' ? JSON.parse(base) : base;
+  return {
+    entry: Object.assign({}, mine, {
+      attributes: yieldGuarded(mine.attributes || {}, yieldsOf(clauses),
+                               before)
+    }),
+    conflicts: namesOf(clauses)
+  };
+}
+
+function mergeEntry(base, mine, theirs, guard) {
   if (!mine) {
     // A delete is written as a delete and never reaches here; answered for a
     // caller that merges a replicated row into a pending local delete.
     return { outcome: 'deleted', entry: null };
   }
+  const clauses = clausesOf(guard);
   const mu = uuidOf(mine);
   if (!theirs) {
     if (!base) {
@@ -329,13 +456,19 @@ function mergeEntry(base, mine, theirs) {
       // Deleted and added again HERE, inside one flush.
       return { outcome: 'mine', entry: mine };
     }
-    return { outcome: 'deleted', entry: null };
+    return clauses.length
+      ? { outcome: 'deleted', entry: null, conflicts: namesOf(clauses) }
+      : { outcome: 'deleted', entry: null };
   }
   const tu = uuidOf(theirs);
   let effectiveBase = base;
   if (!base) {
     if (mu && tu && mu !== tu) {
-      return mergeCreations(mine, theirs);
+      const created = mergeCreations(mine, theirs);
+      if (clauses.length) {
+        created.conflicts = namesOf(clauses);
+      }
+      return created;
     }
     effectiveBase = { attributes: {} };
   } else {
@@ -344,7 +477,9 @@ function mergeEntry(base, mine, theirs) {
       // The store holds a different entry at this DN than the one this
       // process based its change on: deleted and created again elsewhere. If
       // mine is a re-creation too, the one that committed first wins.
-      return { outcome: 'theirs', entry: theirs };
+      return clauses.length
+        ? { outcome: 'theirs', entry: theirs, conflicts: namesOf(clauses) }
+        : { outcome: 'theirs', entry: theirs };
     }
     if (bu && mu && mu !== bu) {
       // Deleted and created again here: the old entry's changes elsewhere are
@@ -352,7 +487,13 @@ function mergeEntry(base, mine, theirs) {
       return { outcome: 'mine', entry: mine };
     }
   }
-  const attributes = mergeAttributes(effectiveBase, mine, theirs);
+  const failed = clauses.length
+    ? failedClauses(clauses, effectiveBase, theirs) : [];
+  const conflicts = namesOf(failed);
+  let attributes = mergeAttributes(effectiveBase, mine, theirs);
+  if (conflicts.length) {
+    attributes = yieldGuarded(attributes, yieldsOf(failed), theirs);
+  }
   const merged = {
     dn: mine.dn,
     attributes: attributes,
@@ -363,6 +504,11 @@ function mergeEntry(base, mine, theirs) {
   const origin = theirs.origin || mine.origin;
   if (origin) {
     merged.origin = origin;
+  }
+  if (conflicts.length) {
+    // ALWAYS AN OUTCOME, even where the values came out equal to mine: the
+    // process that wrote must hear that its compare did not hold.
+    return { outcome: 'merged', entry: merged, conflicts: conflicts };
   }
   if (same(attributes, mine.attributes)) {
     return { outcome: 'mine', entry: mine };
@@ -408,5 +554,6 @@ module.exports = {
   MULTI: MULTI,
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
-  canonicalJson: canonicalJson
+  canonicalJson: canonicalJson,
+  refuseGuarded: refuseGuarded
 };

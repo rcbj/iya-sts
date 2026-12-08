@@ -1746,6 +1746,47 @@ function touchDirectory(dn, after, how) {
 }
 
 // ---------------------------------------------------------------------------
+// A WRITE WHOSE COMPARE THE STORE DECIDES (#2503, 2026-12-08).
+//
+// A door that reads an entry, compares, and writes in one synchronous turn is
+// atomic in THIS process only. Request workers and nodes share nothing but the
+// store, so two of them could each pass their own compare and the flush's
+// merge kept the later write. A caller that compared calls this right after
+// its write, IN THE SAME TURN (no await between the write and this call, or
+// the write may already be in a flush that cannot carry the guard), naming
+// what it compared and what it wrote. The answer settles once the flush
+// carrying the write has committed: `{ held: true }`, or `{ held: false,
+// conflicts }` when another process had changed a compared attribute — and
+// then the compared and written attributes have already taken the stored
+// values, here and in the store. `persistence.js`, *A guarded directory
+// write*, argues it; a write that calls nothing stays last-writer-wins.
+//
+// `key` is what `locateEntry()` takes: a username, a DN or a subject.
+// ---------------------------------------------------------------------------
+/**
+ * Has the store decide the compare a write just made, in the same turn as
+ * the write (#2503).
+ *
+ * @param key - the entry: a username, a DN or a `urn:uuid:` subject
+ * @param compared - the attribute names compared before the write
+ * @param written - the attribute names written, if others than `compared`
+ * @returns a promise of `{ held, conflicts, error }`; it never rejects
+ */
+function guardDirectoryWrite(key, compared, written) {
+  log.debug('Entering guardDirectoryWrite(). key=' + key);
+  const located = locateEntry(String(key || ''));
+  const dn = located.stored ? located.stored.dn : located.dn;
+  if (!dn) {
+    log.debug('Leaving guardDirectoryWrite(). No entry.');
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'no entry' });
+  }
+  log.debug('Leaving guardDirectoryWrite(). ' + dn);
+  return persistence.guardDirectoryWrite(normalizeDn(dn), compared,
+                                         written);
+}
+
+// ---------------------------------------------------------------------------
 // WALKING THIS REALM'S DIRECTORY.
 //
 // `entries` is the AMBIENT REALM'S store (see the block above it), so
@@ -11262,7 +11303,10 @@ personEditor.setDirectory({
              naming: rdnPairs(splitRdns(stored.dn)[0] || '')
                .map(function (pair) { return pair.attribute; }) };
   },
-  write: writePersonAttribute
+  write: writePersonAttribute,
+  // #2503: a compare the store decides, for a door that compared (#2484's
+  // `seen` token). Optional in the slot.
+  guard: guardDirectoryWrite
 });
 
 // LANGUAGE-TAGGED CLAIMS (#1328). claim_locales.ts is a library built
@@ -15753,6 +15797,9 @@ if (typeof credentials.setDirectory === 'function') {
   credentials.setDirectory({
     readPassword: readStoredPassword,
     writePassword: writeStoredPassword,
+    // #2503: the store decides a compare this process made (the hash
+    // upgrade's). Checked where it is used.
+    guardWrite: guardDirectoryWrite,
     // The password history (2026-09-12). Checked where it is used, like the
     // pairs below: an older `common/credentials.ts` still gets a working
     // password write, and simply keeps no history.
@@ -18039,6 +18086,9 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       log.debug('Leaving writePerson(). ' + located.stored.dn);
       return true;
     },
+    // #2503: the store decides a compare this process made (the keys'
+    // "is it still the password I derived from"). Checked where it is used.
+    guardWrite: guardDirectoryWrite,
     personKeyInfos: function () {
       log.debug('Entering personKeyInfos().');
       const out = [];
@@ -34617,6 +34667,8 @@ module.exports = {
   ldapDevicesView: ldapDevicesView,
   readPerson: readPerson,
   writePerson: writePerson,
+  // A write whose compare the store decides (#2503).
+  guardDirectoryWrite: guardDirectoryWrite,
   deletePerson: deletePerson,
   // Whether an entry is its realm's bootstrap administrator, which no door
   // deletes: the management API's person delete asks it before its own

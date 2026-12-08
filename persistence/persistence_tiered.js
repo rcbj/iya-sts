@@ -57,6 +57,7 @@
 
 const bunyan = require('bunyan');
 const tiers = require('./tiers');
+const directoryMerge = require('./directory_merge');
 const errorCodes = require('../common/error_codes');
 
 const log = bunyan.createLogger({ name: 'sts-persistence-tiered' });
@@ -228,12 +229,31 @@ function create(options) {
                      removedRealms: change.removedRealms || [] };
     const groups = new Map();
     const projected = [];
+    const refusedProjections = [];
     (change.upserts || []).forEach(function (row) {
       const attrs = (row.entry && row.entry.attributes) || {};
       // A PROJECTED PERSON IS NEVER WRITTEN HERE (#98): their home holds the
       // entry, and a change made here to the copy is sent there.
       if (String((row.entry && row.entry.origin) || '')
             .indexOf('projection') === 0) {
+        // A GUARDED WRITE TO A PROJECTION (#2503) cannot be decided here,
+        // and `projection-write` carries no compare to decide it at home:
+        // it is refused, its attributes go back to what was projected, and
+        // only the rest of the change goes home. No door writes a
+        // credential to a projection (they are left out of it, and a sign-in
+        // restarts at home), so this is the profile values a flow sets.
+        const refused = row.guard
+          ? directoryMerge.refuseGuarded(row.base, row.entry, row.guard)
+          : null;
+        if (refused && refused.conflicts.length) {
+          const kept = Object.assign({}, row, { entry: refused.entry });
+          delete kept.guard;
+          projected.push(kept);
+          refusedProjections.push({ realm: row.realm, key: row.key,
+                                    outcome: 'merged', entry: refused.entry,
+                                    conflicts: refused.conflicts });
+          return;
+        }
         projected.push(row);
         return;
       }
@@ -309,7 +329,7 @@ function create(options) {
     toCell.releaseClaims = releasing.cell;
     log.debug("Leaving splitChange().");
     return { toGlobal: toGlobal, toCell: toCell, groups: groups,
-             projected: projected };
+             projected: projected, refusedProjections: refusedProjections };
   }
 
   // Claim rows (`{ scope, realm, key, reservation }`), by the tier their
@@ -365,7 +385,13 @@ function create(options) {
       const cellAttrs = oc ? (oc.outcome === 'deleted' ? {}
                               : (oc.entry && oc.entry.attributes) || {})
         : group.halves.cell;
-      out.push({
+      // A GUARDED WRITE (#2503) is decided per half, each against its own
+      // half of the base: what either half found moved did not hold.
+      const conflicts = ((og && og.conflicts) || [])
+        .concat(((oc && oc.conflicts) || []).filter(function (name) {
+          return !((og && og.conflicts) || []).includes(name);
+        }));
+      out.push(Object.assign({
         realm: group.row.realm, key: group.row.key,
         outcome: og && og.outcome === 'theirs' &&
                  (!oc || oc.outcome === 'theirs') ? 'theirs' : 'merged',
@@ -373,7 +399,10 @@ function create(options) {
           attributes: tiers.joinGroup(globalEntry.attributes || {},
                                       cellAttrs)
         })
-      });
+      }, conflicts.length ? { conflicts: conflicts } : {}));
+    });
+    (split.refusedProjections || []).forEach(function (one) {
+      out.push(one);
     });
     log.debug("Leaving joinOutcomes(). " + out.length);
     return out;

@@ -1032,8 +1032,8 @@
     "text": "NON-SPEC，第 4 节的入口（#578）。GET 以事实形式返回批准页面向已登录的资源所有者询问的内容，或在必须先登录或提升认证时将浏览器送回该页面；POST 是答复——仍勾选的权限、调低后的限制以及是否说明其身份——与每个操作一样受到绑定，并返回要前往的结束 URI 或要显示的内容。"
   },
   "stsmetadata.endpoints./gnap-api/transactions.what": {
-    "en": "277002df9ee22803",
-    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的 GNAP 交互操作签发一个标识。交互页面不提供访问令牌，因此没有令牌的调用会被拒绝，并且不会存储任何内容。这里不核销任何标识。"
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的 GNAP 交互操作签发一个标识，并将其绑定到浏览器的登录会话 (#2491)。这里不核销任何标识。"
   },
   "stsmetadata.endpoints./gnap-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
@@ -3616,8 +3616,8 @@
     "text": "NON-SPEC (2026-10-12)。每个步骤页面的“重新开始”：结束该步骤及其持有的一切，不启动会话，并将其承载的待处理登录放回登录屏幕，因此原始请求仍会完成。"
   },
   "stsmetadata.endpoints./authn-api/transactions.what": {
-    "en": "34111643c5d85473",
-    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的登录操作签发一个标识。登录屏幕不提供访问令牌，因此没有令牌的调用会被拒绝，并且不会存储任何内容。这里不核销任何标识。"
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的登录操作签发一个标识，并将其绑定到浏览器的登录会话 (#2491)。这里不核销任何标识。"
   },
   "stsmetadata.endpoints./authn-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",

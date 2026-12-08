@@ -11098,7 +11098,10 @@ back where the stored hash is another algorithm, or the same algorithm at a
 strictly lower cost (#847's decision 4, narrowed by #872: a same-algorithm
 hash already at least that cost is left). Compare and set: the entry's
 hash is read again with no await before the write, and a hash changed
-meanwhile is not overwritten. The hash alone is written — no `pwdHistory`, no
+meanwhile is not overwritten; and since #2503 the write is GUARDED on
+`userPassword` (`persistence/CLAUDE.md`, *A guarded directory write*), so a
+hash another worker or node changed first is not overwritten either, and the
+re-stamp and the info line wait until the store says the write held. The hash alone is written — no `pwdHistory`, no
 `pwdChangedTime`, no credential-change signal or mail — and the Kerberos
 password observer is told `rehash`, which re-stamps the stored keys at the
 SAME kvno (`kerberos/krb5_person_keys.ts`). A failure is logged
