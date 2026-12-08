@@ -6764,7 +6764,7 @@ Raised from: portal/.
 | `STS-PORTAL-0636` | GET /web/photo/{id} answered 404: no such photo, its person was deleted, or their account is disabled (#719). | HTTP 404 |
 | `STS-PORTAL-0637` | A password reset or an authenticator app setup was done and recorded, and its failure count could not be cleared (ASVS 5.0.0 2.3.3). | — |
 | `STS-PORTAL-0638` | A person set a new password from a reset link and their other sessions could not be ended; the password is set (#2123, ASVS 5.0.0 7.4.3). | — |
-| `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment or a new link. A credential already held can still be removed (#2446). | — |
+| `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment, a new link or the provider callback that would finish one (#2486). A credential already held can still be removed (#2446). | — |
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
 | `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, or to a name that page does not edit (#2452). | HTTP 400 JSON |
 

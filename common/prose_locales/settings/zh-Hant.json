@@ -5668,8 +5668,8 @@
     "text": "宣告彙總"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "使用者入口網站是否提供已連接的宣告來源（`/portal/claim-sources`），即 OpenID Connect 宣告彙總（#147）。預設開啟。它不會關閉本信任領域自行發布的宣告。"
+    "en": "d89c1bd295eb25c3",
+    "text": "使用者入口網站是否提供「已連線的宣告來源」（`/portal/claim-sources`），本人可在此連結 Claims Provider，用於 OpenID Connect 宣告彙總（#147）。預設開啟。關閉時隱藏該頁面，並拒絕新的連結及其回呼；本人仍可取消連結。它不會停止已建立連結中的宣告，也不會停止本領域自行發布的宣告。"
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "提供可驗證憑證簽發"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "本信任領域是否提供 OpenID4VCI 憑證簽發，包括使用者入口網站上的「加入您的錢包」（`/portal/wallet`）。預設開啟，即該信任領域今天的行為。它不會關閉 W3C VC API（`vcApi.enabled`）、錢包登入（`oid4vp.signIn`）或自簽發登入（`oid4vp.signInSelfIssued`）。"
+    "en": "a1dc33c879c3b303",
+    "text": "使用者入口網站是否提供「加入您的錢包」（`/portal/wallet`），本人可在此請求憑證要約並移除核發給自己的憑證。預設開啟。關閉時隱藏該頁面，並拒絕入口網站自身的要約與移除請求。它不會關閉 OpenID4VCI 端點（這些端點會繼續回應持有要約的錢包），也不會關閉 W3C VC API（`vcApi.enabled`）、錢包登入（`oid4vp.signIn`）或自我核發登入（`oid4vp.signInSelfIssued`）。"
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "讓一個人指定誰可以代其行事"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "使用者入口網站是否提供「誰可以代您行事」（`/portal/delegate`），一個人在此指定誰可以代其行事（`stsMayAct`，即 `may_act` 宣告）。預設開啟。已記錄行為的上限仍是 `delegation.maxRecords`；這不是那份稽核的開關。"
+    "en": "68d18a52e524f305",
+    "text": "使用者入口網站是否提供「誰可以代表您行事」（`/portal/delegate`），本人可在此指定誰可以代表自己行事（`stsMayAct`，即 `may_act` 宣告）。預設開啟。關閉時隱藏該頁面，並拒絕入口網站自身的搜尋與變更請求。已指定的一方仍維持指定，並繼續以 `may_act` 發布；權杖交換與其他委派機制不受此開關控制。記錄行為的上限仍為 `delegation.maxRecords`；這不是該稽核的開關。"
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

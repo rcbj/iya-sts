@@ -5668,8 +5668,8 @@
     "text": "Anspråksaggregering"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Om användarportalen erbjuder Anslutna anspråkskällor (`/portal/claim-sources`), OpenID Connects anspråksaggregering (#147). På som standard. Den stänger inte av de anspråk som den här förtroendesfären själv lämnar ut."
+    "en": "d89c1bd295eb25c3",
+    "text": "Om användarportalen erbjuder Anslutna claim-källor (`/portal/claim-sources`), där en person länkar en Claims Provider för claims-aggregering i OpenID Connect (#147). På som standard. Av döljer sidan och avvisar en ny länk och dess återanrop; en person kan fortfarande ta bort en länk. Det stoppar varken claims från länkar som redan finns eller de claims som denna realm själv lämnar ut."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Erbjud utfärdande av verifierbara intyg"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Om den här förtroendesfären erbjuder utfärdande av OpenID4VCI-intyg, inklusive Lägg till i din plånbok på användarportalen (`/portal/wallet`). På som standard, vilket är hur sfären beter sig i dag. Den stänger inte av W3C VC API (`vcApi.enabled`), plånboksinloggning (`oid4vp.signIn`) eller självutfärdad inloggning (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Om användarportalen erbjuder Lägg till i din plånbok (`/portal/wallet`), där en person ber om ett erbjudande om en legitimation och tar bort en legitimation som utfärdats till dem. På som standard. Av döljer sidan och avvisar portalens egna förfrågningar om erbjudande och borttagning. Det stänger inte av OpenID4VCI-slutpunkterna, som fortsätter att svara en plånbok som har ett erbjudande, och inte heller W3C VC API (`vcApi.enabled`), inloggning med plånbok (`oid4vp.signIn`) eller självutfärdad inloggning (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Låt en person namnge vem som får handla för dem"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Om användarportalen erbjuder Vem får handla för dig (`/portal/delegate`), där en person namnger vem som får handla för dem (`stsMayAct`, anspråket `may_act`). På som standard. Taket för registrerade handlingar förblir `delegation.maxRecords`; detta är inte en omkopplare för den granskningen."
+    "en": "68d18a52e524f305",
+    "text": "Om användarportalen erbjuder Vem som får agera för dig (`/portal/delegate`), där en person anger vem som får agera för dem (`stsMayAct`, claimet `may_act`). På som standard. Av döljer sidan och avvisar portalens egna sök- och ändringsförfrågningar. En part som redan angetts förblir angiven och lämnas fortsatt ut som `may_act`; tokenutbytet och de andra delegeringsmekanismerna styrs inte av denna inställning. Taket för registrerade handlingar är fortfarande `delegation.maxRecords`; detta är ingen inställning för den granskningen."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

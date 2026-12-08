@@ -31967,8 +31967,9 @@ const CODES = [
       'ASVS 5.0.0 7.4.3).',
     spec: '' },
   { code: 'STS-PORTAL-0639',
-    summary: 'A user-portal offer switch refused an enrolment or a new ' +
-      'link. A credential already held can still be removed (#2446).',
+    summary: 'A user-portal offer switch refused an enrolment, a new ' +
+      'link or the provider callback that would finish one (#2486). A ' +
+      'credential already held can still be removed (#2446).',
     spec: '' },
   { code: 'STS-PORTAL-0640',
     summary: 'Overview refused a change to a directory attribute because ' +
