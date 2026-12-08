@@ -18578,12 +18578,39 @@ touch the map: the map is this process's, and a worker must not accept
 an identifier the front process could accept as well.
 
 The table is `sts_transactions`, one writer for the service
-(`persistence/CLAUDE.md`, the GLOBAL tier). The three sweeps are cluster
-jobs — `transactions.expire`, `transactions.purge-body` and
-`transactions.purge-tombstone` — and they are in `tiers.js`'s
-`GLOBAL_JOBS`. Off a database they no-op; a read still treats an expired
-row as expired. A pending redemption is not repaired by a sweep.
-`retirePending()` is exported and has no HTTP route in this slice.
+(`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
+jobs — `transactions.expire`, `transactions.purge-body`,
+`transactions.retire-pending` and `transactions.purge-tombstone` — and
+they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
+still treats an expired row as expired.
+
+**What #2482 changed, and why.** A 1.1.x store gets the table from the
+1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
+granted on it without creating it). **The live cap is a realm's**:
+`transactions.maxLive` keeps its name and is one value applied to each
+realm, and a create counts only its own realm's ISSUED-unexpired and
+REDEEMED-PENDING rows through `sts_transactions_live` (realm, redemption,
+outcome, expires_at), stopping at the cap. It used to be two
+`SUM(CASE …)` over the whole table, tombstones and the day's settled rows
+included, so one busy realm or one day of traffic refused every create.
+Count-then-insert is not atomic, so a realm can hold the cap plus the
+creates in flight — a capacity bound, not the single-use property; the
+per-subject budget is the abuse bound. The map keeps `liveByRealm`, the
+same candidates, pruned as it counts. **Tombstones never refuse**: the
+daily sweep keeps the newest `transactions.maxTombstones`
+(`sts_transactions_tombstoned`), and an identifier whose tombstone went is
+refused as unknown rather than as a replay. **A response that closes
+before it finishes settles UNKNOWN** (`STS-TXN-0026`, audited as
+`transaction.retired`); a single `settled` flag keeps `close` after
+`finish` from settling twice, and the PENDING-only update is the guard
+across processes. What still stays PENDING — a process that died, a settle
+that could not be written — is moved to UNKNOWN by
+`transactions.retire-pending` after `transactions.pendingRetireS`. **An
+identifier with no row is `transaction.unknown`**, so
+`transaction.unavailable` means the registry could not be asked and
+nothing else. `tests/transaction_registry_sql.js` races sixteen redeems of
+one identifier on the real statements when `STS_TEST_POSTGRES_URL` or
+`STS_TEST_MARIADB_URL` names a server.
 
 The HTTP doors are the account API (`account-api/CLAUDE.md`), the
 management API (`mgmt-api/CLAUDE.md`), the report API

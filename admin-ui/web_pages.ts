@@ -2470,7 +2470,8 @@ class WebPages {
           html: vpSettings },
         { id: 'vc-tab-verifier-request',
           label: context.t.text('console.nav.vc-verifier-config'),
-          html: VcVerifierConfigPage.body(context, view.verifierRequest) }
+          html: VcVerifierConfigPage.body(context, view.verifierRequest,
+            view.state && view.state.verifierStart) }
       ];
       const rendered = panels.map(function (one) {
         return { id: one.id, label: one.label,

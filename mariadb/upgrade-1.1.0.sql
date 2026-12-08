@@ -141,6 +141,41 @@ CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep B
 
 CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND at < UNIX_TIMESTAMP() * 1000 - 2592000000;
 
+-- THE TRANSACTION REGISTRY (#2447, #2482): mariadb/schema.sql's
+-- `sts_transactions` and its indexes, which a 1.1.x store does not have.
+-- Until #2482 this file granted on the table below without creating it, and
+-- stopped at that grant. Each statement is IF NOT EXISTS, so a store that
+-- has the table already changes nothing.
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       VARCHAR(80)  NOT NULL,
+  status_hash   VARCHAR(80)  NOT NULL,
+  type          VARCHAR(16)  NOT NULL,
+  realm         VARCHAR(64)  NOT NULL,
+  client_id     VARCHAR(128) NOT NULL,
+  subject       VARCHAR(256) NOT NULL,
+  session_id    VARCHAR(128) NOT NULL DEFAULT '',
+  operation     VARCHAR(256) NOT NULL,
+  resource      VARCHAR(256) NOT NULL DEFAULT '',
+  redemption    VARCHAR(16)  NOT NULL,
+  outcome       VARCHAR(16)  NOT NULL DEFAULT '',
+  redemption_id VARCHAR(32)  NOT NULL DEFAULT '',
+  created_at    BIGINT       NOT NULL,
+  expires_at    BIGINT       NOT NULL,
+  redeemed_at   BIGINT       NOT NULL DEFAULT 0,
+  finished_at   BIGINT       NOT NULL DEFAULT 0,
+  revoked_at    BIGINT       NOT NULL DEFAULT 0,
+  tombstoned_at BIGINT       NOT NULL DEFAULT 0,
+  origin        VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
+
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
+
 -- THE GRANTS, PER TABLE. The database-wide grant 1.1.x gave is given (so
 -- the revoke cannot fail on an account that lacks it) and taken away, the
 -- audit table's likewise, and then each table's own.

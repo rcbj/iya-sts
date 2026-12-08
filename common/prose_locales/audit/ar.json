@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "تعذّر سؤال سجل المعاملات"
   },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "قُدّم معرّف معاملة لا يحتفظ به السجل"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "تجاوزت معرّفات معاملات مُصدَرة مدة حياتها"

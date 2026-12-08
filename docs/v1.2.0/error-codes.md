@@ -108,7 +108,7 @@ is an ordinary outcome.
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 23
 * [Data retention (`STS-RETAIN`)](#sts-retain) — 9
-* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 22
+* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 23
 
 ## STS-HTTP
 
@@ -7223,8 +7223,8 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | Code | What failed | Client sees |
 |---|---|---|
 | `STS-TXN-0001` | A transaction identifier could not be created: the registry could not be read or written. Nothing was stored. The caller may try again. | HTTP 503 from POST /account-api/transactions |
-| `STS-TXN-0002` | A transaction identifier was not created: the registry already holds transactions.maxLive live rows. A live row is one still issued, or redeemed and not yet unknown. Nothing was stored. | HTTP 503 from POST /account-api/transactions |
-| `STS-TXN-0003` | A transaction identifier was not created: the registry already holds transactions.maxTombstones tombstones. Nothing was stored. The tombstone sweep is what makes room. | HTTP 503 from POST /account-api/transactions |
+| `STS-TXN-0002` | A transaction identifier was not created: the caller's realm already holds transactions.maxLive live rows. A live row is one still issued and unexpired, or redeemed and still pending; a settled row is not live (#2482). Nothing was stored. | HTTP 503 with Retry-After from POST /account-api/transactions |
+| `STS-TXN-0003` *(retired)* | A transaction identifier was not created: the registry already held transactions.maxTombstones tombstones. Retired by #2482: a create no longer counts tombstones, and the tombstone sweep keeps the newest transactions.maxTombstones instead. | — |
 | `STS-TXN-0004` | A transaction identifier was not created: the named operation is not protected, the type does not match its declaration, the token lacks that operation's scope, the caller has no subject, a navigation transaction has no sign-on session, or a binding field is wider than its column. Nothing was stored. | HTTP 403 from POST /account-api/transactions |
 | `STS-TXN-0005` | A transaction identifier was not created: this subject has already created transactions.createsPerSubject identifiers in the current transactions.createWindowS window. Nothing was stored. | HTTP 429 from POST /account-api/transactions |
 | `STS-TXN-0006` | A transaction identifier could not be stored: the hash of the drawn identifier or of its status handle was already a row, three times. Nothing new was stored. | HTTP 503 from POST /account-api/transactions |
@@ -7244,6 +7244,7 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0022` | A transaction operation was asked without an authenticated caller. Nothing was stored and nothing was redeemed. | HTTP 401 |
 | `STS-TXN-0023` | An Iya-Transaction-ID was not 43 characters of the unpadded base64url alphabet. The operation did not run and no identifier was consumed. | HTTP 400 |
 | `STS-TXN-0025` | Retiring pending redemptions threw. Those rows stay pending. The next call tries again. | Log line |
+| `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 
 ## Adding a code
 

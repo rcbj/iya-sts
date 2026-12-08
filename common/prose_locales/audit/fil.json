@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "Hindi matanong ang rehistro ng mga transaksyon"
   },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "Iniharap ang identifier ng transaksyon na wala sa registry"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "Lumampas sa buhay ang mga inilabas na identifikador ng transaksyon"
