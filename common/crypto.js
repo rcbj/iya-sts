@@ -5778,9 +5778,9 @@ function verifyJws(token, key, opts) {
       options.algorithms.indexOf(peeked.alg) >= 0) {
     let rsaKey = null;
     try {
-      rsaKey = (key && key.type === 'public') ? key
-        : nodeCrypto.createPublicKey(
-            (key && key.kty) ? { key: key, format: 'jwk' } : key);
+      // Through the two readers the inventory already lists, so this
+      // check adds no call site of node's crypto.
+      rsaKey = (key && key.kty) ? publicKeyFromJwk(key) : publicKeyOf(key);
     } catch (e) {
       log.debug("Caught in verifyJws(): " + ((e && e.message) || e));
       // jsonwebtoken says why a key it cannot read does not verify.

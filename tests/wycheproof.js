@@ -1348,7 +1348,12 @@ function joseSigProfile(c, t) {
     const floor = Math.max(2048, Math.floor(Number(
       require('../common/config').value('keys.peerRsaMinBits'))) || 0);
     const bits = rsaJwkBits(c.key.n);
-    if (bits > 0 && bits < floor) {
+    // Under 2048 is RFC 7518's own floor, not this setting's: development
+    // accepts it (key_too_short, rejects1024bitRsaKey below) and product
+    // refuses it whatever the setting says.
+    const underRfc = bits > 0 && bits < 2048 &&
+      require('../common/mode').usesBrokenAlgorithms();
+    if (bits > 0 && bits < floor && !underRfc) {
       return { expect: 'reject', why: 'keys.peerRsaMinBits holds a new ' +
         'peer RSA key to ' + floor + ' bits (NIST SP 800-57); the corpus ' +
         'calls this signature ' + String(t.result || '') };
