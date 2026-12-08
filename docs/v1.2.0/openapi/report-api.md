@@ -539,7 +539,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -846,7 +846,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1040,7 +1040,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1268,7 +1268,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The definition id. |
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1594,7 +1594,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1892,7 +1892,7 @@ Scope: `report:use`, `report:admin`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `id` | path | string | yes | The job id. |
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -2854,7 +2854,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -2986,7 +2986,7 @@ Scope: `report:use`, `report:admin`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which Authorization: DPoP &lt;token> requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
