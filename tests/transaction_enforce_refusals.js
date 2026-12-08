@@ -10,7 +10,9 @@
 // `transactions.enforce=on`, IS REFUSED 400 IN A BODY ITS DOCUMENT ADMITS
 // (#2491).
 //
-// `on` is the default of a new install (rcbj, 2026-12-08). The registry
+// `on` is product's default, and development's is `warn` (rcbj,
+// 2026-12-08); this file sets `on` in its child, as an operator would, so
+// the check holds whichever default a mode has. The registry
 // refuses a marked call that carries no Iya-Transaction-ID with 400
 // `{ ok: false, errors, error: 'transaction_required' }` before the
 // handler runs. An operation that declares a closed model of its own at
@@ -20,9 +22,9 @@
 // `default` model (`common/response_models.ts`).
 //
 // In a CHILD PROCESS with the whole stack on an ephemeral port, the child
-// started on the new-install default, and the tokens minted as the token
-// endpoint mints them (`tests/read_scope_gates.js`'s arrangement). For each
-// of the five documents that mark operations — `/admin-api`,
+// started with `STS_TRANSACTIONS_ENFORCE=on`, and the tokens minted as the
+// token endpoint mints them (`tests/read_scope_gates.js`'s arrangement).
+// For each of the five documents that mark operations — `/admin-api`,
 // `/account-api`, `/report-api`, `/authn-api` and `/gnap-api` — every
 // operation its index marks is called with a caller the API accepts and no
 // identifier:
@@ -288,11 +290,12 @@ async function run(t) {
       clean[key] = process.env[key];
     }
   });
-  // NO STS_TRANSACTIONS_ENFORCE: the child is a new install, so it starts
-  // on the row's default, which is what this file is about.
+  // STS_TRANSACTIONS_ENFORCE=on: development's default is warn, and this
+  // file is about what `on` answers.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'on',
+                                  LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   TER_ROOT: ROOT, TER_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
     });

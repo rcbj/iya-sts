@@ -285,17 +285,20 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 
 -- ---------------------------------------------------------------------------
 -- THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE (#2491; rcbj
--- 2026-12-08: `on` for a new install, `warn` kept for an upgraded one).
+-- 2026-12-08: `on` in product and `warn` in development for a new install,
+-- `warn` kept for an upgraded one).
 --
 -- 1.2.0 marks the sensitive operations of /admin-api, /account-api,
 -- /authn-api, /report-api and /gnap-api as redeeming an Iya-Transaction-ID,
--- and transactions.enforce defaults to `on`: a marked call without one is
--- refused 400. No 1.1.x client sends the header, so every script and
+-- and transactions.enforce defaults to `on` in product: a marked call
+-- without one is refused 400. No 1.1.x client sends the header, so every script and
 -- integration a 1.1.x store serves that calls one of those operations
 -- would be refused at its next call. So an upgraded store is given `warn`
 -- — the call runs and the audit log records transaction.missing
 -- (STS-TXN-0027), which is how the operator finds each caller — and the
--- operator moves it to `on` once they send the header. A new install gets
+-- operator moves it to `on` once they send the header. In development the
+-- write changes nothing, `warn` being that mode's default already, and it
+-- keeps a store that later moves to product at `warn`. A new install gets
 -- the default.
 --
 -- WHAT IS WRITTEN, only where NO value is stored, so a value an operator

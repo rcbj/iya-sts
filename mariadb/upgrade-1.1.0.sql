@@ -31,8 +31,8 @@
 -- when ROW_COUNT() says it changed something. keys.peerRsaMinBits is kept
 -- at 2048, the floor 1.1.x applied, the same way and only where nothing
 -- is stored (#2479). transactions.enforce is kept
--- at warn, where 1.2.0's default is on for a new install, the same way and
--- only where nothing is stored (#2491).
+-- at warn, where 1.2.0's default is on in product, the same way and only
+-- where nothing is stored (#2491).
 --
 -- THIS FILE IS HAND-WRITTEN. tests/mariadb_schema.js holds it to that step.
 --

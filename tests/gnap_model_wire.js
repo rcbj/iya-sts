@@ -630,7 +630,7 @@ function capture() {
     }
   });
   // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
-  // for a new install, and this child drives marked operations bare.
+  // in product, which this child runs; it drives marked operations bare.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,

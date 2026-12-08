@@ -14728,8 +14728,8 @@
     "text": "Durchsetzung der Transaktionskennung"
   },
   "transactions.enforce|description": {
-    "en": "d112844fe3d8e3cb",
-    "text": "Was ein markierter Vorgang tut, wenn sein Aufruf keine Iya-Transaction-ID trägt. on: Er wird mit 400 abgelehnt. warn: Er läuft, und das Prüfprotokoll hält transaction.missing fest. off: Es wird keine Kennung verlangt oder eingelöst. Unter on und warn wird eine gesendete Kennung einmal eingelöst und eine zweite Verwendung abgelehnt. Die eigenen Seiten dieses Dienstes senden immer eine. on ist der Standard einer neuen Installation; ein von 1.1.x aktualisierter Speicher behält warn, bis ein Administrator es ändert. Pro Realm."
+    "en": "adfec4715f12bfdd",
+    "text": "Was ein markierter Vorgang tut, wenn sein Aufruf keine Iya-Transaction-ID trägt. on: Er wird mit 400 abgelehnt. warn: Er läuft, und das Prüfprotokoll hält transaction.missing fest. off: Es wird keine Kennung verlangt oder eingelöst. Unter on und warn wird eine gesendete Kennung einmal eingelöst und eine zweite Verwendung abgelehnt. Die eigenen Seiten dieses Dienstes senden immer eine. Standard ist on im Produktmodus und warn im Entwicklungsmodus; ein von 1.1.x aktualisierter Speicher behält warn, bis ein Administrator es ändert. Pro Realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

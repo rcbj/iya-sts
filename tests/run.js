@@ -79,15 +79,6 @@ process.env.LDAP_MAX_ENTRIES = process.env.LDAP_MAX_ENTRIES || '100000';
 // suite; env/local.js, the image default, does not.
 process.env.STS_REALMS_MAX_COUNT = process.env.STS_REALMS_MAX_COUNT ||
   '100000';
-// AND THE MARKED OPERATIONS RUN UNDER `warn` (#2491). transactions.enforce
-// is `on` for a new install, and every file here starts one; the files
-// drive the marked management, account, sign-in and report operations
-// directly, without the identifier the service's own pages create, to test
-// something else. `warn` still holds a sent identifier to every rule. The
-// environment layer, so a file that tests enforcement sets the realm's
-// value itself and wins.
-process.env.STS_TRANSACTIONS_ENFORCE =
-  process.env.STS_TRANSACTIONS_ENFORCE || 'warn';
 
 const fs = require('fs');
 const path = require('path');

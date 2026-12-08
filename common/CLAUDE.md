@@ -18642,18 +18642,20 @@ Each document marks its sensitive operations as well as its probes
 a marked call WITHOUT an identifier does: `warn` runs it and audits
 `transaction.missing` (`STS-TXN-0027`), `on` refuses 400, `off` asks
 nothing. A sent identifier is held to every rule in every mode but `off`.
-An unreadable value is `on`. **`on` is the default of a NEW install, in
-both modes (rcbj, 2026-12-08); an UPGRADED store keeps `warn`**: both
+An unreadable value is `on`. **The default is `on` in product and `warn`
+in development (`strongerInProduct`, rcbj 2026-12-08); an UPGRADED store
+keeps `warn` in either mode**: development is where scripts call marked
+operations bare and its store is always new; both
 `upgrade-1.1.0.sql` files write the default realm's `{"raw": "warn"}`
 where nothing is stored (#1589's mechanism), because no 1.1.x client
 sends the header and `on` would refuse each of their marked calls on the
 day of the upgrade. The documents keep the header `required: false` for
-that reason. The test stacks run `warn` (`tests/run.js`,
-`docker-compose-run-tests.yml`): the protocol jobs call marked operations
-bare, and `tests/protocol/transaction_protection.js` sets `on` itself.
-An in-process file whose child starts with a clean environment and drives
-a marked operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in that
-child's environment, #751's *old default, set explicitly*.
+that reason. The compose test stack runs `warn`
+(`docker-compose-run-tests.yml`), because its product modes call marked
+operations bare; `tests/protocol/transaction_protection.js` sets `on`
+itself. An in-process child that switches to product and drives a marked
+operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in its environment,
+#751's *old default, set explicitly*; a development child needs nothing.
 **A registry refusal is held to the operation's `default` model**
 (`response_models.ts`): `Transactions.sendRefusal()` sets
 `res.locals.transactionRefusal`, because an operation's own closed model

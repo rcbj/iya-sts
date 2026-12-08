@@ -26,14 +26,17 @@ this change only each API's two probes redeemed an identifier.
   was always refused. An identifier there is now bound to the browser's
   sign-on session, read from its cookie after the CSRF check. Each browser
   session has its own create budget.
-- **New installs enforce; upgraded installs keep working.** A new
+- **New product installs enforce; development and upgraded installs keep
+  working.** A new
   per-realm setting, `transactions.enforce` (`on`, `warn`, `off`), decides
   what a marked call without `Iya-Transaction-ID` does.
   - `on` refuses the call with `400` `transaction_required`. It is the
-    default of a new install, in both modes. This service's own pages
+    default of a new install in product mode. This service's own pages
     always send an identifier.
   - `warn` runs the call, and the audit log records `transaction.missing`
-    (`STS-TXN-0027`). A store upgraded from 1.1.x keeps `warn`:
+    (`STS-TXN-0027`). It is the default in development mode, where scripts
+    and test suites call marked operations without an identifier. A store
+    upgraded from 1.1.x keeps `warn`:
     `postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql` store it
     for the default realm unless a value is already stored. A script
     written before 1.2.0 therefore keeps working, and its owner can find it
@@ -43,7 +46,7 @@ this change only each API's two probes redeemed an identifier.
 
   The OpenAPI documents declare the header as optional, because upgraded
   installs and `warn` exist. Its description says it is required when
-  `transactions.enforce` is `on`, the default of a new install.
+  `transactions.enforce` is `on`, the default in product mode.
 - **A refusal is never a 500.** A marked operation called without
   `Iya-Transaction-ID` under `on` is refused `400` `transaction_required`
   on every API. Before, an operation whose own `400` answer has a fixed

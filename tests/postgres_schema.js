@@ -737,15 +737,16 @@ function checkTheScopeUpgrade(t) {
   t.check(!/security\.outboundAllowedHosts/.test(fresh),
           'a new store (schema.sql) stores no outbound list, so product ' +
           'keeps its empty default');
-  // #2491: an upgraded store keeps warn, where a new install is on.
+  // #2491: an upgraded store keeps warn, where product's default is on.
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'transactions\.enforce', '\{"raw": "warn"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
             .test(code),
           'transactions.enforce gets {"raw": "warn"} only where no row is ' +
           'stored (#2491)');
   const enforceAt = text.indexOf("key: 'transactions.enforce'");
-  t.check(enforceAt >= 0 && /dflt: 'on'/.test(
+  t.check(enforceAt >= 0 && /dflt: strongerInProduct\('on', 'warn'\)/.test(
             text.slice(enforceAt, enforceAt + 400)),
-          'transactions.enforce defaults to on for a new install (#2491)');
+          'transactions.enforce defaults to on in product, warn in ' +
+          'development (#2491)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

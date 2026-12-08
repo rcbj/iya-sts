@@ -50,20 +50,27 @@ declare `Iya-Transaction-ID` on each.
 `transactions.enforce`, per realm: `on`, `warn` or `off`.
 
 * `on`: a marked call without an identifier is refused with `400`
-  `transaction_required`. This is the default of a new install, in both
-  modes.
+  `transaction_required`. This is the default of a new install in
+  product mode.
 * `warn`: a marked call without an identifier runs, and the audit log
   records `transaction.missing` (`STS-TXN-0027`) naming the operation. An
   identifier that IS sent is held to every rule below, so a replay is
-  still refused. A store upgraded from 1.1.x keeps this value.
+  still refused. This is the default in development mode, and a store
+  upgraded from 1.1.x keeps this value.
 * `off`: no identifier is asked for or redeemed.
 
-A new install starts at `on`. This service's own pages (the console, the
-user portal, the reports application, the sign-in and sign-out pages and
-GNAP's interaction pages) always send an identifier, so they work
-unchanged. A script that calls a marked operation must create an
-identifier first and send it (*Creating an identifier*, below), or the
-realm must be set to `warn`.
+A new product install starts at `on`. This service's own pages (the
+console, the user portal, the reports application, the sign-in and
+sign-out pages and GNAP's interaction pages) always send an identifier,
+so they work unchanged. A script that calls a marked operation must
+create an identifier first and send it (*Creating an identifier*,
+below), or the realm must be set to `warn`.
+
+Development mode starts at `warn`. A development store, the memory store
+above all, is always a new one, and it is where scripts, test suites and
+integrations call the marked operations without an identifier; under
+`warn` they keep working, and the audit log names each one. Set the realm
+to `on` to try a script against what product will ask of it.
 
 An upgraded store keeps `warn`. The marks landed in 1.2.0 on operations
 that 1.1.x scripts and integrations already call without an identifier,

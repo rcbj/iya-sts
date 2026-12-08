@@ -1467,7 +1467,7 @@ function inAChild(t) {
       // redirect with no account ticket and a sign-in as another person
       // REPLACING the browser's session — one session per browser.
       // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
-      // for a new install, and this child drives marked operations bare.
+      // in product, which this child runs; it drives marked operations bare.
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
                                   LOG_LEVEL: 'fatal', WSI_ROOT: ROOT,
                                   WSI_OUT: out,

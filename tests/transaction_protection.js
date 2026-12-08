@@ -120,22 +120,35 @@ function run(t) {
   // where a 1.1.0 client that sends no header keeps working (#2491).
   t.equal(header && header.required, false,
     '2b. and the header is optional in the document');
-  // ON FOR A NEW INSTALL, WARN KEPT ON AN UPGRADE (rcbj, 2026-12-08). The
-  // row's default is `on` in both modes; both upgrade-1.1.0.sql files
-  // store `warn` where nothing is stored (postgres_schema, mariadb_schema).
+  // ON IN PRODUCT, WARN IN DEVELOPMENT, WARN KEPT ON AN UPGRADE (rcbj,
+  // 2026-12-08). The row's default is `strongerInProduct('on', 'warn')`,
+  // derived so env/defaults.js cannot freeze it; both upgrade-1.1.0.sql
+  // files store `warn` where nothing is stored (postgres_schema,
+  // mariadb_schema). This file runs in development, so the function
+  // answers `warn` here; the source names the product half.
   const row = require('../common/config').SETTINGS.find(function (one) {
     return one.key === 'transactions.enforce';
   });
-  t.equal(row && row.dflt, 'on',
-    '2b2. transactions.enforce defaults to on for a new install');
-  t.check(row && typeof row.dflt === 'string' &&
+  const configSource = require('fs').readFileSync(require('path').join(
+    __dirname, '..', 'common', 'config.js'), 'utf8');
+  t.check(!!row && row.derived === true && typeof row.dflt === 'function' &&
+    row.dflt() === 'warn' &&
+    /key: 'transactions\.enforce'[\s\S]{0,300}dflt: strongerInProduct\('on', 'warn'\), derived: true/
+      .test(configSource),
+    '2b2. transactions.enforce defaults to on in product and warn in ' +
+    'development, and is derived');
+  t.check(!!row &&
+    /Defaults to on in product and warn in development/
+      .test(row.description) &&
     /upgraded from 1\.1\.x keeps warn/.test(row.description),
-    '2b3. its description says an upgraded store keeps warn');
+    '2b3. its description says so, and that an upgraded store keeps warn');
   const said = String(header && header.description);
-  t.check(/Required when transactions\.enforce is on, the default of a new install/
-      .test(said) && /upgraded from 1\.1\.x stays at warn/.test(said),
-    '2b4. the header says it is required under on, the new-install ' +
-    'default, and that an upgraded store stays at warn', said);
+  t.check(/Required when transactions\.enforce is on, the default in product/
+      .test(said) && /Development defaults to warn/.test(said) &&
+      /upgraded from 1\.1\.x stays at warn/.test(said),
+    '2b4. the header says it is required under on, product\'s default, ' +
+    'that development defaults to warn, and that an upgraded store stays ' +
+    'at warn', said);
   const fs = require('fs');
   const path = require('path');
   ['postgres', 'mariadb'].forEach(function (engine) {

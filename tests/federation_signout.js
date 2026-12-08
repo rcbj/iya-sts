@@ -1026,7 +1026,7 @@ function runMode(t, modeName) {
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
-      // for a new install, and this child drives marked operations bare.
+      // in product, which this child runs; it drives marked operations bare.
       env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
                                   LOG_LEVEL: 'fatal', FSO_ROOT: ROOT,
         STS_SECURITY_FILE_ROOTS: os.tmpdir(),

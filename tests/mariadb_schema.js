@@ -196,7 +196,7 @@ function checkTheScopeUpgrade(t) {
           'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
           'stored, with a change-log row when it wrote (#2479)',
           steps.slice(2).join('\n---\n'));
-  // #2491: an upgraded store keeps warn, where a new install is on.
+  // #2491: an upgraded store keeps warn, where product's default is on.
   const txn = code.split('EXECUTE IMMEDIATE').filter(function (one) {
     return /'INSERT /.test(one) && /@sts_upgrade_txn_/.test(one.split(';')[0]);
   });

@@ -368,7 +368,7 @@ async function test() {
 }
 
 // 6. A REAL MARKED OPERATION (#2491): the portal's password change. Under
-// `warn` — what an upgraded store keeps, set here because a new install's
+// `warn` — what an upgraded store keeps, set here because product's
 // default is `on` and the stack's is the launcher's choice — a call
 // without an identifier still runs and is audited;
 // under `on` it is refused; with an identifier it runs once, a second use

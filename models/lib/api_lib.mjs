@@ -92,8 +92,9 @@ const TRANSACTION_HEADER = {
     pattern: '^[A-Za-z0-9_-]{43}$'
   },
   description: 'The transaction identifier this operation redeems. ' +
-    'Required when transactions.enforce is on, the default of a ' +
-    'new install. A store upgraded from 1.1.x stays at warn until ' +
+    'Required when transactions.enforce is on, the default in ' +
+    'product. Development defaults to warn, and a store upgraded ' +
+    'from 1.1.x stays at warn until ' +
     'an administrator changes it: under warn a call without it ' +
     'runs and the audit log records transaction.missing. Under off ' +
     'it is not asked for. One use, ' +
