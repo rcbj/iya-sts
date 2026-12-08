@@ -719,7 +719,9 @@ function checkTheScopeUpgrade(t) {
   // empty product default dials none, so an upgraded store is given `*`
   // where nothing or nothing but separators is stored — never over a list
   // that names hosts — and a realm's own empty value likewise. A new store
-  // is built by schema.sql, which writes no such row.
+  // is built by schema.sql, which writes no such row. The four change-log
+  // rows are the scope step, the peer floor, the outbound list and a
+  // realm's empty list.
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+VALUES \('security\.outboundAllowedHosts', '\{"raw": "\*"\}'::jsonb\)\s+ON CONFLICT \(key\) DO UPDATE SET value = EXCLUDED\.value\s+WHERE translate\(COALESCE\(sts_appconfig\.value->>'raw', ''\),\s+E' ,\[\]"\\t', ''\) = ''/
             .test(code),
           'the default realm gets {"raw": "*"} where nothing, or an empty ' +
