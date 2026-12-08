@@ -33,4 +33,5 @@ this change only each API's two probes redeemed an identifier.
   script written before 1.2.0 therefore keeps working, and its owner can
   find it in the audit log before the realm is set to `on`. An identifier
   that is sent is always held to every rule, so a replay is refused under
-  `warn` too.
+  `warn` too. The OpenAPI documents declare the header as optional, and its
+  description says it is required only when `transactions.enforce` is `on`.
