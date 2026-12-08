@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6387** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6388** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 239
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -925,6 +925,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0271` | A JWS or JWE protected header carries a crit header parameter that names an extension this service does not understand, or is malformed: not a non-empty array of names, naming a registered header parameter, or naming one the header does not carry (RFC 7515 section 4.1.11, RFC 7516 section 4.1.13). Refused before the signature is checked or any key is used. | the verification or decryption fails as an invalid token would |
 | `STS-KEYS-0272` | A JWS was presented for verification with a key of the wrong kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or one for another algorithm for a post-quantum algorithm, or an asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing was verified. | the verification fails as an invalid token would |
 | `STS-KEYS-0273` | An RFC 7523 assertion (a client assertion, a JWT bearer grant or a token-exchange subject or actor token) was encrypted with a PBES2 algorithm by a client that did not register request_object_encryption_alg as that algorithm. It was refused before any key was derived. | invalid_client for a client assertion, invalid_grant for the grant, invalid_request for a token exchange (HTTP 400 or 401) |
+| `STS-KEYS-0274` | A JWS was refused because its RSA key is weak: under keys.peerRsaMinBits (3072 by default in product) and not grandfathered, under RFC 7518's 2048 bits, or with an exponent or modulus that makes a forgery (an even or tiny e, ROCA). Asked on both JOSE paths: the shared verifier and verifyJws()'s jsonwebtoken path, before the signature (#2479). | RFC 7518 section 3.3; the caller's own refusal (invalid_client, invalid_request_object, a refused sign-in) |
 
 ## STS-PKI
 

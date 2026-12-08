@@ -404,8 +404,8 @@
     "text": "Une clé RSA de moins de 2048 bits (RFC 7518 section 3.3, RFC 8230 section 5 pour COSE) et une clé HMAC plus courte que la sortie de son hachage (RFC 7518 section 3.2) — un client_secret court sous client_secret_jwt — se vérifient encore, afin qu’un client qui en détient une puisse être exercé. PLUS FAIBLE QUE LA SPÉCIFICATION : les deux sont des MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Les deux sont refusées lors de la vérification de signature, dans le vérificateur partagé, dans verifyJws() et (RSA) pour une clé WebAuthn. Un client_secret créé fait 48 octets aléatoires par défaut (oauth2.registeredSecretBytes), assez long pour HS512. Dans LES DEUX modes, une clé HMAC vide, un exposant RSA inférieur à 3 ou pair (une falsification, pas une clé faible), un module RSA présentant l’empreinte ROCA (CVE-2017-15361), une JWK dont use n’est pas \"sig\" ou dont key_ops ne contient pas \"verify\", et un segment qui n’est pas du base64url canonique sont refusés."
+    "en": "8f5a025a69b5ee60",
+    "text": "Les deux sont refusés lors de la vérification de la signature, dans le vérificateur partagé, dans verifyJws() et (RSA) pour une clé WebAuthn. Une nouvelle clé RSA de partenaire sous keys.peerRsaMinBits (3072 par défaut, NIST SP 800-57) est également refusée ; une clé WebAuthn et les propres clés de ce service sont maintenues à 2048, et une clé d'au moins 2048 bits déjà enregistrée continue d'être vérifiée tant que keys.peerRsaHonourGrandfathered est activé. Un client_secret émis fait par défaut 48 octets aléatoires (oauth2.registeredSecretBytes), assez long pour HS512. Dans LES DEUX modes, une clé HMAC vide, un exposant RSA inférieur à 3 ou pair (une falsification, pas une clé faible), un module RSA portant l'empreinte ROCA (CVE-2017-15361), un JWK dont use n'est pas \"sig\" ou dont key_ops ne contient pas \"verify\", et un segment qui n'est pas en base64url canonique sont refusés."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

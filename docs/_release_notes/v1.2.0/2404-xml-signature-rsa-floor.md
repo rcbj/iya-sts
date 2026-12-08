@@ -8,8 +8,9 @@ with a 1024-bit RSA key.** In product mode an XML signature this service
 verifies (a SAML service provider's requests or metadata, a federation
 partner's Response, an RFC 7522 assertion, WS-Trust, WS-Federation, the
 Redirect and SimpleSign bindings) must now be made with an RSA key of at
-least 2048 bits, the floor JOSE, certificates and PKINIT already hold (ASVS
-5.0.0 11.2.3). A signature from a smaller key is refused before any
+least `saml.xmlSignatureMinRsaBits`: 3072 bits in product (#2461), 2048 for
+a key registered before the upgrade (ASVS 5.0.0 11.2.3). A signature from a
+smaller key is refused before any
 cryptography, under `STS-KEYS-0255`, and a SAML, RFC 7522 or federation
 signing certificate with such a key is refused where it is registered
 (`STS-KEYS-0256`). A person's stored certificate is not refused when it is
@@ -32,7 +33,8 @@ upgrade is not grandfathered.
 **Grandfathered keys stop verifying in 1.3.0 unless added to
 `saml.xmlSignatureRsaExemptKeys`.** 1.3.0 turns
 `saml.xmlSignatureRsaHonourGrandfathered` off by default. Before then, ask each
-partner for a 2048-bit key, or add the digest the console shows to
+partner for a key of at least `saml.xmlSignatureMinRsaBits` (3072 bits in
+product, #2461), or add the digest the console shows to
 `saml.xmlSignatureRsaExemptKeys`. To restore the old behaviour for every
 partner of a realm, set `saml.xmlSignatureMinRsaBits` to `0`. See
 [Peers' RSA keys](key-management.md#peers-rsa-keys).

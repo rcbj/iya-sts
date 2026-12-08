@@ -130,8 +130,9 @@ function childMain() {
     // --- the publisher, with a key of its own -------------------------------
     const PUBLISHER = 'ss-publisher';
     const ISS = 'https://publisher.ss.example';
-    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const other = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    // 3072 bits: product holds a peer RSA key to keys.peerRsaMinBits (#2479).
+    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+    const other = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
     const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                               { kid: 'ss-kid', use: 'sig', alg: 'RS256' });
     const created = applications.createApplication({ identifier: PUBLISHER,

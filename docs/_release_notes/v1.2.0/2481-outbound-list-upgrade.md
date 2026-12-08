@@ -14,12 +14,16 @@ stores an empty list. A list that names hosts is kept, and a new install
 starts empty. `*` names any host name and does not name a public IP
 address, which 1.1.x refused in product too.
 
-**Upgrade warning.** An ldif store has no upgrade script, and a value set by
-`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` or in an appconfig file is above the
-store: 1.1.x's `env/defaults.js` carries `outboundAllowedHosts: ""`, which
-now dials no public host. Set `*`, or the hosts this service dials, there
-before starting 1.2.0. To reach the new default on an upgraded store, set
-the list to those hosts.
+**Upgrade warning.** The stored `*` is a runtime override, which wins over
+`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` and the appconfig files. So on an
+upgraded database store it also replaces a host list that 1.1.x took only
+from the environment or an appconfig file; set the list again with
+`POST /admin-api/config/set` to narrow it. An ldif store has no upgrade
+script, and the in-memory store keeps nothing, so there the environment and
+the files decide: 1.1.x's `env/defaults.js` carries
+`outboundAllowedHosts: ""`, which now dials no public host. Set `*`, or the
+hosts this service dials, there before starting 1.2.0. To reach the new
+default on an upgraded store, set the list to those hosts.
 
 An IPv6 entry is compared as the address it names: `[2001:DB8::1]` and
 `2001:db8:0::1` are the same entry. See

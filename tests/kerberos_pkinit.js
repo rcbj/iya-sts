@@ -228,6 +228,7 @@ function acceptedGroups(t) {
   };
   let dev = [];
   let prod = [];
+  let prod2048 = [];
   let offered = [];
   config.setOverride('global.mode', 'development');
   try {
@@ -235,9 +236,15 @@ function acceptedGroups(t) {
     config.setOverride('global.mode', 'product');
     prod = ids();
     offered = cryptoLib.pkinitDhParameters();
+    config.setOverride('keys.peerRsaMinBits', 2048);
+    prod2048 = ids();
   } finally {
+    config.clearOverride('keys.peerRsaMinBits');
     config.clearOverride('global.mode');
   }
+  t.check(prod2048.indexOf('modp14') >= 0,
+          'keys.peerRsaMinBits at 2048 keeps group 14 in product (#2479)',
+          prod2048.join(','));
   t.check(dev.indexOf('modp14') >= 0 && dev.indexOf('modp15') >= 0,
           'development still accepts MODP group 14', dev.join(','));
   t.check(prod.indexOf('modp14') < 0 && prod.indexOf('modp15') >= 0 &&
@@ -339,6 +346,7 @@ function makeClient() {
     const raw = msgs.encKdcReqBody(body);
     const padata = [];
     let ecdh = null;
+    let modp = null;
     let kem = null;
     let passwordKey = null;
     if (opts.password) {
@@ -366,23 +374,31 @@ function makeClient() {
                 oid: KEM_OIDS[name] };
         spki = Buffer.from(pqcX509.encodeSpki(name, made.publicKey));
       } else {
-      const curve = opts.dh === 'modp2' ? null : 'prime256v1';
+      const curve = /^modp/.test(String(opts.dh || '')) ? null
+        : 'prime256v1';
       if (curve) {
         ecdh = nodeCrypto.generateKeyPairSync('ec', { namedCurve: curve });
         spki = ecdh.publicKey.export({ type: 'spki', format: 'der' });
       } else {
-        // A 1024-bit MODP group (Oakley group 2's size): refused.
-        const dh = nodeCrypto.getDiffieHellman('modp2');
+        // An RFC 3526 MODP group by node's name: 'modp2' (1024 bits,
+        // always refused), 'modp14' (2048, refused under a 3072 floor,
+        // #2479) or 'modp15' (3072). q is (p - 1) / 2, as the KDC's own
+        // TD-DH-PARAMETERS write it (RFC 3279 section 2.3.3).
+        const dh = nodeCrypto.getDiffieHellman(opts.dh);
         dh.generateKeys();
+        modp = dh;
         const intDer = function (b) {
           const v = (b[0] & 0x80) ? Buffer.concat([Buffer.from([0]), b]) : b;
           return asn1.tlv(0x02, new Uint8Array(v));
         };
+        const p = BigInt('0x' + dh.getPrime().toString('hex'));
+        const q = Buffer.from(((p - 1n) / 2n).toString(16)
+          .padStart(dh.getPrime().length * 2, '0'), 'hex');
         spki = Buffer.from(asn1.encSequence([
           asn1.encSequence([codec.encOid('1.2.840.10046.2.1'),
                             asn1.encSequence([intDer(dh.getPrime()),
                                               intDer(dh.getGenerator()),
-                                              intDer(Buffer.from([1]))])]),
+                                              intDer(q)])]),
           codec.encBitString(intDer(dh.getPublicKey()))]));
       }
       }
@@ -437,6 +453,7 @@ function makeClient() {
       })[0];
       log.debug("Leaving asReq(). KRB-ERROR " + e.errorCode);
       return { ok: false, code: e.errorCode, eText: e.eText,
+               eData: e.eData || null,
                offered: (e.eDataPaData || []).map(function (p) {
                  return p.type;
                }),
@@ -534,14 +551,35 @@ function makeClient() {
     const verified = cryptoLib.pkinitVerifySignedData(signedReply, kdcCert);
     const keyInfo = codec.readKdcDhKeyInfo(new Uint8Array(
       signedReply.eContent));
-    const kdcPub = nodeCrypto.createPublicKey({ key: {
-      kty: 'EC', crv: 'P-256',
-      x: Buffer.from(keyInfo.subjectPublicKey.subarray(1, 33))
-        .toString('base64url'),
-      y: Buffer.from(keyInfo.subjectPublicKey.subarray(33, 65))
-        .toString('base64url') }, format: 'jwk' });
-    const z = nodeCrypto.diffieHellman({ privateKey: ecdh.privateKey,
-                                        publicKey: kdcPub });
+    let z;
+    if (modp) {
+      // The KDC's value is a DER INTEGER (RFC 3279 DHPublicKey); the
+      // shared secret is padded to the modulus (RFC 4556 section 3.2.3.1).
+      const der = Buffer.from(keyInfo.subjectPublicKey);
+      let at = 1;
+      let len = der[at++];
+      if (len & 0x80) {
+        const n = len & 0x7f;
+        len = 0;
+        for (let i = 0; i < n; i++) {
+          len = len * 256 + der[at++];
+        }
+      }
+      const size = modp.getPrime().length;
+      const y = BigInt('0x' + der.subarray(at, at + len).toString('hex'));
+      const raw = modp.computeSecret(Buffer.from(
+        y.toString(16).padStart(size * 2, '0'), 'hex'));
+      z = Buffer.concat([Buffer.alloc(Math.max(0, size - raw.length)), raw]);
+    } else {
+      const kdcPub = nodeCrypto.createPublicKey({ key: {
+        kty: 'EC', crv: 'P-256',
+        x: Buffer.from(keyInfo.subjectPublicKey.subarray(1, 33))
+          .toString('base64url'),
+        y: Buffer.from(keyInfo.subjectPublicKey.subarray(33, 65))
+          .toString('base64url') }, format: 'jwk' });
+      z = nodeCrypto.diffieHellman({ privateKey: ecdh.privateKey,
+                                    publicKey: kdcPub });
+    }
     const replyKey = cryptoLib.pkinitKdf(dh.kdf, z, codec.encOtherInfo({
       kdf: dh.kdf,
       client: codec.encKrb5PrincipalName(anonymous ? 'WELLKNOWN:ANONYMOUS'
@@ -1066,6 +1104,39 @@ async function productScenario() {
   } finally {
     settings.clearOverride('crypto.allowLegacyHashes');
   }
+  // #2479: MODP group 14 offered under the product floor is refused with
+  // TD-DH-PARAMETERS, and the client retries with a group the list names.
+  const group14 = await c.asReq(P, certP, { token: first.token,
+                                            dh: 'modp14' });
+  out.group14 = brief(group14);
+  const prime14 = nodeCrypto.getDiffieHellman('modp14').getPrime()
+    .toString('hex');
+  const prime15 = nodeCrypto.getDiffieHellman('modp15').getPrime()
+    .toString('hex');
+  let td = null;
+  try {
+    td = c.codec.readTypedData(new Uint8Array(group14.eData || []))
+      .filter(function (one) {
+        return one.type === c.codec.TD.DH_PARAMETERS;
+      })[0] || null;
+  } catch (e) {
+    log.debug("Caught in productScenario(): " + ((e && e.message) || e));
+    td = null;
+  }
+  const offered = td ? Buffer.from(td.value).toString('hex') : '';
+  out.tdParameters = { present: !!td,
+                       lists15: offered.indexOf(prime15) >= 0,
+                       lists14: offered.indexOf(prime14) >= 0 };
+  out.group15 = brief(await c.asReq(P, certP, { token: first.token,
+                                                dh: 'modp15' }));
+  // An upgraded store keeps 2048 (keys.peerRsaMinBits): group 14 again.
+  settings.setOverride('keys.peerRsaMinBits', 2048);
+  try {
+    out.group14At2048 = brief(await c.asReq(P, certP, { token: first.token,
+                                                        dh: 'modp14' }));
+  } finally {
+    settings.clearOverride('keys.peerRsaMinBits');
+  }
   log.debug("Leaving productScenario().");
   return out;
 }
@@ -1159,6 +1230,21 @@ function inProduct(t) {
           JSON.stringify(r.paChecksum2Sha1));
   t.check(r.paChecksum2Sha256.ok, 'and one over SHA-256 gets a TGT',
           JSON.stringify(r.paChecksum2Sha256));
+  t.check(r.group14 && !r.group14.ok && r.group14.code === 65,
+          'in product, MODP group 14 is ' +
+          'KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED (#2479)',
+          JSON.stringify(r.group14));
+  t.check(r.tdParameters && r.tdParameters.present &&
+          r.tdParameters.lists15 && !r.tdParameters.lists14,
+          'the refusal carries TD-DH-PARAMETERS naming group 15 and not 14',
+          JSON.stringify(r.tdParameters));
+  t.check(r.group15 && r.group15.ok &&
+          (r.group15.indicators || []).indexOf('pkinit') !== -1,
+          'the client retrying with group 15 gets a TGT',
+          JSON.stringify(r.group15));
+  t.check(r.group14At2048 && r.group14At2048.ok,
+          'keys.peerRsaMinBits at 2048 (an upgraded store) takes group 14 ' +
+          'in product', JSON.stringify(r.group14At2048));
   log.debug("Leaving inProduct().");
 }
 
