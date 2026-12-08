@@ -16649,7 +16649,8 @@ const CODES = [
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-KRB-0149',
     summary: 'A PA-OTP-REQUEST\'s code was refused by the authenticator ' +
-      'verifier: wrong, or no authenticator app enrolled.',
+      'verifier: wrong, or no one-time code held (the second refused ' +
+      'before the PIN is derived, #2488).',
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-KRB-0150',
     summary: 'A PA-OTP-REQUEST\'s code had already been used, at the KDC or ' +
@@ -17244,6 +17245,11 @@ const CODES = [
       'the wanted count is warned that a keytab they may have exported ' +
       'will stop working.',
     spec: 'none (the job fails and runs again)' },
+  { code: 'STS-KRB-0267',
+    summary: 'A PA-OTP-REQUEST\'s otp-value cannot be a one-time code: ' +
+      'not six to ten digits, nor a YubiKey OTP. Refused before the PIN ' +
+      'is derived, so a malformed request costs no PBKDF2 (#2488).',
+    spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
