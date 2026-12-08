@@ -123,6 +123,27 @@ dot (`.example.com` is every name under that domain). A token that is only a
 dot matches no host name. A public IP address is allowed only by an entry that
 is that address.
 
+**An upgraded product install keeps `*`.** Release 1.1.x read an empty
+list as "any public host", and that empty list was its default. So
+`postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql`, which every
+1.1.x database store runs before its first 1.2.0 start, store `*` for the
+default realm when no value is stored or the stored value names no host, and
+`*` in a realm that stores an empty list. A list that names hosts is kept.
+The script prints the value it leaves. A new install never runs it and starts
+empty. The new default is reached by setting the list, for example
+`POST /admin-api/config/set` with the hosts this service dials; a reset puts
+the empty default back and is not undone later. Two cases are not upgraded
+for you: an ldif store, which has no upgrade script, and a value set by
+`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` or in an appconfig file (1.1.x's
+`env/defaults.js` carries `outboundAllowedHosts: ""`). Set `*`, or the
+hosts, there.
+
+**An IPv6 entry is compared as an address.** `[2001:DB8:0::1]`,
+`2001:db8::1` and `2001:0db8::0001` are one entry. Each entry and each host
+is compared in the WHATWG URL parser's compressed lower-case form without
+brackets, and an IPv4-mapped address (`::ffff:192.0.2.10`) as the IPv4
+address it reaches.
+
 **An empty list blocks public addresses and domain names.** A list that is
 empty, or only spaces and commas, blocks every public IP address and every
 domain name, in both modes. It does not block a private, loopback, link-local
