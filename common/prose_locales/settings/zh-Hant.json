@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "已兌換的交易在停用作業將其結果記錄為未知之前，可以保持待處理多長時間。當其處理程序在回應完成前停止，或結果無法寫入時，兌換會保持待處理。識別碼仍為已使用。"
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "交易識別碼的強制執行"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。依領域設定。"
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "每人每視窗可建立的交易識別碼數"

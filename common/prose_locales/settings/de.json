@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "Wie lange eine eingelöste Transaktion ausstehend bleiben darf, bevor der Bereinigungsauftrag ihr Ergebnis als unbekannt festhält. Eine Einlösung bleibt ausstehend, wenn ihr Prozess vor dem Ende der Antwort stoppte oder das Ergebnis nicht geschrieben werden konnte. Die Kennung bleibt verbraucht."
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Durchsetzung der Transaktionskennung"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Was ein markierter Vorgang tut, wenn sein Aufruf keine Iya-Transaction-ID trägt. on: Er wird mit 400 abgelehnt. warn: Er läuft, und das Prüfprotokoll hält transaction.missing fest. off: Es wird keine Kennung verlangt oder eingelöst. Unter on und warn wird eine gesendete Kennung einmal eingelöst und eine zweite Verwendung abgelehnt. Die eigenen Seiten dieses Dienstes senden immer eine. Pro Realm."
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "Transaktionskennungen, die pro Person und Fenster erzeugt werden"

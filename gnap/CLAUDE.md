@@ -1055,11 +1055,14 @@ needs here:
   `/transactions/revoke`, `/transactions/probe` and
   `/transactions/probe-navigation`. `models/generated/openapi.gnap.json`
   is generated and is not served. `GET /gnap-api` stays the hand-built
-  index and carries `transaction`, null except on the two probes. The
-  pages do not present an access token, so a create with no resolvable
-  `jti` is refused and nothing is stored. The page sends
-  `Iya-Transaction-ID` only when that index marks the call.
-  `enterUserCode` and `answerApproval` are not marked. A transaction
+  index and carries `transaction`, set on the probes and, since #2491,
+  on `enterUserCode` and `answerApproval` (`gnap.tsp` models both). The
+  caller is the resource owner's sign-on session from the cookie
+  (`AuthnTransactions.cookieCaller()`), read after the CSRF binding.
+  `redeemAct()` redeems after the body is accepted and, for an approval,
+  after the ownership check and before `claimDecision`, so a double
+  submit of one answer is a replay. The page asks for an identifier for
+  every call the index marks. A transaction
   answer is held as `gnap-api-transaction`.
 * **THE PORTAL'S GNAP PAGES ARE NOT THESE**: `/portal/gnap` and the absent
   owner's `/portal/ciba` are the portal's (#568), over `/account-api`.

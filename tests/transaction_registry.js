@@ -297,8 +297,9 @@ async function run(t) {
       authnNav.bind.indexOf('operation') >= 0),
     '0e7. authn declares its navigation probe, bound the same way',
     JSON.stringify(authnNav));
-  t.equal(reg.declaration('authn', 'signInWithPassword'), null,
-    '0e8. a sign-in act is not protected');
+  const signIn = reg.declaration('authn', 'signInWithPassword');
+  t.check(!!(signIn && signIn.type === 'api'),
+    '0e8. a sign-in act is marked (#2491)', JSON.stringify(signIn));
   t.equal(reg.declaration('console', 'getConsoleOperations'), null,
     '0e9. the console document declares nothing');
   const gnapProbe = reg.declaration('gnap', 'postGnapTransactionsProbe');
@@ -307,8 +308,10 @@ async function run(t) {
       gnapProbe.bind.indexOf('operation') >= 0),
     '0e10. gnap declares its api probe, bound to the session and the ' +
       'operation', JSON.stringify(gnapProbe));
-  t.equal(reg.declaration('gnap', 'enterUserCode'), null,
-    '0e11. spending a user code is not protected');
+  const userCode = reg.declaration('gnap', 'enterUserCode');
+  t.check(!!(userCode && userCode.type === 'api'),
+    '0e11. spending a user code is marked (#2491)',
+    JSON.stringify(userCode));
   t.equal(reg.declaration('gnap', 'postGnapTransactions'), null,
     '0e12. gnap create is not protected');
   t.check(!!(api && api.bind && api.bind.indexOf('session') >= 0),
@@ -560,6 +563,10 @@ async function run(t) {
   await checkTheUnknownAction(t);
   await checkTheTombstoneTrim(t);
   checkTheJobs(t);
+  await checkTheCookieSession(t);
+  await checkTheEnforcement(t);
+  await checkTheCookieRace(t);
+  await checkTheMarkedOperation(t);
   log.debug("Leaving run().");
 }
 
@@ -753,6 +760,203 @@ function checkTheJobs(t) {
   t.check(global.indexOf('transactions.retire-pending') >= 0,
     '17d. and is a GLOBAL-tier job, like the other three');
   log.debug("Leaving checkTheJobs().");
+}
+
+// THE CALLER OF A COOKIE SURFACE (#2491): what the sign-in, sign-out and
+// GNAP doors pass — the browser's session as `sid`, no token.
+function cookieCaller(sub, sid) {
+  log.debug("Entering cookieCaller().");
+  log.debug("Leaving cookieCaller().");
+  return { sub: sub, realm: 'default', clientId: '', scopes: [], jti: '',
+           sid: sid };
+}
+
+function cookieInput(sub, sid, header, res, box, operationId) {
+  log.debug("Entering cookieInput().");
+  log.debug("Leaving cookieInput().");
+  return {
+    document: 'authn', operationId: operationId || 'postAuthnTransactionsProbe',
+    method: 'POST', req: request(header), res: res,
+    caller: cookieCaller(sub, sid), refuse: refuseOf(box)
+  };
+}
+
+// 18. A COOKIE SURFACE'S IDENTIFIER IS BOUND TO THE COOKIE'S SESSION.
+async function checkTheCookieSession(t) {
+  log.debug("Entering checkTheCookieSession().");
+  const charged = [];
+  const deps = memoryDeps();
+  deps.websecurity = function () {
+    return {
+      subjectActShared: function (kind, req, subject) {
+        charged.push(subject);
+        return { ok: true };
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  const sub = 'urn:iya:sts:arrival';
+  const made = await reg.create({
+    document: 'authn', caller: cookieCaller(sub, 'sid-browser-a'),
+    body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+    req: request()
+  });
+  t.equal(made.ok, true, '18a. a cookie caller with a session may create');
+  const row = issuedRow(reg, sub);
+  t.equal(row && row.sessionId, 'sid-browser-a',
+    '18b. the row is bound to the cookie\'s session, not a jti\'s');
+  t.equal(charged[0], 'default|sid:sid-browser-a',
+    '18c. the create budget is the session\'s, not the shared subject\'s');
+  const other = capture();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-b',
+    made.body.transactionId, response(), other)), false,
+    '18d. another browser with the same subject cannot redeem it');
+  t.equal(other.code, 'STS-TXN-0012', '18e. that is a context refusal');
+  const res = response();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-a',
+    made.body.transactionId, res, capture())), true,
+    '18f. the browser that created it redeems it');
+  res.finish();
+  await flush();
+  const again = capture();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-a',
+    made.body.transactionId, response(), again)), false,
+    '18g. and only once');
+  t.equal(again.code, 'STS-TXN-0010', '18h. the second is a replay');
+  const none = await reg.create({
+    document: 'authn', caller: cookieCaller('', ''),
+    body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+    req: request()
+  });
+  t.equal(none.status, 403,
+    '18i. a browser with no session is refused before a row is stored');
+  log.debug("Leaving checkTheCookieSession().");
+}
+
+// 19. transactions.enforce: on refuses a missing identifier, warn runs the
+// operation and audits it, off asks nothing; a sent identifier is held to
+// every rule under warn.
+async function checkTheEnforcement(t) {
+  log.debug("Entering checkTheEnforcement().");
+  const sub = 'urn:uuid:txn-enforce';
+  const on = new Transactions(memoryDeps({ 'transactions.enforce': 'on' }));
+  const refused = capture();
+  t.equal(await on.enforce(enforceInput(sub, '', response(), refused)),
+    false, '19a. on: a marked call without an identifier is refused');
+  t.equal(refused.code, 'STS-TXN-0007', '19b. coded STS-TXN-0007');
+  const warn = new Transactions(memoryDeps({
+    'transactions.enforce': 'warn' }));
+  const before = AUDITED.length;
+  t.equal(await warn.enforce(enforceInput(sub, '', response(), capture())),
+    true, '19c. warn: it runs');
+  const rows = AUDITED.slice(before);
+  t.equal(rows.length === 1 && rows[0].action, 'transaction.missing',
+    '19d. and is audited transaction.missing', JSON.stringify(rows));
+  t.equal(rows[0] && rows[0].errorCode, 'STS-TXN-0027',
+    '19e. coded STS-TXN-0027');
+  t.equal(rows[0] && rows[0].detail && rows[0].detail.operation, PROBE,
+    '19f. the row names the operation');
+  const made = await warn.create(createInput(sub));
+  const res = response();
+  t.equal(await warn.enforce(enforceInput(sub, made.body.transactionId, res,
+    capture())), true, '19g. warn: a sent identifier is redeemed');
+  res.finish();
+  await flush();
+  const replay = capture();
+  t.equal(await warn.enforce(enforceInput(sub, made.body.transactionId,
+    response(), replay)), false, '19h. warn: its replay is refused');
+  t.equal(replay.code, 'STS-TXN-0010', '19i. as a replay');
+  const bad = capture();
+  t.equal(await warn.enforce(enforceInput(sub, 'not-an-identifier',
+    response(), bad)), false, '19j. warn: a malformed one is refused');
+  const off = new Transactions(memoryDeps({ 'transactions.enforce': 'off' }));
+  const offBefore = AUDITED.length;
+  t.equal(await off.enforce(enforceInput(sub, '', response(), capture())),
+    true, '19k. off: it runs');
+  t.equal(AUDITED.length, offBefore, '19l. and nothing is audited');
+  const odd = new Transactions(memoryDeps({
+    'transactions.enforce': 'sometimes' }));
+  t.equal(await odd.enforce(enforceInput(sub, '', response(), capture())),
+    false, '19m. a value nobody chose is on');
+  log.debug("Leaving checkTheEnforcement().");
+}
+
+// 20. A DOUBLE SUBMIT FROM ONE BROWSER: sixteen barrier-started presentations
+// of one cookie-bound identifier, twenty rounds, one winner each.
+async function checkTheCookieRace(t) {
+  log.debug("Entering checkTheCookieRace().");
+  const reg = new Transactions(memoryDeps({ 'transactions.enforce': 'warn' }));
+  let rounds = 0;
+  for (let round = 0; round < 20; round++) {
+    const sid = 'sid-race-' + round;
+    const sub = 'urn:uuid:txn-cookie-race-' + round;
+    const made = await reg.create({
+      document: 'authn', caller: cookieCaller(sub, sid),
+      body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+      req: request()
+    });
+    let release = null;
+    const barrier = new Promise(function (resolve) {
+      release = resolve;
+    });
+    const boxes = [];
+    const racers = [];
+    for (let i = 0; i < 16; i++) {
+      const box = capture();
+      boxes.push(box);
+      racers.push(barrier.then(function () {
+        return reg.enforce(cookieInput(sub, sid, made.body.transactionId,
+          response(), box));
+      }));
+    }
+    release();
+    const won = await Promise.all(racers);
+    const winners = won.filter(Boolean).length;
+    const replays = boxes.filter(function (box) {
+      return box.code === 'STS-TXN-0010';
+    }).length;
+    if (winners === 1 && replays === 15) {
+      rounds++;
+    }
+  }
+  t.equal(rounds, 20,
+    '20. every round of a sixteen-way double submit has one winner');
+  log.debug("Leaving checkTheCookieRace().");
+}
+
+// 21. A REAL MARKED OPERATION, NOT A PROBE: the account API's password
+// change is declared, and redeems like the probe does.
+async function checkTheMarkedOperation(t) {
+  log.debug("Entering checkTheMarkedOperation().");
+  const reg = new Transactions(memoryDeps({ 'transactions.enforce': 'on' }));
+  t.check(!!reg.declaration('account', 'changePassword'),
+    '21a. changePassword is marked');
+  t.check(!!reg.declaration('authn', 'signOut'), '21b. signOut is marked');
+  t.check(!!reg.declaration('gnap', 'answerApproval'),
+    '21c. answerApproval is marked');
+  t.check(!reg.declaration('account', 'getMe'), '21d. getMe is not');
+  const sub = 'urn:uuid:txn-marked';
+  const made = await reg.create({
+    document: 'account', caller: caller(sub),
+    body: { operation: 'changePassword', type: 'api' }, req: request()
+  });
+  t.equal(made.ok, true, '21e. an identifier for changePassword is issued');
+  const probe = capture();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId,
+    response(), probe)), false,
+    '21f. it does not redeem the probe');
+  const res = response();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId, res,
+    capture(), 'POST', undefined, 'changePassword')), true,
+    '21g. it redeems changePassword');
+  res.finish();
+  await flush();
+  const replay = capture();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId,
+    response(), replay, 'POST', undefined, 'changePassword')), false,
+    '21h. a second changePassword with it is refused');
+  t.equal(replay.code, 'STS-TXN-0010', '21i. as a replay');
+  log.debug("Leaving checkTheMarkedOperation().");
 }
 
 module.exports = {

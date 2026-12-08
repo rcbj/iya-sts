@@ -11,9 +11,10 @@
 // Create, status and revoke are operations of this API. None of them is
 // itself protected: creating an identifier does not redeem one, and a
 // status or a revoke is named by the status handle, which is not a bearer.
-// The two probes are the only account operations that redeem an identifier,
-// so the registry and the portal's helper can be exercised without
-// decorating a real account write.
+// Since #2491 the account operations the model marks redeem an identifier
+// — a password, a key, a second factor, a certificate, a consent, a
+// device, a grant — beside the two probes, which redeem one and do nothing
+// else.
 //
 // `common/transactions` is required inside a handler, not at load. This
 // module is built with the account API, before the composition root

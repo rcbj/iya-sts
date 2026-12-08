@@ -16882,13 +16882,11 @@ const SETTINGS = [
                  'another count (krb5.s2kIterations) is always advertised ' +
                  'with its count, or a client would derive another key.' },
 
-  // ASVS 5.0.0 11.4.2 and 11.4.4. Product derived a person's RFC 8009
-  // Kerberos keys at 210,000 PBKDF2 iterations, OWASP's figure for
-  // PBKDF2-HMAC-SHA512, because enctype 20's SHA-384 shares that
-  // compression function. Enctype 19 is PBKDF2-HMAC-SHA256, and the figure
-  // this service states for that construction (`security.pbes2MinIterations`)
-  // is 600,000, so the product default is 600,000 for both enctypes. That
-  // is more work than the SHA-512 figure for enctype 20. Scaled from the
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Enctype 19 is PBKDF2-HMAC-SHA256, and
+  // the figure this service states for that construction
+  // (`security.pbes2MinIterations`) is OWASP's 600,000, so the product
+  // default is 600,000 for both RFC 8009 enctypes. For enctype 20
+  // (SHA-384) that is more work than OWASP's PBKDF2-HMAC-SHA512 figure. Scaled from the
   // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
   // enctype 20, once per password set or first verify, on libuv's pool
   // (Web Crypto), and the same once per kinit on the client for the enctype
@@ -24847,6 +24845,27 @@ const SETTINGS = [
                  'redemption stays pending when its process stopped ' +
                  'before the response finished, or the outcome could not ' +
                  'be written. The identifier stays used.' },
+  // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
+  // an operator can turn one realm to `on` while another still has scripts
+  // written before 1.2.0 marked their operations. `warn` is the default in
+  // both modes and for both a new and an upgraded store, because the
+  // marks landed on operations that scripts, the protocol suite and
+  // every integration already call without an identifier: `on` by default
+  // would turn each of those calls into a 400 on the day of the upgrade,
+  // which backwards compatibility forbids. Under `warn` an identifier that
+  // IS sent is held to every rule, so the service's own pages — which
+  // always send one — get the whole protection either way.
+  { key: 'transactions.enforce', group: 'Transactions',
+    label: 'Transaction identifier enforcement',
+    env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
+    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    description: 'What a marked operation does when its call carries no ' +
+                 'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
+                 'runs and the audit log records transaction.missing. off: ' +
+                 'no identifier is asked for or redeemed. Under on and ' +
+                 'warn an identifier that is sent is redeemed once and a ' +
+                 'second use is refused. This service\'s own pages always ' +
+                 'send one. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,

@@ -11,9 +11,10 @@
 // Create, status and revoke are operations of this API. None of them is
 // itself protected: creating an identifier does not redeem one, and a
 // status or a revoke is named by the status handle, which is not a bearer.
-// The two probes are the only management operations that redeem an
-// identifier, so the registry and the console's helper can be exercised
-// without decorating a real management write.
+// Since #2491 the sensitive management operations the model marks redeem
+// an identifier — passwords, second factors, roles, keys, client
+// secrets, deletions — beside the two probes, which redeem one and do
+// nothing else.
 //
 // The operation ids are this document's own (`postAdminTransactions` and
 // the four beside it). The row stores the operation id and not the

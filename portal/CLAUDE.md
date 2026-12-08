@@ -1015,9 +1015,10 @@ session that received it and to the one operation it was created for. A
 token from another sign-on session cannot redeem it, and neither can
 another operation. Until that index is loaded, and for
 every operation whose `transaction` is null, the call is unchanged. A
-switch discards the map with the form table. The two probes are the only
-marked operations, and no page calls them, so a portal request does not
-ask for an identifier. `common/web_transactions.ts` reads the refusal's
+switch discards the map with the form table. Since #2491 the sensitive
+account writes are marked (`account-api/CLAUDE.md`), so those forms ask
+for an identifier, and a lost answer is asked about through its status
+handle. `common/web_transactions.ts` reads the refusal's
 `error` and does not translate the sentence.
 
 ## THE PORTAL IS AN OAUTH CLIENT OF THIS SERVICE — A PUBLIC ONE SINCE #568

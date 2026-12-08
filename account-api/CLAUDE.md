@@ -253,8 +253,9 @@ not one.
 ## TRANSACTION REPLAY PROTECTION (#2447)
 
 `account_transactions.ts` is the last provider. Create, status and revoke
-are the registry's doors. The two probes are the only account operations
-the declaration map marks. `GET /account-api` adds `transaction` on every
+are the registry's doors. Besides the two probes, the sensitive account
+writes are marked since #2491 (`account.tsp`; `tests/transaction_protection.js`
+holds the list), and `redeemIfProtected` redeems for each. `GET /account-api` adds `transaction` on every
 row: `{ type }` when the map marks the operation, `null` otherwise, so an
 existing operation's row gains a member and nothing else.
 
