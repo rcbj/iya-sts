@@ -856,18 +856,22 @@ that was checked.** That check and that resolution MOVED HERE on the same day
 them made this module — the owner of the outbound policy — the place for one
 copy; `oauth-oidc/protected_resource_metadata.ts` now asks for them and keeps
 its own refusal codes. **`vetHost()` also holds the operator's list of hosts,
-`security.outboundAllowedHosts` (#1526, ASVS 5.0.0 13.2.4)**: set, a host on
-neither an exact name nor a leading-dot suffix is refused BEFORE it is resolved,
-**in either mode since #1577** — until then it sat after the development
-return, so a list an operator set was ignored in development, while the
-setting's own description says it binds. Development still skips the address check and the pin after the list, so a
-listed private host is dialled unpinned. Product dials a private address and
-pins it unless `security.blockPrivateAddresses` is on, refuses a literal
-public IP (`kind: 'public-ip'`) and a cloud metadata address
-(`kind: 'metadata'`), and pins a host name that resolves to a public address.
-An allowlist refusal keeps `kind: 'internal'`. An empty list blocks every
-host, a risk download included, in either mode. The fresh default is `*`,
-which allows any host name and still leaves the address rules to decide.
+`security.outboundAllowedHosts` (#1526, #2474, ASVS 5.0.0 13.2.4)**: a public
+IP address or a domain name is refused unless the list names it, in either
+mode, before it is resolved. `*` allows any host name and does not name a
+public IP; the address itself has to be an entry, and a listed public IP is
+then dialled and pinned in product (`kind: 'public-ip'` is the miss). A
+private, loopback, link-local or reserved address needs no entry.
+Development skips the address check and the pin after the list, so a
+permitted address is dialled unpinned. Product dials a private address and
+pins it unless `security.blockPrivateAddresses` is on, refuses a cloud
+metadata address before the list (`kind: 'metadata'`, so an empty default
+does not turn that refusal into a list miss), and pins a host name the list
+allowed that resolves to a public address. A list miss for a name keeps
+`kind: 'internal'`. The hosts of `devices.androidStatusUrl`, `risk.mdsUrl`
+and `risk.breachApiUrl` stay diallable when they are not listed, an empty
+list included. Product defaults the list to empty; development defaults it
+to `*`.
 Callers that classify
 `public-ip` and `metadata` with `internal` mark them with the same code.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses
@@ -875,12 +879,15 @@ a certificate names (#1550), in either mode, and since #2403 its fetches pass
 through `vetHost()` as well — vetted, and pinned through `pinnedLookup()` — so
 product dials a private address there too and pins it, unless
 `security.blockPrivateAddresses` is on, except a host the operator names in
-`pki.revocationInternalHosts`, which is dialled although private. A literal
-public IP is refused unless the host is listed. **A listed host is exempt
-from the private-address rule and never from the metadata one (#2480)**:
-`vetExemptHost()` refuses it in product when it is, or resolves to, a cloud
-metadata address, and pins the connection to the address it checked — until
-#2480 it skipped `vetHost()` entirely, unchecked and unpinned.
+`pki.revocationInternalHosts`, which is dialled and pinned. A public IP
+named only on the outbound list is dialled and pinned; one named on the
+revocation list is dialled and pinned too, and is exempt from the
+private-address rule and from the outbound list; one named on neither is
+refused. **A listed host is never exempt from the metadata rule (#2480)**:
+`vetExemptHost()` refuses it in product when it is, or resolves to, a
+cloud metadata address, and pins the connection to the address it
+checked. Until #2480 a listed host skipped `vetHost()` entirely,
+unchecked and unpinned.
 
 **The cloud metadata list is `common/cloud_metadata.ts` (#2480;
 `common/CLAUDE.md` argues it).** Since #2449 product dials link-local
@@ -967,7 +974,7 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 
 * **The one exception is the embedded debugger's api (2026-09-13)**, a separate child process that dials what a console administrator names, allow-listed to this service's own addresses in product mode.
 * **The second is the RFC 9728 import on `/admin/applications/new` (2026-09-13)**, an Admin Write act under the federation outbound policy: in product a private address is dialled and pinned unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address is refused.
-* **The third is an RFC 9101 `request_uri` (2026-09-13)** — fetched only when the client REGISTERED that exact address, so a request cannot choose it. **Since ASVS 5.0.0 1.3.6 (2026-11-10) it is also dialled under this module's address rules**, because dynamic registration takes one from whoever registers: `federation.outbound` off fetches nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection to the address it checked unless `security.blockPrivateAddresses` is on, and refuses a literal public IP or cloud metadata address (`STS-OAUTH-1004`).
+* **The third is an RFC 9101 `request_uri` (2026-09-13)** — fetched only when the client REGISTERED that exact address, so a request cannot choose it. **Since ASVS 5.0.0 1.3.6 (2026-11-10) it is also dialled under this module's address rules**, because dynamic registration takes one from whoever registers: `federation.outbound` off fetches nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection to the address it checked unless `security.blockPrivateAddresses` is on, and refuses an unlisted public IP or domain name, or a cloud metadata address (`STS-OAUTH-1004`).
 * **The fourth is a STATUS LIST (2026-09-17)** — an address inside a credential, which is a caller's kind of URL; what makes it the administrator's is where it sits, under a signature that verified against a certificate in `oid4vp.trustedIssuerCertificates`, and it is never fetched for a credential this realm signed (whose list is in its own store).
 * **The fifth is a SAML MDQ lookup (2026-09-17)** — the operator's `saml2.mdqBaseUrl`, with only a request's entityID as its path, never awaited.
 * **The sixth is SPIFFE's `http_challenge` (2026-09-21, #40)** — a host name the attesting agent names, fetched only after it matched the realm's `spiffe.httpChallengeAllowedDnsPatterns` (empty refuses all), private addresses dialled and pinned in product unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address refused, no redirect, 64 bytes.
@@ -991,7 +998,7 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 * **The twenty-fourth is a BLUESKY ACCOUNT'S DATA SERVER (2026-11-05, #746)** — named by a DID's document, so the caller's kind of URL; what bounds it is that it is reached only with a DID the relationship's own issuer answered, a did:plc read from the operator's `federation.atprotoPlcDirectory`, through `fetchPublished()`, and only to ask whether that server names this issuer. `atproto_client.ts`. A did:web is refused rather than dialled.
 * **The twenty-fifth is an OpenID CONNECT CLAIMS PROVIDER (#147, 2026-09-24; named here #1358)** — OpenID Connect Claims Aggregation (`oauth-oidc/CLAUDE.md` 3bh). When an administrator registers or updates a provider on `/admin/claim-providers` (`POST /admin-api/claim-providers/add-provider`, `update-provider`), and when a claim is later aggregated, `oauth-oidc/claims_providers.ts` dials the PROVIDER'S own addresses — its `.well-known/openid-configuration`, `jwksUri`, `tokenEndpoint` and `claimsEndpoint`, all configured by the administrator, none named by a request — through `federation_http.requestConfigured()` (the outbound kill switch, https only in product, the outbound TLS policy). On the no-egress fuzz stack the dial fails closed at the network, so the refusal carries a `getaddrinfo`/`ENOTFOUND` the `no_outbound_fetch` check now allows for this route alone.
 * **The twenty-sixth is an OUTBOUND SCIM SERVICE (#552, 2026-10; named here #1358)** — `scim/scim_client.ts`, this service PROVISIONING INTO somebody else's directory. A reconcile (`POST /admin-api/scim/clients/reconcile`, and the `scim-client.reconcile` job), a connection test (`POST /admin-api/scim/clients/test-connection`, #1405) and every queued change dial the SCIM endpoint an administrator configured on the client's entry (its base and `/Users`, `/Groups`, `/ResourceTypes`), SENT to with the client's own bearer, never a request-named URL, through `common/outbound_tls.ts` and `oauth-oidc/outbound_delivery.ts`. `scim/CLAUDE.md` argues it. As above, the no-egress refusal carries a DNS marker the check allows for the reconcile and the connection test, and for no other action on this route.
-* **The twenty-eighth is a GNAP PUSH FINISH URI (#171; named here #1614, 2026-11-24)** — RFC 9635 section 4.2.2, where the client asks to be told by POST that interaction has finished, so the caller's kind of URL, and SENT to, never fetched from. Registered on the client's entry in product (`gnapFinishUri`), held to GNAP's own transport policy, and since ASVS 5.0.0 1.3.6 dialled under this module's address rules too: `federation.outbound` off sends nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection at the push unless `security.blockPrivateAddresses` is on, and refuses a literal public IP or cloud metadata address, at the grant request and again at the push (`STS-GNAP-0606`, `gnap/CLAUDE.md`).
+* **The twenty-eighth is a GNAP PUSH FINISH URI (#171; named here #1614, 2026-11-24)** — RFC 9635 section 4.2.2, where the client asks to be told by POST that interaction has finished, so the caller's kind of URL, and SENT to, never fetched from. Registered on the client's entry in product (`gnapFinishUri`), held to GNAP's own transport policy, and since ASVS 5.0.0 1.3.6 dialled under this module's address rules too: `federation.outbound` off sends nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection at the push unless `security.blockPrivateAddresses` is on, and refuses an unlisted public IP or domain name, or a cloud metadata address, at the grant request and again at the push (`STS-GNAP-0606`, `gnap/CLAUDE.md`).
 * **The twenty-seventh is an EXTERNAL AUTHZEN PDP (#1200)** — `authzen.externalPdpUrl`, the `POST /access/v1/evaluations` an administrator configured, never a request. This authorization server dials it through `federation_http.requestConfigured` before it issues an OAuth access token for an RFC 8693 exchange, and only while `authzen.externalPdp` is on. Mutual TLS, absolute https only (plain http is refused even when `federation.outboundAllowHttp` is on), no userinfo, query or fragment. No answer means no token. `authzen/CLAUDE.md` argues it.
 
 ---

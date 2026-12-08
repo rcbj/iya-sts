@@ -980,7 +980,15 @@
     "text": "Transaktions-Grabsteine bereinigen"
   },
   "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "adbaae95a3f8bde5",
-    "text": "Löscht Transaktions-Grabsteine, deren Aufbewahrung vorbei ist, damit der Hash einer Kennung wieder gespeichert werden kann. Eine lebende Kennung wird nie gelöscht, um Platz zu machen."
+    "en": "fb532893344e16e0",
+    "text": "Löscht Transaktions-Grabsteine nach Ablauf ihrer Aufbewahrung und die ältesten über transactions.maxTombstones hinaus, damit die Registry nie eine neue Kennung aus Platzmangel ablehnt. Eine aktive Kennung wird nie gelöscht."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Aufgegebene Transaktionseinlösungen beenden"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Hält das Ergebnis einer eingelösten Transaktion als unbekannt fest, sobald sie länger als transactions.pendingRetireS aussteht, weil ihre Antwort nie abgeschlossen wurde. Die Kennung bleibt verbraucht."
   }
 }

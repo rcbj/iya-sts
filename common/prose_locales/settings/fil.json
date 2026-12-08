@@ -376,23 +376,23 @@
     "text": "Mga host na maaaring tawagan ng service na ito"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` ang default at nagpapahintulot ng anumang pangalan ng host. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Ang walang laman ay humaharang sa bawat host, kabilang ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Ang listahan na nagpapangalan ng ibang host ay nag-iiwan sa tatlong iyon na matawagan. Hindi tinatawagan ang public IP address sa product mode. Tinatawagan ang mga pribadong address maliban kung naka-on ang `security.blockPrivateAddresses`. Hindi kailanman tinatawagan ang cloud metadata address sa product mode."
+    "en": "3023594c33ace5d0",
+    "text": "`*` ay nagpapahintulot ng anumang pangalan ng host at ang default sa development. Ang product ay nagsisimula nang walang laman. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Ang public IP address o domain name ay tinatawagan lamang kapag nasa listahang ito. Ang isang `*` entry ay hindi nagtatalaga ng public IP address; isulat ang address mismo. Ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl` ay nananatiling matawagan kapag wala sila roon. Ang pribadong address ay tinatawagan nang hindi nakalista, maliban kung naka-on ang `security.blockPrivateAddresses`. Hindi kailanman tinatawagan ang cloud metadata address sa product mode."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Harangan ang mga pribadong address"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Tinatanggihan ang cloud metadata address sa alinmang kaso. Tinatanggihan ang literal na public IP address sa product mode sa alinmang kaso; pangalanan na lang ang host. Tinatawagan ng development mode ang bawat address anuman ang sabihin nito."
+    "en": "dae5b6634283f2ec",
+    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Tinatanggihan ang cloud metadata address sa alinmang kaso. Ang literal na public IP address ay tinatawagan sa product mode lamang kapag ang address na iyon ay nasa `security.outboundAllowedHosts`. Tinatawagan ng development mode ang pribadong address anuman ang sabihin nito, at ang address na pinapayagan ng listahan, nang hindi naka-pin."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Ang isang asterisk, na siyang default ng listahang iyon, ay nagpapangalan sa bawat host, kaya ang pag-on nito nang hindi pinapaliit ang listahan ay nagtitiwala sa bawat site sa labas. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "Mga panloob na host na maaaring pagkunan ng revocation"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin, at tinatanggihan pa rin kapag ang isa ay isang cloud metadata address, o nagre-resolve sa isa: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
+    "en": "b0dff70f1852b20b",
+    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin at ini-pin, at tinatanggihan pa rin kapag ang isa ay isang cloud metadata address, o nagre-resolve sa isa: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Ang literal na public IP address na nakalista rito ay tinatawagan at ini-pin. Ang pinangalanan lamang sa `security.outboundAllowedHosts` ay tinatawagan at ini-pin sa product mode, at ang hindi pinangalanan sa alinman ay tinatanggihan. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang address na pinapayagan ng outbound list nang hindi naka-pin anuman ang sabihin nito."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14384,16 @@
     "text": "I-update ang mga core na attribute ng LDAP"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Naka-on, ang default, pinapayagan ng Overview ang isang tao na baguhin ang mga attribute na kailangang hawakan ng account, maliban sa uid, dn at cn, na itinatakda ng directory sa sarili nitong paraan. Naka-off, hindi nila mababago ang mga kinakailangang attribute mula sa Overview. Ang isang password, isang binary na value at ang mail ay nananatili sa sarili nilang mga pahina. Ang isang kinakailangang value ay hindi pa rin maaaring walain."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Naka-off, ang default, ipinapakita ng Overview ang mga attribute na kailangang hawak ng account at hindi hinahayaang baguhin ng tao ang mga ito. Naka-on, maaaring baguhin ng tao ang mga ito, maliban sa uid, dn at cn, na itinatakda ng directory sa sarili nitong paraan, at maliban sa attribute na inaasahan ng isang access policy, ng identity assurance o ng attribute policy. Nananatili sa sarili nilang mga pahina ang password, ang binary na value at ang mail. Hindi pa rin maaaring gawing walang laman ang kinakailangang value."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "I-update ang mga extended na attribute ng LDAP"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Naka-on, ang default, pinapayagan ng Overview ang isang tao na baguhin ang bawat attribute na ipinapakita ng pahinang iyon tungkol sa kanila, maliban sa mga kinakailangan at maliban sa uid, dn at cn. Naka-off, hindi nila mababago ang mga attribute na iyon mula sa Overview. Ang isang password, isang binary na value at ang mail ay nananatili sa sarili nilang mga pahina. Ang custom na attribute na pinapayagan nang i-edit ng definition ay nananatiling mae-edit sa alinmang paraan."
+    "en": "e618d0f91868df13",
+    "text": "Naka-off, ang default, ipinapakita ng Overview ang iba pang attribute na inililista nito at hindi hinahayaang baguhin ng tao ang mga ito. Naka-on, maaaring baguhin ng tao ang mga detalye ng contact at iba pang text attribute na ipinapakita ng pahinang iyon, maliban sa mga kinakailangan, uid, dn at cn, at maliban sa attribute na inaasahan ng isang access policy, ng identity assurance o ng attribute policy: kasama ang employeeType, departmentNumber, ou, o, employeeNumber, title, manager at ang mga detalye ng kapanganakan. Nananatili sa sarili nilang mga pahina ang password, ang binary na value at ang mail. Mababago lamang ang isang custom attribute kung saan sinasabi ito ng depinisyon nito, anuman ang sabihin nito."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
@@ -14688,16 +14688,32 @@
     "text": "Mga buhay na transaksyon na iniingatan"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Ilang buhay na hilera ng transaksyon ang hahawakan ng rehistro. Ang buhay na hilera ay isa na inilabas pa at hindi pa lipas, o na-redeem na at hindi pa naitala bilang hindi kilala. Lampas dito, tinatanggihan ang isang bagong identifikador. Ang isang inilabas na identifikador ay hindi kailanman binubura para magbigay-puwang."
+    "en": "3fff63e999332b1c",
+    "text": "Ilang aktibong hanay ng transaksyon ang maaaring hawakan ng bawat realm. Ang aktibong hanay ay inisyu pa at hindi pa nag-expire, o na-redeem at nakabinbin pa. Hindi aktibo ang hanay na nakumpleto, nabigo o hindi alam. Kapag lumampas dito, tinatanggihan ang bagong identifier sa realm na iyon nang may 503 at Retry-After, at hindi apektado ang ibang realm. Hindi kailanman binubura ang inisyung identifier para magkaroon ng puwang."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Mga lapida ng transaksyon na iniingatan"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Ilang lapida ng transaksyon ang hahawakan ng rehistro. Lampas dito, tinatanggihan ang isang bagong identifikador. Ang lapida ang pumipigil na tanggapin muli ang isang nagamit nang identifikador pagkatapos mawala ang katawan nito."
+    "en": "4ef5170d8e3162a5",
+    "text": "Ilang lapida ng transaksyon ang itinatabi ng registry. Binubura ng araw-araw na paglilinis ng lapida ang pinakaluma na lampas dito. Ang lapida ang nagpapahintulot na tanggihan bilang replay ang nagamit na identifier matapos mawala ang body nito. Kung wala ito, tinatanggihan ang parehong identifier bilang hindi alam. Hindi na ito tatanggapin muli sa alinmang paraan."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Kailan nagiging hindi alam ang hindi naayos na pag-redeem (segundo)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Gaano katagal maaaring manatiling nakabinbin ang na-redeem na transaksyon bago itala ng retire job ang resulta nito bilang hindi alam. Nananatiling nakabinbin ang pag-redeem kapag huminto ang proseso nito bago natapos ang tugon, o hindi naisulat ang resulta. Nananatiling nagamit ang identifier."
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Pagpapatupad ng identifier ng transaksyon"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Bawat realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

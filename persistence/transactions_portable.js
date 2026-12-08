@@ -422,27 +422,89 @@ function forDriver(opts) {
     },
 
     /**
-     * Live rows are ISSUED plus REDEEMED whose outcome is not UNKNOWN.
-     * UNKNOWN leaves the live count at once. Tombstones are the other count.
+     * How many of ONE REALM'S rows are live, counted no further than
+     * `limit` (#2482). Live is ISSUED and still inside its lifetime, or
+     * REDEEMED and still PENDING: a settled row (COMPLETED, FAILED, UNKNOWN)
+     * is not live, whatever the body purge has yet to do, and nor is an
+     * expired one the expiry sweep has not reached.
      *
-     * @returns {Promise<{ live: number, tombstones: number }>}
+     * The two ranges are prefixes of `sts_transactions_live` (realm,
+     * redemption, outcome, expires_at) — an ISSUED row's outcome is '' —
+     * and each subquery stops at `limit`, so a create reads at most
+     * `2 * limit` index entries of its own realm and nothing of any other
+     * realm's, of the tombstones, or of the settled history. Until #2482
+     * this was two SUM(CASE …) over the whole table on every create.
+     *
+     * @param {string} realm
+     * @param {number} limit - the most worth counting; the cap itself
+     * @returns {Promise<number>}
      */
-    countTransactions: function () {
-      log.debug("Entering countTransactions().");
-      const built = kx('sts_transactions').select(
-        kx.raw("SUM(CASE WHEN redemption = 'ISSUED' OR " +
-               "(redemption = 'REDEEMED' AND outcome <> 'UNKNOWN') " +
-               "THEN 1 ELSE 0 END) AS live"),
-        kx.raw("SUM(CASE WHEN redemption = 'TOMBSTONE' THEN 1 ELSE 0 END) " +
-               "AS tombstones"));
-      log.debug("Leaving countTransactions().");
-      return dialect.run(pool, 'transactions.count', built).then(
+    countLiveTransactions: function (realm, limit) {
+      log.debug("Entering countLiveTransactions().");
+      const most = Math.max(1, Math.floor(Number(limit) || 0));
+      const issued = kx('sts_transactions').select(kx.raw('1 AS one'))
+        .where({ realm: clip('realm', realm), redemption: 'ISSUED',
+                 outcome: '' })
+        .where('expires_at', '>', dialect.now())
+        .limit(most);
+      const pending = kx('sts_transactions').select(kx.raw('1 AS one'))
+        .where({ realm: clip('realm', realm), redemption: 'REDEEMED',
+                 outcome: 'PENDING' })
+        .limit(most);
+      // Two scalar subqueries over derived tables, each with its own
+      // LIMIT, in one statement and one round trip. The derived table is
+      // what lets the LIMIT stop the count on both engines.
+      const built = kx.select(
+        kx.from(issued.as('i')).count('* as n').as('issued'),
+        kx.from(pending.as('p')).count('* as n').as('pending'));
+      log.debug("Leaving countLiveTransactions().");
+      return dialect.run(pool, 'transactions.count-live', built).then(
         function (result) {
           const row = dialect.rowsOf(result)[0] || {};
-          return {
-            live: num(row.live),
-            tombstones: num(row.tombstones)
-          };
+          return num(row.issued) + num(row.pending);
+        });
+    },
+
+    /**
+     * Deletes every tombstone older than the `keep`-th newest (#2482), so
+     * the registry holds at most about `keep` of them however much traffic
+     * the tombstone retention spans. Until #2482 the cap REFUSED every
+     * create once it was reached, which on the default retention (366
+     * days) and cap (5,000,000) was an installation doing more than about
+     * 13,700 transactions a day. A tombstone deleted early makes a later
+     * presentation of that identifier unknown rather than a replay: it is
+     * still refused, because nothing can ever be ISSUED under that hash
+     * again but a fresh 256-bit draw.
+     *
+     * Rows tied with the edge are kept, so the count may sit a little over
+     * `keep`. One walk of `sts_transactions_tombstoned`, from a cluster job.
+     *
+     * @param {number} keep
+     * @returns {Promise<number>}
+     */
+    trimTransactionTombstones: function (keep) {
+      log.debug("Entering trimTransactionTombstones().");
+      const most = Math.max(1, Math.floor(Number(keep) || 0));
+      const edge = kx('sts_transactions').select('tombstoned_at')
+        .where('redemption', 'TOMBSTONE')
+        .orderBy('tombstoned_at', 'desc')
+        .offset(most).limit(1);
+      log.debug("Leaving trimTransactionTombstones().");
+      return dialect.run(pool, 'transactions.trim-edge', edge).then(
+        function (result) {
+          const row = dialect.rowsOf(result)[0];
+          if (!row) {
+            return 0;
+          }
+          const at = num(row.tombstoned_at);
+          const built = kx('sts_transactions')
+            .where('redemption', 'TOMBSTONE')
+            .where('tombstoned_at', '<', at)
+            .del();
+          return dialect.run(pool, 'transactions.trim', built).then(
+            function (deleted) {
+              return dialect.affected(deleted);
+            });
         });
     },
 

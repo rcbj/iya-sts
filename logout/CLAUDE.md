@@ -404,10 +404,12 @@ cleared exactly where it was (`tests/multi_account_logout.js` 1).
   (`tests/multi_account_concurrency_tabs.js` 4).
 * **THE PAGE READS THE AUTHENTICATION INDEX FOR A TRANSACTION (#2447).**
   It reads `transaction` off `GET /authn-api` on the same read that builds
-  the form table. No sign-out operation is marked, so the act is today's
-  request, and a fetch the service does not answer is still the unreachable
-  refusal. The page does not pass the cookie session id and does not invent
-  a `jti`.
+  the form table. Since #2491 `signOut` and `chooseSignOutAccount` are
+  marked, so the page asks the sign-in API's door for an identifier, bound
+  by the server to the browser's sign-on session (the cookie, read after the
+  CSRF binding); a second submit of one sign-out is a replay. The page
+  itself passes no session id and invents no `jti`. A sign-out whose answer
+  is lost can be asked about through its status handle.
 * **TWO SIGN-OUTS AT ONCE** in two tabs of one browser both end, the third
   account is untouched and is then the browser's only account, whichever
   answer wrote the cookie last (`tests/multi_account_concurrency.js` 3).

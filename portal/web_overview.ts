@@ -122,6 +122,10 @@ class OverviewPages {
       return '<form method="post" action="' + BASE +
         '/directory-attribute"><input type="hidden" name="attribute" ' +
         'value="' + esc(one.ldap) + '">' +
+        // THE TOKEN OF WHAT WAS DRAWN (#2484): the write is refused if the
+        // attribute changed after this page was.
+        '<input type="hidden" name="seen" value="' +
+        esc(String(one.seen || '')) + '">' +
         WebMask.cell(one.ldap, values, fields, { t: t }) +
         (one.multi
           ? '<p class="note">' + t.html('portal.custom.multiNote') +

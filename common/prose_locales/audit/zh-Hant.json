@@ -2671,6 +2671,14 @@
     "en": "a65b3fe92c594971",
     "text": "無法詢問交易登記處"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "一個標記的操作在沒有交易識別碼的情況下執行"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "提交了登錄中不存在的交易識別碼"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "已簽發的交易識別碼超過了有效期"

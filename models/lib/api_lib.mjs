@@ -74,21 +74,28 @@ function listFrom(from) {
 const TXN_BINDS = ['realm', 'client', 'subject', 'session', 'operation',
   'resource'];
 
-// The header a protected operation declares. Required in the document; the
-// registry's own check is what refuses one that was not sent, so a missing
-// header is that refusal and not an undeclared-header refusal.
+// The header a protected operation declares. OPTIONAL in the document
+// (#2491): `transactions.enforce` defaults to `warn`, under which a call
+// without it runs, so a client written against 1.1.0 that never sends it
+// keeps working, and a required header would be a breaking change to every
+// marked operation. The registry's own check is what refuses one that was
+// not sent under `on`, so a missing header is that refusal and never an
+// undeclared-header refusal.
 const TRANSACTION_HEADER = {
   name: 'Iya-Transaction-ID',
   in: 'header',
-  required: true,
+  required: false,
   schema: {
     type: 'string',
     minLength: 43,
     maxLength: 43,
     pattern: '^[A-Za-z0-9_-]{43}$'
   },
-  description: 'The transaction identifier this operation redeems. One ' +
-    'use, for this operation, this caller and this sign-on session. A ' +
+  description: 'The transaction identifier this operation redeems. ' +
+    'Required only when transactions.enforce is on. Under warn, the ' +
+    'default, a call without it runs and the audit log records ' +
+    'transaction.missing; under off it is not asked for. One use, ' +
+    'for this operation, this caller and this sign-on session. A ' +
     'second presentation is refused.'
 };
 

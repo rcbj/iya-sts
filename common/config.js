@@ -1796,24 +1796,30 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
+  // Derived: product starts empty and development starts at `*`. A literal
+  // in env/defaults.js would freeze one of those and hide the other
+  // (#2474). `*` names host names only; a public IP is an exact entry.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '*',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
+    dflt: strongerInProduct('', '*'), derived: true,
     runtime: true,
-    description: '`*` is the default and allows any host name. An exact ' +
-                 'name, or a leading dot for a whole domain such as ' +
-                 '.example.com, names the hosts. Empty blocks every host, ' +
-                 'including the hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl`. A list that names ' +
-                 'other hosts still leaves those three diallable. A public ' +
-                 'IP address is not dialled in product mode. Private ' +
-                 'addresses are dialled unless ' +
-                 '`security.blockPrivateAddresses` is on. A cloud metadata ' +
-                 'address is never dialled in product mode.' },
+    description: '`*` allows any host name and is the development ' +
+                 'default. Product defaults to empty. An exact name, or a ' +
+                 'leading dot for a whole domain such as .example.com, ' +
+                 'names the hosts. A public IP address or a domain name is ' +
+                 'dialled only when it is on this list. A `*` entry does ' +
+                 'not name a public IP address; write the address itself. ' +
+                 'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
+                 'and `risk.breachApiUrl` stay diallable when they are ' +
+                 'not. A private address is dialled without being listed, ' +
+                 'unless `security.blockPrivateAddresses` is on. A cloud ' +
+                 'metadata address is never dialled in product mode.' },
 
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
-  // for. A literal public IP and a cloud metadata address are refused in
+  // for. A public IP is dialled in product only when that address is on
+  // security.outboundAllowedHosts. A cloud metadata address is refused in
   // product either way (`federation/federation_http.ts`).
   { key: 'security.blockPrivateAddresses', group: 'Web security',
     label: 'Block private addresses',
@@ -1826,9 +1832,10 @@ const SETTINGS = [
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
                  'and `risk.breachApiUrl`. A cloud metadata address is ' +
                  'refused either way. A literal public IP address is ' +
-                 'refused in product mode either way; name the host ' +
-                 'instead. Development mode dials every address whatever ' +
-                 'this says.' },
+                 'dialled in product mode only when that address is in ' +
+                 '`security.outboundAllowedHosts`. Development mode dials ' +
+                 'a private address whatever this says, and dials an ' +
+                 'address the list allows, unpinned.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1846,9 +1853,10 @@ const SETTINGS = [
                  'and Cancel. On, a link to a host named in Hosts this ' +
                  'service may dial opens without the notice, and that list ' +
                  'is written into those pages for the browser to read. A ' +
-                 'single asterisk, which is that list\'s default, names ' +
-                 'every host, so turning this on without narrowing the ' +
-                 'list trusts every outside site. Off, the default, every ' +
+                 'single asterisk names every host, so turning this on ' +
+                 'while the list is a single asterisk trusts every outside ' +
+                 'site. That asterisk is the development default; product ' +
+                 'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
@@ -9967,13 +9975,15 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
-  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH UNPINNED (#2403, ASVS
-  // 5.0.0 1.3.6). A certificate names its CRL and OCSP addresses, so in
-  // product they are vetted and pinned like every other outbound request.
-  // A private address is dialled unless security.blockPrivateAddresses is
-  // on. An enterprise CA publishing its CRL on an internal host is the case
-  // this list exists for: a listed host is dialled and not pinned, which is
-  // what a deployment that must not pin its own resolver asks for.
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH (#2403, ASVS
+  // 5.0.0 1.3.6, #2480). A certificate names its CRL and OCSP
+  // addresses, so in product they are vetted and pinned like
+  // every other outbound request. A private address is dialled
+  // unless security.blockPrivateAddresses is on. An enterprise CA
+  // publishing its CRL on an internal host is the case this list
+  // exists for: a listed host is dialled even when that switch is
+  // on and even when the outbound list omits it, the connection
+  // is pinned, and a cloud metadata address is still refused.
   { key: 'pki.revocationInternalHosts', group: 'PKI',
     label: 'Internal hosts revocation may be fetched from',
     env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
@@ -9984,15 +9994,16 @@ const SETTINGS = [
                  'address, and the connection is pinned to the address that ' +
                  'was checked, unless `security.blockPrivateAddresses` is ' +
                  'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway, and are still refused ' +
-                 'when one is, or resolves to, a cloud metadata address: ' +
-                 'comma separated, an exact name or a leading dot for a ' +
-                 'whole domain, such as .pki.example.internal. A literal ' +
-                 'public IP address is still refused unless it is listed ' +
-                 'here. ' +
-                 'Empty, the default, lists none. Development mode dials ' +
-                 'every address unpinned whatever this says, and ' +
-                 '`security.outboundAllowedHosts` still applies.' },
+                 'listed here are dialled anyway and pinned, and are still ' +
+                 'refused when one is, or resolves to, a cloud metadata ' +
+                 'address: comma separated, an exact name or a leading dot ' +
+                 'for a whole domain, such as .pki.example.internal. A ' +
+                 'literal public IP address listed here is dialled and ' +
+                 'pinned. One named only in `security.outboundAllowedHosts` ' +
+                 'is dialled and pinned in product, and one named in neither ' +
+                 'is refused. Empty, the default, lists none. Development ' +
+                 'mode dials an address the outbound list allows, unpinned, ' +
+                 'whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -16882,13 +16893,11 @@ const SETTINGS = [
                  'another count (krb5.s2kIterations) is always advertised ' +
                  'with its count, or a client would derive another key.' },
 
-  // ASVS 5.0.0 11.4.2 and 11.4.4. Product derived a person's RFC 8009
-  // Kerberos keys at 210,000 PBKDF2 iterations, OWASP's figure for
-  // PBKDF2-HMAC-SHA512, because enctype 20's SHA-384 shares that
-  // compression function. Enctype 19 is PBKDF2-HMAC-SHA256, and the figure
-  // this service states for that construction (`security.pbes2MinIterations`)
-  // is 600,000, so the product default is 600,000 for both enctypes. That
-  // is more work than the SHA-512 figure for enctype 20. Scaled from the
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Enctype 19 is PBKDF2-HMAC-SHA256, and
+  // the figure this service states for that construction
+  // (`security.pbes2MinIterations`) is OWASP's 600,000, so the product
+  // default is 600,000 for both RFC 8009 enctypes. For enctype 20
+  // (SHA-384) that is more work than OWASP's PBKDF2-HMAC-SHA512 figure. Scaled from the
   // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
   // enctype 20, once per password set or first verify, on libuv's pool
   // (Web Crypto), and the same once per kinit on the client for the enctype
@@ -24486,28 +24495,38 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  // OVERVIEW'S SELF-EDITS ARE OFF BY DEFAULT (#2484). #2452 shipped them
+  // on, so every realm upgraded from 1.1.0 let every person rewrite their
+  // own entry; a realm that changes nothing keeps the read-only Overview it
+  // had. Even on, `portal/account_overview.ts`'s `editKind()` never offers
+  // an attribute authorization, a policy or identity assurance reads.
   { key: 'portalPages.overview.updateCore', group: 'Portal pages',
     label: 'Update core LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'the attributes their account is required to hold, ' +
-                 'except uid, dn and cn, which the directory sets in ' +
-                 'its own way. Off, they cannot change those required ' +
-                 'attributes from Overview. A password, a binary ' +
-                 'value and mail stay on their own pages. A required ' +
-                 'value still cannot be emptied.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the attributes the ' +
+                 'account is required to hold and does not let the ' +
+                 'person change them. On, the person may change them, ' +
+                 'except uid, dn and cn, which the directory sets in its ' +
+                 'own way, and except an attribute an access policy, ' +
+                 'identity assurance or the attribute policy relies on. ' +
+                 'A password, a binary value and mail stay on their own ' +
+                 'pages. A required value still cannot be emptied.' },
   { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
     label: 'Update extended LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'every attribute that page shows about them except ' +
-                 'the required ones and except uid, dn and cn. Off, ' +
-                 'they cannot change those attributes from Overview. ' +
-                 'A password, a binary value and mail stay on their ' +
-                 'own pages. A custom attribute the definition already ' +
-                 'lets them edit stays editable either way.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the other attributes ' +
+                 'it lists and does not let the person change them. On, ' +
+                 'the person may change the contact details and other ' +
+                 'text attributes that page shows, except the required ' +
+                 'ones, uid, dn and cn, and except an attribute an access ' +
+                 'policy, identity assurance or the attribute policy ' +
+                 'relies on: employeeType, departmentNumber, ou, o, ' +
+                 'employeeNumber, title, manager and the birth details ' +
+                 'among them. A password, a binary value and mail stay on ' +
+                 'their own pages. A custom attribute is editable only ' +
+                 'where its definition says so, whatever this says.' },
   { key: 'portalPages.applications', group: 'Portal pages',
     label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
     type: 'bool', dflt: true, runtime: true,
@@ -24772,6 +24791,9 @@ const SETTINGS = [
   // raise its own cap, or shorten its own tombstone, would be a second
   // copy of an identifier that has to be redeemed once. Zero on the create
   // budget turns that budget off. It does not turn redemption off.
+  // `transactions.maxLive` is one value APPLIED TO EACH REALM since #2482
+  // (the same name, so a value an operator stored keeps working): a busy
+  // realm fills its own cap and no other.
   { key: 'transactions.defaultTtlS', group: 'Transactions',
     label: 'Default transaction lifetime (seconds)',
     env: 'STS_TRANSACTIONS_DEFAULT_TTL_S', type: 'int', dflt: 600,
@@ -24808,19 +24830,53 @@ const SETTINGS = [
     label: 'Live transactions kept',
     env: 'STS_TRANSACTIONS_MAX_LIVE', type: 'int', dflt: 100000,
     min: 1000, max: 10000000, runtime: true, perProcess: true,
-    description: 'How many live transaction rows the registry will hold. ' +
+    description: 'How many live transaction rows each realm may hold. ' +
                  'A live row is one still issued and not yet expired, or ' +
-                 'redeemed and not yet recorded as unknown. Past it a new ' +
-                 'identifier is refused. An issued identifier is never ' +
-                 'deleted to make room.' },
+                 'redeemed and still pending. A completed, failed or ' +
+                 'unknown row is not live. Past it a new identifier in ' +
+                 'that realm is refused with 503 and Retry-After, and ' +
+                 'other realms are not affected. An issued identifier is ' +
+                 'never deleted to make room.' },
   { key: 'transactions.maxTombstones', group: 'Transactions',
     label: 'Transaction tombstones kept',
     env: 'STS_TRANSACTIONS_MAX_TOMBSTONES', type: 'int', dflt: 5000000,
     min: 1000, max: 50000000, runtime: true, perProcess: true,
-    description: 'How many transaction tombstones the registry will hold. ' +
-                 'Past it a new identifier is refused. A tombstone is ' +
-                 'what stops a used identifier being accepted again after ' +
-                 'its body is gone.' },
+    description: 'How many transaction tombstones the registry keeps. ' +
+                 'The daily tombstone sweep deletes the oldest beyond it. ' +
+                 'A tombstone is what lets a used identifier be refused as ' +
+                 'a replay after its body is gone. Without one the same ' +
+                 'identifier is refused as unknown. It is never accepted ' +
+                 'again either way.' },
+  { key: 'transactions.pendingRetireS', group: 'Transactions',
+    label: 'When an unsettled redemption becomes unknown (seconds)',
+    env: 'STS_TRANSACTIONS_PENDING_RETIRE_S', type: 'int', dflt: 900,
+    min: 120, max: 86400, runtime: true, perProcess: true,
+    description: 'How long a redeemed transaction may stay pending before ' +
+                 'the retire job records its outcome as unknown. A ' +
+                 'redemption stays pending when its process stopped ' +
+                 'before the response finished, or the outcome could not ' +
+                 'be written. The identifier stays used.' },
+  // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
+  // an operator can turn one realm to `on` while another still has scripts
+  // written before 1.2.0 marked their operations. `warn` is the default in
+  // both modes and for both a new and an upgraded store, because the
+  // marks landed on operations that scripts, the protocol suite and
+  // every integration already call without an identifier: `on` by default
+  // would turn each of those calls into a 400 on the day of the upgrade,
+  // which backwards compatibility forbids. Under `warn` an identifier that
+  // IS sent is held to every rule, so the service's own pages — which
+  // always send one — get the whole protection either way.
+  { key: 'transactions.enforce', group: 'Transactions',
+    label: 'Transaction identifier enforcement',
+    env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
+    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    description: 'What a marked operation does when its call carries no ' +
+                 'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
+                 'runs and the audit log records transaction.missing. off: ' +
+                 'no identifier is asked for or redeemed. Under on and ' +
+                 'warn an identifier that is sent is redeemed once and a ' +
+                 'second use is refused. This service\'s own pages always ' +
+                 'send one. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,

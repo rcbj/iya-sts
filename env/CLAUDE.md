@@ -29,6 +29,13 @@ lists the files. A regenerated `defaults.js` is still owed with every new row:
 `docs/v1.2.0/configuration.md`'s *Every setting* lists every setting, its environment
 variable and its default.
 
+**A `derived` row is not compared, so a stale value of one is silent.** The
+case that matters is 1.1.x's `outboundAllowedHosts: ""`, which meant any host
+then and refuses every public host since #2474; rcbj chose (#2481,
+2026-12-08) to document it rather than warn, in
+`docs/v1.2.0/configuration.md`, *From 1.1.x: an empty
+`security.outboundAllowedHosts` now refuses every public host*.
+
 **`common/config_file.js` makes `CONFIG_FILE` absolute before anything reads
 it**, because a relative path resolves against the directory of the module doing
 the requiring and nineteen modules read it directly (the list is in that file's

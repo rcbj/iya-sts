@@ -733,7 +733,7 @@ then each page as a frame. Every section starts collapsed. A section other
 than Your account draws its own switch, `portalPages.section.<key>`, before
 its pages. Today a frame holds that page's show switch, and Overview's
 frame also holds `portalPages.overview.updateCore` and `updateExtended`,
-both on by default. A later `portalPages.<key>.*` is drawn in the same
+both off by default since #2484 (`portal/CLAUDE.md`). A later `portalPages.<key>.*` is drawn in the same
 frame, and a setting no page names is drawn under Other, so a homed key is
 not left off the page. Off hides that page, and off on a section hides
 every page in it, even when the person holds a credential that would keep
@@ -9142,8 +9142,8 @@ when the form table loaded in `ensureShell()` marks that call, and then
 sends `Iya-Transaction-ID`. The map is the method, a space and the path,
 from `GET /admin-api/console/operations`. A sign-out (`discardViews`)
 drops it. Until the table is loaded, and for every operation whose
-`transaction` is null, the call is unchanged. The two probes are the
-only marked operations, and no page calls them. A GET, including the
+`transaction` is null, the call is unchanged. Since #2491 the sensitive
+acts are marked (`mgmt-api/CLAUDE.md`), so those forms ask. A GET, including the
 announcement poll, never asks. A 403 whose `WWW-Authenticate` names
 `insufficient_scope` is returned unread, so the existing step-up still
 runs. The door is `mgmt-api/CLAUDE.md`. `common/web_transactions.ts`

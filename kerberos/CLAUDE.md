@@ -1696,8 +1696,9 @@ ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj: "do this"). `krb5.s2kIterations` is the
 PBKDF2 count a person's new keys for the RFC 8009 enctypes (19, 20) are
 derived with: 600,000 in product, 0 (RFC 8009's 32,768) in development.
 600,000 is OWASP's PBKDF2-HMAC-SHA256 figure, which enctype 19 uses.
-Enctype 20 (PBKDF2-HMAC-SHA384) uses the same count. The earlier product
-count, 210,000, was OWASP's PBKDF2-HMAC-SHA512 figure.
+Enctype 20 (PBKDF2-HMAC-SHA384) uses the same count. (A 210,000 default
+existed on develop for a day and was never released; 1.2.0 ships 600,000,
+so no deployment has keys at 210,000.)
 
 * **THE RECORD CARRIES `iterations`**, per enctype, inside the sealed value
   (and in the public info). A record from before carries none and reads as
@@ -2047,8 +2048,16 @@ each section; the decisions a reader needs here:
   implement. An APP PASSWORD derives no Kerberos key and is refused as a wrong one.
 * **THE CODE IS THE SIGN-IN SCREEN'S.** `credentials.verifyTotpAsync()`, its
   entry counter and the cluster counter `authn.totp-step`: one code cannot be
-  spent at `/authn/totp` and at the KDC. The order is nonce, PIN, code, so a
-  wrong password never spends a step. **Since #1955 P4 that door takes an
+  spent at `/authn/totp` and at the KDC. The order is nonce, then the
+  cheap refusals, then PIN, then code, so a wrong password never spends a
+  step. **The cheap refusals (#2488)** come before the PIN's PBKDF2 (600,000
+  iterations in product): a principal that holds no one-time code
+  (`STS-KRB-0149`, already public: the KDC offers OTP only to one that
+  does) and a value that cannot be a code (`STS-KRB-0267`: not six to ten
+  digits, spaces and hyphens allowed, nor 32 to 48 modhex characters).
+  Neither depends on the password, so they add no timing oracle about it.
+  Guesses stay bounded by the `krb5-preauth` failure limit (#1448), per
+  principal and per source. **Since #1955 P4 that door takes an
   HOTP token's code too** (its counter `authn.hotp-counter`, compare-and-set):
   `secondFactorDemand().totp` means a code of either kind, so the KDC offers
   OTP to a person holding only a token, and nothing here learned the kind.

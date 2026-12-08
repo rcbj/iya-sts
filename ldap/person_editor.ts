@@ -161,6 +161,9 @@ import countryCodes = require('../common/country_codes');
 import attributePolicy = require('../common/attribute_policy');
 // The person references the policy kinds declare (#1235, rule 3cx): a leaf.
 import PolicySelection = require('../common/policy_selection');
+// The digest behind `valuesToken()` (#2484): a leaf, so the require closes
+// no cycle and moves no route.
+import stsCrypto = require('../common/crypto');
 
 // One editable attribute, as the page draws it and the API publishes it.
 interface EditableRow {
@@ -1241,6 +1244,214 @@ class PersonEditor {
                  }).join(', ') + '.'
                : row.name + ' was removed from ' + person.dn + '.') };
   }
+
+  // -------------------------------------------------------------------------
+  // EVERY VALUE OF ONE ATTRIBUTE, REPLACED IN ONE WRITE, AND ONLY IF NOBODY
+  // CHANGED IT MEANWHILE (#2484).
+  //
+  // `update()` is one value at a time, so a caller that wanted a list
+  // replaced made one call per value added or removed: a person's Overview
+  // edit of three telephone numbers was up to six directory writes, each
+  // observed, replicated and audited on its own, with every other writer
+  // free to interleave between them. This is the whole change as ONE write
+  // of the attribute through the directory's slot.
+  //
+  // **WHAT IS SHARED, AND HOW IT IS HELD.** The shared state is the stored
+  // entry. `locate()`, the comparison and `write()` run in one synchronous
+  // turn with no `await` between them, so within this process no other
+  // request can change the attribute between the check and the write: the
+  // compare and the set are one step. `seen` is the token
+  // (`valuesToken()`) of the values the caller was SHOWN; when it is given
+  // and the attribute no longer holds exactly those values the write is
+  // refused, `STS-LDAP-0303`, with `conflict: true`, and nothing is
+  // written. That turns a lost update (two tabs, an administrator and the
+  // person) into a refusal the person can act on.
+  //
+  // **WHAT IT DOES NOT HOLD**: two request workers each hold their own copy
+  // of an entry until replication reaches the other (`ldap/CLAUDE.md`, the
+  // worker directory), and the store keeps the last row written. Two writes
+  // of one person's attribute on two processes in the same instant can
+  // still both pass their own compare. That is every directory write's
+  // property here, not this door's, and the compare closes the window that
+  // matters for a person: the minutes between drawing a page and saving it.
+  // -------------------------------------------------------------------------
+  /**
+   * The token of a list of values, as `replaceValues()` compares it: the
+   * SHA-256 (base64url) of the values sorted, exactly as stored.
+   *
+   * @param values - the values, in any order
+   * @returns the token
+   */
+  static valuesToken(values: unknown[] | null | undefined): string {
+    helpers.log.debug("Entering PersonEditor.valuesToken().");
+    const list = [].concat(values || []).map(String).sort();
+    const out = String(stsCrypto.digest('sha256', JSON.stringify(list),
+                                        'base64url'));
+    helpers.log.debug("Leaving PersonEditor.valuesToken().");
+    return out;
+  }
+
+  /**
+   * Replaces every value of one attribute of a person's entry in one write,
+   * after validating the attribute and every value, and only while the
+   * attribute still holds what `seen` names. Audited.
+   *
+   * @param key - the person's username or DN
+   * @param name - the attribute
+   * @param values - every value it is to hold afterwards; none removes it
+   * @param seen - `valuesToken()` of the values the caller was shown, or
+   * null for no comparison
+   * @param context - `actor` and `via`, for the audit row
+   * @returns `{ ok: true, dn, attribute, mode: 'replace', values, changed,
+   * message }`, or `{ ok: false, errors }` marked with its error code
+   * (`conflict: true` on `STS-LDAP-0303`)
+   */
+  replaceValues(key: string, name: string, values: unknown[],
+                seen: string | null, context?: EditContext) {
+    const { log, audit } = this.deps;
+    const ctx = context || {};
+    const asked = String(name || '').trim();
+    log.debug("Entering PersonEditor.replaceValues(). key=" + key + " " +
+              asked);
+    if (!directory) {
+      log.warn(errorCodes.tag('STS-LDAP-0101') + 'ldap: a person\'s ' +
+               'attribute replace found no directory installed.');
+      log.debug("Leaving PersonEditor.replaceValues(). No directory.");
+      return this.refused('STS-LDAP-0101', 'No directory is loaded in this ' +
+                          'process, so there is no entry to change.');
+    }
+    const universe = this.universe();
+    const row = universe.editable.filter(function (one) {
+      return one.name.toLowerCase() === asked.toLowerCase();
+    })[0];
+    if (!row) {
+      const withheld = universe.withheld.filter(function (one) {
+        return one.name.toLowerCase() === asked.toLowerCase();
+      })[0];
+      log.debug("Leaving PersonEditor.replaceValues(). Not editable.");
+      return this.refused('STS-LDAP-0103', withheld
+        ? withheld.name + ' is not edited here. ' + withheld.why
+        : 'A person here has no attribute called "' + asked.slice(0, 64) +
+          '" that this editor changes.');
+    }
+    const checked = this.checkCreateValues(row.name, values);
+    if (!checked || checked.error !== undefined) {
+      log.debug("Leaving PersonEditor.replaceValues(). A value was refused.");
+      return this.refused('STS-LDAP-0106', (checked && checked.error) ||
+                          row.name + ' is not an attribute this editor ' +
+                          'changes.');
+    }
+    const self = this;
+    const after: string[] = [];
+    (checked.values || []).forEach(function (one) {
+      const value = self.comparable(row, one);
+      if (value !== '' && !after.some(function (held) {
+        return held.toLowerCase() === value.toLowerCase();
+      })) {
+        after.push(value);
+      }
+    });
+    // FROM HERE TO THE WRITE NOTHING YIELDS: see the header above.
+    const person = directory.locate(String(key || ''));
+    if (!person) {
+      log.debug("Leaving PersonEditor.replaceValues(). Nobody there.");
+      return this.refused('STS-LDAP-0102', 'There is no person called "' +
+                          String(key || '').slice(0, 80) + '" in this ' +
+                          'realm\'s directory.');
+    }
+    const lower = row.name.toLowerCase();
+    if (person.naming.indexOf(lower) >= 0) {
+      log.debug("Leaving PersonEditor.replaceValues(). The entry's own " +
+                "name.");
+      return this.refused('STS-LDAP-0104', row.name + ' names this entry (' +
+                          person.dn + '), so it is not edited here: the DN ' +
+                          'and the entry would disagree.');
+    }
+    // AND ONLY BY A HOLDER THE KIND ALLOWS (#1240), as `update()` asks.
+    const declared = row.choices
+      ? PolicySelection.referenceOf('person', row.name) : null;
+    for (const value of after) {
+      const notHolder = declared && declared.holderRefusal
+        ? declared.holderRefusal(person.attributes, value) : null;
+      if (notHolder) {
+        log.debug("Leaving PersonEditor.replaceValues(). Not a holder.");
+        return this.refused(notHolder.code, notHolder.message);
+      }
+    }
+    const before = (person.attributes[lower] || []).map(String);
+    if (seen !== null && seen !== undefined &&
+        PersonEditor.valuesToken(before) !== String(seen)) {
+      log.debug("Leaving PersonEditor.replaceValues(). Changed meanwhile.");
+      return this.refused('STS-LDAP-0303', row.name + ' changed after it ' +
+                          'was shown, so nothing was written. Look at it ' +
+                          'again and make the change once more.',
+                          { conflict: true });
+    }
+    const same = before.length === after.length &&
+      before.every(function (one) {
+        return after.indexOf(one) >= 0;
+      });
+    if (same) {
+      log.debug("Leaving PersonEditor.replaceValues(). Unchanged.");
+      return { ok: true, dn: person.dn, attribute: row.name,
+               mode: 'replace', values: after, changed: false,
+               message: row.name + ' on ' + person.dn + ' was already ' +
+                        'that.' };
+    }
+    if (row.must && !after.length) {
+      log.debug("Leaving PersonEditor.replaceValues(). A MUST attribute.");
+      return this.refused('STS-LDAP-0109', row.name + ' is required of ' +
+                          'every person by the schema (RFC 4519 3.12), so ' +
+                          'it cannot be left empty. Set another value ' +
+                          'instead.');
+    }
+    const leaves: Record<string, unknown> =
+      Object.assign({}, person.attributes, { [lower]: after });
+    const policy = this.deps.editRefusal({ [lower]: before },
+                                         { [lower]: after },
+                                         { attributes: leaves });
+    if (policy) {
+      log.debug("Leaving PersonEditor.replaceValues(). Required by the " +
+                "policy.");
+      return this.refused('STS-LDAP-0164', policy.message);
+    }
+    const written = directory.write(person.dn, lower, after);
+    const detail = { attribute: row.name, mode: 'replace',
+                     values: after.length, via: String(ctx.via || '') };
+    if (!written || typeof written === 'object') {
+      // `{ ok: false }` carries the directory's own code (#1416); `false`
+      // is "not a person". Either way nothing was written.
+      const refusedCode = written && typeof written === 'object'
+        ? (errorCodes.codeOf(written) || 'STS-LDAP-0211') : 'STS-LDAP-0110';
+      audit({ category: 'admin', action: 'admin.user.attribute',
+              actor: String(ctx.actor || ''), target: person.dn,
+              outcome: 'failure', errorCode: refusedCode,
+              summary: 'could not replace ' + row.name + ' on ' + person.dn,
+              detail: detail });
+      log.debug("Leaving PersonEditor.replaceValues(). Not written.");
+      // error-code: none — the directory's code, read off its answer above
+      return this.refused(refusedCode,
+                          (written && typeof written === 'object' &&
+                           (written.errors || [])[0]) ||
+                          'The directory did not store the change to ' +
+                          row.name + ' on ' + person.dn + '.');
+    }
+    audit({ category: 'admin', action: 'admin.user.attribute',
+            actor: String(ctx.actor || ''), target: person.dn,
+            outcome: 'success',
+            summary: 'replace ' + row.name + ' on ' + person.dn,
+            detail: detail });
+    log.debug("Leaving PersonEditor.replaceValues(). " + before.length +
+              " -> " + after.length + " value(s).");
+    return { ok: true, dn: person.dn, attribute: row.name, mode: 'replace',
+             values: after, changed: true,
+             message: (after.length
+               ? row.name + ' on ' + person.dn + ' is now ' +
+                 after.map(function (one) {
+                   return '"' + one + '"';
+                 }).join(', ') + '.'
+               : row.name + ' was removed from ' + person.dn + '.') };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1318,5 +1529,8 @@ export = {
   withheldAttributes: slot.forward('withheldAttributes'),
   editorFor: slot.forward('editorFor'),
   checkCreateValues: slot.forward('checkCreateValues'),
-  update: slot.forward('update')
+  update: slot.forward('update'),
+  // #2484: every value of one attribute in one write, compared first.
+  replaceValues: slot.forward('replaceValues'),
+  valuesToken: PersonEditor.valuesToken
 };

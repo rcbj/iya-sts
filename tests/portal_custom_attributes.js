@@ -128,9 +128,9 @@ async function run(t) {
             JSON.stringify(product.errors));
     realms.run(product.realm, function () {
       log.debug('Entering run() in the product realm.');
-      // Both Overview update switches ship on. A visible custom
-      // attribute would then be editable here, so this file pins them
-      // off and clears that pin when it leaves the realm.
+      // Both Overview update switches ship off since #2484, and neither
+      // reaches a custom attribute any more; this file still pins them
+      // off, so a changed default cannot change what it holds.
       const pinned = ['portalPages.overview.updateCore',
                       'portalPages.overview.updateExtended'];
       try {

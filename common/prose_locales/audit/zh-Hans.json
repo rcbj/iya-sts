@@ -2671,6 +2671,14 @@
     "en": "a65b3fe92c594971",
     "text": "无法询问事务登记处"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "一个标记的操作在没有事务标识符的情况下运行"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "提交了注册表中不存在的事务标识符"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "已签发的事务标识超过了有效期"

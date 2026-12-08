@@ -20,13 +20,15 @@
 // definition shows them on the portal, and `POST /account-api/attributes`
 // changes the caller's own values of one that definition lets them edit.
 //
-// `portalPages.overview.updateCore` and `updateExtended` (#2452) are on
-// by default. They let the person change a directory attribute Overview
-// already shows. Core is an attribute the account is required to hold,
-// except uid, dn and cn. Extended is every other text attribute that page
-// shows.
-// A password, a binary value and mail stay on their own pages. The write
-// is `POST /account-api/directory-attribute`, through the person editor.
+// `portalPages.overview.updateCore` and `updateExtended` (#2452) are OFF
+// by default since #2484. On, they let the person change a directory
+// attribute Overview already shows. Core is an attribute the account is
+// required to hold, except uid, dn and cn. Extended is every other text
+// attribute that page shows. Neither ever offers an attribute something
+// DECIDES on (`editKind()`, below). A password, a binary value and mail
+// stay on their own pages. The write is `POST
+// /account-api/directory-attribute`: one replace through the person
+// editor, refused when the values changed after the page drew them.
 //
 // **THE PERSON IS THE TOKEN'S SUBJECT** (`account-api/account_api.ts`) and no
 // operation here takes a name: the entry read is the caller's, the
@@ -56,6 +58,7 @@ import risc = require('../ssf/risc');
 import validation = require('../common/validation');
 import ProfilePhoto = require('../common/profile_photo');
 import ModelZod = require('../common/model_zod');
+import errorCodes = require('../common/error_codes');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -123,9 +126,59 @@ const PHOTO_FORM = ModelZod.body('account', 'setProfilePhoto');
 // no value. At most 100, each the person editor's longest value.
 const ATTRIBUTE_FORM = ModelZod.body('account', 'setCustomAttribute');
 
-// ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452). The same body as a custom
-// attribute: `attribute` and every `values` it should hold afterwards.
+// ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452): `attribute`, every
+// `values` it should hold afterwards, and `seen`, the row's token of the
+// values the page showed (#2484).
 const DIRECTORY_FORM = ModelZod.body('account', 'setDirectoryAttribute');
+
+// ---------------------------------------------------------------------------
+// WHAT A PERSON IS NEVER OFFERED TO CHANGE ABOUT THEMSELVES (#2484).
+//
+// #2452 let Overview edit every text attribute the page shows but uid, dn,
+// cn and mail. Several of those are not the person's to state: they are
+// what an access decision, a policy or a verified claim is made of, and a
+// person who can write one can assert it about themselves. `xacml_pip.ts`
+// answers ANY attribute on the subject's entry, so "what does a policy
+// read" has no fixed answer to derive; the lock is therefore three sources,
+// and an attribute in any of them is `locked` whatever the switches say:
+//
+//   1. THIS LIST — the attributes that carry authority or identity in the
+//      service as shipped: `employeeType` (the seeded XACML policy's and the
+//      XACML templates' role attribute), `departmentNumber` (the
+//      templates' department attribute), the organisation and employment
+//      facts (`o`, `ou`, `businessCategory`, `employeeNumber`, `title`), the
+//      relationships a delegation or an approval could be read off
+//      (`manager`, `secretary`, `seeAlso`), the identifiers
+//      (`x500UniqueIdentifier`), and the civil-status facts identity
+//      assurance verifies (birth names, place of birth, nationality, also
+//      known as, the honorific). `preferredLanguage` has its own card.
+//   2. THE REALM'S STORED POLICIES — every `AttributeId` a policy in
+//      `ou=policies` names, mapped to a directory attribute by the PIP's
+//      own `directoryAttributeFor()`, so an attribute an administrator
+//      writes a rule on is locked the moment that policy is saved.
+//   3. THE PERSON'S OWN VERIFIED CLAIMS — every attribute behind a claim an
+//      identity-assurance record covers for this person, and (in
+//      `customKind()`) a custom attribute whose definition does not say
+//      `portalEditable`: the attribute policy's own statement that the
+//      administrator manages it.
+//
+// A source that cannot be read FAILS CLOSED: every attribute is locked for
+// that call, never everything opened.
+// ---------------------------------------------------------------------------
+const AUTHORITY_ATTRIBUTES: ReadonlyArray<string> = Object.freeze([
+  'employeetype', 'departmentnumber', 'o', 'ou', 'businesscategory',
+  'employeenumber', 'title', 'manager', 'secretary', 'seealso',
+  'x500uniqueidentifier', 'preferredlanguage', 'birthfamilyname',
+  'birthgivenname', 'birthmiddlename', 'placeofbirthcountry',
+  'placeofbirthregion', 'placeofbirthlocality',
+  'schaccountryofcitizenship', 'alsoknownas', 'schacpersonaltitle',
+  'schacdateofbirth'
+]);
+
+// An `AttributeId` in a stored policy, as XACML XML writes it (either
+// quote) or as XACML JSON does. Bounded: the store holds documents an
+// administrator saved, each already parsed once when it was.
+const ATTRIBUTE_ID = /AttributeId"?\s*[=:]\s*["']([^"']{1,512})["']/g;
 
 // THE ACCOUNT HOLDER'S RISC PARTICIPATION (#146): one of section 2.8's three
 // moves a person may make. opt-out-effective is not among them — only the
@@ -151,6 +204,12 @@ interface AccountOverviewDeps {
   personEditor(): Json;
   // The realm's custom attribute register (#700), reached when asked.
   attributePolicy(): Json;
+  // The directory attributes the realm's stored policies name (#2484);
+  // throws when the store cannot be read, which locks everything.
+  policyAttributes(): string[];
+  // The directory attributes behind the claims an identity-assurance
+  // record covers for this person (#2484); throws likewise.
+  verifiedAttributes(username: string): string[];
 }
 
 /**
@@ -199,6 +258,56 @@ class AccountOverview {
         helpers.log.debug("Entering attributePolicy().");
         helpers.log.debug("Leaving attributePolicy().");
         return require('../common/attribute_policy');
+      },
+      // LAZILY, both (#2484): the policy store and the PIP are the XACML
+      // family's, built at 23c, and identity assurance and the claim
+      // catalogue load the directory's readers. Asked only while a switch
+      // is on, or by the write.
+      policyAttributes: function policyAttributes(): string[] {
+        helpers.log.debug("Entering policyAttributes().");
+        const store = require('../xacml/xacml_store');
+        const pip = require('../xacml/xacml_pip');
+        const out: string[] = [];
+        (store.all() || []).forEach(function (row: Json): void {
+          const text = String((row && row.document) || '');
+          ATTRIBUTE_ID.lastIndex = 0;
+          let found = ATTRIBUTE_ID.exec(text);
+          while (found) {
+            const name = pip.directoryAttributeFor(found[1]);
+            if (name && out.indexOf(String(name).toLowerCase()) < 0) {
+              out.push(String(name).toLowerCase());
+            }
+            found = ATTRIBUTE_ID.exec(text);
+          }
+        });
+        helpers.log.debug("Leaving policyAttributes(). " + out.length);
+        return out;
+      },
+      verifiedAttributes: function verifiedAttributes(username: string):
+          string[] {
+        helpers.log.debug("Entering verifiedAttributes().");
+        const records = require('../common/identity_assurance')
+          .list(username) || [];
+        const claims: string[] = [];
+        records.forEach(function (record: Json): void {
+          Object.keys((record && record.claims) || {}).forEach(
+            function (one: string): void {
+              claims.push(one.toLowerCase());
+            });
+        });
+        const catalogue = require('../common/claim_attributes').CATALOGUE;
+        const out: string[] = [];
+        (catalogue || []).forEach(function (row: Json): void {
+          const names = [String(row.claim[0] || '').toLowerCase(),
+                         row.claim.join('.').toLowerCase()];
+          if (names.some(function (one: string): boolean {
+            return claims.indexOf(one) >= 0;
+          })) {
+            out.push(String(row.ldap).toLowerCase());
+          }
+        });
+        helpers.log.debug("Leaving verifiedAttributes(). " + out.length);
+        return out;
       }
     };
   }
@@ -296,43 +405,91 @@ class AccountOverview {
   }
 
   /**
+   * The attributes locked for this person beyond the fixed list: what the
+   * realm's policies name and what their verified claims rest on. Null
+   * when a source could not be read, which locks every attribute.
+   *
+   * @param username - the person, or '' for no person's claims
+   * @returns the lower-cased names, or null
+   */
+  lockedNames(username: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AccountOverview.lockedNames().");
+    let out: string[] | null = null;
+    try {
+      out = this.deps.policyAttributes().concat(
+        username ? this.deps.verifiedAttributes(username) : []);
+    } catch (e) {
+      // FAIL CLOSED: an unreadable store is not an empty one.
+      log.warn(errorCodes.tag('STS-PORTAL-0642') + 'portal: ' +
+               'Overview could not read what locks an attribute, so it ' +
+               'offers none: ' + ((e && e.message) || e));
+      out = null;
+    }
+    log.debug("Leaving AccountOverview.lockedNames(). " +
+              (out ? out.length : 'unknown'));
+    return out;
+  }
+
+  /**
    * Which Overview edit a name is. `locked` is uid, dn, cn, a secret, a
-   * binary value or mail: the directory, or another page, sets those.
-   * `core` is a required attribute of the account. `extended` is every
-   * other text attribute Overview shows, including a custom attribute
-   * the person can see. `none` is a name that page does not show.
+   * binary value, mail, an attribute something decides on (see
+   * `AUTHORITY_ATTRIBUTES` and `lockedNames()`), or a custom attribute its
+   * definition does not let the person edit. `core` is a required
+   * attribute of the account. `extended` is every other text attribute
+   * Overview shows. `none` is a name that page does not show.
    *
    * @param name - the attribute
+   * @param username - the person, whose verified claims lock their
+   *   attributes; '' asks about the realm alone
    * @returns `core`, `extended`, `locked` or `none`
    */
-  editKind(name: string): string {
-    const { log, inetOrgPerson } = this.deps;
+  editKind(name: string, username?: string): string {
+    const { log } = this.deps;
     log.debug("Entering AccountOverview.editKind(). " + name);
+    const out = this.kindOf(name, this.lockedNames(String(username || '')));
+    log.debug("Leaving AccountOverview.editKind(). " + out);
+    return out;
+  }
+
+  /**
+   * `editKind()` against a locked list already read, so a page of rows
+   * reads the sources once.
+   *
+   * @param name - the attribute
+   * @param locked - `lockedNames()`'s answer
+   * @returns `core`, `extended`, `locked` or `none`
+   */
+  private kindOf(name: string, locked: string[] | null): string {
+    const { log, inetOrgPerson } = this.deps;
+    log.debug("Entering AccountOverview.kindOf(). " + name);
     const lower = String(name || '').trim().toLowerCase();
     let out = 'none';
     if (!lower) {
-      log.debug("Leaving AccountOverview.editKind(). none");
+      log.debug("Leaving AccountOverview.kindOf(). none");
       return 'none';
     }
+    const schema = inetOrgPerson.attribute(lower);
+    const definition = schema ? null : this.definitionOf(lower);
+    const shown = !!schema || !!(definition && definition.portalVisible);
     if (lower === 'uid' || lower === 'dn' || lower === 'cn') {
       out = 'locked';
+    } else if (!shown) {
+      out = 'none';
+    } else if (locked === null || locked.indexOf(lower) >= 0 ||
+               AUTHORITY_ATTRIBUTES.indexOf(lower) >= 0) {
+      out = 'locked';
+    } else if (schema && (schema.secret || schema.binary ||
+                          lower === 'mail')) {
+      out = 'locked';
+    } else if (definition && !definition.portalEditable) {
+      // THE DEFINITION IS THE ADMINISTRATOR'S ANSWER (#2484): shown and
+      // not editable means managed, and no portal switch overrides it.
+      out = 'locked';
     } else {
-      const schema = inetOrgPerson.attribute(lower);
-      const required = this.requiredLower().indexOf(lower) >= 0;
-      if (schema) {
-        if (schema.secret || schema.binary || lower === 'mail') {
-          out = 'locked';
-        } else {
-          out = required ? 'core' : 'extended';
-        }
-      } else {
-        const definition = this.definitionOf(lower);
-        if (definition && definition.portalVisible) {
-          out = required ? 'core' : 'extended';
-        }
-      }
+      out = this.requiredLower().indexOf(lower) >= 0 ? 'core' : 'extended';
     }
-    log.debug("Leaving AccountOverview.editKind(). " + out);
+    log.debug("Leaving AccountOverview.kindOf(). " + out);
     return out;
   }
 
@@ -368,12 +525,15 @@ class AccountOverview {
       accepted[String(row.name || '').toLowerCase()] = row;
     });
     const self = this;
+    // READ ONCE FOR THE PAGE (#2484): the policies and the person's
+    // verified claims, not once per row.
+    const locked = this.lockedNames(username);
     const classes = (described.classes || []).map(function (klass: Json):
         Json {
       const rows = (klass.rows || []).map(function (one: Json): Json {
         const ldapName = String(one.ldap || '');
         const editorRow = accepted[ldapName.toLowerCase()];
-        let kind = self.editKind(ldapName);
+        let kind = self.kindOf(ldapName, locked);
         if (kind === 'extended' && editorRow && editorRow.required) {
           kind = 'core';
         }
@@ -381,8 +541,11 @@ class AccountOverview {
             editorRow.editable === false) {
           return one;
         }
+        // `seen` is the token of the values drawn (#2484); the write is
+        // refused if the attribute no longer holds exactly these.
         return Object.assign({}, one, {
-          editable: true, multi: !!editorRow.multi
+          editable: true, multi: !!editorRow.multi,
+          seen: self.deps.personEditor().valuesToken(one.values || [])
         });
       });
       return Object.assign({}, klass, { rows: rows });
@@ -492,10 +655,10 @@ class AccountOverview {
   // administrator defined for the directory is not thereby the person's to
   // read. Like the inetOrgPerson table, drawn from a LIST (the register) and
   // never by iterating the entry. `editable` is the definition's
-  // `portalEditable`, which implies visible, or a visible attribute of
-  // the class whose Overview switch is on (#2452). Both switches are
-  // off by default, so a definition that does not say editable stays
-  // read-only.
+  // `portalEditable`, which implies visible, and nothing else: #2452 also
+  // let a visible attribute become editable under an Overview switch,
+  // which #2484 took away, because a definition that does not say
+  // editable is the administrator saying the person does not set it.
   // ---------------------------------------------------------------------------
   /**
    * The custom attributes the person sees, with their own values.
@@ -522,8 +685,9 @@ class AccountOverview {
                description: String(one.description || ''),
                syntax: String(one.syntax || 'string'), multi: !!one.multi,
                values: this.valuesOn(entry, one.name),
-               editable: !!one.portalEditable ||
-                 this.switchAllows(this.editKind(one.name)) };
+               // THE DEFINITION ALONE (#2484): the Overview switches
+               // never make a custom attribute editable.
+               editable: !!one.portalEditable };
     });
     log.debug("Leaving AccountOverview.customAttributesOf(). " + out.length);
     return out;
@@ -601,11 +765,9 @@ class AccountOverview {
         definition.name + ' is not shown on this portal, so it is not ' +
         'changed here. Ask an administrator.');
     }
-    // A definition that already lets the person edit it stays editable
-    // with both Overview switches off. A visible one the definition does
-    // not becomes editable only while the matching switch is on.
-    if (!definition.portalEditable &&
-        !this.switchAllows(this.editKind(definition.name))) {
+    // Only a definition that lets the person edit it (#2484): the
+    // Overview switches no longer reach a custom attribute.
+    if (!definition.portalEditable) {
       log.debug("Leaving AccountOverview.setCustomAttribute(). Read-only.");
       return ctx.refuse(res, 403, 'STS-PORTAL-0628',
         definition.name + ' is shown here but is not yours to change. Ask ' +
@@ -704,20 +866,30 @@ class AccountOverview {
   }
 
   // ---------------------------------------------------------------------------
-  // POST: ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452). The same write as
-  // a custom attribute — adds before removes, the policy asked before an
-  // emptying, the person editor's audit and syntax — and a different door,
-  // so a custom name posted here is refused rather than written. uid, dn
-  // and cn, a secret, a binary value and mail are refused even when the
-  // matching switch is on. The switch off refuses before anything is
-  // written (STS-PORTAL-0640). A name this page does not edit, or a
-  // value this door will not accept, is STS-PORTAL-0641. Emptying a
-  // required value keeps the policy's code (STS-LDAP-0164). A write
-  // the editor refuses keeps the editor's code.
+  // POST: ONE DIRECTORY ATTRIBUTE OVERVIEW SHOWS (#2452). A different door
+  // from a custom attribute's, so a custom name posted here is refused
+  // rather than written. A name `editKind()` locks — uid, dn and cn, a
+  // secret, a binary value, mail, and every attribute something decides on
+  // — is refused even when the matching switch is on (STS-PORTAL-0641), as
+  // is a name this page does not edit or a value this door will not
+  // accept. The switch off refuses before anything is written
+  // (STS-PORTAL-0640).
+  //
+  // **ONE WRITE, COMPARED (#2484).** #2452 read the held values here and
+  // then made one `update()` per value added or removed, so two writers
+  // interleaved and each saw only its own half. The whole list now goes to
+  // `personEditor.replaceValues()` with `seen`, the token the page drew
+  // (optional in the model, for 1.1's callers: without it nothing is
+  // compared and the last write wins):
+  // the editor locates the entry, compares, asks the schema and the
+  // attribute policy and writes the attribute once, without yielding in
+  // between. A token that no longer matches is a 409 (STS-LDAP-0303) and
+  // nothing is written. Emptying a required value keeps the policy's code
+  // (STS-LDAP-0164), and a write the editor refuses keeps the editor's.
   // ---------------------------------------------------------------------------
   /**
    * Replaces the caller's own values of one directory attribute Overview
-   * shows.
+   * shows, in one write, while it still holds what the page showed.
    *
    * The answer matches a custom-attribute write. The operation id is
    * `setDirectoryAttribute`; the response type is that write's because
@@ -726,7 +898,7 @@ class AccountOverview {
    * @param ctx - the account API's helpers
    * @param res - the response
    * @param caller - the signed-in person
-   * @param body - the checked body: `attribute`, `values`
+   * @param body - the checked body: `attribute`, `values`, `seen`
    * @returns nothing
    */
   setDirectoryAttribute(ctx: AccountContext,
@@ -735,19 +907,20 @@ class AccountOverview {
                         body: Json): unknown {
     const { log, inetOrgPerson } = this.deps;
     log.debug("Entering AccountOverview.setDirectoryAttribute().");
+    const username = caller.username;
     const asked = String(body.attribute || '').trim();
     const schema = inetOrgPerson.attribute(asked);
-    const kind = schema ? this.editKind(schema.ldap) : 'none';
+    const kind = schema ? this.editKind(schema.ldap, username) : 'none';
     if (!schema || kind === 'none' || kind === 'locked') {
       log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
                 "Not this page.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0641',
         'That is not an attribute Overview lets you change. The ' +
         'username, the common name and the directory entry\'s name stay ' +
-        'as the directory set them, and a password, a binary value and ' +
-        'mail stay on their own pages.');
+        'as the directory set them; a password, a binary value and mail ' +
+        'stay on their own pages; and what an access policy or a ' +
+        'verification relies on is changed only by an administrator.');
     }
-    const username = caller.username;
     const entry = this.deps.personEntry(username);
     if (!entry) {
       log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
@@ -789,94 +962,43 @@ class AccountOverview {
       ? [] : body.values).map(function (one: Json): string {
       return String(one).trim();
     }).filter(Boolean);
-    const checked = editor.checkCreateValues(schema.ldap, sent);
-    if (!checked || checked.error) {
-      log.debug("Leaving AccountOverview.setDirectoryAttribute(). Values.");
-      return ctx.refuse(res, 400, 'STS-PORTAL-0641',
-        'Your ' + schema.label + ' was not changed: ' +
-        (checked ? checked.error : schema.ldap + ' is not an attribute ' +
-                   'the directory\'s editor changes.'));
+    // `seen` IS OPTIONAL (#2484's review): 1.1's operation had no such
+    // member, so a caller written against it must still be written for,
+    // last write winning as it did. The portal always sends it; a body
+    // without it is compared against nothing. An empty string is SENT and
+    // compared, so it matches no values and is a 409.
+    const carried = body.seen !== undefined && body.seen !== null;
+    if (!carried) {
+      log.debug("AccountOverview.setDirectoryAttribute(): no seen; " +
+                "written without a comparison, last write wins.");
     }
-    const wanted: string[] = checked.values;
-    const held = this.valuesOn(entry, schema.ldap);
-    // A HOT PATH, run once per value compared: no Entering/Leaving pair,
-    // which would drown the log in a line per value.
-    const within = function (list: string[], one: string): boolean {
-      return list.some(function (other: string): boolean {
-        return other.toLowerCase() === one.toLowerCase();
-      });
-    };
-    const adds = wanted.filter(function (one: string): boolean {
-      return !within(held, one);
-    });
-    const removes = held.filter(function (one: string): boolean {
-      return !within(wanted, one);
-    });
-    const t = ctx.translatorFor(username);
-    const done = function (): unknown {
-      log.debug("Entering done().");
-      log.debug("Leaving done().");
-      return ctx.json(res, 200, { ok: true, go: ctx.PORTAL,
-                                  message: t.text('portal.done.attribute',
-                                    { label: schema.label }) });
-    };
-    if (!adds.length && !removes.length) {
-      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
-                "Unchanged.");
-      return done();
-    }
-    let policy: Json = null;
+    let written: Json = null;
     try {
-      policy = this.deps.attributePolicy();
+      written = editor.replaceValues(username, schema.ldap, sent,
+                                     carried ? String(body.seen) : null,
+                                     { actor: username,
+                                       via: 'the user portal' });
     } catch (e) {
       log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
                 ((e && e.message) || e));
-      policy = null;
+      written = null;
     }
-    const lower = schema.ldap.toLowerCase();
-    const leaves = Object.assign({}, entry.attributes || {},
-                                 { [lower]: wanted });
-    const refusal = !policy || wanted.length ? null
-      : policy.editRefusal({ [lower]: held }, { [lower]: wanted },
-                           { uid: username, attributes: leaves });
-    if (refusal) {
-      log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
-                "Required.");
-      return ctx.refuse(res, 400, 'STS-LDAP-0164',
-        'Your ' + schema.label + ' was not changed: ' + refusal.message);
+    if (!written || !written.ok) {
+      const why = (written && (written.errors || []).join(' ')) ||
+        'The directory could not be asked.';
+      const code = ctx.errorCodes.codeOf(written) || 'STS-PORTAL-0641';
+      log.debug("Leaving AccountOverview.setDirectoryAttribute(). Not " +
+                "written: " + code);
+      // error-code: none — the editor's own code, read off its answer
+      return ctx.refuse(res, written && written.conflict ? 409 : 400, code,
+                        'Your ' + schema.label + ' was not changed: ' + why);
     }
-    const edits: Json[] = row.multi
-      ? adds.map(function (one: string): Json {
-        return { attribute: schema.ldap, mode: 'add', value: one };
-      }).concat(removes.map(function (one: string): Json {
-        return { attribute: schema.ldap, mode: 'remove', value: one };
-      }))
-      : [{ attribute: schema.ldap, mode: 'set',
-           value: wanted.length ? wanted[0] : '' }];
-    for (const edit of edits) {
-      let written: Json = null;
-      try {
-        written = editor.update(username, edit,
-                                { actor: username, via: 'the user portal' });
-      } catch (e) {
-        log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
-                  ((e && e.message) || e));
-        written = null;
-      }
-      if (!written || !written.ok) {
-        const why = (written && (written.errors || []).join(' ')) ||
-          'The directory could not be asked.';
-        log.debug("Leaving AccountOverview.setDirectoryAttribute(). Not " +
-                  "written.");
-        return ctx.refuse(res, 400, ctx.errorCodes.codeOf(written) ||
-                          'STS-PORTAL-0641',
-                          'Your ' + schema.label + ' was not changed: ' +
-                          why);
-      }
-    }
+    const t = ctx.translatorFor(username);
     log.debug("Leaving AccountOverview.setDirectoryAttribute(). " +
-              adds.length + " added, " + removes.length + " removed.");
-    return done();
+              (written.changed ? 'Written.' : 'Unchanged.'));
+    return ctx.json(res, 200, { ok: true, go: ctx.PORTAL,
+                                message: t.text('portal.done.attribute',
+                                  { label: schema.label }) });
   }
 
   // THE LANGUAGE ON THE PERSON'S OWN ACCOUNT (#539): `preferredLanguage`

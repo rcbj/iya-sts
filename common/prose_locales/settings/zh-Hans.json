@@ -376,23 +376,23 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` 是默认值，允许任何主机名。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。空值阻止每一台主机，包括 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机。列出其他主机的列表仍让这三台保持可连接。产品模式下不连接公共 IP 地址。除非开启 `security.blockPrivateAddresses`，否则会连接专用地址。产品模式下从不连接云元数据地址。"
+    "en": "3023594c33ace5d0",
+    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。公共 IP 地址或域名只有出现在此列表中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。除非开启 `security.blockPrivateAddresses`，否则专用地址无需列出也会被连接。产品模式下从不连接云元数据地址。"
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "阻止专用地址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址在产品模式下无论开关如何都会被拒绝；请改用主机名。无论此项如何设置，开发模式都会连接每个地址。"
+    "en": "dae5b6634283f2ec",
+    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "对本服务可连接的主机跳过离开提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。单个星号是该列表的默认值，表示每一台主机，因此在不收窄列表的情况下开启此项会信任每一个外部站点。关闭（默认）时，每个外部站点都会先询问。"
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "可从中获取吊销信息的内部主机"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。字面公共 IP 地址仍会被拒绝，除非列在此处。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接每个地址，且 `security.outboundAllowedHosts` 仍然适用。"
+    "en": "b0dff70f1852b20b",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接并固定，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。列在此处的字面公共 IP 地址会被连接并固定。仅在 `security.outboundAllowedHosts` 中指名的地址在产品模式下会被连接并固定，两个列表都未指名的地址会被拒绝。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接出站列表允许的地址。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14384,16 @@
     "text": "更新核心 LDAP 属性"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "开启（默认）时，概览允许此人更改其帐户必须持有的属性，但 uid、dn 和 cn 除外，目录以自己的方式设置它们。关闭时，他们不能从概览更改这些必需属性。密码、二进制值和 mail 留在各自的页面上。必需的值仍然不能被清空。"
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "关闭（默认）时，概览显示账户必须持有的属性，但不允许本人更改。开启时，本人可以更改这些属性，但 uid、dn 和 cn 除外（目录以自己的方式设置它们），访问策略、身份保证或属性策略所依赖的属性也除外。密码、二进制值和 mail 仍在各自的页面上。必需的值仍不能清空。"
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "更新扩展 LDAP 属性"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "开启（默认）时，概览允许此人更改该页面显示的关于其本人的每个属性，必需属性和 uid、dn、cn 除外。关闭时，他们不能从概览更改这些属性。密码、二进制值和 mail 留在各自的页面上。定义已经允许其编辑的自定义属性无论开关如何都保持可编辑。"
+    "en": "e618d0f91868df13",
+    "text": "关闭（默认）时，概览显示它列出的其他属性，但不允许本人更改。开启时，本人可以更改该页面显示的联系信息和其他文本属性，但必需属性、uid、dn 和 cn 除外，访问策略、身份保证或属性策略所依赖的属性也除外：其中包括 employeeType、departmentNumber、ou、o、employeeNumber、title、manager 以及出生信息。密码、二进制值和 mail 仍在各自的页面上。自定义属性只有在其定义允许时才可编辑，无论此处如何设置。"
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
@@ -14688,16 +14688,32 @@
     "text": "保留的活动事务数"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "登记处愿意保留多少活动事务行。活动行是仍已签发且尚未过期的行，或已核销且尚未记为未知的行。超过后，新的标识会被拒绝。已签发的标识从不会为了腾出位置而被删除。"
+    "en": "3fff63e999332b1c",
+    "text": "每个领域可以保留多少条活动事务行。活动行是仍已签发且未过期的行，或已兑换且仍待处理的行。已完成、失败或未知的行不是活动行。超过此数后，该领域中的新标识符会以 503 和 Retry-After 被拒绝，其他领域不受影响。已签发的标识符绝不会为腾出空间而被删除。"
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "保留的事务墓碑数"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "登记处愿意保留多少事务墓碑。超过后，新的标识会被拒绝。墓碑用来阻止一个已使用的标识在其内容消失之后再次被接受。"
+    "en": "4ef5170d8e3162a5",
+    "text": "注册表保留多少条事务墓碑。每日墓碑清理会删除超出此数的最旧墓碑。墓碑使已使用的标识符在其内容被清除后仍能作为重放被拒绝。没有墓碑时，同一标识符会作为未知被拒绝。无论哪种情况都不会再次被接受。"
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "未结算的兑换何时变为未知（秒）"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "已兑换的事务在停用作业将其结果记录为未知之前，可以保持待处理多长时间。当其进程在响应完成前停止，或结果无法写入时，兑换会保持待处理。标识符仍为已使用。"
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "事务标识符的强制执行"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "当标记的操作的调用未携带 Iya-Transaction-ID 时该操作的行为。on：以 400 拒绝。warn：照常运行，审计日志记录 transaction.missing。off：不要求也不兑换任何标识符。在 on 和 warn 下，发送的标识符只兑换一次，第二次使用会被拒绝。本服务自己的页面总会发送一个。按领域设置。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

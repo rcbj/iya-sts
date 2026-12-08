@@ -1119,6 +1119,15 @@ Scope: `admin:read`.
 | `persistence.minted.retentionMs` | number |  |  |
 | `persistence.minted.rowsDeleted` | number |  |  |
 | `persistence.minted.rowsWritten` | number |  |  |
+| `persistence.minted.scope` | object |  |  |
+| `persistence.minted.scope.degraded` | integer |  |  |
+| `persistence.minted.scope.frames` | integer |  |  |
+| `persistence.minted.scope.maxFrames` | integer |  |  |
+| `persistence.minted.scope.maxOwners` | integer |  |  |
+| `persistence.minted.scope.overflows` | integer |  |  |
+| `persistence.minted.scope.owners` | integer |  |  |
+| `persistence.minted.scope.skipped` | integer |  |  |
+| `persistence.minted.scope.writers` | integer |  |  |
 | `persistence.minted.sealed` | boolean |  |  |
 | `persistence.minted.setting` | boolean |  |  |
 | `persistence.minted.shared` | number |  |  |

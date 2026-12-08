@@ -6,7 +6,7 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 33. Two steps, each
+-- Release 1.1.x is schema version 32; 1.2.0 is 33. Three steps, each
 -- idempotent, postgres/upgrade-1.1.0.sql's, argued there in full:
 --
 --   * THE APPEND-ONLY AUDIT LOG (#1616): `sts_audit`, its index, the two SQL
@@ -18,6 +18,8 @@
 --     two to each other. The account is named as schema.sql names it:
 --     @sts_app_user (default sts_app) and @sts_app_host (default %), set
 --     with --init-command as there;
+--   * THE OUTBOUND HOST LIST (#2474, #2481): `*` where 1.1.x stored
+--     nothing or an empty list, which meant any public host there;
 --   * ONE DATA STEP: 1.2.0
 -- makes oauth2.undeclaredClientScopes default to `openid` (#1589, ASVS
 -- 5.0.0 10.4.11), and every client a 1.1.x store holds that declares no
@@ -77,6 +79,44 @@ EXECUTE IMMEDIATE IF(
   'SELECT ''sts_appconfig, sts_ldap_entries or sts_changes is not in this database; oauth2.undeclaredClientScopes was not written'' AS undeclared_client_scopes');
 
 -- ---------------------------------------------------------------------------
+-- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481): postgres/upgrade-1.1.0.sql
+-- argues it. 1.1.x's empty security.outboundAllowedHosts meant any public
+-- host, and 1.2.0's empty product default dials none, so the default
+-- realm's row becomes {"raw": "*"} where nothing is stored or what is
+-- stored names nothing, and a realm's own empty value becomes `*`. A list
+-- that names hosts is left alone. A change-log row follows each write that
+-- changed something (ROW_COUNT(): 1 inserted, 2 updated, 0 unchanged).
+-- ---------------------------------------------------------------------------
+SET @sts_upgrade_outbound_tables := (
+  SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('sts_appconfig', 'sts_realms', 'sts_changes')
+);
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
+  'INSERT INTO sts_appconfig (`key`, value) VALUES (''security.outboundAllowedHosts'', JSON_OBJECT(''raw'', ''*'')) ON DUPLICATE KEY UPDATE value = IF(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = '''', VALUES(value), value)',
+  'DO 0');
+SET @sts_upgrade_outbound_written := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_written > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
+  'UPDATE sts_realms AS r SET r.overrides = JSON_SET(r.overrides, ''$."security.outboundAllowedHosts"'', ''*'') WHERE r.id <> ''default'' AND JSON_CONTAINS_PATH(COALESCE(r.overrides, ''{}''), ''one'', ''$."security.outboundAllowedHosts"'') AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.overrides, ''$."security.outboundAllowedHosts"'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = ''''',
+  'DO 0');
+SET @sts_upgrade_outbound_realms := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_realms > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''realms'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_outbound_tables = 3,
+  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''security.outboundAllowedHosts''), ''(default)'') AS outbound_allowed_hosts',
+  'SELECT ''sts_appconfig, sts_realms or sts_changes is not in this database; security.outboundAllowedHosts was not written'' AS outbound_allowed_hosts');
+
+-- ---------------------------------------------------------------------------
 -- THE AUDIT LOG, APPEND-ONLY (#1616, ASVS 5.0.0 16.4.2; schema version 33).
 -- The statements are mariadb/schema.sql's. Gated on the version check above:
 -- a store this file refuses gets nothing.
@@ -100,6 +140,41 @@ CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);;
 CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP() * 1000 - 2592000000;
 
 CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND at < UNIX_TIMESTAMP() * 1000 - 2592000000;
+
+-- THE TRANSACTION REGISTRY (#2447, #2482): mariadb/schema.sql's
+-- `sts_transactions` and its indexes, which a 1.1.x store does not have.
+-- Until #2482 this file granted on the table below without creating it, and
+-- stopped at that grant. Each statement is IF NOT EXISTS, so a store that
+-- has the table already changes nothing.
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       VARCHAR(80)  NOT NULL,
+  status_hash   VARCHAR(80)  NOT NULL,
+  type          VARCHAR(16)  NOT NULL,
+  realm         VARCHAR(64)  NOT NULL,
+  client_id     VARCHAR(128) NOT NULL,
+  subject       VARCHAR(256) NOT NULL,
+  session_id    VARCHAR(128) NOT NULL DEFAULT '',
+  operation     VARCHAR(256) NOT NULL,
+  resource      VARCHAR(256) NOT NULL DEFAULT '',
+  redemption    VARCHAR(16)  NOT NULL,
+  outcome       VARCHAR(16)  NOT NULL DEFAULT '',
+  redemption_id VARCHAR(32)  NOT NULL DEFAULT '',
+  created_at    BIGINT       NOT NULL,
+  expires_at    BIGINT       NOT NULL,
+  redeemed_at   BIGINT       NOT NULL DEFAULT 0,
+  finished_at   BIGINT       NOT NULL DEFAULT 0,
+  revoked_at    BIGINT       NOT NULL DEFAULT 0,
+  tombstoned_at BIGINT       NOT NULL DEFAULT 0,
+  origin        VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
+
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
 
 -- THE GRANTS, PER TABLE. The database-wide grant 1.1.x gave is given (so
 -- the revoke cannot fail on an account that lacks it) and taken away, the

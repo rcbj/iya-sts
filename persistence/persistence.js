@@ -505,6 +505,14 @@ let flushQueued = null;
 // the sent JSON nothing looked pending and the locked row was applied over the
 // enable (`sts_second_factor_doors`, single-node, both times).
 const inFlightDirectory = new Map();
+// realm + '\n' + DN of every row a directory save has SENT, deletes too,
+// until it settles (#2483): what a rollback of another kind must not put
+// back under that save. `inFlightDirectory` holds upserts only, because its
+// value is the base a replicated row is merged against.
+const sentDirectory = new Set();
+// True while a realm or settings save is out (#2483), for the same question.
+let realmSaveOut = false;
+let settingsSaveOut = false;
 
 // True while start() is loading. Every changed() call is a no-op then: restore
 // writes into the live stores through the same functions an operator does, and
@@ -1363,7 +1371,13 @@ function directoryChanged(dn, how) {
   }
   if (named) {
     writeScope.wrote('d', key);
-    directoryWriters.set(key, writeScope.currentId());
+    // A stamp only for a request; no entry is the absence of one (#2483).
+    const writer = writeScope.currentId();
+    if (writer) {
+      directoryWriters.set(key, writer);
+    } else {
+      directoryWriters.delete(key);
+    }
   }
   // A counter on a DN this flush does not already owe a durable write. An
   // empty DN is the whole directory and is never a counter.
@@ -1412,6 +1426,11 @@ function applyDirectoryUndo(key, image, nextOwner) {
     log.debug("Leaving applyDirectoryUndo(). Nothing to restore.");
     return;
   }
+  // The journal is held off, as for a replicated row: restoreLocal()
+  // calls touchDirectory() so the derived indexes follow (#2483), and the
+  // undo is not a new write of this process.
+  const was = restoring;
+  restoring = true;
   try {
     directory.restoreLocal(image.realm, key, image.json);
   } catch (e) {
@@ -1419,6 +1438,8 @@ function applyDirectoryUndo(key, image, nextOwner) {
     // store did not keep the row; saying so is the rest of the job.
     log.debug("Caught in applyDirectoryUndo(): " +
               ((e && e.message) || e));
+  } finally {
+    restoring = was;
   }
   directoryAfter.set(key, {
     realm: image.realm, json: image.json
@@ -1435,6 +1456,33 @@ function applyDirectoryUndo(key, image, nextOwner) {
 }
 
 writeScope.setApplier('d', applyDirectoryUndo);
+writeScope.setBusy('d', function directoryBusy() {
+  log.debug("Entering directoryBusy().");
+  log.debug("Leaving directoryBusy().");
+  return function (key, image) {
+    return !!flushing && !!image &&
+      sentDirectory.has(String(image.realm || '') + '\n' + String(key));
+  };
+});
+
+// A directory key a save committed (#2483). The frames that save read go;
+// one a later write took stays. So do the writer stamp and the after-image
+// while the DN is dirty again: they belong to that later write, and the
+// after-image is the before-image of the next. Otherwise both go, and the
+// next write reads the shadow, which now holds what was committed. Without
+// this the after-image of every DN ever written stayed in memory, the
+// attribute values of every person with it.
+function releaseDirectoryKey(key, takenAt) {
+  log.debug("Entering releaseDirectoryKey().");
+  const text = String(key);
+  writeScope.releaseKey('d', text, takenAt);
+  if (!dirtyDns.has(text) && !dirtyEverything &&
+      !observationDns.has(text)) {
+    directoryWriters.delete(text);
+    directoryAfter.delete(text);
+  }
+  log.debug("Leaving releaseDirectoryKey().");
+}
 
 // ---------------------------------------------------------------------------
 // A FOURTH DOOR, AND IT IS NOT A FOURTH DIRTY BIT.
@@ -1623,6 +1671,11 @@ function configChanged(realmId, keys) {
     return;
   }
   if (!persistsAppconfig()) {
+    // No save will carry it, so none can fail and nothing is put back: the
+    // image config.js took and the owner go now (#2483).
+    named.forEach(function (key) {
+      writeScope.releaseKey('s', String(key));
+    });
     log.debug("Leaving configChanged().");
     return;
   }
@@ -2265,7 +2318,14 @@ function saveRealmsGrouped(delta, save, cause, lost, takenAt) {
     }
     failedWriters.add(writer);
     rolledBack.add(writer);
-    writeScope.rollback(writer);
+    const own = new Set();
+    fieldOwners.forEach(function (owner, field) {
+      if (owner === writer) {
+        own.add('r\u0000' + field);
+      }
+    });
+    own.add('r\u0000' + String(id));
+    writeScope.rollback(writer, { kind: 'r', own: own });
     log.debug("Leaving failWriter().");
   };
   delta.upserts.forEach(function (change) {
@@ -2501,7 +2561,14 @@ function saveOverridesGrouped(delta, save, cause, lost, takenAt) {
     }
     failedWriters.add(writer);
     rolledBack.add(writer);
-    writeScope.rollback(writer);
+    const own = new Set(['s\u0000*']);
+    Object.keys(setOwner).concat(Object.keys(clearOwner))
+      .forEach(function (key) {
+        if (setOwner[key] === writer || clearOwner[key] === writer) {
+          own.add('s\u0000' + key);
+        }
+      });
+    writeScope.rollback(writer, { kind: 's', own: own });
     log.debug("Leaving failWriter().");
   };
   const cleared0 = cleared.filter(function (key) {
@@ -2823,6 +2890,8 @@ function writeObservations(dns) {
       return null;
     }
     const changes = diff(null, still, []);
+    // When the counters were read, for the release below (#2483).
+    const countersTaken = writeScope.takePosition();
     if (!changes.upserts.length && !changes.deletes.length &&
         !changes.removedRealms.length) {
       return null;
@@ -2841,6 +2910,9 @@ function writeObservations(dns) {
     changes.upserts.forEach(function (row) {
       inFlightDirectory.set(row.realm + '\n' + row.key, row.json);
     });
+    changes.upserts.concat(changes.deletes).forEach(function (row) {
+      sentDirectory.add(String(row.realm || '') + '\n' + String(row.key));
+    });
     return driver.saveDirectory({
       upserts: changes.upserts,
       deletes: changes.deletes,
@@ -2849,6 +2921,12 @@ function writeObservations(dns) {
       releaseClaims: [],
       all: live
     }, { tally: true }).then(function (result) {
+      // A counter a request wrote (an application's sighting) remembered a
+      // before-image like any other write. Committed here, its frames go,
+      // or every sign-in added one to the application's stack (#2483).
+      changes.upserts.concat(changes.deletes).forEach(function (row) {
+        releaseDirectoryKey(row.key, countersTaken);
+      });
       advanceShadow(changes, changes.removedRealms);
       applyDirectoryOutcomes(changes, result && result.outcomes);
       return { written: true };
@@ -3093,6 +3171,7 @@ function flush() {
     }
     // The whole list AND the delta: a snapshot driver writes the first, a
     // database the second. See `realmShadow` above.
+    realmSaveOut = true;
     return driver.saveRealms(realmRows(), realmChanges).then(function () {
       return realmChanges;
     }, function (err) {
@@ -3102,7 +3181,12 @@ function flush() {
       return saveRealmsIsolated(realmChanges, function (part) {
         return driver.saveRealms(realmRows(), part);
       }, err, null, writeTaken);
+    }).finally(function () {
+      realmSaveOut = false;
     }).then(function (saved) {
+      // Every realm write read by this take is stored or was put back
+      // (#2483); the frames and owners of the writes it read go.
+      writeScope.releaseKind('r', writeTaken);
       // What committed, not the poison: a dropped field stays out of the
       // shadow, so an identical retry is sent again and refused again
       // (#1590). A field no request owns is left in memory. A request's
@@ -3114,6 +3198,7 @@ function flush() {
     if (!wantConfig) {
       return null;
     }
+    settingsSaveOut = true;
     return driver.saveOverrides(configChanges.live, configChanges)
       .then(function () {
         return configChanges;
@@ -3125,7 +3210,11 @@ function flush() {
           return driver.saveOverrides(configChanges.live, part);
         }, err, null, writeTaken);
       })
+      .finally(function () {
+        settingsSaveOut = false;
+      })
       .then(function (saved) {
+        writeScope.releaseKind('s', writeTaken);
         advanceAppconfigShadow(saved || configChanges);
         announceSettingsCommitted();
       });
@@ -3168,6 +3257,9 @@ function flush() {
     }
     changes.upserts.forEach(function (row) {
       inFlightDirectory.set(row.realm + '\n' + row.key, row.json);
+    });
+    changes.upserts.concat(changes.deletes).forEach(function (row) {
+      sentDirectory.add(String(row.realm || '') + '\n' + String(row.key));
     });
     // THE WINDOW'S ROWS GO IN THE SAME TRANSACTION (#349), each with the base
     // the window kept — the store merges against it exactly as against the
@@ -3359,8 +3451,7 @@ function flush() {
             if (!plain) {
               return;
             }
-            writeScope.releaseKey('d', String(plain.key));
-            directoryWriters.delete(String(plain.key));
+            releaseDirectoryKey(plain.key, writeTaken);
           });
           log.debug('Leaving commitOwned(). Committed.');
           return { done: true };
@@ -3379,7 +3470,14 @@ function flush() {
                                'a directory entry of the realm "' +
                                String(plain.realm || '') + '"', writeTaken);
           });
-          writeScope.rollback(group.writer);
+          const own = new Set();
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (plain) {
+              own.add('d\u0000' + String(plain.key));
+            }
+          });
+          writeScope.rollback(group.writer, { kind: 'd', own: own });
           log.error(errorCodes.tag('STS-STORE-0168') +
                     'persistence: a business operation\'s directory rows ' +
                     'were DROPPED because one of them can never commit: ' +
@@ -3426,8 +3524,7 @@ function flush() {
         if (skipped && skipped.has(id)) {
           return;
         }
-        writeScope.releaseKey('d', String(row.key));
-        directoryWriters.delete(String(row.key));
+        releaseDirectoryKey(row.key, writeTaken);
       });
       advanceShadow(changes, changes.removedRealms, skipped || null);
       if (windowWrites) {
@@ -3586,6 +3683,7 @@ function flush() {
     return { written: false, error: err.message };
   }).then(function (result) {
     inFlightDirectory.clear();
+    sentDirectory.clear();
     flushing = null;
     flushingSince = 0;
     // WHERE A RESPONSE'S COMMIT WAIT GOES (2026-10-22, #820): the minted
@@ -8293,6 +8391,26 @@ function applySettingsUndo(key, image, nextOwner) {
 
 writeScope.setApplier('r', applyRealmUndo);
 writeScope.setApplier('s', applySettingsUndo);
+// A realm field or a setting while that table's save is out (#2483). The
+// delta does not say which keys it carries once sent, so the whole kind is
+// busy for a rollback of ANOTHER kind; the realm and settings saves name
+// their own keys, and a failure of one of them restores them.
+writeScope.setBusy('r', function realmBusy(failingKind) {
+  log.debug("Entering realmBusy().");
+  const out = realmSaveOut && failingKind !== 'r';
+  log.debug("Leaving realmBusy(). " + out);
+  return function () {
+    return out;
+  };
+});
+writeScope.setBusy('s', function settingsBusy(failingKind) {
+  log.debug("Entering settingsBusy().");
+  const out = settingsSaveOut && failingKind !== 's';
+  log.debug("Leaving settingsBusy(). " + out);
+  return function () {
+    return out;
+  };
+});
 
 // realms.js's event. Fired by create(), update(), remove(), setOverride() and
 // clearOverride() — every door through which a realm row can change.
@@ -8312,6 +8430,14 @@ realms.onChange(function (id, what, info) {
       });
     } else {
       writeScope.wrote('r', String(id));
+    }
+    // A store that does not keep the realm registry saves none of this, so
+    // nothing can fail and nothing is put back (#2483).
+    if (enabled() && !persistsRealms()) {
+      fields.forEach(function (field) {
+        writeScope.releaseKey('r', String(id) + '\0' + String(field));
+      });
+      writeScope.releaseKey('r', String(id));
     }
   }
   if (what === 'remove' && enabled() && !restoring) {

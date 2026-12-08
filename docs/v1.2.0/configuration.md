@@ -180,6 +180,90 @@ rest. If you mount the whole checkout's `env/`, update the checkout to the
 release you run. `env/defaults.js` is generated from the image's own table and
 is never the place to configure a deployment.
 
+#### From 1.1.x: an empty `security.outboundAllowedHosts` now refuses every public host
+
+**This one is not an old value kept but a meaning changed, and no warning
+names it.** Release 1.1.x's `env/defaults.js` carries
+
+```js
+  security: {
+    outboundAllowedHosts: "",   // Hosts this service may dial
+```
+
+and in 1.1.x an empty list meant *any public host*. In 1.2.0 an empty
+`security.outboundAllowedHosts` (`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`) means
+the opposite: **every public IP address and every domain name is refused, in
+development and in product alike.** A 1.1.x `env/` mounted over a 1.2.0 image
+therefore stops the outbound requests this list governs from reaching any
+public host: a client's `jwks_uri` or `sector_identifier_uri`, a registered
+`request_uri`, a partner's published metadata and keys, an OpenID Federation
+entity, a credential status list, a Back-Channel Logout Token, a Shared
+Signals push, a GNAP push finish URI, and a CRL, OCSP responder or LDAP
+directory a certificate names. What an empty list still dials: a private,
+loopback, link-local or reserved address (unless
+`security.blockPrivateAddresses` is on), and the hosts of
+`devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. See
+[Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
+
+**The start says nothing about it.** The setting's 1.2.0 default is derived
+from the mode (`*` in development, empty in product), and a derived setting is
+not compared by the `STS-CORE-0178` check above, so a mounted `""` is used
+without a warning. `/admin/config` and `GET /admin-api/config` show the value
+with source `defaults` (from the mounted `env/defaults.js`) or `appconfig`
+(from the file `CONFIG_FILE` names).
+
+**When it applies.** The 1.1→1.2 upgrade scripts
+(`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`) store `*` for an
+install whose stored list was absent or empty, and a stored value is a runtime
+override — level 1 above, which beats the environment and both files. So on an
+upgraded PostgreSQL or MariaDB store the mounted `""` is hidden. It takes
+effect where nothing was stored: the in-memory store (the default) and an ldif
+store, which has no upgrade script; and on a database store once the stored
+value is reset. A trust realm's own value is above all of these. An empty
+`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment has the same effect as
+the file.
+
+**What a refused dial looks like.** Nothing is refused at the start. Each dial
+is refused when it is made, before the name is resolved, for one of these
+reasons:
+
+```
+"idp.partner.example" is not in security.outboundAllowedHosts.
+"203.0.113.10" is a public IP address and is not in security.outboundAllowedHosts. A * entry does not name a public IP address; write the address itself.
+```
+
+The reason is recorded under the code of the feature that made the request:
+
+| Code | Where |
+|---|---|
+| `STS-PKI-0326` | A CRL, OCSP or LDAP revocation address a certificate names. Logged as a warning once per host while it stays refused: `[STS-PKI-0326] revocation: "<host>" is not dialled: <reason> Said once while it stays refused.` |
+| `STS-PKI-0188` | That certificate refused under `pki.revocationCheck=hard-fail`, because no revocation address it names may be dialled. |
+| `STS-OAUTH-1004` | A registered `request_uri`. The client is answered `invalid_request_uri` (HTTP 400). |
+| `STS-SSF-0158` | A Shared Signals push delivery. The delivery fails. |
+| `STS-GNAP-0606` | A GNAP push interaction finish URI, refused at the grant request (`invalid_interaction`). |
+
+Every other request the list governs carries the same reason in the failure
+its own feature records. [Error codes](error-codes.md) lists every code.
+
+**How to fix it.** Say what the service may dial, in a layer that is not the
+1.1.x `defaults.js`:
+
+* To keep 1.1.x's behaviour, set the list to `*`, which allows any host name:
+  `outboundAllowedHosts: "*"` under `security` in the file `CONFIG_FILE`
+  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`.
+* Or, better, list the hosts this service dials: exact names, a leading dot
+  for a whole domain, and any public IP address written out, because `*` does
+  not name an address — for example
+  `idp.partner.example,.trusted-partners.example,203.0.113.10`.
+* And stop carrying the 1.1.x `env/defaults.js`, as above. Without it a
+  development deployment gets `*` from the image. Product still starts empty,
+  so a product deployment sets the list either way.
+
+`POST /admin-api/config/set` and the console (*Web security*, *Hosts this
+service may dial*) set the same value as a runtime override. It lasts across a
+restart only where a persistent store keeps it, so on the in-memory store use
+the file or the environment.
+
 ### An environment variable is a string, and the table knows what to do with it
 
 A `bool` takes `1/true/yes/on` and `0/false/no/off` in either case. A `csv` is a
@@ -1762,9 +1846,9 @@ passwords.
 | `security.pbes2MinIterations` | `STS_SECURITY_PBES2_MIN_ITERATIONS` | *(1000; 600000 in product)* | yes | A JWE encrypted to a password (PBES2, RFC 7518 section 4.8) names its own iteration count, and one below this is refused before anything is derived. Product mode defaults to 600000, OWASP's figure for PBKDF2-HMAC-SHA256; development to RFC 7518's recommended 1000. A sender using a library's smaller default is refused in product until this is lowered. The key is derived on libuv's thread pool, never on the event loop, and above 600000 iterations is refused. |
 | `audit.allowPlainSyslog` | `STS_AUDIT_ALLOW_PLAIN_SYSLOG` | `false` | yes | Off, the default, product mode accepts only the tls transport for a syslog audit destination. On, tcp and udp are accepted too, so the audit log crosses the network unencrypted. Use it only on a network you trust. |
 | `security.publishBuildInfo` | `STS_SECURITY_PUBLISH_BUILD_INFO` | `auto` | yes | Whether the exact version, build number, build time and commit appear where someone other than an administrator can read them: the footer of every page, the sign-in, portal and reports APIs and their OpenAPI documents, and the User-Agent of the requests this service makes to partners. `auto`, the default, shows them in development mode and hides them in product mode, where the documents name the API's own version instead and the User-Agent is the product name alone; `on` and `off` force it in either mode. The console and the management API always show the build. |
-| `security.outboundAllowedHosts` | `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` | `*` | yes | `*` is the default and allows any host name. An exact name, or a leading dot for a whole domain such as .example.com, names the hosts. Empty blocks every host, including the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. A list that names other hosts still leaves those three diallable. A public IP address is not dialled in product mode. Private addresses are dialled unless `security.blockPrivateAddresses` is on. A cloud metadata address is never dialled in product mode. |
-| `security.blockPrivateAddresses` | `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES` | `false` | yes | Off, the default, an outbound request may reach a private, loopback, link-local or reserved address, and product mode pins the connection to the address that was checked. On, product mode refuses those addresses, except the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. A cloud metadata address is refused either way. A literal public IP address is refused in product mode either way; name the host instead. Development mode dials every address whatever this says. |
-| `security.leavingNoticeTrustsOutboundHosts` | `STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS` | `false` | yes | A link on the portal, the front page, the reports application or the console that goes to a site outside this service first shows where it goes, with Continue and Cancel. On, a link to a host named in Hosts this service may dial opens without the notice, and that list is written into those pages for the browser to read. A single asterisk, which is that list's default, names every host, so turning this on without narrowing the list trusts every outside site. Off, the default, every outside site asks first. |
+| `security.outboundAllowedHosts` | `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` | *(`*`; empty in product)* | yes | `*` allows any host name and is the development default. Product defaults to empty. An exact name, or a leading dot for a whole domain such as .example.com, names the hosts. A public IP address or a domain name is dialled only when it is on this list. A `*` entry does not name a public IP address; write the address itself. The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not. A private address is dialled without being listed, unless `security.blockPrivateAddresses` is on. A cloud metadata address is never dialled in product mode. |
+| `security.blockPrivateAddresses` | `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES` | `false` | yes | Off, the default, an outbound request may reach a private, loopback, link-local or reserved address, and product mode pins the connection to the address that was checked. On, product mode refuses those addresses, except the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. A cloud metadata address is refused either way. A literal public IP address is dialled in product mode only when that address is in `security.outboundAllowedHosts`. Development mode dials a private address whatever this says, and dials an address the list allows, unpinned. |
+| `security.leavingNoticeTrustsOutboundHosts` | `STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS` | `false` | yes | A link on the portal, the front page, the reports application or the console that goes to a site outside this service first shows where it goes, with Continue and Cancel. On, a link to a host named in Hosts this service may dial opens without the notice, and that list is written into those pages for the browser to read. A single asterisk names every host, so turning this on while the list is a single asterisk trusts every outside site. That asterisk is the development default; product defaults the list to empty. Off, the default, every outside site asks first. |
 | `security.maskSensitiveValues` | `STS_SECURITY_MASK_SENSITIVE_VALUES` | `true` | yes | On, the default, the console and the user portal draw a telephone number, a date or place of birth, a home address, identity evidence and any custom attribute marked masked as dots with a Show button that reveals that one value. Masking keeps a value off the screen; it does not withhold it from the browser, which already holds it. Pressing Show on a value of somebody else's entry in the console is recorded in the audit log as a request, not as access to the data. Off, every value is drawn as it is. The APIs and the exports answer the whole value either way. |
 | `security.hstsIncludeSubDomains` | `STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS` | `false` (`true` in product) | yes | Adds includeSubDomains to Strict-Transport-Security, so browsers use HTTPS for every subdomain of this service's host name too. On by default in product mode. Turn it off if a subdomain of this host name must still answer over plain HTTP. |
 | `security.hstsPreload` | `STS_SECURITY_HSTS_PRELOAD` | `false` | yes | Adds preload to Strict-Transport-Security, which only product mode sends, so the host name can be submitted to the browsers' preload list at hstspreload.org. Preloading commits the whole registrable domain and every subdomain to HTTPS in every browser, and leaving the list takes months. Sent only while Apply HSTS to subdomains is on. |
@@ -2052,7 +2136,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `pki.revocationClockSkewS` | `STS_PKI_REVOCATION_CLOCK_SKEW_S` | `300` | yes | How far a CRL's or OCSP response's `nextUpdate` may be in the past, and an OCSP `thisUpdate` in the future, before it is refused. Zero is legal. |
 | `pki.revocationCrlIssuersFile` | `STS_PKI_REVOCATION_CRL_ISSUERS_FILE` | *(empty)* | yes | A PEM file of certificates that may sign an INDIRECT CRL a certificate's `cRLIssuer` names. Also looked for in the presented chain, among this service's own authorities, and at the caIssuers address the CRL itself names; in every case it must carry `cRLSign` and chain to an authority the presented chain passes through. |
 | `pki.revocationLdap` | `STS_PKI_REVOCATION_LDAP` | `ldaps` | yes | Whether ldap: and ldaps: CRL distribution points and caIssuers addresses are dialled: `ldaps` (TLS only, the directory's certificate verified), `ldaps-and-ldap` or `off`. An address not dialled is refused under hard-fail when it is all a certificate names (`STS-PKI-0188`). |
-| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | In product mode a CRL distribution point, OCSP responder or LDAP directory at a private, loopback, link-local or reserved address is dialled and pinned, unless `security.blockPrivateAddresses` is on, when it is refused (STS-PKI-0326). Hosts listed here are dialled anyway, and are still refused when one is, or resolves to, a cloud metadata address: an exact name, or a leading dot for a domain. A literal public IP address is still refused unless it is listed here. Development mode dials every address unpinned, and `security.outboundAllowedHosts` still applies. |
+| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | In product mode a CRL distribution point, OCSP responder or LDAP directory a certificate names is dialled when its host is a private, loopback, link-local or reserved address, and the connection is pinned to the address that was checked, unless `security.blockPrivateAddresses` is on, when such a host is refused (STS-PKI-0326). Hosts listed here are dialled anyway and pinned, and are still refused when one is, or resolves to, a cloud metadata address: comma separated, an exact name or a leading dot for a whole domain, such as .pki.example.internal. A literal public IP address listed here is dialled and pinned. One named only in `security.outboundAllowedHosts` is dialled and pinned in product, and one named in neither is refused. Empty, the default, lists none. Development mode dials an address the outbound list allows, unpinned, whatever this says. |
 | `pki.revocationLdapCaFile` | `STS_PKI_REVOCATION_LDAP_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an ldaps directory's certificate may chain to, beside node's own CA store. |
 | `pki.revocationHttpsCaFile` | `STS_PKI_REVOCATION_HTTPS_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an https CRL distribution point's or OCSP responder's certificate may chain to, beside node's own CA store (#201). |
 | `pki.paranoid` | `STS_PKI_PARANOID` | `auto` | yes | Paranoid PKI mode (#1360): whether every X.509 certificate this service relies on — at a TLS handshake in either direction, under a signature, as an encryption recipient, in an attestation, in a CMS message — is held to the full set of checks through the one validation door (common/certificate_trust.ts): a path to an anchor this service was told about, validity at now, revocation, and the basicConstraints, keyUsage and extendedKeyUsage its use case asks, with a check the use case never ran counting as a refusal. **`auto` is on in product mode and off in development** (mode.enforcesParanoidPki()); `on` and `off` force it in either mode. While it is in force each `pki.paranoid<UseCase>` row below is consulted; while it is not, every use case behaves exactly as it did before #1360. Forced off in product the master is logged once (STS-PKI-0239) and drawn red on /admin/pki/trust; nothing refuses the write. A certificate that names no CRL distribution point and no OCSP responder, in itself or a CA above it, has no revocation check to perform: a source that is named is enforced, and a certificate this service issued is always asked of its own register. |
@@ -2389,8 +2473,8 @@ definition already lets them edit stays editable either way. See
 | `portalPages.section.sharing` | `STS_PORTAL_PAGES_SECTION_SHARING` | `true` | yes | Whether the user portal shows the Sharing section. Off hides every page in it. |
 | `portalPages.section.signIn` | `STS_PORTAL_PAGES_SECTION_SIGN_IN` | `true` | yes | Whether the user portal shows the How I sign in section. Off hides every page in it. |
 | `portalPages.overview` | `STS_PORTAL_PAGES_OVERVIEW` | `true` | yes | Whether the user portal shows Overview. |
-| `portalPages.overview.updateCore` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE` | `true` | yes | On, the default. Overview lets a person change the attributes their account is required to hold, except uid, dn and cn. Off, they cannot. |
-| `portalPages.overview.updateExtended` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED` | `true` | yes | On, the default. Overview lets a person change the other attributes that page shows, except uid, dn and cn. Off, they cannot. A custom attribute the definition already lets them edit stays editable either way. |
+| `portalPages.overview.updateCore` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE` | `false` | yes | Off, the default: Overview shows the attributes the account is required to hold, read-only. On, a person may change them, except uid, dn and cn and any attribute an access policy, identity assurance or the attribute policy relies on. |
+| `portalPages.overview.updateExtended` | `STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED` | `false` | yes | Off, the default: Overview shows its other attributes read-only. On, a person may change the contact details and other text attributes that page shows, never employeeType, departmentNumber, ou, o, employeeNumber, title, manager, the birth details or an attribute a stored policy or a verified claim relies on. A custom attribute is editable only where its definition says so. |
 | `portalPages.applications` | `STS_PORTAL_PAGES_APPLICATIONS` | `true` | yes | Whether the user portal shows Applications. |
 | `portalPages.signals` | `STS_PORTAL_PAGES_SIGNALS` | `true` | yes | Whether the user portal shows Security activity. |
 | `portalPages.signIns` | `STS_PORTAL_PAGES_SIGN_INS` | `true` | yes | Whether the user portal shows Recent sign-ins. |
@@ -3418,7 +3502,9 @@ roles `REPORT_USE` and `REPORT_ADMIN`, held through the seeded groups
 ### Transactions
 
 One registry for the installation (#2447). A trust realm cannot override
-these: an identifier is redeemed once for every realm. Server configuration
+these: an identifier is redeemed once for every realm. The one exception is
+`transactions.enforce`, which each realm sets for itself (#2491): it only
+decides what a call without an identifier does. Server configuration
 (`/admin/config`) draws the group. [Transaction replay protection](transactions.md)
 is how the user portal uses it.
 
@@ -3428,10 +3514,12 @@ is how the user portal uses it.
 | `transactions.maxTtlS` | `STS_TRANSACTIONS_MAX_TTL_S` | `3600` | yes | The longest lifetime a caller may ask for a transaction identifier. An ask above it is cut to it. The default lifetime is also cut to it. |
 | `transactions.bodyRetentionS` | `STS_TRANSACTIONS_BODY_RETENTION_S` | `86400` | yes | How long a finished transaction keeps the operation it names and who it was for. After this the row becomes a hash tombstone. A redemption that is still pending is never selected. |
 | `transactions.tombstoneRetentionS` | `STS_TRANSACTIONS_TOMBSTONE_RETENTION_S` | `31622400` | yes | How long the hash of a used transaction identifier is kept after its body is gone. 31622400 seconds is 366 days. After this a later presentation is unknown rather than a replay. |
-| `transactions.maxLive` | `STS_TRANSACTIONS_MAX_LIVE` | `100000` | yes | How many live transaction rows the registry will hold. Past it a new identifier is refused. An issued identifier is never deleted to make room. |
-| `transactions.maxTombstones` | `STS_TRANSACTIONS_MAX_TOMBSTONES` | `5000000` | yes | How many transaction tombstones the registry will hold. Past it a new identifier is refused. |
+| `transactions.maxLive` | `STS_TRANSACTIONS_MAX_LIVE` | `100000` | yes | How many live transaction rows each realm may hold. A live row is still issued and unexpired, or redeemed and still pending; a completed, failed or unknown row is not live. Past it a new identifier in that realm is refused with 503 and `Retry-After`, and other realms are not affected. An issued identifier is never deleted to make room. |
+| `transactions.maxTombstones` | `STS_TRANSACTIONS_MAX_TOMBSTONES` | `5000000` | yes | How many transaction tombstones the registry keeps. The daily tombstone sweep deletes the oldest beyond it. A used identifier whose tombstone is gone is refused as unknown rather than as a replay. |
+| `transactions.pendingRetireS` | `STS_TRANSACTIONS_PENDING_RETIRE_S` | `900` | yes | How long a redeemed transaction may stay pending before the `transactions.retire-pending` job records its outcome as unknown. The identifier stays used. |
 | `transactions.createsPerSubject` | `STS_TRANSACTIONS_CREATES_PER_SUBJECT` | `60` | yes | How many transaction identifiers one subject may create in a `transactions.createWindowS` window. 0 turns this budget off. It does not turn redemption off. |
 | `transactions.createWindowS` | `STS_TRANSACTIONS_CREATE_WINDOW_S` | `60` | yes | The window `transactions.createsPerSubject` is counted in, in seconds. |
+| `transactions.enforce` | `STS_TRANSACTIONS_ENFORCE` | `warn` | yes | What a marked operation does when its call carries no `Iya-Transaction-ID`, in this realm. `warn` runs it and records `transaction.missing` in the audit log; `on` refuses it with 400 `transaction_required`; `off` asks for no identifier. A sent identifier is held to every rule unless this is `off`. `warn` is the default so callers written before 1.2.0 keep working; find them in the audit log, then set `on`. |
 
 ### Cluster
 

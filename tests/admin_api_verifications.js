@@ -325,6 +325,87 @@ function childMain() {
     note(resolved === '/admin-api/verifications/start',
          '6b. and its form resolves to POST /admin-api/verifications/start',
          String(resolved));
+    // THE HAND-OFF PANEL: a successful start is drawn again on its tab with
+    // the QR code, the openid4vp:// URI in a field with a Copy button that
+    // selects the field when the browser refuses, and the same-device
+    // wallet link. A refusal draws no panel. BY REFERENCE, because a
+    // request by value here (the form's default) is longer than a QR code
+    // of version 40 holds; 6e is that case.
+    r = await call(port, 'POST', '/admin-api/verifications/start', writer,
+                   { format: 'dc+sd-jwt', by: 'reference' });
+    const started = r.json || {};
+    const WebAnswers = require(ROOT_DIR + '/admin-ui/web_answers');
+    let again = null;
+    let panel = '';
+    let refusedAgain = null;
+    try {
+      again = WebAnswers.redraw('/admin/vc', 'start', {}, started,
+                                { verifierRequest: j });
+      const view = again && again.json;
+      panel = WebPages.vcTabLinks(VcVerifierConfigPage.body(
+        WebKit.context({}, true), view.verifierRequest,
+        view.state && view.state.verifierStart));
+      refusedAgain = WebAnswers.redraw('/admin/vc', 'start', {},
+                                       { ok: false, errors: ['no'] },
+                                       { verifierRequest: j });
+    } catch (e) {
+      panel = 'threw: ' + ((e && e.stack) || e);
+    }
+    const esc = WebKit.esc;
+    const at = panel.indexOf('id="vp-handoff"');
+    // The wallet link is drawn only where the start answered a walletUrl.
+    const wants = [
+      ['started', started.ok === true],
+      ['banner', !!(again && again.banner)],
+      ['panel', at >= 0],
+      ['svg', panel.indexOf('<svg') >= 0],
+      ['qr id', panel.indexOf('id="vp-handoff-qr"') >= 0],
+      ['uri field', panel.indexOf('id="vp-handoff-uri"') >= 0],
+      ['uri value',
+       panel.indexOf('value="' + esc(started.requestUri) + '"') >= 0],
+      ['copy id', panel.indexOf('id="vp-handoff-copy"') >= 0],
+      ['copy select',
+       panel.indexOf('data-copy-select="vp-handoff-uri"') >= 0],
+      ['copy value',
+       panel.indexOf('data-copy="' + esc(started.requestUri) + '"') >= 0],
+      ['wallet link', started.walletUrl ?
+        panel.indexOf('id="vp-handoff-wallet" href="' +
+                      esc(started.walletUrl) + '"') >= 0 :
+        panel.indexOf('id="vp-handoff-wallet"') < 0],
+      ['state', panel.indexOf('>' + esc(started.state) + '</code>') >= 0],
+      ['refusal draws none', !refusedAgain]
+    ];
+    const missed = wants.filter(function (w) { return !w[1]; })
+      .map(function (w) { return w[0]; });
+    note(missed.length === 0,
+         '6c. a successful start draws the hand-off panel (QR code, URI ' +
+         'field, Copy button, wallet link, state); a refusal draws none',
+         'missed: ' + missed.join(', ') + ' — ' +
+         panel.slice(Math.max(0, at), Math.max(0, at) + 600));
+    const bare = VcVerifierConfigPage.body(WebKit.context({}, true), j);
+    const hostile = VcVerifierConfigPage.handoffSection({
+      state: '<s>', requestUri: 'openid4vp://?a="><script>x</script>',
+      walletUrl: 'javascript:alert(1)"><b>' }, WebKit.context({}, true).t);
+    note(bare.indexOf('vp-handoff') < 0 &&
+         hostile.indexOf('<script>') < 0 && hostile.indexOf('<s>') < 0 &&
+         hostile.indexOf('"><b>') < 0 &&
+         hostile.indexOf('vp-handoff-wallet') < 0,
+         '6d. no panel without a start, every value in it is escaped, and ' +
+         'a wallet URL under a scheme a browser runs is no link',
+         hostile.slice(0, 300));
+    // A URI too long for any QR code still gets its field and Copy button,
+    // and a sentence saying how to get a short one.
+    const long = 'openid4vp://?request=' + 'a'.repeat(3000);
+    const tooLong = VcVerifierConfigPage.handoffSection({
+      state: 's', requestUri: long }, WebKit.context({}, true).t);
+    note(tooLong.indexOf('<svg') < 0 &&
+         tooLong.indexOf('<p class="err">') >= 0 &&
+         tooLong.indexOf('reference') >= 0 &&
+         tooLong.indexOf('id="vp-handoff-copy"') >= 0 &&
+         tooLong.indexOf('value="' + long + '"') >= 0,
+         '6e. a URI too long for a QR code draws the field, the Copy ' +
+         'button and the way to a short one instead of a QR code',
+         tooLong.slice(0, 600));
 
     // --- 7. the Kerberos account policy -----------------------------------
     r = await call(port, 'GET', '/admin-api/kerberos/principals?per=500',

@@ -612,7 +612,8 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
                   `values`:#{`type`:"array",`items`:#{`type`:"string"}},
                   `bytes`:#{`type`:"integer"},
                   `editable`:#{`type`:"boolean"},
-                  `multi`:#{`type`:"boolean"}
+                  `multi`:#{`type`:"boolean"},
+                  `seen`:#{`type`:"string"}
                 }
               }
             },
@@ -654,7 +655,7 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
     `operationId`:"getOverview",
     `tags`:#["Overview"],
     `summary`:"Who you are, this session, and how you sign in",
-    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable` and `multi`, and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are on by default, and uid, dn and cn are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
+    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable`, `multi` and `seen` (a token of the values shown, which a change sends back), and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are off by default, and uid, dn, cn and what an access policy or a verification relies on are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
     `parameters`:#[
       #{
         `name`:"done",
@@ -1016,7 +1017,7 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
     `operationId`:"setDirectoryAttribute",
     `tags`:#["Overview"],
     `summary`:"Replaces your own values of one directory attribute Overview shows",
-    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are on by default. uid, dn and cn are never accepted, and neither is a password, a binary value or mail. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
+    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows and offers as editable: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are off by default. uid, dn and cn are never accepted, nor a password, a binary value or mail, nor an attribute an access policy, identity assurance or the attribute policy relies on (employeeType, departmentNumber, ou, o, employeeNumber, title, manager and the birth details among them). The values are replaced in one write. `seen`, optional, is the row's `seen` from the Overview: when it is sent the write happens only while the attribute still holds what the page showed, and otherwise the answer is 409 and nothing is written; without it the last write wins, as in 1.1. The portal always sends it. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
     `parameters`:#[
 
     ],
@@ -1037,6 +1038,10 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
         `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `409`:#{
+        `description`:"The attribute changed after the Overview showed it, so nothing was written; draw the page again.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -1045,14 +1050,18 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
     `x-mirrors`:"POST /portal/directory-attribute",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"sn",`values`:#["Lovelace"]}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"telephoneNumber",`values`:#["+44 20 7946 0000"],`seen`:"T1zm1yWx2a8vYb6dB7m9p0Xc3kHq9Lw2nR5sJ4tU6vE"}}}}
   })
 op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
     @js(#{
       `maxLength`:64,
       `description`:"The directory attribute's name, one Overview shows and the matching switch allows."
     }) `attribute`: string;
-    `values`?: post_account_api_attributes_b_application_json_values_h12
+    `values`?: post_account_api_attributes_b_application_json_values_h12;
+    @js(#{
+      `maxLength`:64,
+      `description`:"Optional. The `seen` the Overview carried on this attribute's row: a token of the values it showed. Sent, a write is made only while the attribute still holds those values (409 otherwise); left out, the last write wins."
+    }) `seen`?: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{
@@ -1064,6 +1073,9 @@ op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
@@ -1405,6 +1417,13 @@ op `getSignIns`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/sign-ins",
   "post",
   #{
@@ -1537,6 +1556,13 @@ op `getConsents`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/consents",
   "post",
   #{
@@ -1670,6 +1696,13 @@ op `getGnapGrants`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`typ
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/gnap",
   "post",
   #{
@@ -1826,6 +1859,13 @@ op `getEmail`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"i
     "0" | "1" | "true" | "false" | "on" | "off" | "yes" | "no"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/email",
   "post",
   #{
@@ -3114,6 +3154,13 @@ op `getPassword`(`responses/200/content/application~1json/schema`: WithHasPasswo
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/password",
   "post",
   #{
@@ -3278,6 +3325,13 @@ op `getKeys`(`responses/200/content/application~1json/schema`: WithPasswordMfaRe
     StringMin1Max4096Matchinga5aa8a
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys",
   "post",
   #{
@@ -3349,6 +3403,13 @@ op `enrolKey`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys/remove",
   "post",
   #{
@@ -3411,6 +3472,13 @@ op `removeKey`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys/rename",
   "post",
   #{
@@ -3534,6 +3602,13 @@ op `getMfa`(`responses/200/content/application~1json/schema`: WithUsernameVerifi
     `description`:"For `email-factor-on`: a mailed `code` or a sign-in `link`."
   }) @hoisted union post_account_api_mfa_b_application_json_kind_h257 {EmptyText, "code" | "link"}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/mfa",
   "post",
   #{
@@ -3689,6 +3764,13 @@ op `getSigningKeys`(`responses/200/content/application~1json/schema`: WithUserna
     "jwt" | "saml"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/signing-key",
   "post",
   #{
@@ -3851,6 +3933,13 @@ op `getCertificates`(`responses/200/content/application~1json/schema`: WithNameR
     "unspecified" | "keyCompromise" | "affiliationChanged" | "superseded" | "cessationOfOperation"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/certificates",
   "post",
   #{
@@ -4015,6 +4104,13 @@ op `getAppPasswords`(`responses/200/content/application~1json/schema`: WithUsern
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/app-passwords",
   "post",
   #{
@@ -4162,6 +4258,13 @@ op `getKerberos`(`responses/200/content/application~1json/schema`: WithKdcPerson
 
 @js(#{`description`:"`keytab`, the one thing this page does."}) @hoisted union post_account_api_kerberos_b_application_json_action_h399 {EmptyText, "keytab"}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/kerberos",
   "post",
   #{
@@ -4287,6 +4390,13 @@ op `getDelegate`(`responses/200/content/application~1json/schema`: WithMayActDel
     "set" | "clear"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/delegate",
   "post",
   #{
@@ -4682,6 +4792,13 @@ op `getSelfIssuedDidDocument`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`
     StringMatchinga3848a
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/self-issued/dids",
   "post",
   #{
@@ -4888,6 +5005,13 @@ op `createCredentialOffer`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/credentials/remove",
   "post",
   #{
@@ -5016,6 +5140,13 @@ op `getDevices`(`responses/200/content/application~1json/schema`: WithDevicesPla
     "remove" | "challenge" | "prove" | "cancel-proof" | "link-begin" | "link-finish" | "link-cancel" | "remember-browser"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/devices",
   "post",
   #{
@@ -5348,6 +5479,13 @@ op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`
     "attach-key"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/tokens",
   "post",
   #{
@@ -5599,6 +5737,13 @@ op `listSshCertificates`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},
   @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
     `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/ssh/certificates",
   "post",
   #{
@@ -5664,6 +5809,13 @@ op `issueSshCertificate`(
   @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
     `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/ssh/certificates/revoke",
   "post",
   #{
@@ -5881,6 +6033,13 @@ op `getSmimeCertificate`(`responses/200/content/application~1json/schema`: PivCe
     "smime-kem-issue"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/openpgp",
   "post",
   #{
@@ -6214,6 +6373,13 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
 
 @js(#{`description`:"The GNAP rights ticked.",`$comb`:"oneOf"}) @hoisted union post_account_api_ciba_b_application_json_right_h536 {StringMin1Max4096Matchingfb79a8, (StringMin1Max4096Matchingfb79a8)[]}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/ciba",
   "post",
   #{
@@ -6332,6 +6498,13 @@ op `getAccessRequests`(`responses/200/content/application~1json/schema`: WithEna
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/access-requests",
   "post",
   #{
@@ -6673,6 +6846,13 @@ op `getDeviceRequest`(@js(#{`maxLength`:32}) `parameters/0/schema`: string,
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/device",
   "post",
   #{
@@ -6817,6 +6997,13 @@ op `getClaimSources`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`t
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/claim-sources",
   "post",
   #{
@@ -6945,6 +7132,13 @@ op `getConnectedAccounts`(@js(#{`maxLength`:200}) `parameters/0/schema`: string,
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/connected-accounts",
   "post",
   #{
@@ -7475,7 +7669,7 @@ op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
     `operationId`:"postTransactionsProbe",
     `tags`:#["Transactions"],
     `summary`:"Redeems a transaction identifier bound to the sign-on session",
-    `description`:"A probe, and the only account operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.",
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -7511,7 +7705,7 @@ op `postTransactionsProbe`(
     `operationId`:"postTransactionsProbeNavigation",
     `tags`:#["Transactions"],
     `summary`:"Redeems a transaction identifier bound to the sign-on session",
-    `description`:"A probe, and the only account operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller. It changes nothing else.",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller. It changes nothing else.",
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},

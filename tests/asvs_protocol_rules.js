@@ -102,13 +102,28 @@ async function run(t) {
     config.clearOverride('security.blockPrivateAddresses');
     config.clearOverride('security.outboundAllowedHosts');
     const publicIp = await vet('8.8.8.8');
-    t.equal(publicIp.ok, false, 'product refuses a literal public IP');
+    t.equal(publicIp.ok, false, 'product refuses an unlisted public IP');
     t.equal(publicIp.kind, 'public-ip', 'as kind public-ip');
     t.equal(/public IP/.test(publicIp.why || ''), true,
-            'and says to name the host (' + publicIp.why + ')');
+            'and says it is a public IP (' + publicIp.why + ')');
     const devPublic = await http.vetHost('8.8.8.8');
-    t.equal(devPublic.ok && devPublic.address === '', true,
-            'development still dials a literal public IP, unpinned');
+    t.equal(devPublic.ok, false,
+            'development refuses an unlisted public IP too');
+    t.equal(/public IP/.test(devPublic.why || ''), true,
+            'and a * entry does not name it (' + devPublic.why + ')');
+    config.setOverride('security.outboundAllowedHosts', '8.8.8.8');
+    const devListed = await http.vetHost('8.8.8.8');
+    t.equal(devListed.ok && devListed.address === '', true,
+            'development dials a listed public IP, unpinned');
+    const prodListed = await vet('8.8.8.8');
+    t.equal(prodListed.ok && prodListed.address === '8.8.8.8', true,
+            'product dials a listed public IP and pins it');
+    config.setOverride('security.outboundAllowedHosts', '*');
+    const starIp = await http.vetHost('8.8.8.8');
+    t.equal(starIp.ok, false, 'a * entry does not name a public IP');
+    const starName = await http.vetHost('elsewhere.example');
+    t.equal(starName.ok, true, 'a * entry still names any host');
+    config.clearOverride('security.outboundAllowedHosts');
     config.setOverride('devices.androidStatusUrl',
                        'https://8.8.8.8/status');
     const android = await vet('8.8.8.8');
@@ -139,24 +154,29 @@ async function run(t) {
   }
   t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
             .join(','), '*',
-          'a fresh security.outboundAllowedHosts is *');
+          'a fresh security.outboundAllowedHosts is * in development');
+  t.equal(inProduct(function () {
+    return [].concat(config.value('security.outboundAllowedHosts') || [])
+      .join(',');
+  }), '', 'and empty in product');
   t.equal((await http.vetHost('elsewhere.example')).ok, true,
           'and with the default * development dials any host');
   config.setOverride('security.outboundAllowedHosts', '');
   try {
     const emptyDev = await http.vetHost('elsewhere.example');
     t.equal(emptyDev.ok, false,
-            'an empty list blocks every host in development');
+            'an empty list blocks an unlisted host in development');
     t.equal(/outboundAllowedHosts/.test(emptyDev.why || ''), true,
             'and names the setting');
     const emptyRisk = await http.vetHost('android.googleapis.com');
-    t.equal(emptyRisk.ok, false,
-            'including a risk-download host');
-    const emptyProd = await vet('android.googleapis.com');
-    t.equal(emptyProd.ok, false, 'in product too');
+    t.equal(emptyRisk.ok && emptyRisk.address === '', true,
+            'and still dials a risk-download host, unpinned');
+    const emptyPrivate = await http.vetHost('127.0.0.1');
+    t.equal(emptyPrivate.ok && emptyPrivate.address === '', true,
+            'and still dials a private address');
     config.setOverride('security.outboundAllowedHosts', '   ,  ');
     const blank = await http.vetHost('elsewhere.example');
-    t.equal(blank.ok, false, 'a whitespace-only list blocks every host');
+    t.equal(blank.ok, false, 'a whitespace-only list blocks an unlisted host');
   } finally {
     config.clearOverride('security.outboundAllowedHosts');
   }

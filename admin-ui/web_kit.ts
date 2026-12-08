@@ -1132,10 +1132,19 @@ class WebKit {
    *
    * @param value - the text the button copies
    * @param t - optional; the translator (#539), the default when left out
+   * @param opts - optional; `id`, the button's id, and `select`, the id of
+   *   a field the runtime selects when the browser refuses to copy, so the
+   *   reader can copy it by hand
    * @returns the markup
    */
-  static copyButton(value, t = webMessages.WebTranslator.fallback()) {
-    return ' <button type="button" class="copybtn" hidden data-copy="' +
+  static copyButton(value, t = webMessages.WebTranslator.fallback(),
+                    opts = null) {
+    const o = opts || {};
+    return ' <button type="button" class="copybtn" hidden' +
+      (o.id ? ' id="' + WebKit.esc(String(o.id)) + '"' : '') +
+      (o.select ? ' data-copy-select="' + WebKit.esc(String(o.select)) +
+        '"' : '') +
+      ' data-copy="' +
       WebKit.esc(String(value == null ? '' : value)) + '" title="' +
       WebKit.esc(t.text('consoleKit.copy.title')) + '">' +
       t.html('consoleKit.copy') + '</button>';
