@@ -1807,14 +1807,20 @@ const SETTINGS = [
     description: '`*` allows any host name and is the development ' +
                  'default. Product defaults to empty. An exact name, or a ' +
                  'leading dot for a whole domain such as .example.com, ' +
-                 'names the hosts. A public IP address or a domain name is ' +
+                 'names the hosts. Every outbound call this service makes ' +
+                 'asks it: a public IP address or a domain name is ' +
                  'dialled only when it is on this list. A `*` entry does ' +
                  'not name a public IP address; write the address itself. ' +
                  'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
                  'and `risk.breachApiUrl` stay diallable when they are ' +
-                 'not. A private address is dialled without being listed, ' +
-                 'unless `security.blockPrivateAddresses` is on. A cloud ' +
-                 'metadata address is never dialled in product mode.' },
+                 'not. A private address is dialled without being listed. ' +
+                 '`security.blockPrivateAddresses` refuses one only where ' +
+                 'a caller or a published document named it, never at an ' +
+                 'address an administrator configured. A cloud metadata ' +
+                 'address is never dialled in product mode. Not governed: ' +
+                 'the database and secret store this service starts from, ' +
+                 'its cloud provider SDKs, its own task metadata, and its ' +
+                 'peer cells.' },
 
   // THE 1.1.x MARKER (#2481). Stored true by postgres/ and
   // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
@@ -1848,9 +1854,13 @@ const SETTINGS = [
     description: 'Off, the default, an outbound request may reach a ' +
                  'private, loopback, link-local or reserved address, and ' +
                  'product mode pins the connection to the address that was ' +
-                 'checked. On, product mode refuses those addresses, except ' +
+                 'checked. On, product mode refuses those addresses where ' +
+                 'a caller or a published document named them, except ' +
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
-                 'and `risk.breachApiUrl`. A cloud metadata address is ' +
+                 'and `risk.breachApiUrl`. An address an administrator ' +
+                 'configured, such as a federation partner, a mail relay ' +
+                 'or a database, is still dialled. A cloud metadata ' +
+                 'address is ' +
                  'refused either way. A literal public IP address is ' +
                  'dialled in product mode only when that address is in ' +
                  '`security.outboundAllowedHosts`. Development mode dials ' +

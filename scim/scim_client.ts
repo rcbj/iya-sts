@@ -2012,9 +2012,30 @@ class ScimClients {
     if (body !== null) {
       options.headers['Content-Length'] = Buffer.byteLength(body);
     }
-    log.debug("Leaving ScimClients.exchange(). Sending.");
+    log.debug("Leaving ScimClients.exchange(). Vetting the host.");
     const send = transport || ScimClients.httpRequest;
-    return send(options, body).then(function (answer: Json): Json {
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), before anything is sent: the base URI and the
+    // token endpoint alike. An administrator configured the address, so a
+    // private one stays diallable as before (`internalAllowed`); the list,
+    // the product metadata refusal and the pin are what is new. Lazily:
+    // the federation module requires `helpers`.
+    const fedHttp = require('../federation/federation_http');
+    return Promise.resolve(fedHttp.vetHost(options.hostname,
+                                           { internalAllowed: true }))
+      .then(function (vetted: Json): Json {
+        if (!vetted || !vetted.ok) {
+          return { ok: false, kind: 'url', status: 0,
+                   code: 'STS-SCIMC-0036',
+                   why: 'the host cannot be dialled: ' +
+                        String((vetted && vetted.why) ||
+                               'its host was refused') };
+        }
+        if (vetted.address) {
+          options.lookup = fedHttp.pinnedLookup(vetted);
+        }
+        return send(options, body);
+      }).then(function (answer: Json): Json {
       if (answer.kind) {
         return answer;
       }

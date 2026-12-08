@@ -376,8 +376,8 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。公共 IP 地址或域名只有出现在此列表中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。除非开启 `security.blockPrivateAddresses`，否则专用地址无需列出也会被连接。产品模式下从不连接云元数据地址。"
+    "en": "5fe1257aba1cf18b",
+    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。本服务发出的每一个出站调用都会查询此列表：公共 IP 地址或域名只有出现在其中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。专用地址无需列出也会被连接。`security.blockPrivateAddresses` 只在调用方或已发布的文档给出该地址时拒绝它，从不拒绝管理员配置的地址。产品模式下从不连接云元数据地址。不受其约束的有：本服务启动所依赖的数据库和机密存储、其云提供商 SDK、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "阻止专用地址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
+    "en": "0a564ab8158ec398",
+    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝由调用方或已发布的文档给出的这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。管理员配置的地址，例如联合伙伴、邮件中继或数据库，仍会被连接。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",

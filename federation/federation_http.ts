@@ -1000,11 +1000,21 @@ class FederationHttp {
    * `security.blockPrivateAddresses` is on, a listed public IP is pinned,
    * and a cloud metadata address is refused. Never rejects.
    *
+   * `options.internalAllowed` (#2481) is for a destination an
+   * administrator configured that had no address rule before every
+   * outbound call was held to the list — a federation partner's back
+   * channel, a SPIFFE attestor's Kubernetes API server, a mail relay, a
+   * database: a private address stays diallable there whatever
+   * `security.blockPrivateAddresses` says, as it always was. The list, the
+   * product metadata refusal and the pin still apply.
+   *
    * @param hostname - the host name or IP literal
+   * @param options - `{ internalAllowed }`
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
    *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
-  vetHost(hostname: unknown): Promise<VettedHost> {
+  vetHost(hostname: unknown,
+          options?: { internalAllowed?: boolean }): Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
     const netModule = this.deps.net || net;
@@ -1012,7 +1022,9 @@ class FederationHttp {
     const modeModule = this.deps.mode || mode;
     log.debug("Entering FederationHttp.vetHost(). hostname=" + hostname);
     const host = String(hostname || '').replace(/^\[|\]$/g, '');
-    const allowPrivate = modeModule.dialsInternalAddresses();
+    const internalAllowed = !!(options && options.internalAllowed);
+    const allowPrivate = internalAllowed ||
+      modeModule.dialsInternalAddresses();
     const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
       'function' && !!modeModule.blocksPublicIpEndpoints();
     const owned = self.ownedRiskHost(host);
@@ -2111,9 +2123,13 @@ class FederationHttp {
   // constant SPIRE itself dials, which an administrator may point elsewhere
   // (for an air-gapped mirror, or a test); the agent attesting names none of
   // them. That is `fetchJson()`'s argument, not `fetchPublished()`'s, and so
-  // this function does what `fetchJson()` does about addresses: NOTHING. A
-  // Kubernetes API server lives on an internal address as a rule, and
-  // refusing internal addresses here would refuse the one place it lives.
+  // this function does what `fetchJson()` does about PRIVATE addresses:
+  // nothing. A Kubernetes API server lives on an internal address as a rule,
+  // and refusing internal addresses here would refuse the one place it
+  // lives. Since #2481 (rcbj: every outbound call checks the list) both are
+  // held to `security.outboundAllowedHosts`, refuse a cloud metadata
+  // address in product, and pin the connection (`vetHost()` with
+  // `internalAllowed`).
   //
   // Everything else holds: the kill switch, the transport policy
   // (`tlsFor()`, #171), no redirect, the body cap, the
@@ -2244,10 +2260,25 @@ class FederationHttp {
     }
     const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs)
                                                  : this.timeoutMs();
-    log.debug("Leaving FederationHttp.requestConfigured().");
-    return this.exchange(secure ? this.deps.https : this.deps.http,
-                         requestOptions, body, this.maxBodyBytes(),
-                         timeoutMs, String(raw));
+    log.debug("Leaving FederationHttp.requestConfigured(). Vetting.");
+    // HELD TO `security.outboundAllowedHosts` (#2481): the list, the product
+    // metadata refusal and the pin. A private address stays diallable, as
+    // the header above argues (`internalAllowed`): a Kubernetes API server
+    // and a kubelet live on one.
+    return this.vetHost(target.hostname, { internalAllowed: true })
+      .then((vetted: VettedHost) => {
+        if (!vetted.ok) {
+          return { ok: false, status: 0, body: empty, headers: {},
+                   kind: vetted.kind || 'internal', url: String(raw || ''),
+                   why: vetted.why || 'its host was refused' };
+        }
+        if (vetted.address) {
+          requestOptions.lookup = this.pinnedLookup(vetted);
+        }
+        return this.exchange(secure ? this.deps.https : this.deps.http,
+                             requestOptions, body, this.maxBodyBytes(),
+                             timeoutMs, String(raw));
+      });
   }
 
   // -------------------------------------------------------------------------
@@ -2619,7 +2650,32 @@ class FederationHttp {
 
     const cap = this.maxBodyBytes();
     const transport = secure ? this.deps.https : this.deps.http;
-    log.debug("Leaving FederationHttp.dial().");
+    log.debug("Leaving FederationHttp.dial(). Vetting the host.");
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list). An administrator configured this address, so
+    // a private one stays diallable as it always was (`internalAllowed`);
+    // the list, the product metadata refusal and the pin are what is new.
+    return this.vetHost(target.hostname, { internalAllowed: true })
+      .then((vetted: VettedHost): Promise<FetchResult> | FetchResult => {
+        if (!vetted.ok) {
+          return { ok: false, status: 0, json: null, text: '', url: raw,
+                   errorCode: 'STS-FED-0255',
+                   why: attribute + ' cannot be dialled: ' +
+                        (vetted.why || 'its host was refused') };
+        }
+        return this.dialVetted(raw, target, secure, policy, method, headers,
+                               body, opts, cap, transport, vetted);
+      });
+  }
+
+  // The request `dial()` vetted, to the address `vetHost()` answered.
+  private dialVetted(raw: string, target: URL, secure: boolean, policy: any,
+                     method: string, headers: any, body: string,
+                     opts: FetchOptions, cap: number, transport: any,
+                     vetted: VettedHost): Promise<FetchResult> {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.dialVetted().");
+    log.debug("Leaving FederationHttp.dialVetted().");
     return new Promise<FetchResult>((resolve) => {
       const done = function (result) {
         log.debug("Entering done().");
@@ -2658,6 +2714,9 @@ class FederationHttp {
             requestOptions.cert = String(opts.clientCertificate.cert);
             requestOptions.key = String(opts.clientCertificate.key);
           }
+        }
+        if (vetted.address) {
+          requestOptions.lookup = this.pinnedLookup(vetted);
         }
         OutboundLimits.useAgent(requestOptions, secure);
         request = transport.request(requestOptions, function (response) {

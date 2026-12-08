@@ -108,6 +108,9 @@ interface TransportDeps {
   // test's deps built before them still compose a cleartext message.
   openpgpEncrypt?: typeof crypto.openpgpEncrypt;
   smimeEnvelope?: typeof crypto.smimeEnvelope;
+  // `security.outboundAllowedHosts` (#2481): the relay's host vetted, and
+  // the address to dial. Optional, so a test's deps may leave it out.
+  vetHost?: (host: string, options: Json) => Promise<Json>;
 }
 
 // A failure with its code and whether it is worth another attempt.
@@ -230,7 +233,12 @@ class MailTransports {
         return Date.now();
       },
       openpgpEncrypt: crypto.openpgpEncrypt,
-      smimeEnvelope: crypto.smimeEnvelope
+      smimeEnvelope: crypto.smimeEnvelope,
+      // Lazily: the federation module requires `helpers`.
+      vetHost: function (host: string, options: Json): Promise<Json> {
+        return require('../federation/federation_http')
+          .vetHost(host, options);
+      }
     };
   }
 
@@ -717,10 +725,30 @@ class MailTransports {
     const signing = cfg.dkimDomain
       ? await this.dkimSigning(cfg, dkimKey)
       : { selector: String(cfg.dkimSelector || ''), key: dkimKey };
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), with the product metadata refusal, and the
+    // relay dialled at the vetted address while the certificate is still
+    // checked against its name (`servername` above). A relay usually sits
+    // on a private network, so a private address stays diallable as before
+    // (`internalAllowed`). Vetted when the transport is built, which
+    // `common/mail.ts` repeats when the settings change and on its own
+    // interval.
+    let dialled = host;
+    if (this.deps.vetHost) {
+      const vetted = await this.deps.vetHost(host, { internalAllowed: true });
+      if (!vetted || !vetted.ok) {
+        log.debug("Leaving MailTransports.smtp(). Host refused.");
+        throw sendError('the relay ' + host + ' cannot be dialled: ' +
+                        String((vetted && vetted.why) ||
+                               'its host was refused'),
+                        'STS-MAIL-0250', false);
+      }
+      dialled = String(vetted.address || host);
+    }
     const nodemailer = load('nodemailer');
     const implicit = cfg.smtpTls === 'implicit';
     const transporter = nodemailer.createTransport({
-      host: host,
+      host: dialled,
       port: Number(cfg.smtpPort),
       secure: implicit,
       requireTLS: !implicit,
