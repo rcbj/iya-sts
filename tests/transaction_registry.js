@@ -83,18 +83,11 @@ function memoryDeps(overrides, closed) {
         }
       };
     },
-    // hash() asks crypto.js for sha256Base64Url. Node's crypto, which
-    // draw() uses for randomBytes, has no such method, so the stub adds it.
+    // The registry's own crypto.js, which has both randomBytes (draw())
+    // and sha256Base64Url (hash()). #2465 stubbed the second over Node's
+    // crypto, which this file no longer requires (#2482).
     crypto: function () {
-      return {
-        randomBytes: function (n) {
-          return crypto.randomBytes(n);
-        },
-        sha256Base64Url: function (bytes) {
-          return crypto.createHash('sha256')
-            .update(Buffer.from(bytes || [])).digest('base64url');
-        }
-      };
+      return crypto;
     },
     realms: function () {
       return {
