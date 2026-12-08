@@ -123,27 +123,22 @@ dot (`.example.com` is every name under that domain). A token that is only a
 dot matches no host name. A public IP address is allowed only by an entry that
 is that address.
 
-**An upgraded product install keeps `*`.** Release 1.1.x read an empty
-list as "any public host", and that empty list was its default. So
+**An upgraded install reads an empty list as `*`.** Release 1.1.x read an
+empty list as "any public host", and that empty list was its default. So
 `postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql`, which every
-1.1.x database store runs before its first 1.2.0 start, store `*` for the
-default realm when no value is stored or the stored value names no host, and
-`*` in a realm that stores an empty list. A list that names hosts is kept.
-The script prints the value it leaves. A new install never runs it and starts
-empty. The new default is reached by setting the list, for example
-`POST /admin-api/config/set` with the hosts this service dials; a reset puts
-the empty default back and is not undone later. **The stored value is a
-runtime override, the first level a value is resolved from**
-([How a value is resolved](configuration.md#how-a-value-is-resolved)), so on
-an upgraded database store it wins over `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`
-and over the appconfig files. It hides 1.1.x's `env/defaults.js`, which
-carries `outboundAllowedHosts: ""`. It also hides a host list set only in the
-environment or an appconfig file: that list was never stored, so `*` is
-written. Set the list again with `POST /admin-api/config/set` to narrow it.
-Only a trust realm's own value is above the stored one. Where nothing was
-stored — the in-memory store, an ldif store, which has no upgrade script, or
-a database store after a reset — the environment and the files decide, and
-an empty value there refuses every public host. See
+1.1.x database store runs before its first 1.2.0 start, store the marker
+`security.outboundEmptyMeansAny` = `true` for the default realm, every realm's
+fallback, where no value is stored. They write no list. With the marker on,
+an **empty effective list** — after every level a value is resolved from
+([How a value is resolved](configuration.md#how-a-value-is-resolved)), a
+trust realm's own included — is read as `*`, and `STS-FED-0254` is logged once
+per realm. A list that names hosts, from the store, the environment or an
+appconfig file, is used exactly as written, so a narrow list stays narrow. A
+new install never runs the script, has no marker, and an empty list refuses
+every public host. Tighten an upgraded install by naming the hosts, or by
+turning `security.outboundEmptyMeansAny` off. Where the script did not run —
+the in-memory store, or an ldif store, which has no upgrade script — 1.1.x's
+`env/defaults.js` (`outboundAllowedHosts: ""`) refuses every public host. See
 [From 1.1.x: an empty `security.outboundAllowedHosts` now refuses every public host](configuration.md#from-11x-an-empty-securityoutboundallowedhosts-now-refuses-every-public-host).
 
 **An IPv6 entry is compared as an address.** `[2001:DB8:0::1]`,

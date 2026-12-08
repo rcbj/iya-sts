@@ -18,8 +18,9 @@
 --     two to each other. The account is named as schema.sql names it:
 --     @sts_app_user (default sts_app) and @sts_app_host (default %), set
 --     with --init-command as there;
---   * THE OUTBOUND HOST LIST (#2474, #2481): `*` where 1.1.x stored
---     nothing or an empty list, which meant any public host there;
+--   * THE OUTBOUND HOST LIST (#2474, #2481): the marker
+--     security.outboundEmptyMeansAny, so an empty list still means any
+--     host name, as it did in 1.1.x;
 --   * ONE DATA STEP: 1.2.0
 -- makes oauth2.undeclaredClientScopes default to `openid` (#1589, ASVS
 -- 5.0.0 10.4.11), and every client a 1.1.x store holds that declares no
@@ -107,42 +108,33 @@ EXECUTE IMMEDIATE IF(
 -- ---------------------------------------------------------------------------
 -- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481): postgres/upgrade-1.1.0.sql
 -- argues it. 1.1.x's empty security.outboundAllowedHosts meant any public
--- host, and 1.2.0's empty product default dials none, so the default
--- realm's row becomes {"raw": "*"} where nothing is stored or what is
--- stored names nothing, and a realm's own empty value becomes `*`. A list
--- that names hosts is left alone. A change-log row follows each write that
--- changed something (ROW_COUNT(): 1 inserted, 2 updated, 0 unchanged).
--- The stored `*` is a runtime override, above the environment and the
--- appconfig files (postgres/upgrade-1.1.0.sql says what that hides).
+-- host, and 1.2.0's empty list dials none, so the default realm gets the
+-- marker security.outboundEmptyMeansAny = {"raw": "true"} where nothing is
+-- stored: an EMPTY effective list is then read as `*`, and a list that
+-- names hosts, from any level, is used as written. Never a stored `*`
+-- list, which as a runtime override would replace a narrower list set in
+-- the environment or an appconfig file. A change-log row follows when it
+-- wrote.
 -- ---------------------------------------------------------------------------
 SET @sts_upgrade_outbound_tables := (
   SELECT COUNT(*) FROM information_schema.tables
    WHERE table_schema = DATABASE()
-     AND table_name IN ('sts_appconfig', 'sts_realms', 'sts_changes')
+     AND table_name IN ('sts_appconfig', 'sts_changes')
 );
 
 EXECUTE IMMEDIATE IF(
-  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
-  'INSERT INTO sts_appconfig (`key`, value) VALUES (''security.outboundAllowedHosts'', JSON_OBJECT(''raw'', ''*'')) ON DUPLICATE KEY UPDATE value = IF(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = '''', VALUES(value), value)',
+  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 2,
+  'INSERT IGNORE INTO sts_appconfig (`key`, value) SELECT ''security.outboundEmptyMeansAny'', JSON_OBJECT(''raw'', ''true'') FROM DUAL',
   'DO 0');
 SET @sts_upgrade_outbound_written := ROW_COUNT();
-EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_written > 0,
+EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 2 AND @sts_upgrade_outbound_written > 0,
   'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
   'DO 0');
 
 EXECUTE IMMEDIATE IF(
-  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
-  'UPDATE sts_realms AS r SET r.overrides = JSON_SET(r.overrides, ''$."security.outboundAllowedHosts"'', ''*'') WHERE r.id <> ''default'' AND JSON_CONTAINS_PATH(COALESCE(r.overrides, ''{}''), ''one'', ''$."security.outboundAllowedHosts"'') AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.overrides, ''$."security.outboundAllowedHosts"'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = ''''',
-  'DO 0');
-SET @sts_upgrade_outbound_realms := ROW_COUNT();
-EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_realms > 0,
-  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''realms'')',
-  'DO 0');
-
-EXECUTE IMMEDIATE IF(
-  @sts_upgrade_outbound_tables = 3,
-  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''security.outboundAllowedHosts''), ''(default)'') AS outbound_allowed_hosts',
-  'SELECT ''sts_appconfig, sts_realms or sts_changes is not in this database; security.outboundAllowedHosts was not written'' AS outbound_allowed_hosts');
+  @sts_upgrade_outbound_tables = 2,
+  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''security.outboundEmptyMeansAny''), ''(default)'') AS outbound_empty_means_any',
+  'SELECT ''sts_appconfig or sts_changes is not in this database; security.outboundEmptyMeansAny was not written'' AS outbound_empty_means_any');
 
 -- ---------------------------------------------------------------------------
 -- THE AUDIT LOG, APPEND-ONLY (#1616, ASVS 5.0.0 16.4.2; schema version 33).

@@ -15721,6 +15721,14 @@ const CODES = [
       '3.1.3.7 step 10; #931). Refused before any code is redeemed or ' +
       'UserInfo asked.',
     spec: 'HTTP 401, the refusal page' },
+  { code: 'STS-FED-0254',
+    summary: 'security.outboundAllowedHosts is empty in a realm and ' +
+      'security.outboundEmptyMeansAny is on, which the 1.1.x upgrade ' +
+      'scripts set, so the empty list is read as *, any host name, as ' +
+      'release 1.1.x read it (#2481). Logged once per realm per process. ' +
+      'Name the hosts this service dials, or turn the marker off, to ' +
+      'tighten it.',
+    spec: 'none — a warning; the request is dialled' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

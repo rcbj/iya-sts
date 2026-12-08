@@ -716,26 +716,30 @@ function checkTheScopeUpgrade(t) {
           'keys.peerRsaMinBits defaults to 3072 in product and 2048 in ' +
           'development');
   // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
-  // empty product default dials none, so an upgraded store is given `*`
-  // where nothing or nothing but separators is stored — never over a list
-  // that names hosts — and a realm's own empty value likewise. A new store
-  // is built by schema.sql, which writes no such row. The four change-log
-  // rows are the scope step, the peer floor, the outbound list and a
-  // realm's empty list.
-  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+VALUES \('security\.outboundAllowedHosts', '\{"raw": "\*"\}'::jsonb\)\s+ON CONFLICT \(key\) DO UPDATE SET value = EXCLUDED\.value\s+WHERE translate\(COALESCE\(sts_appconfig\.value->>'raw', ''\),\s+E' ,\[\]"\\t', ''\) = ''/
+  // empty list dials none, so an upgraded store is given the MARKER
+  // security.outboundEmptyMeansAny where no row is stored — never a `*`
+  // list, which as a runtime override would replace a narrower list set in
+  // the environment or an appconfig file. A new store is built by
+  // schema.sql, which writes neither. The three change-log rows are the
+  // scope step, the peer floor and the marker.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'security\.outboundEmptyMeansAny', '\{"raw": "true"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
             .test(code),
-          'the default realm gets {"raw": "*"} where nothing, or an empty ' +
-          'list, is stored, and a list naming hosts is kept');
-  t.check(/UPDATE sts_realms AS r\s+SET overrides = r\.overrides \|\|\s+'\{"security\.outboundAllowedHosts": "\*"\}'::jsonb\s+WHERE r\.id <> 'default'\s+AND jsonb_exists\(/
-            .test(code) &&
-          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
-          'a realm storing an empty list gets *, and each write a ' +
-          'change-log row only when it wrote (#1589, #2481 twice, #2479)');
+          'the default realm gets the marker {"raw": "true"} only where ' +
+          'no row is stored (#2481)');
+  const body = code.split('\n').filter(function (line) {
+    return !/^\s*--/.test(line);
+  }).join('\n');
+  t.check(!/security\.outboundAllowedHosts/.test(body) &&
+          !/sts_realms AS r/.test(body) &&
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 3,
+          'no statement writes the outbound list itself, in the default ' +
+          'realm or a realm, and each of the three writes has a change-log ' +
+          'row only when it wrote (#1589, #2479, #2481)');
   const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
                                 'utf8');
-  t.check(!/security\.outboundAllowedHosts/.test(fresh),
-          'a new store (schema.sql) stores no outbound list, so product ' +
-          'keeps its empty default');
+  t.check(!/security\.outbound(AllowedHosts|EmptyMeansAny)/.test(fresh),
+          'a new store (schema.sql) stores no outbound list and no marker, ' +
+          'so an empty list keeps its strict reading');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

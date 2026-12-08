@@ -199,25 +199,25 @@ function checkTheScopeUpgrade(t) {
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
   // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
-  // empty product default dials none, so an upgraded store is given `*`
-  // where nothing or nothing but separators is stored — never over a list
-  // that names hosts — and a realm's own empty value likewise.
-  const blank = /REPLACE\(REPLACE\(REPLACE\(REPLACE\(REPLACE\(REPLACE\(COALESCE\(JSON_UNQUOTE\(JSON_EXTRACT\(/;
-  t.check(outbound.length === 5 &&
-          /@sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3/
+  // empty list dials none, so an upgraded store is given the MARKER
+  // security.outboundEmptyMeansAny where no row is stored — never a `*`
+  // list, which as a runtime override would replace a narrower list set in
+  // the environment or an appconfig file — and nothing in a realm.
+  const body = code.split('\n').filter(function (line) {
+    return !/^\s*--/.test(line);
+  }).join('\n');
+  t.check(outbound.length === 3 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 2/
             .test(outbound[0]) &&
-          /''security\.outboundAllowedHosts'', JSON_OBJECT\(''raw'', ''\*''\)\) ON DUPLICATE KEY UPDATE value = IF\(/
-            .test(outbound[0]) && blank.test(outbound[0]) &&
-          /VALUES\(value\), value\)/.test(outbound[0]) &&
+          /INSERT IGNORE INTO sts_appconfig \(`key`, value\) SELECT ''security\.outboundEmptyMeansAny'', JSON_OBJECT\(''raw'', ''true''\) FROM DUAL/
+            .test(outbound[0]) &&
           /@sts_upgrade_outbound_written > 0/.test(outbound[1]) &&
           /''upgrade-1\.1\.0'', ''appconfig''/.test(outbound[1]) &&
-          /UPDATE sts_realms AS r SET r\.overrides = JSON_SET\(r\.overrides, ''\$\."security\.outboundAllowedHosts"'', ''\*''\) WHERE r\.id <> ''default'' AND JSON_CONTAINS_PATH/
-            .test(outbound[2]) && blank.test(outbound[2]) &&
-          /@sts_upgrade_outbound_realms > 0/.test(outbound[3]) &&
-          /''upgrade-1\.1\.0'', ''realms''/.test(outbound[3]),
-          'G4. security.outboundAllowedHosts becomes * only where nothing ' +
-          'or an empty list is stored, a realm\'s own empty value too, each ' +
-          'write followed by a change-log row only when it changed something',
+          !/security\.outboundAllowedHosts/.test(body) &&
+          !/UPDATE sts_realms/.test(body),
+          'G4. the marker security.outboundEmptyMeansAny is written only ' +
+          'where no row is stored, with a change-log row only when it ' +
+          'wrote, and no statement writes the outbound list itself',
           outbound.join('\n---\n'));
   log.debug("Leaving checkTheScopeUpgrade().");
 }

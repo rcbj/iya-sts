@@ -16,9 +16,14 @@
 //   C. the risk-download hosts are parsed once per set of values: a change
 //      is seen at once, two realms with their own values never answer each
 //      other's, and the held parses are bounded;
-//   E. a new product install's list is empty and development's is `*` (an
-//      upgraded store is given `*` by upgrade-1.1.0.sql, which
-//      tests/postgres_schema.js and tests/mariadb_schema.js hold);
+//   E. a new product install's list is empty and development's is `*`, and
+//      `security.outboundEmptyMeansAny` is off (an upgraded store is given
+//      that marker by upgrade-1.1.0.sql, which tests/postgres_schema.js and
+//      tests/mariadb_schema.js hold);
+//   F. the marker (#2481): an EMPTY effective list is read as `*` only
+//      while it is on, warned once per realm under STS-FED-0254, and a list
+//      that names hosts is used as written whatever it says; barrier-started
+//      parallel callers in two realms still warn once per realm;
 //   D. concurrency: barrier-started parallel `vetHost()` calls in two realms
 //      whose risk URLs and lists differ, many rounds, each answered by its
 //      own realm's values while those values change between rounds.
@@ -48,7 +53,8 @@ async function run(t) {
     return FederationHttp.canonicalHost(raw);
   };
   const touched = ['security.outboundAllowedHosts', 'risk.mdsUrl',
-    'risk.breachApiUrl', 'devices.androidStatusUrl'];
+    'risk.breachApiUrl', 'devices.androidStatusUrl',
+    'security.outboundEmptyMeansAny'];
   const made = [];
   try {
     // ------------------------------------------------------------- E
@@ -64,6 +70,8 @@ async function run(t) {
             'E1. a new product install starts with an empty list');
     t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
       .join(','), '*', 'E2. development starts with *');
+    t.equal(config.value('security.outboundEmptyMeansAny'), false,
+            'E3. a new install does not read an empty list as any host');
 
     // ------------------------------------------------------------- A
     t.equal(canonical('2001:DB8:0:0:0:0:0:1'), '2001:db8::1',
@@ -128,6 +136,50 @@ async function run(t) {
     t.equal(name.kind, 'internal',
             'B4. and an unlisted name internal, as before');
 
+    // ------------------------------------------------------------- F
+    // An instance of this test's own, whose log records its warnings, so
+    // the once-per-realm state is only this test's.
+    const warned = [];
+    const quiet = function () {
+      return undefined;
+    };
+    const markerDeps = Object.assign(FederationHttp.defaultDeps(), {
+      log: { debug: quiet, info: quiet, error: quiet, trace: quiet,
+             warn: function (line) {
+               warned.push(String(line));
+             } }
+    });
+    const marked = new FederationHttp(markerDeps);
+    config.setOverride('security.outboundAllowedHosts', '');
+    config.clearOverride('security.outboundEmptyMeansAny');
+    const strict = marked.outboundListPermits('partner.example.test');
+    t.equal(strict.ok + '/' + strict.kind, 'false/unlisted',
+            'F1. without the marker an empty list refuses a host name');
+    config.setOverride('security.outboundEmptyMeansAny', true);
+    const loose = marked.outboundListPermits('partner.example.test');
+    t.equal(loose.ok + '/' + loose.kind, 'true/listed',
+            'F2. with the marker an empty list is read as *');
+    const looseIp = marked.outboundListPermits('8.8.8.8');
+    t.equal(looseIp.ok + '/' + looseIp.kind, 'false/public-ip',
+            'F3. and, as *, it still does not name a public IP address');
+    marked.outboundListPermits('again.example.test');
+    t.check(warned.length === 1 && /STS-FED-0254/.test(warned[0]) &&
+            /security\.outboundEmptyMeansAny/.test(warned[0]) &&
+            /security\.outboundAllowedHosts/.test(warned[0]),
+            'F4. the reading is warned once, under STS-FED-0254, naming ' +
+            'both settings', warned.join(' | '));
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    const narrow = marked.outboundListPermits('partner.example.test');
+    const named = marked.outboundListPermits('idp.example.test');
+    t.equal(narrow.ok + '/' + named.ok, 'false/true',
+            'F5. with the marker, a list that names hosts is used as ' +
+            'written');
+    config.setOverride('security.outboundAllowedHosts', '');
+    config.setOverride('security.outboundEmptyMeansAny', false);
+    t.equal(marked.outboundListPermits('partner.example.test').ok, false,
+            'F6. the marker turned off makes an empty list strict again');
+    config.setOverride('security.outboundEmptyMeansAny', true);
+
     // ------------------------------------------------------------- C
     config.setOverride('risk.mdsUrl', 'https://first.example.test/blob');
     t.equal(http.ownedRiskHost('first.example.test'), true,
@@ -175,6 +227,48 @@ async function run(t) {
     t.equal(JSON.stringify([inA, inB]),
             JSON.stringify([[true, false], [false, true]]),
             'C5. each realm answers from its own risk URLs');
+
+    // F7. Barrier-started callers in both realms, each realm's own list
+    // empty, many rounds: every answer reads the empty list as *, and the
+    // warning is said once per realm, however many callers race to it.
+    realms.setOverride('ole-a', 'security.outboundAllowedHosts', '');
+    realms.setOverride('ole-b', 'security.outboundAllowedHosts', '');
+    warned.length = 0;
+    let looseWrong = 0;
+    for (let round = 0; round < 10; round++) {
+      let open = null;
+      const gate = new Promise(function (resolve) {
+        open = resolve;
+      });
+      const racers = [];
+      for (let i = 0; i < 16; i++) {
+        const realm = i % 2 === 0 ? realmA.realm : realmB.realm;
+        racers.push(gate.then(function () {
+          return realms.run(realm, function () {
+            return marked.vetHost('r' + round + '-' + i + '.example.test');
+          });
+        }).then(function (answer) {
+          // Resolution may fail in the test image; a refusal by the LIST
+          // is what would be wrong.
+          if (!answer.ok && /outboundAllowedHosts/.test(answer.why || '')) {
+            looseWrong += 1;
+          }
+        }));
+      }
+      open();
+      await Promise.all(racers);
+    }
+    const saidFor = warned.filter(function (line) {
+      return /STS-FED-0254/.test(line);
+    }).map(function (line) {
+      return (/realm "([^"]+)"/.exec(line) || [])[1];
+    }).sort();
+    t.check(looseWrong === 0 &&
+            JSON.stringify(saidFor) === JSON.stringify(['ole-a', 'ole-b']),
+            'F7. 160 parallel callers in two realms: none refused by the ' +
+            'empty list, and one warning per realm',
+            looseWrong + ' ' + JSON.stringify(saidFor));
+    config.clearOverride('security.outboundEmptyMeansAny');
 
     // ------------------------------------------------------------- D
     // Barrier-started callers in both realms, many rounds, with each
