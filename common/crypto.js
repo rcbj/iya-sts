@@ -15636,6 +15636,20 @@ function sha256Hex(bytes) {
     .digest('hex');
 }
 
+// The same digest, base64url and unpadded. The transaction registry hashes
+// an identifier here so no other module requires node's crypto for it.
+// Hot path: one hash per create and per redeem; no Entering/Leaving pair.
+/**
+ * Returns the unpadded base64url SHA-256 of bytes.
+ *
+ * @param bytes - the bytes, or a string read as UTF-8
+ * @returns the digest
+ */
+function sha256Base64Url(bytes) {
+  return nodeCrypto.createHash('sha256').update(Buffer.from(bytes || []))
+    .digest('base64url');
+}
+
 /**
  * Returns the lower-case hex SHA-512 of bytes.
  *
@@ -26015,6 +26029,7 @@ module.exports = {
   verifyRekorSet: verifyRekorSet,
   dssePae: dssePae,
   sha256Hex: sha256Hex,
+  sha256Base64Url: sha256Base64Url,
   sha512Hex: sha512Hex,
   ecdsaIntegersToP1363: ecdsaIntegersToP1363,
   tpmKdfa: tpmKdfa,

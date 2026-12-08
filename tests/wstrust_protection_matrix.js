@@ -253,7 +253,7 @@ async function childBody() {
   // The requester's message-signing certificate, issued by the realm's CA,
   // so product verifies the signature and knows who signed.
   const issued = await tlsClient.issue('', { label: 'alice',
-    keyAlg: 'rsa-2048', purpose: 'message-signing', username: USER });
+    keyAlg: 'rsa-3072', purpose: 'message-signing', username: USER });
   t.check(issued.ok, 'precondition: a message-signing certificate',
           JSON.stringify(issued.errors || ''));
   const signer = {
@@ -280,7 +280,7 @@ async function childBody() {
     return forge.pki.certificateToPem(cert);
   };
   const recipientKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const recipient = {
     certPem: certFor(recipientKeys, 'wpm-recipient'),
     keyPem: recipientKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -294,7 +294,7 @@ async function childBody() {
   // believes a certificate the realm did not issue (wstrust_message_signature
   // E7).
   const dualKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const dual = (function () {
     log.debug("Entering dual().");
     const forge = xmldsig.forge;
@@ -322,7 +322,7 @@ async function childBody() {
           JSON.stringify(dualStored));
   // A second recipient, named by a header the requester signs (D).
   const otherKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const other = {
     certPem: certFor(otherKeys, 'wpm-other'),
     keyPem: otherKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })

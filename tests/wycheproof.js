@@ -1272,6 +1272,24 @@ async function jweRsaRun(c, t) {
 // ---------------------------------------------------------------------------
 // THE JOSE FILES.
 // ---------------------------------------------------------------------------
+// rsaJwkBits() is a hot path: the product profile of each RSA vector.
+function rsaJwkBits(n) {
+  const raw = Buffer.from(String(n || ''), 'base64url');
+  if (!raw.length) {
+    return 0;
+  }
+  let spare = 0;
+  const high = raw[0];
+  if (high === 0) {
+    spare = 8;
+  } else {
+    for (let i = 7; i >= 0 && (high & (1 << i)) === 0; i--) {
+      spare += 1;
+    }
+  }
+  return raw.length * 8 - spare;
+}
+
 // publicPart() is a hot path.
 function publicPart(jwk) {
   const out = Object.assign({}, jwk);
@@ -1320,6 +1338,19 @@ function joseSigProfile(c, t) {
   const skip = joseSkip(c, t);
   if (skip) {
     return skip;
+  }
+  // Product holds a new peer RSA key to 3072 (ASVS 5.0.0 11.2.3). A
+  // corpus vector the file calls valid is the door's profile when the
+  // modulus is under that: expect reject. RSA-3072 and above stay with
+  // the corpus. Development still accepts 2048.
+  if (c.key && c.key.kty === 'RSA' &&
+      require('../common/mode').isProduct()) {
+    const bits = rsaJwkBits(c.key.n);
+    if (bits > 0 && bits < 3072) {
+      return { expect: 'reject', why: 'product holds a new peer RSA key ' +
+        'to 3072 bits (NIST SP 800-57); the corpus calls this signature ' +
+        String(t.result || '') };
+    }
   }
   const comment = String(t.comment || '');
   if (/^InvalidCharacterInserted/.test(comment)) {
