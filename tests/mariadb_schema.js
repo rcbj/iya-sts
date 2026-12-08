@@ -157,8 +157,12 @@ function checkTheScopeUpgrade(t) {
   const code = upgrade.split('\n').filter(function (line) {
     return !/^\s*--/.test(line);
   }).join('\n');
+  // The scope step's two writes, then the peer RSA floor's (#2479), each
+  // read up to its own `;` so a following step's SET does not count.
   const steps = code.split('EXECUTE IMMEDIATE').filter(function (one) {
-    return /'INSERT /.test(one) && /@sts_upgrade_scope_/.test(one);
+    const statement = one.split(';')[0];
+    return /'INSERT /.test(statement) &&
+      /@sts_upgrade_(scope|floor)_/.test(statement);
   });
   // A statement's own text, up to its `;`: the SET that names the outbound
   // step's variables follows the scope step's last statement in one chunk.
@@ -170,7 +174,7 @@ function checkTheScopeUpgrade(t) {
             .test(code),
           'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
           'schema version 33');
-  t.check(steps.length === 2 &&
+  t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&
           /INSERT IGNORE INTO sts_appconfig/.test(steps[0]) &&
@@ -182,6 +186,16 @@ function checkTheScopeUpgrade(t) {
           'G2. legacy is written only with an application and no stored ' +
           'row, and a change-log row only when it wrote',
           steps.join('\n---\n'));
+  t.check(/@sts_upgrade_version > 0 AND @sts_upgrade_floor_tables = 2/
+            .test(steps[2] || '') &&
+          /INSERT IGNORE INTO sts_appconfig/.test(steps[2] || '') &&
+          /''keys\.peerRsaMinBits'', JSON_OBJECT\(''raw'', ''2048''\)/
+            .test(steps[2] || '') &&
+          /@sts_upgrade_floor_written > 0/.test(steps[3] || '') &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(steps[3] || ''),
+          'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
+          'stored, with a change-log row when it wrote (#2479)',
+          steps.slice(2).join('\n---\n'));
   // #2491: an upgraded store keeps warn, where a new install is on.
   const txn = code.split('EXECUTE IMMEDIATE').filter(function (one) {
     return /'INSERT /.test(one) && /@sts_upgrade_txn_/.test(one.split(';')[0]);

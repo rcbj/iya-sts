@@ -944,7 +944,7 @@ const xmlRsaGrandfatheredLogged = new Map();
  * Hands in how a key digest is asked whether it was grandfathered: filled
  * by `common/xml_rsa_grandfathered.js` when it loads.
  *
- * @param fn - `(thumbprint, partner) => boolean`, or null
+ * @param fn - `(thumbprint, partner, bits) => boolean`, or null
  */
 function setXmlRsaGrandfathered(fn) {
   log.debug("Entering setXmlRsaGrandfathered().");
@@ -1007,7 +1007,7 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
   let held = false;
   try {
     held = !!(xmlRsaGrandfathered &&
-              xmlRsaGrandfathered(thumbprint, opts.partner || null));
+              xmlRsaGrandfathered(thumbprint, opts.partner || null, bits));
   } catch (e) {
     log.debug("Caught in xmlRsaGrandfatheredUse(): " +
               ((e && e.message) || e));
@@ -1048,8 +1048,12 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
  * grandfathered key (its metadata consumed again) keeps working, and the
  * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
  *
+ * `rfcRsaFloor` (#2479) is a verification with one of THIS SERVICE'S OWN
+ * keys (`helpers.verifyOwnXml()`): held to 2048, not the floor. See
+ * the `rfcRsaFloor` block by `peerRsaFloorBits()` for why.
+ *
  * @param key - the public key
- * @param options - `{ registration, partner, serviceKey }`
+ * @param options - `{ registration, partner, rfcRsaFloor }`
  * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
  */
 function xmlRsaFloorVerdict(key, options) {
@@ -1065,12 +1069,8 @@ function xmlRsaFloorVerdict(key, options) {
     log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
     return null;
   }
-  // This realm's own key (#2465). verifyOwnXml is the only caller that
-  // sets serviceKey. The size is defaultRsaBits(), 2048 in development,
-  // and a test that then sets product mode still holds that key. A peer
-  // stays at the realm floor. Under 2048 is still refused.
-  if (options && options.serviceKey && bits >= PEER_RSA_RFC_BITS) {
-    log.debug("Leaving xmlRsaFloorVerdict(). This realm's own key, " +
+  if (options && options.rfcRsaFloor === true && bits >= PEER_RSA_RFC_BITS) {
+    log.debug("Leaving xmlRsaFloorVerdict(). This service's own key, " +
               bits + " bits.");
     return null;
   }
@@ -1100,6 +1100,7 @@ function xmlRsaFloorVerdict(key, options) {
  * exempted by its key digest, logging a refused key once (a bounded LRU).
  *
  * @param found - `verificationKeyFrom()`'s answer
+ * @param options - `{ rfcRsaFloor }`, or nothing
  * @returns the problem, or empty when the key may verify
  */
 function xmlRsaFloorProblem(found, options) {
@@ -1591,7 +1592,7 @@ function verifyXmlSignature(xml, opts) {
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
   }
   const floorProblem = xmlRsaFloorProblem(found,
-    options.serviceKey ? { serviceKey: true } : null);
+    options.rfcRsaFloor === true ? { rfcRsaFloor: true } : null);
   if (floorProblem) {
     log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
     return errorCodes.mark({ ok: false, present: true,
@@ -4734,18 +4735,50 @@ const ROCA_SUBGROUPS = ROCA_PRIMES.map(function (p) {
   return { p: BigInt(p), members: members };
 });
 
-// A new peer RSA key in product (#2461, ASVS 5.0.0 11.2.3). 3072 bits is
-// NIST SP 800-57's example of about 128 bits of security. 2048 bits is the
-// RFC 7518 / RFC 8230 floor (about 112 bits): development's size check, and
-// the smallest key grandfathering may still waive.
-const PEER_RSA_FLOOR_BITS = 3072;
+// A new peer RSA key (#2461, ASVS 5.0.0 11.2.3): `keys.peerRsaMinBits`, per
+// realm, 3072 in product (NIST SP 800-57's example of about 128 bits of
+// security) and 2048 in development. 2048 bits is the RFC 7518 / RFC 8230
+// floor (about 112 bits): the least the setting may say, development's size
+// check, and the smallest key grandfathering may still waive. #2461 wrote
+// the floor as a constant behind the process's mode; #2479 made it the
+// setting, because an upgraded installation had no way to keep a partner
+// whose key cannot be grandfathered (one fetched from a jwks_uri, an outside
+// CA's certificate), and a call-site mode test is what the repository's
+// rule refuses (`mode.js`'s predicates, or a `strongerInProduct` row).
 const PEER_RSA_RFC_BITS = 2048;
 
 // peerRsaFloorBits() is a hot path: every RSA verification that asks the
-// peer floor; no Entering/Leaving pair.
+// peer floor; no Entering/Leaving pair. One settings read in the ambient
+// realm, the cost `xmlRsaFloorVerdict()` and `postQuantumSigningOn()`
+// already pay per verification, and nothing is cached, so a change at the
+// console applies to the next signature. A value under the RFC floor (only
+// an unreadable one: the row's minimum is 2048) is read as the RFC floor.
 function peerRsaFloorBits() {
-  return mode.isProduct() ? PEER_RSA_FLOOR_BITS : PEER_RSA_RFC_BITS;
+  const bits = Math.floor(Number(config.value('keys.peerRsaMinBits')));
+  return bits > PEER_RSA_RFC_BITS ? bits : PEER_RSA_RFC_BITS;
 }
+
+// ---------------------------------------------------------------------------
+// `rfcRsaFloor: true` (#2479): AN RSA KEY HELD TO 2048, NOT TO THE PEER
+// FLOOR. keys.peerRsaMinBits is about a key a PARTNER chose. Three kinds of
+// key are not that, and each caller that passes the option is one of them:
+//
+//   * THIS SERVICE'S OWN KEYS — `helpers.verifyOwnJws()`,
+//     `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()` and
+//     `certificate_trust.ts` for a certificate whose key this process holds.
+//     `mode.defaultRsaBits()` mints 2048 in development, a realm's mode can
+//     change after its keys were made, and an installation upgraded from
+//     1.1.x holds 2048-bit keys it made then. Refusing them is this service
+//     refusing its own tokens; replacing them is a key rotation, which is
+//     `signing_rotation.ts`'s, not a verifier's.
+//   * A WEBAUTHN KEY — `verifyCoseSignature()` passes the RFC floor itself,
+//     and the 'webauthn-attestation' purpose of `certificate_trust.ts` sets
+//     it for the attestation chain.
+//
+// The option is never read from a request, and under 2048 is still refused
+// (RFC 7518 section 3.3, RFC 8230 section 5). PR #2465 carried the same
+// idea as `serviceKey`; this is its one spelling.
+// ---------------------------------------------------------------------------
 
 // A key the 2048 or the 3072 record already holds, and whose grandfathering
 // is still honoured. A thumbprint that cannot be taken is not grandfathered.
@@ -4753,14 +4786,19 @@ function peerRsaFloorBits() {
 // lines are the refusal's, not every verification's.
 function peerRsaGrandfathered(publicKey) {
   log.debug("Entering peerRsaGrandfathered().");
-  if (config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+  // Its own setting since #2479. Its default follows
+  // saml.xmlSignatureRsaHonourGrandfathered, which this read until then,
+  // so an installation that turned that off keeps the waiver off.
+  if (config.value('keys.peerRsaHonourGrandfathered') === false) {
     log.debug("Leaving peerRsaGrandfathered(). Not honoured.");
     return false;
   }
   let held = false;
   try {
     held = !!(publicKey && xmlRsaGrandfathered &&
-              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null));
+              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null,
+                Number((publicKey.asymmetricKeyDetails || {}).modulusLength ||
+                       0)));
   } catch (e) {
     log.debug("Caught in peerRsaGrandfathered(): " +
               ((e && e.message) || e));
@@ -4802,9 +4840,9 @@ function rsaKeyProblem(publicKey, minimumBits) {
     }
     if (minimumBits > PEER_RSA_RFC_BITS && bits >= PEER_RSA_RFC_BITS) {
       return 'a ' + bits + '-bit RSA key, under the ' + minimumBits +
-        '-bit floor product mode holds a new peer key to (NIST SP 800-57 ' +
-        'puts about 128 bits of security at RSA-3072; RSA-2048 is about ' +
-        '112 bits)';
+        '-bit floor keys.peerRsaMinBits holds a new peer key to (NIST SP ' +
+        '800-57 puts about 128 bits of security at RSA-3072; RSA-2048 is ' +
+        'about 112 bits)';
     }
     return 'a ' + bits + '-bit RSA key, where ' + minimumBits + ' bits or ' +
       'more MUST be used (RFC 7518 section 3.3, RFC 8230 section 5)';
@@ -5048,7 +5086,11 @@ function prepareVerification(token, key, options) {
     // and it is signed exactly like any other. Only a caller that says so gets
     // `claims: null` for it; every other caller still has an empty payload
     // refused as unreadable, which is what it was before this existed.
-    emptyPayload: options.emptyPayload === true && parts[1] === ''
+    emptyPayload: options.emptyPayload === true && parts[1] === '',
+    // An RSA key held to 2048 rather than keys.peerRsaMinBits (#2479): set
+    // only by a caller verifying with this service's own key. See
+    // the block by `peerRsaFloorBits()`.
+    rfcRsaFloor: options.rfcRsaFloor === true
   };
   if (spec.family === 'pq') {
     // `key` is the AKP `pub` value — bytes, or the base64url of them off a
@@ -5157,12 +5199,12 @@ function pqPublicBytes(key) {
 // path throws (an ECDSA signature of the wrong length, a key that will not
 // load, an algorithm this service does not implement).
 // ---------------------------------------------------------------------------
-function checkPreparedSignature(prepared, key, opts) {
+function checkPreparedSignature(prepared, key) {
   log.debug('Entering checkPreparedSignature(). alg=' + prepared.header.alg);
   const ok = prepared.spec.family === 'pq'
     ? pqJose.verify(prepared.header.alg, prepared.pub, prepared.signingInput,
                     prepared.signature)
-    : verifyBytes(prepared, key, opts);
+    : verifyBytes(prepared, key);
   log.debug('Leaving checkPreparedSignature(). ' + !!ok);
   return !!ok;
 }
@@ -5341,7 +5383,7 @@ function pqKeyKindProblem(alg, key) {
 
 // Everything but post-quantum, which is every algorithm whose check is
 // microseconds and belongs in the process that is holding the request open.
-function verifyBytes(prepared, key, opts) {
+function verifyBytes(prepared, key) {
   log.debug('Entering verifyBytes(). alg=' + prepared.header.alg);
   const spec = prepared.spec;
   const signingInput = prepared.signingInput;
@@ -5395,16 +5437,13 @@ function verifyBytes(prepared, key, opts) {
     throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
       wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
   }
-  // serviceKey is this realm's own compact JWS (verifyOwnCompactJws, and
-  // verifyOwnJws for an algorithm jsonwebtoken does not check). The peer
-  // floor stays on every other caller. Under 2048 is still refused.
-  const rsaFloor = opts && opts.serviceKey ? PEER_RSA_RFC_BITS
-    : peerRsaFloorBits();
   const weakRsa = spec.family === 'rsa'
-    ? rsaKeyProblem(publicKey, rsaFloor) : '';
+    ? rsaKeyProblem(publicKey, prepared.rfcRsaFloor === true
+      ? PEER_RSA_RFC_BITS : peerRsaFloorBits()) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
-    throw new Error('this JWS cannot be verified with ' + weakRsa + '.');
+    throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+      weakRsa + '.'), 'STS-KEYS-0274');
   }
   log.debug('Leaving verifyBytes(). ' + spec.family + '.');
   return nodeCrypto.verify(spec.hash, signingInput,
@@ -5450,7 +5489,7 @@ function verifyCompactJws(token, key, opts) {
   const options = opts || {};
   log.debug('Entering verifyCompactJws().');
   const prepared = prepareVerification(token, key, options);
-  const ok = checkPreparedSignature(prepared, key, options);
+  const ok = checkPreparedSignature(prepared, key);
   const out = finishVerification(prepared, ok);
   log.debug('Leaving verifyCompactJws(). ' + prepared.header.alg +
             ' verified.');
@@ -5482,8 +5521,7 @@ function verifyCompactJwsAsync(token, key, opts) {
   }
   if (prepared.spec.family !== 'pq') {
     try {
-      const out = finishVerification(prepared,
-        verifyBytes(prepared, key, options));
+      const out = finishVerification(prepared, verifyBytes(prepared, key));
       log.debug('Leaving verifyCompactJwsAsync(). In process.');
       return Promise.resolve(out);
     } catch (e) {
@@ -5697,11 +5735,10 @@ function verifyJws(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].ownSigner) {
-    const compactOpts = { algorithms: options.algorithms };
-    if (options.serviceKey) {
-      compactOpts.serviceKey = true;
-    }
-    const verified = verifyCompactJws(token, key, compactOpts);
+    const verified = verifyCompactJws(token, key,
+                                      { algorithms: options.algorithms,
+                                        rfcRsaFloor:
+                                          options.rfcRsaFloor === true });
     log.debug('Leaving verifyJws(). ' + peeked.alg + ' via the shared ' +
               'verifier.');
     return checkJwtClaims(verified.claims, options);
@@ -5709,7 +5746,8 @@ function verifyJws(token, key, opts) {
   // The library path is held to the same two rules as the shared verifier
   // (#202): one canonical spelling of each segment, and — for an HMAC — a
   // key RFC 7518 section 3.2 allows. jsonwebtoken already refuses an RSA
-  // key under 2048 bits by default (its allowInsecureKeySizes).
+  // key under 2048 bits by default (its allowInsecureKeySizes); the peer
+  // floor above it is asked below (#2479).
   const segments = String(token || '').split('.');
   if (segments.length === 3) {
     strictBase64url(segments[0], 'JWS protected header');
@@ -5724,6 +5762,37 @@ function verifyJws(token, key, opts) {
     if (weak) {
       log.debug('Leaving verifyJws(). ' + weak);
       throw new Error('this JWS cannot be verified with ' + weak + '.');
+    }
+  }
+  // THE PEER RSA FLOOR ON THE LIBRARY PATH TOO (#2479). jsonwebtoken holds
+  // RS* and PS* to 2048 on its own and knows nothing of keys.peerRsaMinBits,
+  // so until this an RS256 client assertion, request object or partner ID
+  // Token verified under the 3072 floor the shared verifier holds. The key
+  // is read and asked here, before jsonwebtoken sees it, by the same
+  // `rsaKeyProblem()` `verifyBytes()` asks, with the same two waivers: a
+  // grandfathered key, and `rfcRsaFloor` for a key that is not a partner's
+  // choice (this realm's own, a platform's). Only an asymmetric RSA alg the
+  // caller accepts is asked; jsonwebtoken refuses the rest itself.
+  if (peeked && JWS_ALGS[peeked.alg] &&
+      JWS_ALGS[peeked.alg].family === 'rsa' &&
+      options.algorithms.indexOf(peeked.alg) >= 0) {
+    let rsaKey = null;
+    try {
+      // Through the two readers the inventory already lists, so this
+      // check adds no call site of node's crypto.
+      rsaKey = (key && key.kty) ? publicKeyFromJwk(key) : publicKeyOf(key);
+    } catch (e) {
+      log.debug("Caught in verifyJws(): " + ((e && e.message) || e));
+      // jsonwebtoken says why a key it cannot read does not verify.
+      rsaKey = null;
+    }
+    const weakRsa = rsaKey ? rsaKeyProblem(rsaKey,
+      options.rfcRsaFloor === true ? PEER_RSA_RFC_BITS
+                                   : peerRsaFloorBits()) : '';
+    if (weakRsa) {
+      log.debug('Leaving verifyJws(). ' + weakRsa);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        weakRsa + '.'), 'STS-KEYS-0274');
     }
   }
   // THE LIBRARY PATH PASSES THE ACCEPT CHOKEPOINT TOO (2026-11-14, found by
@@ -5744,8 +5813,8 @@ function verifyJws(token, key, opts) {
   // attacker also has — became the two best-known JWT vulnerabilities. The
   // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
-  // verifyOwnJws sets this. jsonwebtoken does not know the name.
-  delete verifyOptions.serviceKey;
+  // Ours, not jsonwebtoken's (#2479); asked above.
+  delete verifyOptions.rfcRsaFloor;
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();
   }
@@ -14347,10 +14416,16 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       return false;
     }
     const type = String(publicKey.asymmetricKeyType || '');
-    // RFC 8230 section 5: 2048 bits or more, and in product a new key at
-    // 3072 (NIST SP 800-57). Never an exponent or a modulus that makes a
-    // forgery (#202, see rsaKeyProblem()).
-    const weak = rsaKeyProblem(publicKey, peerRsaFloorBits());
+    // RFC 8230 section 5: 2048 bits or more, in product, and never an
+    // exponent or a modulus that makes a forgery (#202, see
+    // rsaKeyProblem()). NOT keys.peerRsaMinBits (#2479): #2461's ticket
+    // covered JOSE, certificates, PKINIT and XML, and its 3072 floor
+    // reached this door by sharing `peerRsaFloorBits()`. A passkey is not a
+    // key a partner chooses: Windows Hello's RS256 credentials and every
+    // TPM attestation key are RSA-2048, an authenticator cannot be asked
+    // for another size, and an existing person's passkey stopped signing in
+    // in product. WebAuthn Level 3 and RFC 8230 set the floor this keeps.
+    const weak = rsaKeyProblem(publicKey, PEER_RSA_RFC_BITS);
     if (weak) {
       log.debug("Leaving verifyCoseSignature(). " + weak);
       return false;
@@ -20765,17 +20840,20 @@ const PKINIT_DH_GROUPS = [
     label: 'RFC 3526 group 18 (8192-bit MODP)' }
 ];
 
-// The groups a realm accepts now. The constant stays the whole table:
-// development still exercises a client that offers only group 14. Product
-// drops MODP groups under 3072 bits (group 14, about 112-bit security).
-// Asked at the exchange, not at load: the mode is the request's realm.
+// The groups a realm accepts now. The constant stays the whole table. A
+// MODP group under keys.peerRsaMinBits is dropped (#2461; the setting since
+// #2479): product's 3072 drops group 14 (about 112-bit security),
+// development's 2048 keeps it, and so does an installation upgraded from
+// 1.1.x, whose store keeps 2048. A client that offered group 14 is sent
+// TD-DH-PARAMETERS naming these (RFC 4556 section 3.2.2,
+// `krb5_pkinit.ts`) and retries with one of them. Asked at the exchange,
+// not at load: the setting is the request's realm's.
 function pkinitAcceptedGroups() {
   log.debug("Entering pkinitAcceptedGroups().");
-  const groups = mode.isProduct()
-    ? PKINIT_DH_GROUPS.filter(function (one) {
-      return one.kind !== 'modp' || one.bits >= PEER_RSA_FLOOR_BITS;
-    })
-    : PKINIT_DH_GROUPS;
+  const floor = peerRsaFloorBits();
+  const groups = PKINIT_DH_GROUPS.filter(function (one) {
+    return one.kind !== 'modp' || one.bits >= floor;
+  });
   log.debug("Leaving pkinitAcceptedGroups(). " + groups.length);
   return groups;
 }
@@ -21592,7 +21670,8 @@ function pkinitKeyAgreement(clientSpkiDer) {
   };
   const p = stripped(domain[0]);
   const g = stripped(domain[1]);
-  const group = pkinitAcceptedGroups().filter(function (one) {
+  const accepted = pkinitAcceptedGroups();
+  const group = accepted.filter(function (one) {
     if (one.kind !== 'modp') {
       return false;
     }
@@ -21602,11 +21681,17 @@ function pkinitKeyAgreement(clientSpkiDer) {
   })[0];
   if (!group) {
     log.debug("Leaving pkinitKeyAgreement(). Group refused.");
-    const named = mode.isProduct() ? 'groups 15 to 18' : 'groups 14 to 18';
+    // Named from the list just asked, so the sentence follows the setting.
+    const named = accepted.filter(function (one) {
+      return one.kind === 'modp';
+    }).map(function (one) {
+      return one.id.replace('modp', '');
+    }).join(', ');
     return { ok: false, reason: 'params',
              why: 'the Diffie-Hellman group (' + (p.length * 8) + '-bit ' +
-                  'modulus) is not one of RFC 3526\'s ' + named + '; ' +
-                  'group 2 and any group of the client\'s own are refused' };
+                  'modulus) is not one of RFC 3526\'s groups ' + named +
+                  ' (keys.peerRsaMinBits); group 2 and any group of the ' +
+                  'client\'s own are refused' };
   }
   const dh = nodeCrypto.getDiffieHellman(group.node);
   const prime = BigInt('0x' + dh.getPrime().toString('hex'));
@@ -22260,10 +22345,12 @@ function certificateFacts(cert) {
 }
 
 // Is this key strong enough to rely on, whatever mode the realm is in: '' or a
-// sentence.
-function certificateKeyStrengthProblem(parsed, facts, options) {
+// sentence. `rfcRsaFloor` holds an RSA key to 2048 rather than
+// keys.peerRsaMinBits: a WebAuthn attestation chain (#2479), whose TPM
+// attestation keys are RSA-2048 by the TPM's design, as `verifyCoseSignature()`
+// argues for the credential's own key.
+function certificateKeyStrengthProblem(parsed, facts, rfcRsaFloor) {
   log.debug("Entering certificateKeyStrengthProblem().");
-  const opts = options || {};
   let problem = '';
   if (!facts.keyAlg) {
     if (!pqcX509.algForOid(facts.spkiOid)) {
@@ -22272,22 +22359,21 @@ function certificateKeyStrengthProblem(parsed, facts, options) {
     }
   } else if (facts.keyAlg === 'rsa' || facts.keyAlg === 'rsa-pss') {
     problem = rsaKeyProblem(parsed.publicKey, 0);
-    // Development keeps refusing under 2048, in every mode, as before.
-    // Product holds a new certificate to 3072 and waives only a
-    // grandfathered key, or this process's own signing certificate
-    // (`serviceKey`, which the trust door sets when the SPKI is one it
-    // holds), that still meets the RFC floor. A key under 2048 is not
-    // waived here. A partner's new 2048-bit key is not `serviceKey`.
-    const certFloor = mode.isProduct() ? PEER_RSA_FLOOR_BITS
-                                        : CERT_MINIMUM_RSA_BITS;
+    // Under 2048 is refused in every mode, as before. Above that a new
+    // certificate is held to keys.peerRsaMinBits (3072 in product, 2048 in
+    // development and in a store upgraded from 1.1.x), and only a
+    // grandfathered key that still meets the RFC floor is waived. A key
+    // under 2048 that the 3072 pass also recorded is not waived here.
+    const certFloor = rfcRsaFloor ? CERT_MINIMUM_RSA_BITS
+      : Math.max(CERT_MINIMUM_RSA_BITS, peerRsaFloorBits());
     if (!problem && facts.keyBits < certFloor &&
         !(facts.keyBits >= CERT_MINIMUM_RSA_BITS &&
-          (peerRsaGrandfathered(parsed.publicKey) || opts.serviceKey))) {
+          peerRsaGrandfathered(parsed.publicKey))) {
       problem = certFloor > CERT_MINIMUM_RSA_BITS &&
                 facts.keyBits >= CERT_MINIMUM_RSA_BITS
         ? 'a ' + facts.keyBits + '-bit RSA key, under the ' + certFloor +
-          '-bit floor product mode holds a new certificate to (NIST SP ' +
-          '800-57 puts about 128 bits of security at RSA-3072)'
+          '-bit floor keys.peerRsaMinBits holds a new certificate to (NIST ' +
+          'SP 800-57 puts about 128 bits of security at RSA-3072)'
         : 'a ' + facts.keyBits + '-bit RSA key, where ' + certFloor +
           ' bits or more are required';
     }
@@ -22321,10 +22407,10 @@ function certificateKeyStrengthProblem(parsed, facts, options) {
  * @param cert - PEM text, DER bytes or a parsed certificate
  * @param options - `{ role, now, skewMs, keyUsage (any of; empty asks
  *   nothing), eku: { oids, required } | null, mayBeCa, allowSha1,
- *   allowCritical (OIDs), validityAt, serviceKey }`; `validityAt` replaces
- *   `now` for the window alone, which is sigstore's rule. `serviceKey` is
- *   this process's own signing certificate: product then holds it to 2048,
- *   the size `defaultRsaBits()` minted before a mode flip
+ *   allowCritical (OIDs), validityAt, rfcRsaFloor }`; `validityAt`
+ *   replaces `now` for the window alone, which is sigstore's rule;
+ *   `rfcRsaFloor` holds an RSA key to 2048 rather than keys.peerRsaMinBits
+ *   (a WebAuthn attestation chain, #2479)
  * @returns an array of `{ check, code, why }`, empty when all hold
  * @throws Error when the input is not a certificate
  */
@@ -22393,7 +22479,8 @@ function certificateFieldProblems(cert, options) {
     refuse('signature-strength', FIELD_CHECK_CODES['signature-strength'],
            'is signed with a broken hash (' + facts.sigAlg + ')');
   }
-  const weakKey = certificateKeyStrengthProblem(parsed, facts, opts);
+  const weakKey = certificateKeyStrengthProblem(parsed, facts,
+    opts.rfcRsaFloor === true);
   if (weakKey) {
     refuse('key-strength', FIELD_CHECK_CODES['key-strength'],
            'holds ' + weakKey);

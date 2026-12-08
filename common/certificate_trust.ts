@@ -303,7 +303,12 @@ const PURPOSES: Purpose[] = [
       'expired attestation certificate makes the statement untrusted.',
     sites: ['authn/webauthn_attestation.ts'],
     anchors: ['caller', 'signer-truststore'],
-    leaf: leaf(SIGNS),
+    // RSA at 2048, not keys.peerRsaMinBits (#2479): a TPM attestation key
+    // is RSA-2048 by the TPM's design and no authenticator can be asked for
+    // another, as `crypto.js`'s `verifyCoseSignature()` argues for the
+    // credential's own key. Every caller spreads the leaf rule into
+    // `certificateFieldProblem()`, so the flag reaches each of them.
+    leaf: Object.assign(leaf(SIGNS), { rfcRsaFloor: true }),
     selfSigned: 'refuse', validity: 'now', revocation: 'required',
     exemptions: [],
     variants: { tpm: { leaf: { eku: { oids: [EKU.tcgAik], required: true } } } },
@@ -574,9 +579,6 @@ const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 const MAX_PIN_VERDICTS = 1024;
 const PIN_VERDICT_MS = 300000;
 const pinVerdicts = new Map<string, Json>();
-// Re-entry guard: reading a held signing certificate must not walk back
-// into this scan.
-let scanningHeldKeys = false;
 const pinVerdictCount = cacheRegistry.register({
   name: 'pki.pinned-verdicts',
   title: 'Revocation of pinned certificates',
@@ -1032,66 +1034,14 @@ class CertificateTrust {
                                 'configured' };
   }
 
-  // True when `der`'s public key is a signing key this process already
-  // holds, in any realm. Reads only sets already made: asking `stsKeysFor()`
-  // would mint one. A certificate this process does not hold is a partner.
+  // True when `der`'s public key is a signing key this process already holds,
+  // in any realm: `helpers.holdsSigningKey()`, which federation's JWK check
+  // asks too, so the two answer alike. A certificate this process does not
+  // hold is a partner's. `fieldChecks()` asks it only for a certificate
+  // whose key strength already failed.
   private static heldServiceKey(der: Buffer): boolean {
     helpers.log.debug("Entering CertificateTrust.heldServiceKey().");
-    if (scanningHeldKeys) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " +
-                        "Re-entered.");
-      return false;
-    }
-    let fingerprint = '';
-    try {
-      fingerprint = String(stsCrypto.certificateFacts(der).spkiSha256 || '');
-    } catch (e) {
-      helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                        ((e && (e as Error).message) || e));
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " +
-                        "Unreadable.");
-      return false;
-    }
-    if (!fingerprint) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). No key.");
-      return false;
-    }
-    const held = helpers.stsKeysFor.existing();
-    if (!held) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). None.");
-      return false;
-    }
-    scanningHeldKeys = true;
-    let match = false;
-    try {
-      for (const keys of held.values()) {
-        if (match || !keys) {
-          continue;
-        }
-        const pems = [keys.certPem, keys.selfSignedCertPem];
-        const xml = keys.xmlKey;
-        if (xml) {
-          pems.push(xml.certPem, xml.selfSignedCertPem);
-        }
-        for (let i = 0; i < pems.length; i++) {
-          const pem = pems[i];
-          if (typeof pem !== 'string' || !pem) {
-            continue;
-          }
-          try {
-            if (String(stsCrypto.certificateFacts(pem).spkiSha256 || '') ===
-                fingerprint) {
-              match = true;
-            }
-          } catch (e) {
-            helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                              ((e && (e as Error).message) || e));
-          }
-        }
-      }
-    } finally {
-      scanningHeldKeys = false;
-    }
+    const match = helpers.holdsSigningKey(CertificateTrust.pemOf(der));
     helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " + match);
     return match;
   }
@@ -1110,16 +1060,22 @@ class CertificateTrust {
       options.validityAt = stsCrypto.certificateFacts(der).notBefore;
       verdict.checks.validity = 'exempt-by-spec';
     }
-    // This process's own signing certificate, whichever realm is ambient.
-    // Product's 3072 floor is for a partner's new key. A development realm
-    // minted its key at 2048, and a product realm of the same process
-    // verifies it (a federated sign-in against this service's own OpenID
-    // Provider). Not a purpose exemption: the SPKI has to be one already
-    // held, and under 2048 is still refused.
-    if (CertificateTrust.heldServiceKey(der)) {
-      options.serviceKey = true;
+    let problems = stsCrypto.certificateFieldProblems(der, options);
+    // THIS PROCESS'S OWN SIGNING CERTIFICATE (#2479). keys.peerRsaMinBits is
+    // for a partner's key; a certificate whose key this process holds, in any
+    // realm, is held to 2048 instead (`crypto.js`, the `rfcRsaFloor` block):
+    // a development realm minted its key at 2048 and a product realm of the
+    // same process verifies it (a federated sign-in against this service's
+    // own OpenID Provider). Asked only when the key strength failed and the
+    // floor was the reason, so the scan below is not paid on every check.
+    const weakKey = problems.some(function (one: Json) {
+      return one.check === 'key-strength';
+    });
+    if (weakKey && options.rfcRsaFloor !== true &&
+        CertificateTrust.heldServiceKey(der)) {
+      options.rfcRsaFloor = true;
+      problems = stsCrypto.certificateFieldProblems(der, options);
     }
-    const problems = stsCrypto.certificateFieldProblems(der, options);
     ['validity', 'basic-constraints', 'key-usage', 'extended-key-usage',
      'signature-strength', 'key-strength', 'critical-extensions']
       .forEach(function (check) {

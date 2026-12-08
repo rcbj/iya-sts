@@ -481,22 +481,42 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
    accepted in development so a client holding one can be exercised. The
    raw proofs have no floor. **Since #2461 a new peer RSA key is held to
-   3072 bits in product** (ASVS 5.0.0 11.2.3: NIST SP 800-57's about-128
-   size; 2048 is about 112): `peerRsaFloorBits()` at the JOSE doors
-   (`verifyBytes`, `verifyCoseSignature`, `httpsigCheckKey`) and in
-   `certificateKeyStrengthProblem()`. A recorded key of at least 2048 bits
-   keeps verifying while `saml.xmlSignatureRsaHonourGrandfathered` is on;
-   a key under 2048 is never waived there. **This realm's own signatures
-   are not peers** (#2465): `verifyOwnXml` passes `serviceKey` into
-   `xmlRsaFloorProblem`, and `verifyOwnJws` / `verifyOwnCompactJws` pass
-   it into `verifyBytes`, so a key this realm minted is held to 2048
-   rather than 3072. The size is `defaultRsaBits()` — 2048 in
-   development — and a test that starts there and then sets product mode
-   still holds that key. A key under 2048 is still refused. A partner's
-   XML signature, a WS-Security signature, a query-string signature and
-   every other JWS stay at the peer floor. PKINIT in product drops RFC
-   3526 group 14 at call time (`pkinitAcceptedGroups()`); development
-   still offers it. Groups 15 to 18 and P-256, P-384 and P-521 stay.
+   `keys.peerRsaMinBits`** (#2479; per realm, 3072 in product, 2048 in
+   development, never below 2048; ASVS 5.0.0 11.2.3, NIST SP 800-57's
+   about-128 size): `peerRsaFloorBits()` at the JOSE doors (`verifyBytes`,
+   `httpsigCheckKey`, and `verifyJws()`'s jsonwebtoken path, asked before
+   the library sees the key; both refusals `STS-KEYS-0274`) and in
+   `certificateKeyStrengthProblem()`. Callers verifying this realm's own
+   tokens pass `rfcRsaFloor` (`verifyOwnJws()`, `oidc_rp.ts`, a JWT-SVID of
+   the realm's own trust domain), and so does the GCP IIT attestor, whose
+   Google keys are 2048 and nobody's choice. It is read
+   from the setting, not from `mode.isProduct()`, because an upgraded 1.1.x
+   store is given 2048 by `upgrade-1.1.0.sql` (the #1589 precedent) and an
+   operator must be able to keep a partner whose key cannot be
+   grandfathered (a `jwks_uri`, an outside CA). **Three kinds of key are
+   held to `PEER_RSA_RFC_BITS` (2048) instead, by the internal option
+   `rfcRsaFloor`**, never read from a request: COSE
+   (`verifyCoseSignature()`, RFC 8230; Windows Hello and TPM keys are
+   RSA-2048), the `webauthn-attestation` purpose in `certificate_trust.ts`,
+   and this service's OWN keys (`helpers.verifyOwnJws()`,
+   `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()`, a
+   certificate `certificate_trust.ts` finds among the key sets, and a JWK
+   federation's `verifyForeignJwt()` finds there — a partner that is this
+   process's own OpenID Provider in another realm; both ask
+   `helpers.holdsSigningKey()`, and only after the peer floor refused) —
+   a key an earlier release made at 2048 must not stop verifying its own
+   tokens. A JWS that `verifyJws()` hands to jsonwebtoken (RS256 and the
+   other library algorithms) meets jsonwebtoken's own 2048 floor, not this
+   one. A recorded key of at least 2048 bits keeps verifying while
+   `keys.peerRsaHonourGrandfathered` is on (its default follows
+   `saml.xmlSignatureRsaHonourGrandfathered`), and **while the realm's
+   record is not yet made every key of at least 2048 bits is honoured**
+   (`recordPending()`; a registration is never helped); a key under 2048 is
+   never waived there. PKINIT drops each RFC 3526 group below the floor at
+   call time (`pkinitAcceptedGroups()`), and a client offering one is
+   answered `KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED` with TD-DH-PARAMETERS
+   listing what it may retry with (`tests/kerberos_pkinit.js`).
+   Groups 15 to 18 and P-256, P-384 and P-521 stay.
    **XMLDSig has had a floor since 2026-12-01** (the same requirement):
    `saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development, per
    realm), asked by `xmlRsaFloorProblem()` where each XML verifier

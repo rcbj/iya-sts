@@ -404,8 +404,8 @@
     "text": "小于 2048 位的 RSA 密钥（RFC 7518 第 3.3 节，COSE 参见 RFC 8230 第 5 节）以及短于其哈希输出的 HMAC 密钥（RFC 7518 第 3.2 节）——client_secret_jwt 下的短 client_secret——仍然可以通过验证，以便测试持有此类密钥的客户端。弱于规范：两者都是 MUST 要求。"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "两者都会在签名检查时被拒绝，包括在共享验证器、verifyJws() 中，以及（RSA）对 WebAuthn 密钥。生成的 client_secret 默认为 48 个随机字节（oauth2.registeredSecretBytes），足够 HS512 使用。在两种模式下，空 HMAC 密钥、小于 3 或为偶数的 RSA 指数（这是伪造而不是弱密钥）、带有 ROCA 指纹的 RSA 模数（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 缺少 \"verify\" 的 JWK，以及不是规范 base64url 的段，都会被拒绝。"
+    "en": "8f5a025a69b5ee60",
+    "text": "两者都会在签名检查时被拒绝，包括共享验证器、verifyJws() 以及（RSA）WebAuthn 密钥。低于 keys.peerRsaMinBits（默认 3072，NIST SP 800-57）的新对方 RSA 密钥同样被拒绝；WebAuthn 密钥和本服务自身的密钥保持在 2048，且至少 2048 位的已注册密钥在 keys.peerRsaHonourGrandfathered 开启期间继续通过验证。签发的 client_secret 默认为 48 个随机字节（oauth2.registeredSecretBytes），长度足以用于 HS512。在两种模式下，空的 HMAC 密钥、小于 3 或为偶数的 RSA 指数（属于伪造，而非弱密钥）、带有 ROCA 指纹的 RSA 模数（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 不含 \"verify\" 的 JWK，以及不是规范 base64url 的分段都会被拒绝。"
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

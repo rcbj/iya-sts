@@ -376,7 +376,9 @@ function childMain() {
     config.setOverride('oauth2.consentRequired', false);
 
     const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    // 3072 bits: product holds a client's RSA key to keys.peerRsaMinBits
+    // (#2479).
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
     const other = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     const ecJwk = Object.assign(ec.publicKey.export({ format: 'jwk' }),
                                 { kid: 'r91-ec', use: 'sig' });

@@ -2019,6 +2019,22 @@
     "en": "0a6b412c599e2c7d",
     "text": "Si este dominio firma, publica y verifica los algoritmos JWS poscuánticos y compuestos (ML-DSA, SLH-DSA y los ML-DSA compuestos). **Activado de forma predeterminada.** Desactivado: no hay ninguna clave de firma poscuántica en `/oauth2/jwks` ni en el documento DID (incluidas las claves en espera, fijadas y de grupo de firmantes); ningún algoritmo poscuántico aparece en ninguna lista `*_alg_values_supported` o `*_alg_values` de los documentos de descubrimiento, del servidor de autorización, de OpenID Federation, de OpenID4VCI y de OpenID4VP; un JWS firmado con uno se rechaza dondequiera que este dominio verifique uno; un cliente no puede registrar uno; y una firma que todavía necesitaría uno — para un cliente registrado mientras esto estaba activado, o una firma de mensaje HTTP — se rechaza en lugar de hacerse con una clave que nadie puede obtener. Existe para los clientes y las suites de pruebas cuyas bibliotecas JOSE no pueden leer una clave AKP o no conocen estos algoritmos, entre ellas la suite de conformidad de OpenID. **Sin cambios:** COSE (claves de acceso), las firmas XML, TLS, los algoritmos de certificado, las claves de cifrado ML-KEM (`keys.encryptionKemAlgs`), la clave alternativa ML-DSA que un certificado `hybrid-groups` lleva en `x5c` (las claves ML-DSA sueltas se retiran, los certificados no se vuelven a emitir). Un `oidfed.signingAlg` que nombra ML-DSA firma con el valor por defecto del dominio en su lugar."
   },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "Clave RSA más pequeña que puede tener una nueva clave de un tercero (bits)"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "La clave RSA más pequeña que este dominio acepta de otro: un JWS (una aserción de cliente, una prueba DPoP, un objeto de solicitud, el ID Token de un socio), una firma de mensaje HTTP, un certificado en el que se apoya (un certificado de cliente TLS o PKINIT, una tarjeta inteligente, un ancla de almacén de confianza) y el grupo Diffie-Hellman de RFC 3526 más pequeño que ofrece PKINIT. Una clave ya registrada cuando 1.2.0 se ejecutó por primera vez se conserva en 2048 mientras keys.peerRsaHonourGrandfathered esté activado. El modo producto usa 3072 por defecto (NIST SP 800-57: unos 128 bits de seguridad) y el modo desarrollo 2048, el mínimo de RFC 7518 y RFC 8230; en modo producto no se acepta nada por debajo de 2048. Una instalación actualizada desde 1.1.x conserva 2048 (el script de actualización lo guarda) hasta que un operador lo aumente. Las passkeys de WebAuthn (COSE) no están incluidas: RFC 8230 las mantiene en 2048, y las claves de atestación de Windows Hello y TPM son RSA-2048. Las firmas XML tienen su propio mínimo, saml.xmlSignatureMinRsaBits."
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "Seguir aceptando claves RSA de terceros registradas antes del mínimo"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "Si una clave RSA de un tercero de al menos 2048 bits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (un JWK en una aplicación, un certificado en un socio o una persona) sigue verificando bajo keys.peerRsaMinBits. Hasta que se crea el registro del dominio, se respeta toda clave así. El valor por defecto sigue a saml.xmlSignatureRsaHonourGrandfathered, que regía esto antes de tener nombre propio."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "Firma EdDSA"

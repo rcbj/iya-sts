@@ -26,11 +26,16 @@
 //   G. the tiers: configuration global, people a cell's, and one store's
 //      mark does not stop the other's scan (a cell's own people);
 //   H. a realm created now is marked empty and grandfathers nothing; a
-//      process whose minted state does not persist records nothing.
+//      process whose minted state does not persist records nothing;
+//   I. (#2479) where minted state persists, a verification is honoured
+//      while the pass that would hold its key has not marked both stores,
+//      and a registration is not.
 //
 // Mutants: grandfathering ignored in crypto.js (A3, D1, E2), every key read
 // as grandfathered (C1, B1), the partner ignored at registration (B3), the
-// people scan stopped by the global mark (G2), the realm mark removed (H1).
+// people scan stopped by the global mark (G2), the realm mark removed (H1),
+// the pending state ignored (I1), honoured for a registration (I2), or read
+// from one generation for every size (I3, I4).
 
 const config = require('../common/config');
 const stsCrypto = require('../common/crypto');
@@ -408,6 +413,65 @@ async function run(t) {
               JSON.stringify(marked));
     } finally {
       realms.remove(realmId);
+    }
+
+    t.log.info('=== I. a record not yet made honours a verification ' +
+               '(#2479) ===');
+    // Where minted state persists, an upgraded realm's record is the
+    // scheduler job's, made minutes after the start. Until both marks of
+    // the pass that would hold a key are there, a VERIFICATION is honoured;
+    // a registration (a partner named) is not. `enabled()` is read through
+    // the module's exports on every ask, so it is replaced for the section.
+    const minted = require('../persistence/persistence_minted');
+    const enabledBefore = minted.enabled;
+    const kept2 = takeRecord();
+    minted.enabled = function enabled() {
+      return true;
+    };
+    try {
+      const pendingLate = verifyIn('product', keys.late);
+      const pendingLate2048 = verifyIn('product', keys.late2048);
+      t.check(pendingLate.ok && pendingLate2048.ok &&
+              grandfathered.recordPending(1024) &&
+              grandfathered.recordPending(2048) &&
+              grandfathered.recordPending(0),
+              'I1. with no mark at all, a 1024-bit and a 2048-bit key nobody ' +
+              'recorded verify in product', JSON.stringify(
+                [pendingLate, pendingLate2048]));
+      t.check(grandfathered.isGrandfathered(digest(keys.late),
+                { kind: 'application', name: other }, 1024) === false,
+              'I2. a registration is not helped by a pending record');
+      const at = new Date().toISOString();
+      HANDLES.forEach(function (name) {
+        handle(name).restore('', '@recorded', { at: at, count: 0 });
+      });
+      const firstOnly = verifyIn('product', keys.late);
+      const firstOnly2048 = verifyIn('product', keys.late2048);
+      t.check(!firstOnly.ok && firstOnly.code === 'STS-KEYS-0255' &&
+              firstOnly2048.ok && grandfathered.recordPending(0),
+              'I3. the first pass\'s marks end it for a key under 2048 and ' +
+              'not for a 2048-bit key, whose 3072-bit pass is still to come',
+              JSON.stringify([firstOnly, firstOnly2048]));
+      HANDLES.forEach(function (name) {
+        handle(name).restore('', '@recorded-3072', { at: at, count: 0 });
+      });
+      const complete2048 = verifyIn('product', keys.late2048);
+      t.check(!complete2048.ok && complete2048.code === 'STS-KEYS-0255' &&
+              !grandfathered.recordPending(0),
+              'I4. with both passes marked, an unrecorded 2048-bit key is ' +
+              'refused STS-KEYS-0255', JSON.stringify(complete2048));
+      takeRecord();
+      HANDLES.slice(0, 1).forEach(function (name) {
+        handle(name).restore('', '@recorded', { at: at, count: 0 });
+        handle(name).restore('', '@recorded-3072', { at: at, count: 0 });
+      });
+      t.check(verifyIn('product', keys.late).ok,
+              'I5. the people store\'s marks count too: with only the ' +
+              'global marks the record is still pending');
+    } finally {
+      minted.enabled = enabledBefore;
+      takeRecord();
+      putBack(kept2);
     }
   } finally {
     config.clearOverride(ANCHORS);
