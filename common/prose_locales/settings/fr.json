@@ -14728,8 +14728,8 @@
     "text": "Application de l’identifiant de transaction"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. Par domaine."
+    "en": "adfec4715f12bfdd",
+    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. La valeur par défaut est on en production et warn en développement ; un stockage mis à niveau depuis 1.1.x garde warn jusqu’à ce qu’un administrateur le change. Par domaine."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

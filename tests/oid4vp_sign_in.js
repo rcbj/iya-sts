@@ -1466,7 +1466,10 @@ function inAChild(t) {
       // THE OLD DEFAULT, SET EXPLICITLY (#751): parts 3 and 5 hold a
       // redirect with no account ticket and a sign-in as another person
       // REPLACING the browser's session — one session per browser.
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', WSI_ROOT: ROOT,
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // in product, which this child runs; it drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', WSI_ROOT: ROOT,
                                   WSI_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

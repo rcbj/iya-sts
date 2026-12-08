@@ -1511,9 +1511,12 @@ class AdminApi {
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'Required only when transactions.enforce is on. Under warn, the ' +
-        'default, a call without it runs and the audit log records ' +
-        'transaction.missing; under off it is not asked for. One use, ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
         'for this operation, this caller and this sign-on session. A ' +
         'second presentation is refused.'
     };
@@ -2152,6 +2155,8 @@ class AdminApi {
       log.debug("Caught in AdminApi.redeemTransaction(): " +
                 ((err && err.message) || err));
       errorCodes.mark(res, 'STS-TXN-0014');
+      // The registry's refusal, held to the `default` model (#2491).
+      res.locals.transactionRefusal = true;
       this.sendJson(res, 503, { ok: false, error: 'transaction_unavailable',
         errors: ['The transaction registry could not be reached. Try ' +
                  'the same identifier again.'] });
@@ -3702,9 +3707,12 @@ class AdminApi {
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'Required only when transactions.enforce is on. Under warn, the ' +
-        'default, a call without it runs and the audit log records ' +
-        'transaction.missing; under off it is not asked for. One use, ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
         'for this operation, this caller and this sign-on session. A ' +
         'second presentation is refused.'
     };

@@ -14728,8 +14728,8 @@
     "text": "Pagpapatupad ng identifier ng transaksyon"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Bawat realm."
+    "en": "adfec4715f12bfdd",
+    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Ang default ay on sa product mode at warn sa development mode; ang store na in-upgrade mula 1.1.x ay nananatili sa warn hanggang baguhin ito ng isang administrator. Bawat realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

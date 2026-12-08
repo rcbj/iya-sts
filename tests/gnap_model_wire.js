@@ -629,10 +629,13 @@ function capture() {
       clean[key] = process.env[key];
     }
   });
+  // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+  // in product, which this child runs; it drives marked operations bare.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
-                         { LOG_LEVEL: 'fatal', GW_ROOT: ROOT, GW_OUT: out }),
+                         { STS_TRANSACTIONS_ENFORCE: 'warn',
+                           LOG_LEVEL: 'fatal', GW_ROOT: ROOT, GW_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
     });
   let record = null;

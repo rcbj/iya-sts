@@ -49,21 +49,58 @@ declare `Iya-Transaction-ID` on each.
 
 `transactions.enforce`, per realm: `on`, `warn` or `off`.
 
-* `warn` (the default): a marked call without an identifier runs, and the
-  audit log records `transaction.missing` (`STS-TXN-0027`) naming the
-  operation. An identifier that IS sent is held to every rule below, so a
-  replay is still refused.
 * `on`: a marked call without an identifier is refused with `400`
-  `transaction_required`.
+  `transaction_required`. This is the default of a new install in
+  product mode.
+* `warn`: a marked call without an identifier runs, and the audit log
+  records `transaction.missing` (`STS-TXN-0027`) naming the operation. An
+  identifier that IS sent is held to every rule below, so a replay is
+  still refused. This is the default in development mode, and a store
+  upgraded from 1.1.x keeps this value.
 * `off`: no identifier is asked for or redeemed.
 
-`warn` is the default for a new store and an upgraded one alike. The marks
-landed in 1.2.0 on operations that scripts, integrations and test suites
-already call without an identifier. `on` by default would turn each of
-those calls into a `400` the day the service is upgraded. This service's
-own pages always send an identifier, so they have the full protection under
-`warn`. To find the callers that do not, search the audit log for
-`transaction.missing`, fix them, and then set the realm to `on`.
+A new product install starts at `on`. This service's own pages (the
+console, the user portal, the reports application, the sign-in and
+sign-out pages and GNAP's interaction pages) always send an identifier,
+so they work unchanged. A script that calls a marked operation must
+create an identifier first and send it (*Creating an identifier*,
+below), or the realm must be set to `warn`.
+
+Development mode starts at `warn`. A development store, the memory store
+above all, is always a new one, and it is where scripts, test suites and
+integrations call the marked operations without an identifier; under
+`warn` they keep working, and the audit log names each one. Set the realm
+to `on` to try a script against what product will ask of it.
+
+An upgraded store keeps `warn`. The marks landed in 1.2.0 on operations
+that 1.1.x scripts and integrations already call without an identifier,
+and `on` would turn each of those calls into a `400` the day the service
+is upgraded. So `postgres/upgrade-1.1.0.sql` and
+`mariadb/upgrade-1.1.0.sql` store `warn` for the default realm, which
+every realm falls back to, unless a value is already stored. To finish
+the move, search the audit log for `transaction.missing`, fix those
+callers, and then set the realm to `on`:
+
+```
+POST /admin-api/config/set
+{ "key": "transactions.enforce", "value": "on" }
+```
+
+A value stored for the default realm takes precedence over
+`STS_TRANSACTIONS_ENFORCE`, so on an upgraded store change it there
+rather than in the environment.
+
+A refusal for an identifier has the shape of the API's other refusals,
+whatever its status: `{ "ok": false, "errors": [...], "error": "..." }`
+on the management, account and sign-in APIs, and
+`{ "error": "...", "error_description": "..." }` on the reports API. Read
+`error` to tell them apart (`transaction_required`, `transaction_replay`,
+`transaction_expired` and so on).
+
+The OpenAPI documents declare `Iya-Transaction-ID` as optional
+(`required: false`), because `warn` and `off` exist and an upgraded store
+runs `warn`. Its description says it is required when
+`transactions.enforce` is `on`.
 
 The binding rules below apply on every API. The registry stores the
 operation id and not which API it belongs to, so each API's operation

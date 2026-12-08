@@ -18641,13 +18641,31 @@ management API (`mgmt-api/CLAUDE.md`), the report API
 the GNAP interaction API (`gnap/CLAUDE.md`).
 Each document marks its sensitive operations as well as its probes
 (#2491), with `@transactionProtection` in `models/api/*.tsp`.
-**`transactions.enforce`** (per realm: `on`, `warn`, `off`; default
-`warn`) decides what a marked call WITHOUT an identifier does: `warn` runs
-it and audits `transaction.missing` (`STS-TXN-0027`), `on` refuses 400,
-`off` asks nothing. A sent identifier is held to every rule in every mode
-but `off`. An unreadable value is `on`. The default is `warn` because the
-marks landed on operations scripts and the protocol suite already call
-bare, and `on` would break each on upgrade (backwards compatibility).
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`) decides what
+a marked call WITHOUT an identifier does: `warn` runs it and audits
+`transaction.missing` (`STS-TXN-0027`), `on` refuses 400, `off` asks
+nothing. A sent identifier is held to every rule in every mode but `off`.
+An unreadable value is `on`. **The default is `on` in product and `warn`
+in development (`strongerInProduct`, rcbj 2026-12-08); an UPGRADED store
+keeps `warn` in either mode**: development is where scripts call marked
+operations bare and its store is always new; both
+`upgrade-1.1.0.sql` files write the default realm's `{"raw": "warn"}`
+where nothing is stored (#1589's mechanism), because no 1.1.x client
+sends the header and `on` would refuse each of their marked calls on the
+day of the upgrade. The documents keep the header `required: false` for
+that reason. The compose test stack runs `warn`
+(`docker-compose-run-tests.yml`), because its product modes call marked
+operations bare; `tests/protocol/transaction_protection.js` sets `on`
+itself. An in-process child that switches to product and drives a marked
+operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in its environment,
+#751's *old default, set explicitly*; a development child needs nothing.
+**A registry refusal is held to the operation's `default` model**
+(`response_models.ts`): `Transactions.sendRefusal()` sets
+`res.locals.transactionRefusal`, because an operation's own closed model
+at 400 (`deleteUser`'s `UserDeleted`) has no `error` and the answer was a
+500. `/report-api`'s refusals are its own `{ error, error_description }`
+(`ReportTransactions.errorBody()`). `tests/transaction_enforce_refusals.js`
+calls every marked operation of the five documents bare under `on`.
 **A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
 GNAP's interaction): `sessionOf()` takes it as the session without the
 `jti` lookup, and `chargeCreate()` counts the budget per `sid`.

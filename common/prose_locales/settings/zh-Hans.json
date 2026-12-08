@@ -14728,8 +14728,8 @@
     "text": "事务标识符的强制执行"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "当标记的操作的调用未携带 Iya-Transaction-ID 时该操作的行为。on：以 400 拒绝。warn：照常运行，审计日志记录 transaction.missing。off：不要求也不兑换任何标识符。在 on 和 warn 下，发送的标识符只兑换一次，第二次使用会被拒绝。本服务自己的页面总会发送一个。按领域设置。"
+    "en": "adfec4715f12bfdd",
+    "text": "当标记的操作的调用未携带 Iya-Transaction-ID 时该操作的行为。on：以 400 拒绝。warn：照常运行，审计日志记录 transaction.missing。off：不要求也不兑换任何标识符。在 on 和 warn 下，发送的标识符只兑换一次，第二次使用会被拒绝。本服务自己的页面总会发送一个。默认值在产品模式下为 on，在开发模式下为 warn；从 1.1.x 升级的存储保持 warn，直到管理员更改。按领域设置。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

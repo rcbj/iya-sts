@@ -719,23 +719,34 @@ function checkTheScopeUpgrade(t) {
   // empty product default dials none, so an upgraded store is given `*`
   // where nothing or nothing but separators is stored — never over a list
   // that names hosts — and a realm's own empty value likewise. A new store
-  // is built by schema.sql, which writes no such row. The four change-log
-  // rows are the scope step, the peer floor, the outbound list and a
-  // realm's empty list.
+  // is built by schema.sql, which writes no such row. The five change-log
+  // rows are the scope step, the peer floor, the outbound list, a realm's
+  // empty list and transactions.enforce (#2491).
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+VALUES \('security\.outboundAllowedHosts', '\{"raw": "\*"\}'::jsonb\)\s+ON CONFLICT \(key\) DO UPDATE SET value = EXCLUDED\.value\s+WHERE translate\(COALESCE\(sts_appconfig\.value->>'raw', ''\),\s+E' ,\[\]"\\t', ''\) = ''/
             .test(code),
           'the default realm gets {"raw": "*"} where nothing, or an empty ' +
           'list, is stored, and a list naming hosts is kept');
   t.check(/UPDATE sts_realms AS r\s+SET overrides = r\.overrides \|\|\s+'\{"security\.outboundAllowedHosts": "\*"\}'::jsonb\s+WHERE r\.id <> 'default'\s+AND jsonb_exists\(/
             .test(code) &&
-          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 5,
           'a realm storing an empty list gets *, and each write a ' +
-          'change-log row only when it wrote (#1589, #2481 twice, #2479)');
+          'change-log row only when it wrote (#1589, #2481 twice, #2479, ' +
+          '#2491)');
   const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
                                 'utf8');
   t.check(!/security\.outboundAllowedHosts/.test(fresh),
           'a new store (schema.sql) stores no outbound list, so product ' +
           'keeps its empty default');
+  // #2491: an upgraded store keeps warn, where product's default is on.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'transactions\.enforce', '\{"raw": "warn"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'transactions.enforce gets {"raw": "warn"} only where no row is ' +
+          'stored (#2491)');
+  const enforceAt = text.indexOf("key: 'transactions.enforce'");
+  t.check(enforceAt >= 0 && /dflt: strongerInProduct\('on', 'warn'\)/.test(
+            text.slice(enforceAt, enforceAt + 400)),
+          'transactions.enforce defaults to on in product, warn in ' +
+          'development (#2491)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

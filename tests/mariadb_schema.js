@@ -196,6 +196,21 @@ function checkTheScopeUpgrade(t) {
           'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
           'stored, with a change-log row when it wrote (#2479)',
           steps.slice(2).join('\n---\n'));
+  // #2491: an upgraded store keeps warn, where product's default is on.
+  const txn = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /'INSERT /.test(one) && /@sts_upgrade_txn_/.test(one.split(';')[0]);
+  });
+  t.check(txn.length === 2 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_txn_tables = 2/
+            .test(txn[0]) &&
+          /INSERT IGNORE INTO sts_appconfig/.test(txn[0]) &&
+          /''transactions\.enforce'', JSON_OBJECT\(''raw'', ''warn''\)/
+            .test(txn[0]) &&
+          /@sts_upgrade_txn_written > 0/.test(txn[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(txn[1]),
+          'G2c. transactions.enforce is kept at warn only where no row is ' +
+          'stored, with a change-log row when it wrote (#2491)',
+          txn.join('\n---\n'));
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
   // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
