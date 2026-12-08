@@ -3365,10 +3365,15 @@ stays a management operation: `config/set` and `users/add-attribute`.
 ## Transaction replay protection (#2447)
 
 `admin_transactions.ts` is create, status and revoke for the management
-document. The two probes are the only management operations the
-declaration map marks: `postAdminTransactionsProbe` (`api`) and
-`postAdminTransactionsProbeNavigation` (`navigation`). No existing
-management or console operation is marked. `GET /admin-api` and
+document. Its probes are `postAdminTransactionsProbe` (`api`) and
+`postAdminTransactionsProbeNavigation` (`navigation`). **Since #2491 the
+sensitive acts are marked in `management.tsp`** — passwords, second
+factors, deletions, console roles, signing-key and KEK rotation, client
+secrets, krbtgt, role members, grants; `tests/transaction_protection.js`
+holds the list. The route table is hand-built, so `wire()` derives each
+marked row's (or action's) `Iya-Transaction-ID` parameter from
+`transactions.json` (`declareTransactionHeaders()`) rather than 35 rows
+carrying it by hand. `GET /admin-api` and
 `GET /admin-api/console/operations` both add `transaction` on every
 row, `{ type }` or `null`. The console document declares no transaction
 operations of its own. The binding rules are `common/CLAUDE.md`.
@@ -3386,9 +3391,10 @@ this gate does not.
 
 `proceed()` calls `enforce()` after a dual-control hold returns false
 and before the handler. A 202 hold does not redeem. `replayHeld()`
-calls the handler directly and bypasses the wrapper. None of these five
-operations is dual-controlled. A later decoration of a held act has to
-redeem on that path too.
+calls the handler directly and bypasses the wrapper. A marked act that is
+dual-controlled (a held 202) therefore leaves its identifier issued, to
+expire; the approval's replay is the second administrator's act, not the
+first one's call.
 
 The probes declare `Iya-Transaction-ID` on the route. `queryRefused`
 runs before `enforce`, and an undeclared header is `STS-API-0144`.

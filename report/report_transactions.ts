@@ -9,8 +9,8 @@
 // THE REPORT API'S DOORS ON THE TRANSACTION REGISTRY (#2447).
 //
 // Create, status and revoke are operations of this API. None of them is
-// itself protected. The two probes are the only report operations that
-// redeem an identifier. The operation ids are this document's own
+// itself protected. The two probes, and since #2491 every definition and
+// job write the model marks, redeem an identifier. The operation ids are this document's own
 // (`postReportTransactions` and the four beside it): the row stores the
 // operation id and not the document.
 //

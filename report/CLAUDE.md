@@ -1408,10 +1408,10 @@ and `/admin-api/metrics` stay. `docs/v1.2.0/reporting.md` is the migration note.
 ## Transaction replay protection (#2447)
 
 `report_transactions.ts` is create, status and revoke for the report
-document. The two probes are the only report operations the declaration
-map marks. `GET /report-api` lists `operations`, each with
-`transaction`, `{ type }` or `null`. No existing report operation is
-marked. The binding rules are `common/CLAUDE.md`. The operation ids are
+document. Besides the two probes, the definition writes (create,
+replace, delete, share) and the job writes (queue, cancel) are marked
+since #2491. `GET /report-api` lists `operations`, each with
+`transaction`, `{ type }` or `null`. The binding rules are `common/CLAUDE.md`. The operation ids are
 `postReportTransactions`, `postReportTransactionsStatus`,
 `postReportTransactionsRevoke`, `postReportTransactionsProbe` and
 `postReportTransactionsProbeNavigation`. The row stores the operation

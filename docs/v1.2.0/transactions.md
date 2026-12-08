@@ -9,12 +9,61 @@ second presentation of the same identifier is refused, including a retry of
 a call that already ran. This is not idempotency: the service does not
 store the first answer and play it back.
 
-The user portal, the admin console, the reports application and the
-sign-in surface each have the same doors on their own API. No existing
-operation on any of them redeems an identifier. Each application sends
-`Iya-Transaction-ID` only when that API's index says the operation
-redeems one. Until an operation is marked, every call is the call it
-was.
+The user portal, the admin console, the reports application, the sign-in
+surface, the sign-out page and GNAP's interaction pages each have the same
+doors on their own API. Each API marks its sensitive operations (see
+*What is marked*), and each application asks for an identifier and sends
+`Iya-Transaction-ID` on every call that API's index marks.
+
+## What is marked
+
+* **The account API**: the password change, security keys (enrol,
+  rename, remove), second factors, signing keys, certificates, app
+  passwords, Kerberos keytabs, delegation, consents and GNAP grants
+  withdrawn, devices, hardware tokens, SSH certificates, OpenPGP keys,
+  the answers to a sign-in request, a CIBA request, an access request and a
+  device request, connected accounts and claim sources, the email address,
+  issued credentials and published DIDs.
+* **The management API**: setting, resetting and issuing a reset of a
+  password, turning a person's second factors off or no longer requiring
+  one, deleting a person, app passwords, a service account's rotation,
+  console roles granted and revoked, every second-factor removal, signing
+  key rotation (on demand and as compromised), the key-encryption key's
+  rotation, removing a realm, deleting an application and every change to
+  its client secrets (including revealing one), deleting a federation
+  relationship or a truststore, krbtgt rotation, role members added and
+  removed, a role deleted, and grants revoked.
+* **The reports API**: a definition created, replaced, deleted or shared,
+  and a job queued or cancelled.
+* **The sign-in API**: the password, every second-factor answer, the
+  passkey sign-in and step, an authenticator app's enrolment, the role
+  choice, the emailed code, the password change, the consent answer, and
+  sign-out (`signOut`, `chooseSignOutAccount`).
+* **GNAP's interaction**: entering a user code and answering an approval.
+
+Each API's index (`GET /account-api`, `GET /admin-api`, `GET /report-api`,
+`GET /authn-api`, `GET /gnap-api`) says which, and the OpenAPI documents
+declare `Iya-Transaction-ID` on each.
+
+## How strictly a realm enforces it
+
+`transactions.enforce`, per realm: `on`, `warn` or `off`.
+
+* `warn` (the default): a marked call without an identifier runs, and the
+  audit log records `transaction.missing` (`STS-TXN-0027`) naming the
+  operation. An identifier that IS sent is held to every rule below, so a
+  replay is still refused.
+* `on`: a marked call without an identifier is refused with `400`
+  `transaction_required`.
+* `off`: no identifier is asked for or redeemed.
+
+`warn` is the default for a new store and an upgraded one alike. The marks
+landed in 1.2.0 on operations that scripts, integrations and test suites
+already call without an identifier. `on` by default would turn each of
+those calls into a `400` the day the service is upgraded. This service's
+own pages always send an identifier, so they have the full protection under
+`warn`. To find the callers that do not, search the audit log for
+`transaction.missing`, fix them, and then set the realm to `on`.
 
 The binding rules below apply on every API. The registry stores the
 operation id and not which API it belongs to, so each API's operation
@@ -55,7 +104,9 @@ operation are refused as well. The winning call answers
 `Iya-Redemption-ID`, which names that one redemption.
 
 The identifier is bound to the sign-on session of the token that created
-it. The registry stores that session id, resolved from the token's `jti`.
+it. The registry stores that session id, resolved from the token's `jti`
+(on the sign-in API, the sign-out and GNAP's interaction, the session the
+browser's cookie names).
 A redeeming token has to resolve to the same session. A later access
 token issued on that session matches. A token issued on another sign-on
 session is refused with `transaction_context`, including a token for the
@@ -68,8 +119,8 @@ kind, the refusal is `transaction_context`. When it is the other kind,
 the refusal is `transaction_type`. The operation it was created for can
 still redeem it, once, from the same sign-on session.
 
-Two probes exist so a deployment can prove this without marking a real
-operation: `POST /account-api/transactions/probe` (`api`) and
+Two probes exist so a client can check how it handles an identifier
+without changing anything: `POST /account-api/transactions/probe` (`api`) and
 `POST /account-api/transactions/probe-navigation` (`navigation`). Each
 returns `{ "ok": true }` and writes nothing except the registry. A safe
 method never redeems one.
@@ -154,9 +205,11 @@ doors on the management API. Create, revoke and the probes need
 token that lacks that scope before any identifier is created.
 
 `GET /admin-api` and `GET /admin-api/console/operations` both carry
-`transaction` on every operation. It is null except on the two probes.
-There is no console page for these operations. The console calls the API,
-and it sends the header only when that index marks the call.
+`transaction` on every operation, set on the marked ones (see *What is
+marked*) and the two probes. The console calls the API and asks for an
+identifier for every call that index marks. An act held for a second
+administrator (two-person approval) is answered `202` before the identifier
+is redeemed, so the identifier stays issued.
 
 ## The reports application
 
@@ -167,8 +220,9 @@ doors. Create, revoke and the probes take the report token
 (`report:use` or `report:admin`). Status is a read (`report:read`).
 
 `GET /report-api` lists `operations`, and each row carries `transaction`.
-It is null except on the two probes. The reports application sends the
-header only when that index marks the call.
+It is set on the marked definition and job writes and the two probes. The
+reports application asks for an identifier for every call that index
+marks.
 
 ## The sign-in surface
 
@@ -178,24 +232,25 @@ and `POST /authn-api/transactions/probe-navigation` are the same five
 doors. They take the sign-in cookie and the page's CSRF token. They do
 not take an access token of their own.
 
-Create still stores the sign-on session resolved from a token's `jti`.
-The sign-in screens do not present an access token, so a create from
-those screens is refused: the operation cannot be started, and nothing
-is written. The screens do not call the probes. A caller that does
-present a token whose `jti` the token registry resolves can create one,
-and can redeem it on that same session.
+The sign-in screens present no access token, so an identifier here is
+bound to the browser's sign-on session: the session the `sts_session`
+cookie names, after the CSRF token proved the page is this service's. A
+browser not signed in yet has a session too, and its identifiers are bound
+to it. Another browser, even one signed in as the same person, cannot
+redeem it. The create budget is counted per browser session.
 
-`GET /authn-api` carries `transaction` on every operation. It is null
-except on the two probes. The sign-in surface sends the header only
-when that index marks the call. No sign-in operation is marked, so a
-sign-in request is unchanged.
+A marked act redeems its identifier after the CSRF binding and the body
+are accepted, so a refused page or a malformed body does not use it up.
+`GET /authn-api` carries `transaction` on every operation, and the sign-in
+surface asks for an identifier for every call it marks.
 
 ## Sign-out
 
-The sign-out page reads `GET /authn-api` and sends `Iya-Transaction-ID`
-only when that index marks the call. It adds no door of its own.
-`POST /authn-api/logout` and `POST /authn-api/logout/accounts` are not
-marked. A sign-out the network drops still says nothing was signed out.
+The sign-out page reads `GET /authn-api` and uses the sign-in API's doors.
+`POST /authn-api/logout` and `POST /authn-api/logout/accounts` are marked,
+bound to the browser's session like any sign-in act. A sign-out the network
+dropped can be asked about through the status handle, and a second submit
+of one sign-out is refused as a replay.
 
 ## GNAP interaction
 
@@ -205,20 +260,22 @@ and `POST /gnap-api/transactions/probe-navigation` are the same five
 doors. They take the interaction cookie and the page's CSRF token. They
 do not take an access token of their own.
 
-Create still stores the sign-on session resolved from a token's `jti`.
-The interaction pages do not present an access token, so a create from
-those pages is refused and nothing is written. The pages do not call
-the probes. `enterUserCode` and `answerApproval` are not marked.
+An identifier here is bound to the resource owner's sign-on session, read
+from the `sts_session` cookie after the CSRF binding, as on the sign-in
+API. `enterUserCode` and `answerApproval` are marked. Each redeems its
+identifier after the binding and the body are accepted. An approval
+redeems it before the decision is claimed, so a second submit of one answer
+is refused as a replay.
 
 `GET /gnap-api` stays hand-built. It carries `transaction` on every
-operation. It is null except on the two probes. The interaction pages
-send the header only when that index marks the call. The OpenAPI file
+operation, set on the two acts and the probes. The interaction pages
+ask for an identifier for every call it marks. The OpenAPI file
 for these doors is generated and is not the interaction index.
 
 ## What does not change
 
-No write that exists today requires the header. Sign-out and the
-existing GNAP acts are not marked. Sending the header to an operation
+Under the default `warn`, no write that worked before 1.2.0 needs the
+header. Sending the header to an operation
 that does not declare it is refused as an undeclared header, the same
 400 as any other custom header. Protocol replay, such as an assertion
 used once, is a separate register. The schema version stays 34. No new

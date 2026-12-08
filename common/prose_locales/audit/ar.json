@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "تعذّر سؤال سجل المعاملات"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "نُفِّذت عملية مُعلَّمة دون معرّف معاملة"
+  },
   "audit.actions.transaction.unknown.label": {
     "en": "32410ca15f21b118",
     "text": "قُدّم معرّف معاملة لا يحتفظ به السجل"

@@ -18616,7 +18616,18 @@ The HTTP doors are the account API (`account-api/CLAUDE.md`), the
 management API (`mgmt-api/CLAUDE.md`), the report API
 (`report/CLAUDE.md`), the authentication API (`authn/CLAUDE.md`) and
 the GNAP interaction API (`gnap/CLAUDE.md`).
-Each document's probes are the only operations that document marks.
+Each document marks its sensitive operations as well as its probes
+(#2491), with `@transactionProtection` in `models/api/*.tsp`.
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`; default
+`warn`) decides what a marked call WITHOUT an identifier does: `warn` runs
+it and audits `transaction.missing` (`STS-TXN-0027`), `on` refuses 400,
+`off` asks nothing. A sent identifier is held to every rule in every mode
+but `off`. An unreadable value is `on`. The default is `warn` because the
+marks landed on operations scripts and the protocol suite already call
+bare, and `on` would break each on upgrade (backwards compatibility).
+**A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
+GNAP's interaction): `sessionOf()` takes it as the session without the
+`jti` lookup, and `chargeCreate()` counts the budget per `sid`.
 The helpers are `portal/CLAUDE.md`, `admin-ui/CLAUDE.md`,
 `report/CLAUDE.md`, `authn/CLAUDE.md`, `logout/CLAUDE.md` and
 `gnap/CLAUDE.md`. Sign-out adds no door: it reads the authentication

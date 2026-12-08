@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "Transaktionsregistret kunde inte tillfrågas"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "En markerad åtgärd kördes utan transaktionsidentifierare"
+  },
   "audit.actions.transaction.unknown.label": {
     "en": "32410ca15f21b118",
     "text": "En transaktionsidentifierare som registret inte har presenterades"

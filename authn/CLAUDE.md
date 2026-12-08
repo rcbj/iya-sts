@@ -4397,10 +4397,12 @@ post-login activity, on the post-login hold's pattern (`startSessionHere()`):
 ## Transaction replay protection (#2447)
 
 `authn_transactions.ts` is create, status and revoke for the authn
-document. The two probes are the only authn operations the declaration
-map marks. `GET /authn-api` adds `transaction` on every operation row.
-No existing sign-in operation is marked, and the sign-in screens do not
-call the probes. The binding rules are `common/CLAUDE.md`. The
+document. **Since #2491 the sensitive acts are marked too** — every
+sign-in and second-factor answer, the passkey step, the app enrolment, the
+role choice, the emailed code, the password change, the consent answer, and
+sign-out (`signOut`, `chooseSignOutAccount`); `tests/transaction_protection.js`
+holds the exact list. `GET /authn-api` adds `transaction` on every
+operation row. The binding rules are `common/CLAUDE.md`. The
 operation ids are `postAuthnTransactions`,
 `postAuthnTransactionsStatus`, `postAuthnTransactionsRevoke`,
 `postAuthnTransactionsProbe` and
@@ -4409,9 +4411,15 @@ and not the document.
 
 `/authn-api` has no bearer gate. These five operations are cookie and
 CSRF, the same `bound()` every act uses, and they declare no scope.
-`enforce()` runs only inside `transactions()`, after `bound()` and,
-where the operation has a body, after `bodyOf()`. A bad CSRF does not
-redeem. A missing transactions module answers 503 on these five doors
+For the five doors `enforce()` runs inside `transactions()`, after
+`bound()` and, where the operation has a body, after `bodyOf()`. A bad
+CSRF does not redeem. **A marked act redeems in the route wrapper**
+(`redeemIfMarked()`, #2491), not in its handler: when the call carries
+an identifier, `bound()` and `bodyOf()` run first so neither a foreign
+page nor a malformed body consumes it; without one the registry is asked
+straight away (`warn` lets it run and audits, `on` refuses) and the
+handler's own refusals follow in their usual order. An operation the model
+does not mark (`marked()`) runs synchronously, exactly as before. A missing transactions module answers 503 on these five doors
 only, not on sign-in. The code is `STS-TXN-0001` on create and
 `STS-TXN-0014` otherwise. The body is
 `{ ok: false, errors, error, error_description }` through `answerJson`.
@@ -4419,16 +4427,16 @@ only, not on sign-in. The code is `STS-TXN-0001` on create and
 `error: invalid_request`. A schema refusal still uses `refuse()`, which
 is the existing shape.
 
-Create stores the session `sessionIdOfJti` reads off the caller's
-`jti`. `callerOf()` returns an empty subject and an empty `jti`. The
-library refuses an empty subject with 403 `STS-TXN-0004` before it
-writes and before it charges the create budget. The sign-in screens do
-not present an access token, so a create from those screens is that
-refusal. Nothing here reads `Authorization`, and nothing passes the
-cookie's session id as the session column. A redeem of a probe with an
-empty subject is 401 `STS-TXN-0022`. An identifier can be created only
-when the request's caller has a `jti` the token registry resolves,
-which these screens do not.
+**The caller is the browser's sign-on session (#2491).**
+`AuthnTransactions.cookieCaller()` reads `authn.cookieSession()` and
+returns the session's subject (`urn:iya:sts:arrival` for a browser not
+signed in yet) and its `sid`; the library takes a caller's `sid` as the
+session column directly, skipping the `jti` lookup, and counts the create
+budget per `sid`, so two browsers of one person never share a row or a
+budget. Until #2491 `callerOf()` returned an empty subject and every
+create here was 403 `STS-TXN-0004`. It is read only after `bound()`, so a
+page of another origin never reaches the cookie. GNAP's interaction door
+uses the same function. Nothing here reads `Authorization`.
 
 `parametersOf()` adds `Iya-Transaction-ID` after the CSRF header and
 before the every-operation headers, and only when `transactions.json`
@@ -4437,9 +4445,8 @@ do not get the header. The probes declare `X-CSRF-Token` in the model.
 The decorator adds the transaction header.
 
 `send()` in `web_authn.ts` loads the index once, through `publicJson`
-rather than `send()`, and sends the header only when that index marks
-the call. While every sign-in operation's `transaction` is null,
-`send()` is today's request. The helper matches a path template when
+rather than `send()`, and asks for an identifier and sends the header for
+every call that index marks. The helper matches a path template when
 the index still has `{id}` and the call has already replaced it.
 
 `role_selection.ts` is the other half: `selectedFor()`, the reader
