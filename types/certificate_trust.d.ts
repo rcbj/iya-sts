@@ -43,6 +43,8 @@ export interface LeafRule {
   keyUsage: string[];
   eku: { oids: string[]; required: boolean } | null;
   mayBeCa: boolean;
+  /** An RSA key is held to 2048 rather than keys.peerRsaMinBits (#2479). */
+  rfcRsaFloor?: boolean;
 }
 
 export interface PurposeVariant {

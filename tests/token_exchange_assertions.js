@@ -177,7 +177,7 @@ function childMain() {
                 { users: ['tea-dave'], groups: [] });
 
     // The declared JWT issuer: a key by value.
-    const jwtKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwtKey = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
     const jwk = Object.assign(jwtKey.publicKey.export({ format: 'jwk' }),
                               { kid: 'tea-jwt-1', alg: 'RS256', use: 'sig' });
     applications.createApplication({ identifier: 'tea-jwt-idp',
@@ -274,7 +274,7 @@ function childMain() {
            '1a. a JWT from a DECLARED issuer is exchanged, about the person ' +
            'it names', show(r));
       const unknownKey = crypto.generateKeyPairSync('rsa',
-                                                    { modulusLength: 2048 });
+                                                    { modulusLength: 3072 });
       r = await exchange('tea-client', signJwt({ iss: 'https://nobody.example',
         sub: 'tea-alice', aud: TOKEN, iat: now(), exp: now() + 120,
         jti: jti() }, unknownKey.privateKey, 'x'), T.jwt);

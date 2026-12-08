@@ -1632,7 +1632,10 @@ class OidcRelyingParty {
             : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'],
           clockTolerance: config.value('oauth2.clockSkewS'),
           issuer: expected.issuer,
-          audience: expected.audience
+          audience: expected.audience,
+          // This service's own ID Token, from its own JWKS: held to 2048,
+          // not keys.peerRsaMinBits (#2479, `crypto.js`'s rfcRsaFloor).
+          rfcRsaFloor: true
         });
         // THE NONCE, which is OpenID Connect Core section 3.1.3.7 step 11 and
         // is the check that makes this an authentication rather than a token

@@ -404,8 +404,8 @@
     "text": "Ang RSA key na mas mababa sa 2048 bit (RFC 7518 section 3.3, RFC 8230 section 5 para sa COSE) at ang HMAC key na mas maikli kaysa sa hash output nito (RFC 7518 section 3.2) — isang maikling client_secret sa ilalim ng client_secret_jwt — ay nagve-verify pa rin, kaya masusubok ang client na may hawak nito. MAS MAHINA KAYSA SA SPECIFICATION: parehong MUST ang mga ito."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Pareho silang tinatanggihan sa pagsuri ng signature, sa shared verifier, sa verifyJws() at (RSA) para sa WebAuthn key. Ang ginawang client_secret ay 48 random byte bilang default (oauth2.registeredSecretBytes), sapat ang haba para sa HS512. Sa PAREHONG mode, tinatanggihan ang walang lamang HMAC key, ang RSA exponent na mas mababa sa 3 o even (isang forgery, hindi mahinang key), ang RSA modulus na may ROCA fingerprint (CVE-2017-15361), ang JWK na ang use ay hindi \"sig\" o ang key_ops ay walang \"verify\", at ang segment na hindi canonical na base64url."
+    "en": "8f5a025a69b5ee60",
+    "text": "Parehong tinatanggihan sa pagsusuri ng signature, sa shared verifier, sa verifyJws() at (RSA) para sa isang WebAuthn key. Tinatanggihan din ang bagong RSA key ng kapareha na mas mababa sa keys.peerRsaMinBits (3072 bilang default, NIST SP 800-57); pinananatili sa 2048 ang isang WebAuthn key at ang sariling mga key ng serbisyong ito, at ang nakarehistro nang key na hindi bababa sa 2048 bits ay patuloy na nabe-verify habang naka-on ang keys.peerRsaHonourGrandfathered. Ang ginawang client_secret ay 48 random bytes bilang default (oauth2.registeredSecretBytes), sapat ang haba para sa HS512. Sa PAREHONG mode, tinatanggihan ang walang lamang HMAC key, RSA exponent na mas mababa sa 3 o even (isang pandaraya, hindi mahinang key), RSA modulus na may ROCA fingerprint (CVE-2017-15361), JWK na ang use ay hindi \"sig\" o ang key_ops ay walang \"verify\", at segment na hindi canonical base64url."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

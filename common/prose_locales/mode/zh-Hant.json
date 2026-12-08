@@ -404,8 +404,8 @@
     "text": "小於 2048 位元的 RSA 金鑰（RFC 7518 第 3.3 節，COSE 為 RFC 8230 第 5 節），以及短於其雜湊輸出的 HMAC 金鑰（RFC 7518 第 3.2 節）——即 client_secret_jwt 下過短的 client_secret——仍可通過驗證，因此可以測試持有此類金鑰的用戶端。「比規格寬鬆」：兩者都是 MUST。"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "兩者都會在簽章檢查時被拒絕，包括共用驗證程式、verifyJws() 中，以及（RSA）WebAuthn 金鑰。產生的 client_secret 預設為 48 個隨機位元組（oauth2.registeredSecretBytes），長度足以用於 HS512。在「兩種」模式下，空的 HMAC 金鑰、小於 3 或為偶數的 RSA 指數（這是偽造，而非弱金鑰）、帶有 ROCA 指紋的 RSA 模數（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 缺少 \"verify\" 的 JWK，以及不是標準 base64url 的區段，都會被拒絕。"
+    "en": "8f5a025a69b5ee60",
+    "text": "兩者都會在簽章檢查時被拒絕，包括共用驗證器、verifyJws() 以及（RSA）WebAuthn 金鑰。低於 keys.peerRsaMinBits（預設 3072，NIST SP 800-57）的新對方 RSA 金鑰同樣被拒絕；WebAuthn 金鑰與本服務自身的金鑰保持在 2048，且至少 2048 位元的已註冊金鑰在 keys.peerRsaHonourGrandfathered 開啟期間繼續通過驗證。簽發的 client_secret 預設為 48 個隨機位元組（oauth2.registeredSecretBytes），長度足以用於 HS512。在兩種模式下，空的 HMAC 金鑰、小於 3 或為偶數的 RSA 指數（屬於偽造，而非弱金鑰）、帶有 ROCA 指紋的 RSA 模數（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 不含 \"verify\" 的 JWK，以及不是標準 base64url 的區段都會被拒絕。"
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

@@ -404,8 +404,8 @@
     "text": "En RSA-nyckel under 2048 bitar (RFC 7518 avsnitt 3.3, RFC 8230 avsnitt 5 för COSE) och en HMAC-nyckel kortare än sin hashutdata (RFC 7518 avsnitt 3.2) — en kort client_secret under client_secret_jwt — verifieras fortfarande, så att en klient som har en kan testas. SVAGARE ÄN SPECIFIKATIONEN: båda är MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Båda avvisas vid signaturkontrollen, i den delade verifieraren, i verifyJws() och (RSA) för en WebAuthn-nyckel. En skapad client_secret är 48 slumpmässiga byte som standard (oauth2.registeredSecretBytes), tillräckligt lång för HS512. I BÅDA lägena avvisas en tom HMAC-nyckel, en RSA-exponent under 3 eller jämn (en förfalskning, inte en svag nyckel), en RSA-modul med ROCA-fingeravtrycket (CVE-2017-15361), en JWK vars use inte är \"sig\" eller vars key_ops saknar \"verify\", och ett segment som inte är kanonisk base64url."
+    "en": "8f5a025a69b5ee60",
+    "text": "Båda avvisas vid signaturkontrollen, i den gemensamma verifieraren, i verifyJws() och (RSA) för en WebAuthn-nyckel. En ny RSA-nyckel från en partner under keys.peerRsaMinBits (3072 som standard, NIST SP 800-57) avvisas också; en WebAuthn-nyckel och tjänstens egna nycklar hålls vid 2048, och en redan registrerad nyckel på minst 2048 bitar fortsätter att verifiera så länge keys.peerRsaHonourGrandfathered är på. En utfärdad client_secret är som standard 48 slumpmässiga byte (oauth2.registeredSecretBytes), tillräckligt lång för HS512. I BÅDA lägena avvisas en tom HMAC-nyckel, en RSA-exponent under 3 eller jämn (en förfalskning, inte en svag nyckel), en RSA-modul med ROCA-fingeravtrycket (CVE-2017-15361), en JWK vars use inte är \"sig\" eller vars key_ops saknar \"verify\", och ett segment som inte är kanonisk base64url."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

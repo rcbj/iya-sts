@@ -4545,6 +4545,15 @@ const CODES = [
       'before any key was derived.',
     spec: 'invalid_client for a client assertion, invalid_grant for the ' +
       'grant, invalid_request for a token exchange (HTTP 400 or 401)' },
+  { code: 'STS-KEYS-0274',
+    summary: 'A JWS was refused because its RSA key is weak: under ' +
+      'keys.peerRsaMinBits (3072 by default in product) and not ' +
+      'grandfathered, under RFC 7518\'s 2048 bits, or with an exponent or ' +
+      'modulus that makes a forgery (an even or tiny e, ROCA). Asked on ' +
+      'both JOSE paths: the shared verifier and verifyJws()\'s jsonwebtoken ' +
+      'path, before the signature (#2479).',
+    spec: 'RFC 7518 section 3.3; the caller\'s own refusal (invalid_client, ' +
+      'invalid_request_object, a refused sign-in)' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

@@ -2019,6 +2019,22 @@
     "en": "0a6b412c599e2c7d",
     "text": "Om den här sfären signerar, publicerar och verifierar de postkvantsäkra och sammansatta JWS-algoritmerna (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna). **På som standard.** Av: ingen postkvantsäker signeringsnyckel finns i `/oauth2/jwks` eller i DID-dokumentet (vänte-, fästa och signerargruppsnycklar inräknade); ingen postkvantsäker algoritm finns i någon `*_alg_values_supported`- eller `*_alg_values`-lista i discovery-, auktoriseringsserver-, OpenID Federation-, OpenID4VCI- och OpenID4VP-dokumenten; en JWS signerad med en sådan vägras överallt där sfären verifierar en; en klient får inte registrera en; och en signatur som fortfarande skulle kräva en — för en klient som registrerades medan detta var på, eller en HTTP-meddelandesignatur — vägras i stället för att göras med en nyckel som ingen kan hämta. Den finns för klienter och testsviter vars JOSE-bibliotek inte kan tolka en AKP-nyckel eller inte känner till dessa algoritmer, bland dem OpenID-konformitetssviten. **Oförändrat:** COSE (passkeys), XML-signaturer, TLS, certifikatalgoritmer, ML-KEM-krypteringsnycklarna (`keys.encryptionKemAlgs`), den alternativa ML-DSA-nyckel som ett `hybrid-groups`-certifikat bär i `x5c` (de fristående ML-DSA-nycklarna tas bort, certifikaten utfärdas inte på nytt). En `oidfed.signingAlg` som namnger ML-DSA signerar med sfärens standard i stället."
   },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "Minsta RSA-nyckel en ny partnernyckel får ha (bitar)"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "Den minsta RSA-nyckel denna realm tar emot från någon annan: en JWS (en klientassertion, ett DPoP-bevis, ett request object, en partners ID Token), en HTTP-meddelandesignatur, ett certifikat den förlitar sig på (ett TLS- eller PKINIT-klientcertifikat, ett smartkort, ett förtroendeankare) och den minsta Diffie-Hellman-gruppen enligt RFC 3526 som PKINIT erbjuder. En nyckel som redan var registrerad när 1.2.0 körde första gången godtas vid 2048 så länge keys.peerRsaHonourGrandfathered är på. Produktläget har 3072 som standard (NIST SP 800-57: ungefär 128 bitars säkerhet), utvecklingsläget 2048, golvet i RFC 7518 och RFC 8230; inget under 2048 tas emot i produktläget. En installation uppgraderad från 1.1.x behåller 2048 (uppgraderingsskriptet sparar det) tills en operatör höjer det. WebAuthn-passkeys (COSE) omfattas inte: RFC 8230 håller dem vid 2048, och attesteringsnycklar för Windows Hello och TPM är RSA-2048. XML-signaturer har ett eget golv, saml.xmlSignatureMinRsaBits."
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "Fortsätt ta emot partners RSA-nycklar registrerade före golvet"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "Om en partners RSA-nyckel på minst 2048 bitar som redan var registrerad när 1.2.0 körde första gången i denna realm (en JWK på en applikation, ett certifikat på en partner eller en person) fortsätter att verifiera under keys.peerRsaMinBits. Tills realmens register är gjort godtas varje sådan nyckel. Standardvärdet följer saml.xmlSignatureRsaHonourGrandfathered, som styrde detta innan det fick ett eget namn."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA-signering"

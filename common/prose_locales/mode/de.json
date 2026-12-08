@@ -404,8 +404,8 @@
     "text": "Ein RSA-Schlüssel unter 2048 Bit (RFC 7518 Abschnitt 3.3, RFC 8230 Abschnitt 5 für COSE) und ein HMAC-Schlüssel, der kürzer ist als seine Hash-Ausgabe (RFC 7518 Abschnitt 3.2) — ein kurzes client_secret unter client_secret_jwt — prüfen weiterhin, sodass ein Client, der einen besitzt, geübt werden kann. SCHWÄCHER ALS DIE SPEZIFIKATION: beide sind MUSTs."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Beide werden bei der Signaturprüfung abgelehnt, im gemeinsamen Prüfer, in verifyJws() und (RSA) bei einem WebAuthn-Schlüssel. Ein ausgegebenes client_secret umfasst standardmäßig 48 Zufallsbytes (oauth2.registeredSecretBytes), lang genug für HS512. In BEIDEN Modi werden ein leerer HMAC-Schlüssel, ein RSA-Exponent unter 3 oder gerade (eine Fälschung, kein schwacher Schlüssel), ein RSA-Modulus mit dem ROCA-Fingerabdruck (CVE-2017-15361), ein JWK, dessen use nicht \"sig\" ist oder dessen key_ops \"verify\" nicht enthält, und ein Segment, das kein kanonisches base64url ist, abgelehnt."
+    "en": "8f5a025a69b5ee60",
+    "text": "Beide werden bei der Signaturprüfung abgelehnt, im gemeinsamen Prüfer, in verifyJws() und (RSA) bei einem WebAuthn-Schlüssel. Ein neuer RSA-Schlüssel eines Partners unter keys.peerRsaMinBits (standardmäßig 3072, NIST SP 800-57) wird ebenfalls abgelehnt; ein WebAuthn-Schlüssel und die eigenen Schlüssel dieses Dienstes werden bei 2048 gehalten, und ein bereits registrierter Schlüssel mit mindestens 2048 Bit verifiziert weiter, solange keys.peerRsaHonourGrandfathered eingeschaltet ist. Ein ausgegebenes client_secret umfasst standardmäßig 48 Zufallsbytes (oauth2.registeredSecretBytes), lang genug für HS512. In BEIDEN Modi werden ein leerer HMAC-Schlüssel, ein RSA-Exponent unter 3 oder gerade (eine Fälschung, kein schwacher Schlüssel), ein RSA-Modulus mit dem ROCA-Fingerabdruck (CVE-2017-15361), ein JWK, dessen use nicht \"sig\" ist oder dessen key_ops \"verify\" nicht enthält, und ein Segment, das kein kanonisches base64url ist, abgelehnt."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

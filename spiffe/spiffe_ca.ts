@@ -2537,6 +2537,8 @@ class SpiffeCa {
                                   'foreign one has to be federated first.',
                errorCode: 'STS-SPIFFE-0035' };
     }
+    const ownDomain = parsedSub.trustDomain ===
+                      this.trustDomainOf(opts.realm);
     const kid = ((unverified.header || {}).kid) || '';
     const usable = candidates.filter(function (entry) {
       return !kid || entry.kid === kid;
@@ -2560,7 +2562,11 @@ class SpiffeCa {
           // and the wrong one here — so this is the opt-out that default exists
           // to make visible.
           clockTolerance: 0,
-          algorithms: usable[i].algorithms
+          algorithms: usable[i].algorithms,
+          // This realm's own JWT authority (spiffe.jwtKeyType may be
+          // rsa-2048) is held to 2048; a federated trust domain's key is a
+          // partner's and takes keys.peerRsaMinBits (#2479).
+          rfcRsaFloor: ownDomain
         });
       } catch (e) {
         lastError = e.message;

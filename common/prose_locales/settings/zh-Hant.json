@@ -2019,6 +2019,22 @@
     "en": "0a6b412c599e2c7d",
     "text": "此領域是否簽署、發布並驗證後量子與複合 JWS 演算法（ML-DSA、SLH-DSA 以及複合 ML-DSA 演算法）。**預設為開啟。**關閉時：`/oauth2/jwks` 與 DID 文件中沒有任何後量子簽章金鑰（包括待命、釘選與簽署者群組金鑰）；探索文件、授權伺服器、OpenID Federation、OpenID4VCI 與 OpenID4VP 文件的任何 `*_alg_values_supported` 或 `*_alg_values` 清單中都沒有後量子演算法；以其中之一簽署的 JWS 在此領域驗證 JWS 的任何地方都會被拒絕；用戶端不能註冊其中之一；而仍需要其中之一的簽章——此設定開啟期間註冊的用戶端，或 HTTP 訊息簽章——會被拒絕，而不是用一把無人能取得的金鑰簽署。它是為 JOSE 程式庫無法解析 AKP 金鑰或不認識這些演算法的用戶端與測試套件而設，OpenID 一致性測試套件即為其一。**不受影響：**COSE（通行金鑰）、XML 簽章、TLS、憑證演算法、ML-KEM 加密金鑰（`keys.encryptionKemAlgs`）、`hybrid-groups` 憑證在 `x5c` 中攜帶的 ML-DSA 替代金鑰（單獨的 ML-DSA 金鑰會被移除，憑證不會重新簽發）。指名 ML-DSA 的 `oidfed.signingAlg` 改用此領域的預設演算法簽章。"
   },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "新的對方金鑰允許的最小 RSA 金鑰（位元）"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "此領域從他方接受的最小 RSA 金鑰：JWS（用戶端斷言、DPoP 證明、請求物件、合作方的 ID Token）、HTTP 訊息簽章、其所依賴的憑證（TLS 或 PKINIT 用戶端憑證、智慧卡、信任庫錨點），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 群組。1.2.0 首次執行時已註冊的金鑰，在 keys.peerRsaHonourGrandfathered 開啟期間按 2048 保留。產品模式預設 3072（NIST SP 800-57：約 128 位元安全強度），開發模式為 2048，即 RFC 7518 與 RFC 8230 的下限；產品模式不接受低於 2048 的金鑰。從 1.1.x 升級的安裝保留 2048（升級指令碼會儲存該值），直到維運人員調高。WebAuthn 通行金鑰（COSE）不在此列：RFC 8230 將其保持在 2048，Windows Hello 與 TPM 的證明金鑰為 RSA-2048。XML 簽章有自己的下限 saml.xmlSignatureMinRsaBits。"
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "繼續接受在下限之前註冊的對方 RSA 金鑰"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "在此領域中 1.2.0 首次執行時已註冊的、至少 2048 位元的對方 RSA 金鑰（應用程式上的 JWK、合作方或人員上的憑證）是否在 keys.peerRsaMinBits 下繼續通過驗證。在領域的記錄產生之前，所有此類金鑰都會被接受。預設值跟隨 saml.xmlSignatureRsaHonourGrandfathered，在此設定有自己的名稱之前由它控制。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 簽章"
