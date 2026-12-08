@@ -204,8 +204,8 @@
     "text": "雙向 TLS 基底 URL"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "用戶端出示憑證的 https 來源——配置和主機，無路徑，省略預設連接埠 443。空（預設）把 RFC 8705 的 mtls_endpoint_aliases 留在公開簽發者上，當該簽發者的交握要求憑證時這是對的，而在終止 TLS 的 CDN 之後則是錯的。設定後，權杖、撤銷、內省、PAR 與 userinfo 別名使用該來源加上領域前綴。簽發者仍是 global.publicBaseUrl（或釘選的 oauth2.issuer）。仍要求憑證的自訂接聽程式仍然優先。主機必須不同於公開簽發者，列在 tls.hostnames 中，並且是要求憑證的門。它不放寬登入 cookie。瀏覽器的憑證控制項仍要求 certSignIn.handoff。"
+    "en": "5930437178681f92",
+    "text": "用戶端出示憑證的 https 來源——配置和主機，無路徑，省略預設連接埠 443。空（預設）把 RFC 8705 的 mtls_endpoint_aliases 留在公開簽發者上，當該簽發者的交握要求憑證時這是對的，而在終止 TLS 的 CDN 之後則是錯的。設定後，每個 RFC 8705 別名都使用該來源加上領域前綴：權杖、撤銷、內省、PAR 與 userinfo，以及在啟用時的裝置授權、CIBA 與授權管理。它屬於服務，絕不屬於單一領域。簽發者仍是 global.publicBaseUrl（或釘選的 oauth2.issuer）。仍要求憑證的自訂接聽程式仍然優先。主機必須不同於公開簽發者，列在 tls.hostnames 中，並且是要求憑證的門。它不放寬登入 cookie。瀏覽器的憑證控制項仍要求 certSignIn.handoff。"
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4792,8 +4792,8 @@
     "text": "可從中取得撤銷資訊的內部主機"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線且不會固定：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
+    "en": "24b83b72243f23e0",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5668,8 +5668,8 @@
     "text": "宣告彙總"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "使用者入口網站是否提供已連接的宣告來源（`/portal/claim-sources`），即 OpenID Connect 宣告彙總（#147）。預設開啟。它不會關閉本信任領域自行發布的宣告。"
+    "en": "d89c1bd295eb25c3",
+    "text": "使用者入口網站是否提供「已連線的宣告來源」（`/portal/claim-sources`），本人可在此連結 Claims Provider，用於 OpenID Connect 宣告彙總（#147）。預設開啟。關閉時隱藏該頁面，並拒絕新的連結及其回呼；本人仍可取消連結。它不會停止已建立連結中的宣告，也不會停止本領域自行發布的宣告。"
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "提供可驗證憑證簽發"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "本信任領域是否提供 OpenID4VCI 憑證簽發，包括使用者入口網站上的「加入您的錢包」（`/portal/wallet`）。預設開啟，即該信任領域今天的行為。它不會關閉 W3C VC API（`vcApi.enabled`）、錢包登入（`oid4vp.signIn`）或自簽發登入（`oid4vp.signInSelfIssued`）。"
+    "en": "a1dc33c879c3b303",
+    "text": "使用者入口網站是否提供「加入您的錢包」（`/portal/wallet`），本人可在此請求憑證要約並移除核發給自己的憑證。預設開啟。關閉時隱藏該頁面，並拒絕入口網站自身的要約與移除請求。它不會關閉 OpenID4VCI 端點（這些端點會繼續回應持有要約的錢包），也不會關閉 W3C VC API（`vcApi.enabled`）、錢包登入（`oid4vp.signIn`）或自我核發登入（`oid4vp.signInSelfIssued`）。"
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "讓一個人指定誰可以代其行事"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "使用者入口網站是否提供「誰可以代您行事」（`/portal/delegate`），一個人在此指定誰可以代其行事（`stsMayAct`，即 `may_act` 宣告）。預設開啟。已記錄行為的上限仍是 `delegation.maxRecords`；這不是那份稽核的開關。"
+    "en": "68d18a52e524f305",
+    "text": "使用者入口網站是否提供「誰可以代表您行事」（`/portal/delegate`），本人可在此指定誰可以代表自己行事（`stsMayAct`，即 `may_act` 宣告）。預設開啟。關閉時隱藏該頁面，並拒絕入口網站自身的搜尋與變更請求。已指定的一方仍維持指定，並繼續以 `may_act` 發布；權杖交換與其他委派機制不受此開關控制。記錄行為的上限仍為 `delegation.maxRecords`；這不是該稽核的開關。"
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

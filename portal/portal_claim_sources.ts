@@ -335,6 +335,19 @@ class PortalClaimSources {
   async callback(req: Json, res: Json): Promise<unknown> {
     const { log, claimsProviders, validation, errorCodes, audit } = this.deps;
     log.debug("Entering PortalClaimSources.callback().");
+    // THE SAME OFFER AS A NEW LINK (#2486): with `oauth2.claimsAggregation`
+    // off, `act()` refuses to start a link, and a link started before the
+    // switch went off is not finished here either. The binding cookie is
+    // spent, as every other end of a callback spends it; the flow expires
+    // on its own. Unlink stays open, as it does on the page.
+    if (!require('./portal_offers').claimsLinkOn()) {
+      res.append('Set-Cookie', this.bindingCookie(req, '', true));
+      errorCodes.mark(res, 'STS-PORTAL-0639');
+      log.debug("Leaving PortalClaimSources.callback(). Not offered.");
+      this.back(req, res, 'problem', 'The provider could not be linked: ' +
+                'claim sources are not offered here.');
+      return undefined;
+    }
     const asked = validation.check(req, 'query', RETURN);
     if (!asked.ok) {
       errorCodes.mark(res, errorCodes.codeOf(asked) || 'STS-PORTAL-0001');
