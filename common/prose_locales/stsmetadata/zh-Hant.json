@@ -1032,8 +1032,8 @@
     "text": "NON-SPEC，第 4 節的入口（#578）。GET 以事實形式回傳核准頁面向已登入的資源擁有者詢問的內容，或在必須先登入或提升驗證時將瀏覽器送回該頁面；POST 是回答——仍勾選的權利、調低後的限制，以及是否說明其身分——如同每個動作一樣受到繫結，並回傳要前往的結束 URI 或要顯示的內容。"
   },
   "stsmetadata.endpoints./gnap-api/transactions.what": {
-    "en": "277002df9ee22803",
-    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的 GNAP 互動操作簽發一個識別碼。互動頁面不提供存取權杖，因此沒有權杖的呼叫會被拒絕，並且不會儲存任何內容。這裡不核銷任何識別碼。"
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的 GNAP 互動操作簽發一個識別碼，並將其繫結到瀏覽器的登入工作階段 (#2491)。這裡不核銷任何識別碼。"
   },
   "stsmetadata.endpoints./gnap-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
@@ -3616,8 +3616,8 @@
     "text": "NON-SPEC (2026-10-12)。每個步驟頁面的「重新開始」：結束該步驟及其持有的一切，不啟動工作階段，並將其承載的待處理登入放回登入畫面，因此原始請求仍會完成。"
   },
   "stsmetadata.endpoints./authn-api/transactions.what": {
-    "en": "34111643c5d85473",
-    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的登入操作簽發一個識別碼。登入畫面不提供存取權杖，因此沒有權杖的呼叫會被拒絕，並且不會儲存任何內容。這裡不核銷任何識別碼。"
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的登入操作簽發一個識別碼，並將其繫結到瀏覽器的登入工作階段 (#2491)。這裡不核銷任何識別碼。"
   },
   "stsmetadata.endpoints./authn-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
