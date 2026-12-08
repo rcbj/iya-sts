@@ -1816,6 +1816,26 @@ const SETTINGS = [
                  'unless `security.blockPrivateAddresses` is on. A cloud ' +
                  'metadata address is never dialled in product mode.' },
 
+  // THE 1.1.x MARKER (#2481). Stored true by postgres/ and
+  // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
+  // empty list as any host. It changes only an EMPTY effective list, read
+  // as `*` (`federation/federation_http.ts`, `emptyMeansAny()`, which warns
+  // once per realm under STS-FED-0254); a list that names anything is used
+  // as written, so a narrow list from the environment or a file is kept.
+  // A new install never stores it and keeps the strict reading.
+  { key: 'security.outboundEmptyMeansAny', group: 'Web security',
+    label: 'Read an empty host list as any host',
+    env: 'STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an empty `security.outboundAllowedHosts` is read as ' +
+                 '`*`, any host name, as release 1.1.x read it, and a ' +
+                 'warning says so once. The 1.1.x upgrade scripts turn it ' +
+                 'on; a new install leaves it off. A list that names hosts ' +
+                 'is used as written either way. Off, the default, an ' +
+                 'empty list refuses every public IP address and domain ' +
+                 'name. Turn it off, or name the hosts, to tighten an ' +
+                 'upgraded install.' },
+
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
   // for. A public IP is dialled in product only when that address is on

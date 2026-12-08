@@ -208,20 +208,34 @@ loopback, link-local or reserved address (unless
 **The start says nothing about it.** The setting's 1.2.0 default is derived
 from the mode (`*` in development, empty in product), and a derived setting is
 not compared by the `STS-CORE-0178` check above, so a mounted `""` is used
-without a warning. `/admin/config` and `GET /admin-api/config` show the value
+without a startup warning. `/admin/config` and `GET /admin-api/config` show the value
 with source `defaults` (from the mounted `env/defaults.js`) or `appconfig`
 (from the file `CONFIG_FILE` names).
 
-**When it applies.** The 1.1→1.2 upgrade scripts
-(`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`) store `*` for an
-install whose stored list was absent or empty, and a stored value is a runtime
-override — level 1 above, which beats the environment and both files. So on an
-upgraded PostgreSQL or MariaDB store the mounted `""` is hidden. It takes
-effect where nothing was stored: the in-memory store (the default) and an ldif
-store, which has no upgrade script; and on a database store once the stored
-value is reset. A trust realm's own value is above all of these. An empty
-`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment has the same effect as
-the file.
+**When it applies: where the upgrade marker is not set.** The 1.1→1.2
+upgrade scripts (`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`)
+store one setting, `security.outboundEmptyMeansAny` = `true`
+(`STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY`), which says this install came from
+1.1.x. With it on, an **empty effective list** — the value after every level
+above, a trust realm's own included — is read as `*`, any host name, as 1.1.x
+read it, and the service logs once per realm:
+
+```
+[STS-FED-0254] outbound: realm "default": security.outboundAllowedHosts is empty and security.outboundEmptyMeansAny is on (this install was upgraded from 1.1.x), so the empty list is read as *, any host name, as 1.1.x read it. To tighten it, ...
+```
+
+A list that names hosts, from any level, is used exactly as written, so a
+narrow list set in the environment or an appconfig file stays narrow on an
+upgraded store. The scripts write no list. So the mounted `""` refuses every
+public host only where the marker is not set:
+
+* the in-memory store (the default), and an ldif store, which has no upgrade
+  script;
+* a database store whose marker was turned off or reset;
+* a new install, which never stores the marker.
+
+An empty `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment is read the
+same way as the file.
 
 **What a refused dial looks like.** Nothing is refused at the start. Each dial
 is refused when it is made, before the name is resolved, for one of these
@@ -250,7 +264,9 @@ its own feature records. [Error codes](error-codes.md) lists every code.
 
 * To keep 1.1.x's behaviour, set the list to `*`, which allows any host name:
   `outboundAllowedHosts: "*"` under `security` in the file `CONFIG_FILE`
-  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`.
+  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`. On a store the upgrade
+  script did not run on, turning `security.outboundEmptyMeansAny` on does the
+  same for an empty list only.
 * Or, better, list the hosts this service dials: exact names, a leading dot
   for a whole domain, and any public IP address written out, because `*` does
   not name an address — for example
@@ -259,8 +275,13 @@ its own feature records. [Error codes](error-codes.md) lists every code.
   development deployment gets `*` from the image. Product still starts empty,
   so a product deployment sets the list either way.
 
+* To tighten an upgraded install, name the hosts, or turn
+  `security.outboundEmptyMeansAny` off so that an empty list refuses every
+  public host.
+
 `POST /admin-api/config/set` and the console (*Web security*, *Hosts this
-service may dial*) set the same value as a runtime override. It lasts across a
+service may dial*, *Read an empty host list as any host*) set the same values
+as a runtime override. It lasts across a
 restart only where a persistent store keeps it, so on the in-memory store use
 the file or the environment.
 
@@ -1847,6 +1868,7 @@ passwords.
 | `audit.allowPlainSyslog` | `STS_AUDIT_ALLOW_PLAIN_SYSLOG` | `false` | yes | Off, the default, product mode accepts only the tls transport for a syslog audit destination. On, tcp and udp are accepted too, so the audit log crosses the network unencrypted. Use it only on a network you trust. |
 | `security.publishBuildInfo` | `STS_SECURITY_PUBLISH_BUILD_INFO` | `auto` | yes | Whether the exact version, build number, build time and commit appear where someone other than an administrator can read them: the footer of every page, the sign-in, portal and reports APIs and their OpenAPI documents, and the User-Agent of the requests this service makes to partners. `auto`, the default, shows them in development mode and hides them in product mode, where the documents name the API's own version instead and the User-Agent is the product name alone; `on` and `off` force it in either mode. The console and the management API always show the build. |
 | `security.outboundAllowedHosts` | `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` | *(`*`; empty in product)* | yes | `*` allows any host name and is the development default. Product defaults to empty. An exact name, or a leading dot for a whole domain such as .example.com, names the hosts. A public IP address or a domain name is dialled only when it is on this list. A `*` entry does not name a public IP address; write the address itself. The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not. A private address is dialled without being listed, unless `security.blockPrivateAddresses` is on. A cloud metadata address is never dialled in product mode. |
+| `security.outboundEmptyMeansAny` | `STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY` | `false` | yes | On, an empty `security.outboundAllowedHosts` is read as `*`, any host name, as release 1.1.x read it, and a warning says so once. The 1.1.x upgrade scripts turn it on; a new install leaves it off. A list that names hosts is used as written either way. Off, the default, an empty list refuses every public IP address and domain name. Turn it off, or name the hosts, to tighten an upgraded install. |
 | `security.blockPrivateAddresses` | `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES` | `false` | yes | Off, the default, an outbound request may reach a private, loopback, link-local or reserved address, and product mode pins the connection to the address that was checked. On, product mode refuses those addresses, except the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. A cloud metadata address is refused either way. A literal public IP address is dialled in product mode only when that address is in `security.outboundAllowedHosts`. Development mode dials a private address whatever this says, and dials an address the list allows, unpinned. |
 | `security.leavingNoticeTrustsOutboundHosts` | `STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS` | `false` | yes | A link on the portal, the front page, the reports application or the console that goes to a site outside this service first shows where it goes, with Continue and Cancel. On, a link to a host named in Hosts this service may dial opens without the notice, and that list is written into those pages for the browser to read. A single asterisk names every host, so turning this on while the list is a single asterisk trusts every outside site. That asterisk is the development default; product defaults the list to empty. Off, the default, every outside site asks first. |
 | `security.maskSensitiveValues` | `STS_SECURITY_MASK_SENSITIVE_VALUES` | `true` | yes | On, the default, the console and the user portal draw a telephone number, a date or place of birth, a home address, identity evidence and any custom attribute marked masked as dots with a Show button that reveals that one value. Masking keeps a value off the screen; it does not withhold it from the browser, which already holds it. Pressing Show on a value of somebody else's entry in the console is recorded in the audit log as a request, not as access to the data. Off, every value is drawn as it is. The APIs and the exports answer the whole value either way. |

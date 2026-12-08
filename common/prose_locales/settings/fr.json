@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "La fenêtre dans laquelle transactions.createsPerSubject est compté, en secondes. Une fenêtre fixe, comme chaque limite de débit ici."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Lire une liste d'hôtes vide comme n'importe quel hôte"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Activé, une `security.outboundAllowedHosts` vide est lue comme `*`, n'importe quel nom d'hôte, comme la version 1.1.x la lisait, et un avertissement le signale une fois. Les scripts de mise à niveau de 1.1.x l'activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme des hôtes est utilisée telle qu'elle est écrite dans tous les cas. Désactivé, la valeur par défaut, une liste vide refuse toute adresse IP publique et tout nom de domaine. Désactivez-le, ou nommez les hôtes, pour resserrer une installation mise à niveau."
   }
 }

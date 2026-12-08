@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "transactions.createsPerSubject 的计数窗口，以秒计。固定窗口，与这里的每一个速率限制相同。"
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "将空主机列表视为任意主机"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "开启时，空的 `security.outboundAllowedHosts` 被读作 `*`，即任意主机名，与 1.1.x 版本的读法相同，并会发出一次警告说明这一点。1.1.x 的升级脚本会开启它；新安装保持关闭。无论哪种情况，列出主机的列表都按原样使用。关闭（默认）时，空列表会拒绝所有公网 IP 地址和域名。若要收紧已升级的安装，请将其关闭，或列出主机。"
   }
 }

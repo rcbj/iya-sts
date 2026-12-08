@@ -871,7 +871,13 @@ allowed that resolves to a public address. A list miss for a name keeps
 `kind: 'internal'`. The hosts of `devices.androidStatusUrl`, `risk.mdsUrl`
 and `risk.breachApiUrl` stay diallable when they are not listed, an empty
 list included. Product defaults the list to empty; development defaults it
-to `*`.
+to `*`. **An install upgraded from 1.1.x carries
+`security.outboundEmptyMeansAny` (#2481, 2026-12-08)**, stored by the
+upgrade scripts, under which `allowedHostEntries()` reads an EMPTY effective
+list as `*` and warns once per realm (`STS-FED-0254`); a list naming anything
+is used as written. It is a marker rather than a stored `*` because a stored
+list is a runtime override and would replace a narrower list from the
+environment or a file.
 Callers that classify
 `public-ip` and `metadata` with `internal` mark them with the same code.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses

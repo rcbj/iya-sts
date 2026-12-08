@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "La ventana en la que se cuenta transactions.createsPerSubject, en segundos. Una ventana fija, como cada límite de ritmo aquí."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Leer una lista de hosts vacía como cualquier host"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Activado, una `security.outboundAllowedHosts` vacía se lee como `*`, cualquier nombre de host, como la leía la versión 1.1.x, y una advertencia lo dice una vez. Los scripts de actualización de 1.1.x lo activan; una instalación nueva lo deja desactivado. Una lista que nombra hosts se usa tal como está escrita en cualquier caso. Desactivado, el valor predeterminado, una lista vacía rechaza toda dirección IP pública y todo nombre de dominio. Desactívelo, o nombre los hosts, para restringir una instalación actualizada."
   }
 }

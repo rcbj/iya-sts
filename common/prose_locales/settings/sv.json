@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Fönstret som transactions.createsPerSubject räknas i, i sekunder. Ett fast fönster, som varje taktgräns här."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Läs en tom värdlista som vilken värd som helst"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "På läses en tom `security.outboundAllowedHosts` som `*`, vilket värdnamn som helst, så som version 1.1.x läste den, och en varning säger det en gång. Uppgraderingsskripten för 1.1.x slår på den; en ny installation lämnar den av. En lista som namnger värdar används som den är skriven i båda fallen. Av, standardvärdet, avvisar en tom lista varje offentlig IP-adress och varje domännamn. Slå av den, eller namnge värdarna, för att strama åt en uppgraderad installation."
   }
 }

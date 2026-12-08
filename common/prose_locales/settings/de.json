@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Das Fenster, in dem transactions.createsPerSubject gezählt wird, in Sekunden. Ein festes Fenster, wie jede Ratengrenze hier."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Eine leere Hostliste als jeden Host lesen"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Ein: Eine leere `security.outboundAllowedHosts` wird als `*` gelesen, also jeder Hostname, so wie Release 1.1.x sie gelesen hat, und eine Warnung sagt das einmal. Die Upgrade-Skripte von 1.1.x schalten dies ein; eine neue Installation lässt es aus. Eine Liste, die Hosts nennt, wird in jedem Fall so verwendet, wie sie geschrieben ist. Aus, der Standard: Eine leere Liste lehnt jede öffentliche IP-Adresse und jeden Domänennamen ab. Schalten Sie es aus oder nennen Sie die Hosts, um eine aktualisierte Installation zu verschärfen."
   }
 }

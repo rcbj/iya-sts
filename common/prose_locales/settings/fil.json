@@ -14746,5 +14746,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Ang bintana kung saan binibilang ang transactions.createsPerSubject, sa segundo. Isang nakapirming bintana, gaya ng bawat hangganan ng bilis dito."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Basahin ang walang lamang listahan ng host bilang anumang host"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Kapag naka-on, ang walang lamang `security.outboundAllowedHosts` ay binabasa bilang `*`, anumang pangalan ng host, gaya ng pagbasa ng release 1.1.x, at isang babala ang nagsasabi nito nang isang beses. Ino-on ito ng mga upgrade script ng 1.1.x; iniiwan itong naka-off ng bagong install. Ang listahang nagpapangalan ng mga host ay ginagamit ayon sa pagkakasulat sa alinmang kaso. Kapag naka-off, ang default, tinatanggihan ng walang lamang listahan ang bawat pampublikong IP address at domain name. I-off ito, o pangalanan ang mga host, upang higpitan ang na-upgrade na install."
   }
 }
