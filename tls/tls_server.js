@@ -7569,12 +7569,34 @@ function redirectToPublicLogin(res, fragment) {
 
 // A session that started on the direct name goes back as certxfer, never
 // as a navigation token on this response.
-function redirectCertificateTransfer(res, session) {
+//
+// ONLY ONE BOUND TO THE BROWSER THAT ASKED (#2478). A certxfer link is a
+// bearer of the direct-name session, and one nothing bound could be sent
+// to somebody else, whose one click on "Continue" would sign them in as the
+// sender — a login CSRF. The navigation token carries a keyed digest of the
+// arrival session that fetched it (`certificate_handoff.ts`,
+// `issueNavigationToken()`), and the transfer row keeps it for the accept
+// to compare. A navigation with no token (a person who typed the direct
+// name) has no arrival browser to bind to, so no transfer is minted: the
+// browser goes to the public screen with an empty fragment, where the
+// certificate control starts a bound one. The direct-name session it
+// started is left as it is.
+function redirectCertificateTransfer(req, res, session) {
   log.debug('Entering redirectCertificateTransfer().');
+  const arrival = String((req && req.stsNavArrival) || '');
+  if (!arrival) {
+    log.info(errorCodes.tag('STS-TLS-0098') + 'tls: a certificate sign-in ' +
+             'on the direct name carried no navigation token, so it names ' +
+             'no arrival browser and no transfer to the public name was ' +
+             'minted.');
+    redirectToPublicLogin(res, '');
+    log.debug('Leaving redirectCertificateTransfer(). Unbound.');
+    return;
+  }
   let minted = null;
   try {
     minted = require('./certificate_handoff').beginDirectTransfer(
-      session.id, session.username);
+      session.id, session.username, arrival);
   } catch (e) {
     log.debug('Caught in redirectCertificateTransfer(): ' +
               ((e && e.message) || e));
@@ -7663,8 +7685,41 @@ app.get('/tls/sign-in', function (req, res) {
     }
     answerCertificateSignIn(req, res);
     log.debug('Leaving GET /tls/sign-in.');
+  }).catch(function (e) {
+    certificateSignInFailed(res, 'GET', e);
   });
 });
+
+// A THROW INSIDE THE PLACEMENT'S CALLBACK, OR A PLACEMENT THAT REJECTED
+// (#2478). Both sign-in routes chained `.then()` with no rejection handler,
+// so either left the request unanswered until the client gave up and the
+// rejection unhandled (the fault boundary logs it, and answers nobody).
+// Logged under its code and answered 500 with the routes' own JSON shape,
+// never cached, unless something was already sent; a navigation claim
+// taken before the throw is released so the same token can be tried again.
+function certificateSignInFailed(res, method, e) {
+  log.debug('Entering certificateSignInFailed(). ' + method);
+  log.error(errorCodes.tag('STS-TLS-0101') + 'tls: ' + method +
+            ' /tls/sign-in failed: ' + ((e && e.message) || e));
+  try {
+    const req = res.req;
+    if (req && req.stsNavToken && req.stsNavClaim && !res.headersSent) {
+      require('./certificate_handoff').releaseNavigation(req.stsNavToken,
+                                                         req.stsNavClaim);
+    }
+  } catch (released) {
+    log.debug('Caught in certificateSignInFailed(): ' +
+              ((released && released.message) || released));
+  }
+  if (res.headersSent) {
+    log.debug('Leaving certificateSignInFailed(). Already answered.');
+    return;
+  }
+  errorCodes.mark(res, 'STS-TLS-0101');
+  res.set('Cache-Control', 'no-store');
+  res.status(500).json({ signedIn: false, error: 'server_error' });
+  log.debug('Leaving certificateSignInFailed().');
+}
 
 // THE NAVIGATION TOKEN (#1342). HMAC in the body, single-use on the cell
 // that answers, refused from an edge peer. Sec-Fetch is not consulted: a
@@ -7703,8 +7758,13 @@ app.post('/tls/sign-in', function (req, res) {
     req.stsMtlsPosted = true;
     req.stsNavToken = token;
     req.stsNavClaim = claimId;
+    // The arrival browser the token was minted for (#2478), which the
+    // transfer row keeps for the accept to compare.
+    req.stsNavArrival = handoff.navigationArrival(token);
     answerCertificateSignIn(req, res);
     log.debug('Leaving POST /tls/sign-in.');
+  }).catch(function (e) {
+    certificateSignInFailed(res, 'POST', e);
   });
 });
 
@@ -7873,7 +7933,7 @@ function answerCertificateSignIn(req, res) {
       const send = function () {
         if (session.started &&
             (documentNavigation(req) || req.stsMtlsPosted)) {
-          redirectCertificateTransfer(res, session);
+          redirectCertificateTransfer(req, res, session);
           log.debug('Leaving GET /tls/sign-in. The public screen.');
           return;
         }

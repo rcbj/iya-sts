@@ -204,8 +204,8 @@
     "text": "Base URL ng mutual TLS"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "Ang https na origin — scheme at host, walang path, tinanggal ang default na port 443 — kung saan nagpapakita ng certificate ang isang client. Bakante (ang default), iniiwan nito ang mtls_endpoint_aliases ng RFC 8705 sa pampublikong issuer, na tama kapag ang handshake ng issuer na iyon ay humihingi ng certificate at mali sa likod ng isang CDN na nagtatapos ng TLS. Kapag nakatakda, ginagamit ng mga alias ng token, revocation, introspection, PAR at userinfo ang origin na ito kasama ang prefix ng realm. Ang issuer ay nananatiling global.publicBaseUrl (o ang naka-pin na oauth2.issuer). Nangunguna pa rin ang isang custom na listener na humihingi ng certificate. Dapat iba ang host sa pampublikong issuer, nakalista sa tls.hostnames, at isang pinto na humihingi ng certificate. Hindi nito pinalalawak ang sign-on cookie. Ang kontrol ng certificate sa browser ay nangangailangan pa rin ng certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "Ang https na origin — scheme at host, walang path, tinanggal ang default na port 443 — kung saan nagpapakita ng certificate ang isang client. Bakante (ang default), iniiwan nito ang mtls_endpoint_aliases ng RFC 8705 sa pampublikong issuer, na tama kapag ang handshake ng issuer na iyon ay humihingi ng certificate at mali sa likod ng isang CDN na nagtatapos ng TLS. Kapag nakatakda, ginagamit ng bawat alias ng RFC 8705 ang origin na ito kasama ang prefix ng realm: token, revocation, introspection, PAR at userinfo, at device authorization, CIBA at grant management kung naka-on ang mga ito. Sa serbisyo ito, hindi kailanman sa iisang realm. Ang issuer ay nananatiling global.publicBaseUrl (o ang naka-pin na oauth2.issuer). Nangunguna pa rin ang isang custom na listener na humihingi ng certificate. Dapat iba ang host sa pampublikong issuer, nakalista sa tls.hostnames, at isang pinto na humihingi ng certificate. Hindi nito pinalalawak ang sign-on cookie. Ang kontrol ng certificate sa browser ay nangangailangan pa rin ng certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4792,8 +4792,8 @@
     "text": "Mga panloob na host na maaaring pagkunan ng revocation"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin at hindi ini-pin: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
+    "en": "24b83b72243f23e0",
+    "text": "Sa product mode, tinatawagan ang isang CRL distribution point, OCSP responder o LDAP directory na pinangangalanan ng isang certificate kapag ang host nito ay pribado, loopback, link-local o nakareserbang address, at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang `security.blockPrivateAddresses`, kung kailan tinatanggihan ang ganoong host (STS-PKI-0326). Ang mga host na nakalista rito ay tinatawagan pa rin, at tinatanggihan pa rin kapag ang isa ay isang cloud metadata address, o nagre-resolve sa isa: pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang tuldok sa unahan para sa buong domain, gaya ng .pki.example.internal. Tinatanggihan pa rin ang literal na public IP address maliban kung nakalista ito rito. Walang laman, ang default, ay walang nakalista. Tinatawagan ng development mode ang bawat address nang hindi naka-pin anuman ang sabihin nito, at nalalapat pa rin ang `security.outboundAllowedHosts`."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5668,8 +5668,8 @@
     "text": "Pag-aggregate ng mga claim"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Kung inaalok ng user portal ang Connected claim sources (`/portal/claim-sources`), ang OpenID Connect claims aggregation (#147). Naka-on bilang default. Hindi nito pinapatay ang mga claim na inilalabas mismo ng trust realm na ito."
+    "en": "d89c1bd295eb25c3",
+    "text": "Kung iniaalok ng user portal ang Mga konektadong pinagmumulan ng claim (`/portal/claim-sources`), kung saan nili-link ng isang tao ang isang Claims Provider para sa claims aggregation ng OpenID Connect (#147). Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang bagong link at ang callback nito; maaari pa ring mag-unlink ang tao. Hindi nito pinahihinto ang mga claim mula sa mga link na nagawa na, o ang mga claim na inilalabas mismo ng realm na ito."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Mag-alok ng pag-issue ng verifiable credential"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Kung nag-aalok ang trust realm na ito ng pag-issue ng credential sa OpenID4VCI, kasama ang Add to your wallet sa user portal (`/portal/wallet`). Naka-on bilang default, na siyang asal ng realm ngayon. Hindi nito pinapatay ang W3C VC API (`vcApi.enabled`), ang wallet sign-in (`oid4vp.signIn`) o ang self-issued sign-in (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Kung iniaalok ng user portal ang Idagdag sa iyong wallet (`/portal/wallet`), kung saan humihingi ang isang tao ng alok ng credential at nag-aalis ng credential na inisyu sa kanila. Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang sariling mga kahilingan ng portal na mag-alok at mag-alis. Hindi nito pinapatay ang mga endpoint ng OpenID4VCI, na patuloy na sumasagot sa wallet na may hawak na alok, o ang W3C VC API (`vcApi.enabled`), ang pag-sign in gamit ang wallet (`oid4vp.signIn`) o ang self-issued na pag-sign in (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Hayaan ang isang tao na pangalanan kung sino ang maaaring kumilos para sa kanya"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Kung inaalok ng user portal ang Who may act for you (`/portal/delegate`), kung saan pinapangalanan ng isang tao kung sino ang maaaring kumilos para sa kanya (`stsMayAct`, ang claim na `may_act`). Naka-on bilang default. Ang hangganan ng mga naitalang gawa ay nananatiling `delegation.maxRecords`; hindi ito switch ng audit na iyon."
+    "en": "68d18a52e524f305",
+    "text": "Kung iniaalok ng user portal ang Sino ang maaaring kumilos para sa iyo (`/portal/delegate`), kung saan pinangangalanan ng isang tao kung sino ang maaaring kumilos para sa kanila (`stsMayAct`, ang claim na `may_act`). Naka-on bilang default. Itinatago ng off ang pahinang iyon at tinatanggihan ang sariling mga kahilingan ng portal na maghanap at magbago. Nananatiling nakapangalan ang partidong napangalanan na at patuloy na inilalabas bilang `may_act`; hindi saklaw ng switch na ito ang token exchange at ang iba pang mekanismo ng delegasyon. Ang limitasyon sa mga naitalang kilos ay nananatiling `delegation.maxRecords`; hindi ito switch para sa audit na iyon."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

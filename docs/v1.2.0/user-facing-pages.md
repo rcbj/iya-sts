@@ -202,6 +202,13 @@ the column whenever its own pages are on. Activation, a password reset,
 address verification, the language chooser and Sign out stay. Hiding a page
 or a section does not turn its protocol off.
 
+**Hiding a page is presentation, not access control.** The page's
+operations on the [Account API](openapi/account-api.md) still answer a
+signed-in person's token. What refuses an operation there is the page's
+own offer switch, such as `oid4vci.enabled`, `oauth2.claimsAggregation`,
+`delegation.enabled` or an enrolment switch, and none of those stops a
+credential or a link a person already holds from working.
+
 On Overview, two switches that are on by default let you change directory
 attributes from that page. **Update core LDAP attributes** covers the
 attributes your account is required to hold, except the username, the

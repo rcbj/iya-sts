@@ -360,6 +360,19 @@ than failing the document: the plain members are the metadata.
 While the API is off the document answers 403 rather than advertising an
 endpoint that does not.
 
+**THE DECISION ENDPOINTS FOLLOW THE CERTIFICATE (#1342, #2478).** Behind a
+CDN a certificate reaches only the direct name (`global.mtlsBaseUrl`,
+`oauth-oidc/CLAUDE.md` 3an). Where caller authentication asks for one —
+`mtls` (the default) or `mtls+bearer`, whose bearer token is checked as
+well as, not instead of, the certificate — and the base is set, every
+decision endpoint is named on the direct base plus the realm prefix:
+`access_evaluation_endpoint`, `access_evaluations_endpoint` and the three
+search endpoints, one rule (`evalBase`), so a PEP never has to guess which
+of them moved. `bearer` keeps all five on the public name.
+`policy_decision_point` stays the public identifier, section 9.2.3's
+match with the URL a PEP built. Until #2478 only the single endpoint
+moved, and only for `mtls`.
+
 **EVERY SWITCHED-OFF PART OF THE API IS A 403 (#2208, 2026-11-25).** rcbj:
 "Follow the spec, but return 403 otherwise", and then, for this service,
 "Go ahead and make those 403s as well under the same conditions".

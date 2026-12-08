@@ -204,8 +204,8 @@
     "text": "Bas-URL för ömsesidig TLS"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "Det https-ursprung — schema och värd, ingen sökväg, standardporten 443 utelämnad — där en klient visar ett certifikat. Tomt (standard) lämnar RFC 8705:s mtls_endpoint_aliases på den offentliga utfärdaren, vilket är rätt när den utfärdarens handskakning ber om ett certifikat och fel bakom ett CDN som avslutar TLS. Satt använder aliasen för token, återkallelse, introspektion, PAR och userinfo detta ursprung plus realm-prefixet. Utfärdaren förblir global.publicBaseUrl (eller den fästa oauth2.issuer). En anpassad lyssnare som ber om ett certifikat vinner fortfarande. Värden måste skilja sig från den offentliga utfärdaren, stå i tls.hostnames och vara en dörr som ber om ett certifikat. Det vidgar inte inloggningskakan. Webbläsarens certifikatkontroll kräver fortfarande certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "Det https-ursprung — schema och värd, ingen sökväg, standardporten 443 utelämnad — där en klient visar ett certifikat. Tomt (standard) lämnar RFC 8705:s mtls_endpoint_aliases på den offentliga utfärdaren, vilket är rätt när den utfärdarens handskakning ber om ett certifikat och fel bakom ett CDN som avslutar TLS. Satt använder varje RFC 8705-alias detta ursprung plus realm-prefixet: token, återkallelse, introspektion, PAR och userinfo, samt enhetsauktorisering, CIBA och grant management där de är påslagna. Den tillhör tjänsten, aldrig en enskild realm. Utfärdaren förblir global.publicBaseUrl (eller den fästa oauth2.issuer). En anpassad lyssnare som ber om ett certifikat vinner fortfarande. Värden måste skilja sig från den offentliga utfärdaren, stå i tls.hostnames och vara en dörr som ber om ett certifikat. Det vidgar inte inloggningskakan. Webbläsarens certifikatkontroll kräver fortfarande certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4792,8 +4792,8 @@
     "text": "Interna värdar som återkallelse får hämtas från"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå och låses inte: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
+    "en": "24b83b72243f23e0",
+    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå, och avvisas fortfarande när en är, eller slås upp till, en molnmetadataadress: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5668,8 +5668,8 @@
     "text": "Anspråksaggregering"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Om användarportalen erbjuder Anslutna anspråkskällor (`/portal/claim-sources`), OpenID Connects anspråksaggregering (#147). På som standard. Den stänger inte av de anspråk som den här förtroendesfären själv lämnar ut."
+    "en": "d89c1bd295eb25c3",
+    "text": "Om användarportalen erbjuder Anslutna claim-källor (`/portal/claim-sources`), där en person länkar en Claims Provider för claims-aggregering i OpenID Connect (#147). På som standard. Av döljer sidan och avvisar en ny länk och dess återanrop; en person kan fortfarande ta bort en länk. Det stoppar varken claims från länkar som redan finns eller de claims som denna realm själv lämnar ut."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Erbjud utfärdande av verifierbara intyg"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Om den här förtroendesfären erbjuder utfärdande av OpenID4VCI-intyg, inklusive Lägg till i din plånbok på användarportalen (`/portal/wallet`). På som standard, vilket är hur sfären beter sig i dag. Den stänger inte av W3C VC API (`vcApi.enabled`), plånboksinloggning (`oid4vp.signIn`) eller självutfärdad inloggning (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Om användarportalen erbjuder Lägg till i din plånbok (`/portal/wallet`), där en person ber om ett erbjudande om en legitimation och tar bort en legitimation som utfärdats till dem. På som standard. Av döljer sidan och avvisar portalens egna förfrågningar om erbjudande och borttagning. Det stänger inte av OpenID4VCI-slutpunkterna, som fortsätter att svara en plånbok som har ett erbjudande, och inte heller W3C VC API (`vcApi.enabled`), inloggning med plånbok (`oid4vp.signIn`) eller självutfärdad inloggning (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Låt en person namnge vem som får handla för dem"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Om användarportalen erbjuder Vem får handla för dig (`/portal/delegate`), där en person namnger vem som får handla för dem (`stsMayAct`, anspråket `may_act`). På som standard. Taket för registrerade handlingar förblir `delegation.maxRecords`; detta är inte en omkopplare för den granskningen."
+    "en": "68d18a52e524f305",
+    "text": "Om användarportalen erbjuder Vem som får agera för dig (`/portal/delegate`), där en person anger vem som får agera för dem (`stsMayAct`, claimet `may_act`). På som standard. Av döljer sidan och avvisar portalens egna sök- och ändringsförfrågningar. En part som redan angetts förblir angiven och lämnas fortsatt ut som `may_act`; tokenutbytet och de andra delegeringsmekanismerna styrs inte av denna inställning. Taket för registrerade handlingar är fortfarande `delegation.maxRecords`; detta är ingen inställning för den granskningen."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

@@ -57,9 +57,22 @@ GCP and Azure use the same variable and do not set it. A single-region GCP
 deployment lists no `global.edgeProxies`, so an empty base keeps today's
 self-alias: the mutual-TLS aliases equal the canonical endpoints.
 
+The base is the service's, never one realm's: every realm's aliases move
+with it, and a realm override is refused (`STS-CORE-0015`). A realm
+override written by an earlier 1.2.0 development build stays in the store
+and is not read (`STS-CORE-0008` at the start). While the base is set,
+`global.publicBaseUrl` and `oauth2.issuer` cannot be emptied so that
+nothing pins the issuer, nor pinned on the direct host (`STS-TLS-0100`).
+
 With the base set, `mtls_endpoint_aliases` names the token, revocation,
 introspection, pushed-authorization and userinfo endpoints on that origin,
-plus the realm prefix. The issuer does not move. A custom listener that
+plus the realm prefix, and the device authorization, CIBA
+(`backchannel_authentication_endpoint`) and grant management endpoints
+where they are on. Each alias is the endpoint's own path on the direct
+origin, built from the endpoint rather than by replacing its prefix, so a
+realm pinned only by `oauth2.issuer` moves too; an endpoint the service
+cannot place is left where it is and logged once (`STS-TLS-0099`). The
+issuer does not move. A custom listener that
 asks for a certificate still wins over the base for the alias host.
 Discovery fetched on the direct host — `Host` is that host;
 `X-Forwarded-Host` is not read — answers 303 to the same path on the
@@ -93,10 +106,34 @@ verified certificate starts the session on the direct name and returns to
 that screen to confirm it. See
 [Sign in with a client certificate](configure-tls.md#sign-in-with-a-client-certificate).
 
-AuthZEN's `access_evaluation_endpoint` uses the direct base only when
-caller authentication is mutual TLS (unset or `mtls`) and the base is set.
-A bearer caller stays on the public name. `policy_decision_point` stays
-the public identifier.
+### A client assertion's audience
+
+A client that authenticates with `private_key_jwt` or `client_secret_jwt`
+should put the **issuer** in the assertion's `aud`, not the token
+endpoint's URL. The issuer names this authorization server whichever of
+its two names the request is sent to, so one assertion is accepted at the
+public token endpoint and at its alias alike; a token endpoint URL names
+only one of them.
+
+### The browser's certificate handoff is bound to the browser
+
+The navigation token the sign-in screen offers is minted only for a
+browser that already holds a session on the public name, and it carries a
+keyed digest of that session. The transfer the direct name mints from it
+is bound to the same digest, so only that browser can read the holder's
+name or accept the sign-in: a transfer link sent to anybody else is
+refused (`STS-TLS-0098`, 403) and starts no session — the login
+cross-site request forgery a bare link would otherwise be. The accept is
+single-use under concurrency: of several accepts of one transfer, exactly
+one succeeds.
+
+### AuthZEN
+
+Every AuthZEN decision endpoint — `access_evaluation_endpoint`,
+`access_evaluations_endpoint` and the three search endpoints — uses the
+direct base when caller authentication asks for a certificate (`mtls`,
+the default, or `mtls+bearer`) and the base is set. A bearer caller stays
+on the public name. `policy_decision_point` stays the public identifier.
 
 ## What the edge caches
 
