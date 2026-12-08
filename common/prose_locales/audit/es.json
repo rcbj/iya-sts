@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "No se pudo consultar el registro de transacciones"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "Una operación marcada se ejecutó sin identificador de transacción"
+  },
   "audit.actions.transaction.unknown.label": {
     "en": "32410ca15f21b118",
     "text": "Se presentó un identificador de transacción que el registro no tiene"

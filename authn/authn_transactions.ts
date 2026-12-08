@@ -9,18 +9,23 @@
 // THE SIGN-IN API'S DOORS ON THE TRANSACTION REGISTRY (#2447).
 //
 // Create, status and revoke are operations of this API. None of them is
-// itself protected. The two probes are the only sign-in operations that
-// redeem an identifier, and they do it only after the CSRF binding in
-// `authn_api.ts`. The operation ids are this document's own
-// (`postAuthnTransactions` and the four beside it): the row stores the
-// operation id and not the document.
+// itself protected. The two probes, and since #2491 every sign-in, sign-out
+// and consent act the model marks, redeem an identifier, and only after
+// the CSRF binding in `authn_api.ts` (`redeemIfMarked()`). The operation
+// ids are this document's own (`postAuthnTransactions` and the four beside
+// it): the row stores the operation id and not the document.
 //
 // This API has no bearer gate. A sign-in screen does not present an
-// access token, and the registry binds a session only through the `jti`
-// of one. The caller passed here is empty on purpose: create then
-// answers 403 STS-TXN-0004 before it stores a row, and a probe answers
-// 401 STS-TXN-0022. No cookie session id is stored as the session, and
-// no `jti` is invented from `Authorization`.
+// access token, so the caller is THE SIGN-ON SESSION THE BROWSER'S COOKIE
+// HOLDS (#2491): its id is passed as `sid` and the registry binds the row
+// to it, as it binds a bearer API's row to the session of the token's
+// `jti`. The subject is the session's person, or `urn:iya:sts:arrival`
+// for a browser not signed in yet — the session a sign-in screen runs in
+// before anybody is authenticated. Every door here is reached only after
+// `AuthnApi.bound()` accepted the CSRF token of that same session, so a
+// page of another origin cannot ask for or spend one. No `jti` is
+// invented from `Authorization`. GNAP's interaction door uses the same
+// caller (`cookieCaller()`).
 //
 // `common/transactions` is required inside a handler, not at load. A
 // registry decision goes through `authn.answerJson`, with the registry's
@@ -62,19 +67,60 @@ class AuthnTransactions {
   }
 
   /**
-   * The caller the registry binds. Always empty: this API does not
-   * present an access token, and an empty subject is refused before a
-   * row is stored.
+   * The caller the registry binds: the sign-on session behind the
+   * browser's cookie, or the empty caller when there is none (create then
+   * refuses before a row is stored).
    *
+   * @param req - the request
    * @returns the registry's caller
    */
-  static callerOf(): Json {
+  static callerOf(req: Json): Json {
     helpers.log.debug("Entering AuthnTransactions.callerOf().");
+    const caller = AuthnTransactions.cookieCaller(req);
     helpers.log.debug("Leaving AuthnTransactions.callerOf().");
-    return {
-      sub: '', realm: '', clientId: '', scopes: [], jti: ''
-    };
+    return caller;
   }
+
+  /**
+   * The registry's caller for a page that holds a sign-on session cookie
+   * and no access token: the sign-in API, the sign-out and GNAP's
+   * interaction pages (#2491).
+   *
+   * @param req - the request
+   * @returns the caller, with `sid` the cookie's session id
+   */
+  static cookieCaller(req: Json): Json {
+    helpers.log.debug("Entering AuthnTransactions.cookieCaller().");
+    const empty = { sub: '', realm: '', clientId: '', scopes: [], jti: '',
+                    sid: '' };
+    let found: Json = null;
+    let realm = '';
+    try {
+      // Lazily: `authn.ts` is built before this door and never requires
+      // it, and `realms` is a leaf every module may reach.
+      const authn = require('./authn');
+      found = authn.cookieSession(req, authn.SESSION_COOKIE);
+      realm = String(require('../common/realms').currentId() || '');
+    } catch (err) {
+      // No session that can be read is no caller: a create is refused and
+      // a redeem answers 401, never a row bound to nothing.
+      helpers.log.debug("Caught in AuthnTransactions.cookieCaller(): " +
+                        ((err && err.message) || err));
+      found = null;
+    }
+    if (!found || found.error || !found.id || !found.session) {
+      helpers.log.debug("Leaving AuthnTransactions.cookieCaller(). None.");
+      return empty;
+    }
+    const subject = String(found.session.subjectId || '') ||
+                    AuthnTransactions.ARRIVAL;
+    helpers.log.debug("Leaving AuthnTransactions.cookieCaller().");
+    return { sub: subject, realm: realm, clientId: '', scopes: [], jti: '',
+             sid: String(found.id) };
+  }
+
+  // The subject of a browser's session before anybody signed in to it.
+  static readonly ARRIVAL = 'urn:iya:sts:arrival';
 
   /**
    * Sends the registry's decision. A challenge and a retry are headers.
@@ -185,7 +231,7 @@ class AuthnTransactions {
     try {
       decision = await tx.create({
         document: 'authn', req: req,
-        caller: AuthnTransactions.callerOf(), body: body,
+        caller: AuthnTransactions.callerOf(req), body: body,
         requiredScopes: []
       });
     } catch (err) {
@@ -204,18 +250,20 @@ class AuthnTransactions {
    * The state of one identifier, by the status handle.
    *
    * @param api - the sign-in API
+   * @param req - the request
    * @param res - the response
    * @param body - the checked body
    * @returns nothing
    */
-  static async status(api: Json, res: Json, body: Json): Promise<void> {
+  static async status(api: Json, req: Json, res: Json,
+                      body: Json): Promise<void> {
     const log = api.deps.log;
     log.debug("Entering AuthnTransactions.status().");
     const tx = require('../common/transactions');
     let decision: Json = null;
     try {
       decision = await tx.statusOf({
-        caller: AuthnTransactions.callerOf(), body: body
+        caller: AuthnTransactions.callerOf(req), body: body
       });
     } catch (err) {
       log.debug("Caught in AuthnTransactions.status(): " +
@@ -233,18 +281,20 @@ class AuthnTransactions {
    * Revokes one issued identifier of this caller.
    *
    * @param api - the sign-in API
+   * @param req - the request
    * @param res - the response
    * @param body - the checked body
    * @returns nothing
    */
-  static async revoke(api: Json, res: Json, body: Json): Promise<void> {
+  static async revoke(api: Json, req: Json, res: Json,
+                      body: Json): Promise<void> {
     const log = api.deps.log;
     log.debug("Entering AuthnTransactions.revoke().");
     const tx = require('../common/transactions');
     let decision: Json = null;
     try {
       decision = await tx.revoke({
-        caller: AuthnTransactions.callerOf(), body: body
+        caller: AuthnTransactions.callerOf(req), body: body
       });
     } catch (err) {
       log.debug("Caught in AuthnTransactions.revoke(): " +

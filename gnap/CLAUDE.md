@@ -1055,11 +1055,14 @@ needs here:
   `/transactions/revoke`, `/transactions/probe` and
   `/transactions/probe-navigation`. `models/generated/openapi.gnap.json`
   is generated and is not served. `GET /gnap-api` stays the hand-built
-  index and carries `transaction`, null except on the two probes. The
-  pages do not present an access token, so a create with no resolvable
-  `jti` is refused and nothing is stored. The page sends
-  `Iya-Transaction-ID` only when that index marks the call.
-  `enterUserCode` and `answerApproval` are not marked. A transaction
+  index and carries `transaction`, set on the probes and, since #2491,
+  on `enterUserCode` and `answerApproval` (`gnap.tsp` models both). The
+  caller is the resource owner's sign-on session from the cookie
+  (`AuthnTransactions.cookieCaller()`), read after the CSRF binding.
+  `redeemAct()` redeems after the body is accepted and, for an approval,
+  after the ownership check and before `claimDecision`, so a double
+  submit of one answer is a replay. The page asks for an identifier for
+  every call the index marks. A transaction
   answer is held as `gnap-api-transaction`.
 * **THE PORTAL'S GNAP PAGES ARE NOT THESE**: `/portal/gnap` and the absent
   owner's `/portal/ciba` are the portal's (#568), over `/account-api`.
@@ -1291,11 +1294,13 @@ URL**, and the bounds above — registration in product, the transport policy,
 all, as an RFC 9101 `request_uri` was until #1609. It now takes
 `federation/federation_http.ts`'s rules, through `gnap_http.ts`'s
 `addressVerdict()`: nothing with `federation.outbound` off, a host
-`security.outboundAllowedHosts` leaves out refused in either mode (an empty
-list leaves every host out; `*`, the default, names any host), and in
-product a literal public IP and a cloud metadata address refused, and a
-private, loopback, link-local or reserved address refused when
-`security.blockPrivateAddresses` is on — one code, `STS-GNAP-0606`.
+`security.outboundAllowedHosts` leaves a public IP or a domain name out
+refused in either mode (an empty list still dials a private address and the
+three risk-download hosts; `*` names any host name and does not name a
+public IP; product defaults the list to empty and development to `*`), and
+in product a cloud metadata address refused, a listed public IP dialled and
+pinned, and a private, loopback, link-local or reserved address refused
+when `security.blockPrivateAddresses` is on — one code, `STS-GNAP-0606`.
 
 * **Asked twice.** At the grant request (and a modification's), BEFORE
   `startInteraction()`, which stays synchronous — `invalid_interaction`, so a
@@ -1309,8 +1314,9 @@ private, loopback, link-local or reserved address refused when
 * **Registration does not replace it.** In development nothing need be
   registered, and in product a client may register itself.
 * **`gnap.pushAllowHttp` delivers plain http to a loopback address in
-  product** unless `security.blockPrivateAddresses` is on or the host list
-  is empty. Development is unchanged: any host, while the list matches.
+  product** unless `security.blockPrivateAddresses` is on. An empty list
+  still delivers that loopback push. Development dials a private address
+  with the list empty, and dials a host name the list allows.
 * `federation_http` is required LAZILY (`oauth-oidc/request_object.ts`'s
   arrangement), or injected as `federationHttp` in the constructor's deps.
   `tests/outbound_tls.js` stands in for `vetHost()` on the module, so its
@@ -1318,8 +1324,9 @@ private, loopback, link-local or reserved address refused when
   rules; `tests/protocol/sts_gnap_core.js` section 6 sets
   `security.blockPrivateAddresses` and, with a private `GNAP_PUSH_HOST`
   (every compose stack), asserts `STS-GNAP-0606` and that nothing was
-  pushed. An empty allowlist blocks the push as well. The push runs on a
-  job host with a public address when the switch is off.
+  pushed. An empty allowlist still delivers a private push; a domain the
+  list leaves out is refused. The push runs on a job host with a public
+  address when the switch is off.
 
 ## ZCAP PROOF SUITES (2026-09-22, #43)
 

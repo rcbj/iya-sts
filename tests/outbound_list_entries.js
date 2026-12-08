@@ -1,0 +1,243 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: tests/outbound_list_entries.js
+//
+// `security.outboundAllowedHosts` as `federation/federation_http.ts` reads
+// it (#2481):
+//
+//   A. an IPv6 entry in any spelling — upper case, uncompressed, bracketed,
+//      an IPv4-mapped one — names the address the WHATWG parser hands the
+//      request, and the host is put in the same spelling;
+//   B. `outboundListPermits()` says WHY with a structured `kind`, and
+//      `vetHost()` names its refusal from it;
+//   C. the risk-download hosts are parsed once per set of values: a change
+//      is seen at once, two realms with their own values never answer each
+//      other's, and the held parses are bounded;
+//   E. a new product install's list is empty and development's is `*` (an
+//      upgraded store is given `*` by upgrade-1.1.0.sql, which
+//      tests/postgres_schema.js and tests/mariadb_schema.js hold);
+//   D. concurrency: barrier-started parallel `vetHost()` calls in two realms
+//      whose risk URLs and lists differ, many rounds, each answered by its
+//      own realm's values while those values change between rounds.
+//
+// The settings and realms are put back however a check goes.
+
+const path = require('path');
+
+delete process.env.CONFIG_FILE;
+
+const ROOT = path.join(__dirname, '..');
+
+const log = require('bunyan').createLogger({
+  name: 'test-outbound-list-entries',
+  level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || 'info'
+});
+
+async function run(t) {
+  log.debug("Entering run().");
+  const config = require(ROOT + '/common/config');
+  const realms = require(ROOT + '/common/realms');
+  const http = require(ROOT + '/federation/federation_http');
+  const FederationHttp = http.FederationHttp;
+  const canonical = function (raw) {
+    log.debug("Entering canonical().");
+    log.debug("Leaving canonical().");
+    return FederationHttp.canonicalHost(raw);
+  };
+  const touched = ['security.outboundAllowedHosts', 'risk.mdsUrl',
+    'risk.breachApiUrl', 'devices.androidStatusUrl'];
+  const made = [];
+  try {
+    // ------------------------------------------------------------- E
+    config.setOverride('global.mode', 'product');
+    let productDefault = null;
+    try {
+      productDefault = config.value('security.outboundAllowedHosts');
+    } finally {
+      config.clearOverride('global.mode');
+    }
+    t.equal(JSON.stringify([].concat(productDefault || [])
+      .join(',').trim()), '""',
+            'E1. a new product install starts with an empty list');
+    t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
+      .join(','), '*', 'E2. development starts with *');
+
+    // ------------------------------------------------------------- A
+    t.equal(canonical('2001:DB8:0:0:0:0:0:1'), '2001:db8::1',
+            'A1. an uncompressed upper-case IPv6 entry is compressed');
+    t.equal(canonical('[2001:db8::1]'), '2001:db8::1',
+            'A2. a bracketed entry loses its brackets');
+    t.equal(canonical(' [2001:0db8:0000::0001] '), '2001:db8::1',
+            'A3. spaces, brackets and leading zeros all go');
+    t.equal(canonical('::ffff:8.8.8.8'), '8.8.8.8',
+            'A4. an IPv4-mapped address is its IPv4 (dotted)');
+    t.equal(canonical('::FFFF:808:808'), '8.8.8.8',
+            'A5. an IPv4-mapped address is its IPv4 (hex)');
+    t.equal(canonical('Partner.Example.'), 'partner.example',
+            'A6. a name is lower case with no trailing dot');
+    t.equal(canonical('.partner.example'), '.partner.example',
+            'A7. a leading-dot entry is kept as one');
+    t.equal(canonical('2001:db8::zz'), '2001:db8::zz',
+            'A8. what does not parse is compared as written');
+
+    // Public IPv6 addresses: 2001:db8::/32 is the documentation range,
+    // which the service counts as internal and dials without an entry.
+    config.setOverride('security.outboundAllowedHosts',
+                       '[2A00:1450:0:0::1], 2a00:1450:0000::0002,::ffff:8.8.4.4');
+    t.equal(http.outboundListPermits('2a00:1450::1').ok, true,
+            'A9. a bracketed upper-case entry names the parsed host');
+    t.equal(http.outboundListPermits('[2a00:1450::2]').ok, true,
+            'A10. a host still in brackets matches an unbracketed entry');
+    const unnamed = http.outboundListPermits('2a00:1450::3');
+    t.equal(unnamed.ok + '/' + unnamed.kind, 'false/public-ip',
+            'A11. a public address the list does not name is refused');
+    t.equal(http.outboundListPermits('8.8.4.4').ok, true,
+            'A12. a mapped entry names the IPv4 address it reaches');
+    t.equal(http.outboundListPermits('::ffff:808:404').ok, true,
+            'A13. and a mapped host is compared as that address too');
+    const dialled = await http.vetHost('2a00:1450::1');
+    t.equal(dialled.ok, true,
+            'A14. vetHost() dials the address an IPv6 entry names (' +
+            (dialled.why || '') + ')');
+
+    // ------------------------------------------------------------- B
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    const kinds = {
+      'idp.example.test': ['listed', true],
+      'other.example.test': ['unlisted', false],
+      '8.8.8.8': ['public-ip', false],
+      '10.0.0.1': ['private', true]
+    };
+    Object.keys(kinds).forEach(function (host) {
+      const permit = http.outboundListPermits(host);
+      t.equal(permit.kind + '/' + permit.ok,
+              kinds[host][0] + '/' + kinds[host][1],
+              'B1. ' + host + ' is ' + kinds[host][0]);
+    });
+    config.setOverride('risk.mdsUrl', 'https://mds.example.test/blob');
+    const risk = http.outboundListPermits('mds.example.test');
+    t.equal(risk.kind + '/' + risk.ok, 'risk-download/true',
+            'B2. a risk-download host is permitted as risk-download');
+    const ip = await http.vetHost('8.8.8.8');
+    t.equal(ip.kind, 'public-ip',
+            'B3. vetHost() names an unlisted public IP public-ip');
+    const name = await http.vetHost('other.example.test');
+    t.equal(name.kind, 'internal',
+            'B4. and an unlisted name internal, as before');
+
+    // ------------------------------------------------------------- C
+    config.setOverride('risk.mdsUrl', 'https://first.example.test/blob');
+    t.equal(http.ownedRiskHost('first.example.test'), true,
+            'C1. the parsed host answers');
+    config.setOverride('risk.mdsUrl', 'https://second.example.test/blob');
+    t.equal(http.ownedRiskHost('first.example.test') ||
+            !http.ownedRiskHost('second.example.test'), false,
+            'C2. a changed value is seen at once, the old host forgotten');
+    config.setOverride('risk.mdsUrl', 'https://[2001:DB8::9]/blob');
+    t.equal(http.ownedRiskHost('2001:db8::9'), true,
+            'C3. an IPv6 risk host is compared in the canonical spelling');
+    // Bounded: many distinct values leave at most the bound behind. An
+    // instance of this test's own, so the count is only these values'.
+    const own = new FederationHttp(FederationHttp.defaultDeps());
+    let answered = 0;
+    for (let i = 0; i < 200; i++) {
+      config.setOverride('risk.breachApiUrl',
+                         'https://b' + i + '.example.test/range/');
+      answered += own.ownedRiskHost('b' + i + '.example.test') ? 1 : 0;
+    }
+    t.check(answered === 200 && own.riskHostsByValue.size <= 64,
+            'C4. every value answered, and the held parses are bounded (' +
+            own.riskHostsByValue.size + ')');
+    config.clearOverride('risk.breachApiUrl');
+
+    const realmA = realms.create({ id: 'ole-a', name: 'ole-a' });
+    const realmB = realms.create({ id: 'ole-b', name: 'ole-b' });
+    if (!realmA.ok || !realmB.ok) {
+      t.bad('could not create the two realms',
+            (realmA.errors || []).concat(realmB.errors || []).join(' '));
+      log.debug("Leaving run(). No realms.");
+      return;
+    }
+    made.push('ole-a', 'ole-b');
+    realms.setOverride('ole-a', 'risk.mdsUrl', 'https://a.example.test/x');
+    realms.setOverride('ole-b', 'risk.mdsUrl', 'https://b.example.test/x');
+    const inA = realms.run(realmA.realm, function () {
+      return [http.ownedRiskHost('a.example.test'),
+              http.ownedRiskHost('b.example.test')];
+    });
+    const inB = realms.run(realmB.realm, function () {
+      return [http.ownedRiskHost('a.example.test'),
+              http.ownedRiskHost('b.example.test')];
+    });
+    t.equal(JSON.stringify([inA, inB]),
+            JSON.stringify([[true, false], [false, true]]),
+            'C5. each realm answers from its own risk URLs');
+
+    // ------------------------------------------------------------- D
+    // Barrier-started callers in both realms, many rounds, with each
+    // realm's list and risk URL changed between rounds: every answer must
+    // be the one its own realm's values give in that round.
+    const ROUNDS = 25;
+    const WIDTH = 16;
+    let wrong = 0;
+    let asked = 0;
+    for (let round = 0; round < ROUNDS; round++) {
+      const hostA = 'ra' + round + '.example.test';
+      const hostB = 'rb' + round + '.example.test';
+      realms.setOverride('ole-a', 'risk.mdsUrl',
+                         'https://' + hostA + '/x');
+      realms.setOverride('ole-b', 'risk.mdsUrl',
+                         'https://' + hostB + '/x');
+      realms.setOverride('ole-a', 'security.outboundAllowedHosts',
+                         'listed-a' + round + '.example.test');
+      realms.setOverride('ole-b', 'security.outboundAllowedHosts',
+                         'listed-b' + round + '.example.test');
+      let release = null;
+      const barrier = new Promise(function (resolve) {
+        release = resolve;
+      });
+      const callers = [];
+      for (let i = 0; i < WIDTH; i++) {
+        const inRealmA = i % 2 === 0;
+        const realm = inRealmA ? realmA.realm : realmB.realm;
+        const own = inRealmA ? hostA : hostB;
+        const other = inRealmA ? hostB : hostA;
+        const ownListed = (inRealmA ? 'listed-a' : 'listed-b') + round +
+          '.example.test';
+        callers.push(barrier.then(function () {
+          return realms.run(realm, function () {
+            return Promise.all([http.vetHost(own), http.vetHost(other),
+                                http.vetHost(ownListed)]);
+          });
+        }).then(function (answers) {
+          asked += 3;
+          if (!answers[0].ok || answers[1].ok || !answers[2].ok) {
+            wrong += 1;
+          }
+        }));
+      }
+      release();
+      await Promise.all(callers);
+    }
+    t.equal(wrong, 0, 'D1. ' + asked + ' parallel answers in two realms ' +
+            'over ' + ROUNDS + ' rounds, each from its own realm\'s values');
+  } finally {
+    made.forEach(function (id) {
+      realms.remove(id);
+    });
+    touched.forEach(function (key) {
+      config.clearOverride(key);
+    });
+  }
+  log.debug("Leaving run().");
+}
+
+module.exports = {
+  name: 'outbound_list_entries',
+  describe: 'security.outboundAllowedHosts entries in one spelling, a ' +
+            'structured permit, and the risk-download hosts parsed once',
+  run: run
+};

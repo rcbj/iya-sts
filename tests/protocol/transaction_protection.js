@@ -24,9 +24,14 @@
 //   4. Revoke, then redeem: transaction_revoked.
 //   5. A token that holds only account:read may create, and is then
 //      challenged for account:manage.
+//   6. A real marked operation, the password change (#2491): it runs
+//      without an identifier under the default warn and is audited, is
+//      refused without one under on, runs once with one, refuses a replay,
+//      and of eight concurrent submits of one identifier exactly one runs.
 //
-// No page the portal draws is marked, so this job does not drive the
-// browser. OWNED HERE (local: true).
+// The portal's own runtime is held to sending identifiers by the
+// in-process tests, so this job does not drive the browser. OWNED HERE
+// (local: true).
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
@@ -358,7 +363,90 @@ async function test() {
       assert.ok(/scope="account:manage"/.test(www), www);
       assert.ok(codeFree(challenged.text));
     });
+  await checkTheMarkedOperation(rb, realm, session, password);
   log.debug("Leaving test().");
+}
+
+// 6. A REAL MARKED OPERATION (#2491): the portal's password change. Under
+// the default `warn` a call without an identifier still runs and is audited;
+// under `on` it is refused; with an identifier it runs once, a second use
+// is a replay, and of a double submit exactly one runs.
+async function checkTheMarkedOperation(rb, realm, session, password) {
+  log.debug("Entering checkTheMarkedOperation().");
+  const index = await portal.nobody(rb, "GET", "/account-api");
+  const change = operation(index, "changePassword");
+  check("6a. the index marks changePassword", function () {
+    assert.deepStrictEqual(change && change.transaction, { type: "api" });
+  });
+  const p2 = "Z8k#4nR1@vC6tW";
+  const p3 = "M3q#8hD5@yF2pL";
+  const p4 = "R6w#1jT7@bN9xK";
+  const warned = await call(session, "POST", "/account-api/password",
+    { current: password, next: p2, confirm: p2 });
+  check("6b. warn, the default: without an identifier it still runs",
+    function () {
+      assert.strictEqual(warned.status, 200, warned.text.slice(0, 300));
+    });
+  const audit = await send(rb + "/admin-api/audit?action=" +
+    "transaction.missing&per=50");
+  check("6c. and the audit log records transaction.missing", function () {
+    const events = (audit.body && (audit.body.events || audit.body.rows)) ||
+      [];
+    assert.ok(events.length >= 1, String(audit.raw).slice(0, 400));
+  });
+  await realmSet(realm, "transactions.enforce", "on");
+  const refused = await call(session, "POST", "/account-api/password",
+    { current: p2, next: p3, confirm: p3 });
+  check("6d. on: without an identifier it is refused", function () {
+    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.json && refused.json.error,
+      "transaction_required");
+    assert.ok(codeFree(refused.text));
+  });
+  const made = await call(session, "POST", "/account-api/transactions",
+    { operation: "changePassword", type: "api" });
+  const id = made.json && made.json.transactionId;
+  const first = await call(session, "POST", "/account-api/password",
+    { current: p2, next: p3, confirm: p3 }, { "Iya-Transaction-ID": id });
+  check("6e. with an identifier it runs", function () {
+    assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+    assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+  });
+  const replay = await call(session, "POST", "/account-api/password",
+    { current: p3, next: p4, confirm: p4 }, { "Iya-Transaction-ID": id });
+  check("6f. the same identifier again is transaction_replay", function () {
+    assert.strictEqual(replay.status, 409, replay.text.slice(0, 300));
+    assert.strictEqual(replay.json && replay.json.error,
+      "transaction_replay");
+    assert.ok(codeFree(replay.text));
+  });
+  // A DOUBLE SUBMIT: eight presentations of one identifier at once. Each
+  // carries its own DPoP proof (a proof is single-use too), so the
+  // registry, and only the registry, decides which runs.
+  const raced = await call(session, "POST", "/account-api/transactions",
+    { operation: "changePassword", type: "api" });
+  const racedId = raced.json && raced.json.transactionId;
+  const answers = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map(
+    function () {
+      return call(session, "POST", "/account-api/password",
+        { current: p3, next: p4, confirm: p4 },
+        { "Iya-Transaction-ID": racedId });
+    }));
+  check("6g. of eight concurrent submits exactly one runs", function () {
+    const ran = answers.filter(function (one) {
+      return one.status === 200;
+    }).length;
+    const replays = answers.filter(function (one) {
+      return one.status === 409 && one.json &&
+        one.json.error === "transaction_replay";
+    }).length;
+    assert.strictEqual(ran, 1, answers.map(function (one) {
+      return one.status;
+    }).join(","));
+    assert.strictEqual(replays, 7);
+  });
+  await realmSet(realm, "transactions.enforce", "warn");
+  log.debug("Leaving checkTheMarkedOperation().");
 }
 
 async function main() {

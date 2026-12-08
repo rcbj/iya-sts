@@ -715,6 +715,25 @@ function checkTheScopeUpgrade(t) {
             text.slice(floorAt, floorAt + 600)),
           'keys.peerRsaMinBits defaults to 3072 in product and 2048 in ' +
           'development');
+  // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
+  // empty product default dials none, so an upgraded store is given `*`
+  // where nothing or nothing but separators is stored — never over a list
+  // that names hosts — and a realm's own empty value likewise. A new store
+  // is built by schema.sql, which writes no such row.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+VALUES \('security\.outboundAllowedHosts', '\{"raw": "\*"\}'::jsonb\)\s+ON CONFLICT \(key\) DO UPDATE SET value = EXCLUDED\.value\s+WHERE translate\(COALESCE\(sts_appconfig\.value->>'raw', ''\),\s+E' ,\[\]"\\t', ''\) = ''/
+            .test(code),
+          'the default realm gets {"raw": "*"} where nothing, or an empty ' +
+          'list, is stored, and a list naming hosts is kept');
+  t.check(/UPDATE sts_realms AS r\s+SET overrides = r\.overrides \|\|\s+'\{"security\.outboundAllowedHosts": "\*"\}'::jsonb\s+WHERE r\.id <> 'default'\s+AND jsonb_exists\(/
+            .test(code) &&
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
+          'a realm storing an empty list gets *, and each write a ' +
+          'change-log row only when it wrote (#1589, #2481 twice, #2479)');
+  const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
+                                'utf8');
+  t.check(!/security\.outboundAllowedHosts/.test(fresh),
+          'a new store (schema.sql) stores no outbound list, so product ' +
+          'keeps its empty default');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

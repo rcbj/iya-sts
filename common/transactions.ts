@@ -24,16 +24,22 @@
 // front process could accept as well.
 //
 // The HTTP doors are `/account-api`, `/admin-api`, `/report-api`,
-// `/authn-api` and `/gnap-api`. Each document's two probes are the only
-// operations that document marks. Nothing here decorates an existing
-// production operation. The row stores the operation id and not which
+// `/authn-api` and `/gnap-api`. Since #2491 each document marks its
+// sensitive operations as well as its two probes — what changes a
+// credential, a person, a role, a key, a setting or a grant, and every
+// sign-in, sign-out and consent answer — with `@transactionProtection` in
+// `models/api/*.tsp`. The row stores the operation id and not which
 // document it belongs to, so each document's operation ids are its own.
+// How hard a realm enforces is `transactions.enforce` (`enforce()`).
 //
 // EVERY IDENTIFIER IS BOUND TO THE SIGN-ON SESSION that received it.
-// Create stores the session `sessionIdOfJti` reads off the token's `jti`
-// and writes nothing when that lookup is empty. Redeem requires the
-// presenting token's `jti` to resolve to the same session. A later token
-// of that session matches. The access token itself is not a column.
+// For a bearer API create stores the session `sessionIdOfJti` reads off
+// the token's `jti`, and writes nothing when that lookup is empty; redeem
+// requires the presenting token's `jti` to resolve to the same session,
+// so a later token of that session matches. A cookie surface — the
+// sign-in API, the sign-out, GNAP's interaction pages — passes the
+// cookie's session id itself as `sid` (#2491). The access token and the
+// cookie are not columns.
 //
 // EVERY IDENTIFIER REDEEMS ONE OPERATION. Create stores the operation it
 // was asked for. Redeem matches that operation. A different operation is
@@ -602,6 +608,31 @@ class Transactions {
       log.debug("Leaving Transactions.enforce(). Safe method.");
       return false;
     }
+    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`
+    // refuses a marked operation sent without an identifier. `warn`, the
+    // default, runs it and records `transaction.missing`, so a script
+    // written before 1.2.0 marked the operation keeps working while its
+    // owner finds it in the audit log; an identifier that IS sent is
+    // redeemed and refused exactly as under `on`. `off` consults nothing.
+    const header = this.headerOf(input.req);
+    const mode = this.enforcement();
+    if (mode === 'off') {
+      log.debug("Leaving Transactions.enforce(). Off in this realm.");
+      return true;
+    }
+    if (header === '' && mode === 'warn') {
+      const who = input.caller || {};
+      this.audit({
+        action: 'transaction.missing', outcome: 'success', channel: 'http',
+        target: String(input.operationId || ''),
+        actor: String(who.sub || ''), errorCode: 'STS-TXN-0027',
+        detail: { operation: String(input.operationId || ''),
+                  document: String(input.document || ''),
+                  enforce: mode }
+      });
+      log.debug("Leaving Transactions.enforce(). Missing, warned.");
+      return true;
+    }
     const caller = input.caller;
     if (!caller || !caller.sub) {
       this.sendRefusal(input, 401, 'STS-TXN-0022',
@@ -609,7 +640,6 @@ class Transactions {
       log.debug("Leaving Transactions.enforce(). No caller.");
       return false;
     }
-    const header = this.headerOf(input.req);
     if (header === '') {
       this.sendRefusal(input, 400, 'STS-TXN-0007', 'transaction_required',
         'This operation needs a transaction identifier.');
@@ -923,6 +953,16 @@ class Transactions {
   private sessionOf(caller: Json): string {
     const { log } = this.deps;
     log.debug("Entering Transactions.sessionOf().");
+    // A COOKIE SURFACE NAMES ITS SESSION ITSELF (#2491). The sign-in API,
+    // the sign-out and GNAP's interaction pages present no access token;
+    // their door reads the sign-on session the browser's cookie holds,
+    // after the CSRF binding proved the page is this service's, and passes
+    // its id as `sid`. A bearer API never sets it, so a token caller is
+    // still bound only through its `jti`.
+    if (caller && caller.sid) {
+      log.debug("Leaving Transactions.sessionOf(). The cookie's session.");
+      return String(caller.sid);
+    }
     let sid = '';
     try {
       sid = String(this.deps.stats().sessionIdOfJti(caller && caller.jti) ||
@@ -1005,6 +1045,31 @@ class Transactions {
    * @param fallback - used when the setting is not a finite number
    * @returns the number
    */
+  /**
+   * This realm's `transactions.enforce`: on, warn or off. Anything else,
+   * or a setting that cannot be read, is `on`: a protected operation is
+   * never opened by a value nobody chose.
+   *
+   * @returns on, warn or off
+   */
+  enforcement(): string {
+    const { log } = this.deps;
+    log.debug("Entering Transactions.enforcement().");
+    let value = 'on';
+    try {
+      value = String(this.deps.config().value('transactions.enforce'));
+    } catch (err) {
+      log.debug("Caught in Transactions.enforcement(): " +
+                ((err && err.message) || err));
+      value = 'on';
+    }
+    if (value !== 'warn' && value !== 'off') {
+      value = 'on';
+    }
+    log.debug("Leaving Transactions.enforcement(). " + value);
+    return value;
+  }
+
   private intSetting(key: string, fallback: number): number {
     const { log } = this.deps;
     log.debug("Entering Transactions.intSetting(). " + key);
@@ -1032,7 +1097,12 @@ class Transactions {
     log.debug("Entering Transactions.chargeCreate().");
     const most = this.intSetting('transactions.createsPerSubject', 60);
     const windowS = this.intSetting('transactions.createWindowS', 60);
-    const subject = String(caller.realm || '') + '|' + String(caller.sub || '');
+    // A cookie caller is counted by its session, not its subject (#2491):
+    // every browser not signed in yet shares the arrival subject, and one
+    // budget for all of them would let one page spend every other's.
+    const who = caller.sid ? 'sid:' + String(caller.sid)
+                           : String(caller.sub || '');
+    const subject = String(caller.realm || '') + '|' + who;
     log.debug("Leaving Transactions.chargeCreate().");
     return this.deps.websecurity().subjectActShared(
       'transaction-create', req, subject, most, windowS, 'STS-TXN-0005');

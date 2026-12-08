@@ -1421,52 +1421,61 @@ function ldapPolicy() {
          'ldaps';
 }
 
-// A certificate names these addresses, so they obey
-// `security.outboundAllowedHosts` too (#1550, ASVS 5.0.0 1.3.6). An empty
-// list blocks every host. `*` (the fresh default) allows any host name.
+// A certificate names these addresses, so they obey the same permit
+// `vetHost()` asks (#1550, #2474). A private address and a risk-download
+// host pass an empty list. A public IP or a domain name does not, and `*`
+// does not name a public IP. In product a host named in
+// `pki.revocationInternalHosts` passes too, so a certificate's address is
+// fetched and then pinned, and a cloud metadata address is still
+// refused. Development still asks the outbound list, whatever that
+// setting says. Required lazily: `federation_http.ts` requires
+// `helpers`, which reaches this module.
 function hostAllowed(text) {
   log.debug("Entering hostAllowed().");
-  const listed = [].concat(config.value('security.outboundAllowedHosts') || [])
-    .join(',').split(',').map(function (one) {
-      return one.trim().toLowerCase();
-    }).filter(Boolean);
-  if (!listed.length) {
-    log.debug("Leaving hostAllowed(). Empty list.");
-    return false;
-  }
   let host = '';
   try {
-    host = new URL(text).hostname.toLowerCase();
+    host = new URL(text).hostname;
   } catch (e) {
     log.debug("Caught in hostAllowed(): " + ((e && e.message) || e));
   }
-  log.debug("Leaving hostAllowed().");
-  return !!host && listed.some(function (one) {
-    if (one === '*') {
-      return true;
-    }
-    return one.charAt(0) === '.' ? host.endsWith(one) : host === one;
-  });
+  if (!host) {
+    log.debug("Leaving hostAllowed(). No host.");
+    return false;
+  }
+  if (mode.isProduct() && internalHostListed(host)) {
+    log.debug("Leaving hostAllowed(). Named for revocation.");
+    return true;
+  }
+  const permit = require('../federation/federation_http')
+    .outboundListPermits(host);
+  log.debug("Leaving hostAllowed(). " + !!(permit && permit.ok));
+  return !!(permit && permit.ok);
 }
 
 // ---------------------------------------------------------------------------
 // THE ADDRESS A CRL, OCSP OR LDAP FETCH MAY REACH (ASVS 5.0.0 1.3.6, #2403).
 // A certificate names these addresses, so they are vetted as every other
 // outbound request is: `federation_http.ts`'s `vetHost()` holds
-// `security.outboundAllowedHosts`, refuses a literal public IP and a cloud
-// metadata address in product, refuses a loopback, private, link-local or
-// reserved address when `security.blockPrivateAddresses` is on, and otherwise
-// answers the address the connection is then PINNED to.
+// `security.outboundAllowedHosts`, refuses an unlisted public IP or domain
+// name, refuses a cloud metadata address in product, refuses a loopback,
+// private, link-local or reserved address when
+// `security.blockPrivateAddresses` is on, and otherwise answers the address
+// the connection is then PINNED to. A listed public IP is dialled and pinned.
 //
-// `pki.revocationInternalHosts` is the exception to the private-address
-// rule: a host an operator names there is dialled although it is private
-// (the outbound list still applies, through `hostAllowed()`). Until #2480 it
-// was dialled unpinned and unchecked; since then product still refuses it
-// when it is, or resolves to, a cloud metadata address, and pins it to the
-// address that was checked (`vetExemptHost()`). Product dials a private address and pins it
-// whether or not it is listed, unless the setting above is on, when only a
-// listed host is dialled. Required lazily: `federation_http.ts` requires
-// `helpers`, which reaches this module.
+// `pki.revocationInternalHosts` exempts a host from the
+// private-address rule and from the outbound list: in product a
+// name there is dialled without an outbound-list entry
+// (`hostAllowed()`), and the connection is pinned to the address
+// that was checked. It is never exempt from the cloud metadata
+// rule (#2480): product refuses the host when it is, or resolves
+// to, a cloud metadata address (`vetExemptHost()`). A public IP
+// named only on the outbound list is fetched and pinned. One
+// named on neither is refused. Development asks the outbound list
+// whatever this setting says, and dials unpinned. Product dials a
+// private address and pins it whether or not it is listed, unless
+// the setting above is on, when only a listed host is dialled.
+// Required lazily: `federation_http.ts` requires `helpers`, which
+// reaches this module.
 // ---------------------------------------------------------------------------
 // A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
 // top-level domain, so it is refused at the write (the rule below) and
