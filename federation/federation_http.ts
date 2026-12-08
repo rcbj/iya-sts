@@ -691,6 +691,145 @@ class FederationHttp {
     return metadata;
   }
 
+  // -------------------------------------------------------------------------
+  // ONE SPELLING OF A HOST, FOR COMPARISON (#2481). An IPv6 address has many
+  // spellings — `2001:DB8:0:0::1`, `[2001:db8::1]`, `2001:db8::0:1` — and
+  // the URL a request is built from always arrives in ONE of them, the
+  // WHATWG URL parser's compressed lower-case form, without the brackets
+  // (`new URL()`'s hostname, unbracketed here). An entry an operator wrote
+  // in another spelling never matched it, so the list refused an address
+  // it names. Each entry and each host is put into that form before they
+  // are compared: an IPv6 address through the same parser, an IPv4-mapped
+  // one (`::ffff:808:808`) as the IPv4 address inside it, which is what it
+  // reaches; a trailing dot is dropped from a name. Anything that does not
+  // parse is left as written, lower case, so it can only match itself.
+  // -------------------------------------------------------------------------
+  /**
+   * The spelling a host or list entry is compared in: lower case, no
+   * trailing dot, an IPv6 address compressed as the WHATWG URL parser
+   * writes it (no brackets), and an IPv4-mapped address as its IPv4.
+   *
+   * @param raw - a host, a bracketed IPv6 address or a list entry
+   * @returns the comparable spelling
+   */
+  static canonicalHost(raw: unknown): string {
+    helpers.log.debug("Entering FederationHttp.canonicalHost().");
+    let text = String(raw || '').trim().toLowerCase();
+    const bracketed = /^\[(.*)\]$/.exec(text);
+    if (bracketed) {
+      text = bracketed[1];
+    }
+    if (text.indexOf(':') < 0 || text.charAt(0) === '.') {
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). Not IPv6.");
+      return text.replace(/\.$/, '');
+    }
+    try {
+      const parsed = new URL('http://[' + text + ']/').hostname
+        .replace(/^\[|\]$/g, '');
+      const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(parsed);
+      if (mapped) {
+        const high = parseInt(mapped[1], 16);
+        const low = parseInt(mapped[2], 16);
+        helpers.log.debug("Leaving FederationHttp.canonicalHost(). " +
+                          "IPv4-mapped.");
+        return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+      }
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). IPv6.");
+      return parsed;
+    } catch (e) {
+      helpers.log.debug("Caught in FederationHttp.canonicalHost(): " +
+                        ((e && e.message) || e));
+      // Not an address the parser takes: compared as written, so it
+      // matches only itself.
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). As " +
+                        "written.");
+      return text;
+    }
+  }
+
+  /**
+   * The entries of `security.outboundAllowedHosts` in the ambient realm,
+   * each in `canonicalHost()`'s spelling.
+   *
+   * @returns the entries; `*` kept as `*`, a leading dot kept
+   */
+  allowedHostEntries(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.allowedHostEntries().");
+    const out = ([] as string[]).concat(
+      this.deps.config.value('security.outboundAllowedHosts') || [])
+      .join(',').split(',').map(function (one: string): string {
+        const trimmed = one.trim();
+        return trimmed === '*' ? '*' : FederationHttp.canonicalHost(trimmed);
+      }).filter(Boolean);
+    log.debug("Leaving FederationHttp.allowedHostEntries(). " + out.length);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE RISK-DOWNLOAD HOSTS, PARSED ONCE PER VALUE (#2481). `vetHost()` asks
+  // `ownedRiskHost()` on every outbound request, and it parsed three URLs
+  // each time. The parse is now kept, KEYED BY THE THREE RAW VALUES rather
+  // than invalidated by an event: a realm reads its own values (or the
+  // process's), so a key of the values is right in every realm at once,
+  // and a settings change is a new key the moment the change is readable —
+  // there is no window in which a stale parse answers, and no observer to
+  // forget. The map is this instance's only, in this process's one thread,
+  // so nothing else writes it; it is BOUNDED (`RISK_HOSTS_HELD` value
+  // sets, the oldest dropped first), because every realm with its own URLs
+  // is one more key and a value written over and over leaves old keys
+  // behind.
+  // -------------------------------------------------------------------------
+  private readonly riskHostsByValue = new Map<string, string[]>();
+  private static readonly RISK_HOSTS_HELD = 64;
+
+  /**
+   * The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and
+   * `risk.breachApiUrl` as the ambient realm reads them, in
+   * `canonicalHost()`'s spelling; an empty or unparsable URL names none.
+   *
+   * @returns the hosts
+   */
+  riskDownloadHosts(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.riskDownloadHosts().");
+    const keys = ['devices.androidStatusUrl', 'risk.mdsUrl',
+      'risk.breachApiUrl'];
+    const raws = keys.map((key) => {
+      return String(this.deps.config.value(key) || '').trim();
+    });
+    const cacheKey = raws.join('\n');
+    const held = this.riskHostsByValue.get(cacheKey);
+    if (held) {
+      log.debug("Leaving FederationHttp.riskDownloadHosts(). Held.");
+      return held;
+    }
+    const hosts: string[] = [];
+    raws.forEach(function (raw) {
+      if (!raw) {
+        return;
+      }
+      try {
+        const one = FederationHttp.canonicalHost(new URL(raw).hostname);
+        if (one) {
+          hosts.push(one);
+        }
+      } catch (e) {
+        log.debug("Caught in FederationHttp.riskDownloadHosts(): " +
+                  ((e && e.message) || e));
+        // An URL that does not parse names no host, as before.
+      }
+    });
+    this.riskHostsByValue.set(cacheKey, hosts);
+    while (this.riskHostsByValue.size > FederationHttp.RISK_HOSTS_HELD) {
+      this.riskHostsByValue.delete(
+        this.riskHostsByValue.keys().next().value);
+    }
+    log.debug("Leaving FederationHttp.riskDownloadHosts(). Parsed " +
+              hosts.length + ".");
+    return hosts;
+  }
+
   /**
    * Tells whether a host is one this service pulls risk data from.
    *
@@ -705,25 +844,8 @@ class FederationHttp {
   ownedRiskHost(host: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering FederationHttp.ownedRiskHost().");
-    const named = String(host || '').replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '').toLowerCase();
-    const keys = ['devices.androidStatusUrl', 'risk.mdsUrl',
-      'risk.breachApiUrl'];
-    let owned = false;
-    for (let i = 0; i < keys.length && !owned; i++) {
-      const raw = String(this.deps.config.value(keys[i]) || '').trim();
-      if (!raw) {
-        continue;
-      }
-      try {
-        const one = String(new URL(raw).hostname || '')
-          .replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-        owned = !!one && one === named;
-      } catch (e) {
-        log.debug("Caught in FederationHttp.ownedRiskHost(): " +
-                  ((e && e.message) || e));
-      }
-    }
+    const named = FederationHttp.canonicalHost(host);
+    const owned = !!named && this.riskDownloadHosts().indexOf(named) >= 0;
     log.debug("Leaving FederationHttp.ownedRiskHost(). " + owned);
     return owned;
   }
@@ -738,44 +860,42 @@ class FederationHttp {
    * `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` are
    * permitted when they are not listed, an empty list included. A cloud
    * metadata host is not special here; `vetHost()` refuses one in product
-   * before it asks.
+   * before it asks. An IPv6 host and entry are compared in
+   * `canonicalHost()`'s spelling.
    *
    * @param hostname - the host name or IP literal
-   * @returns `{ ok, why }`. `why` names `security.outboundAllowedHosts`,
-   *   and for a public IP it also says `public IP`
+   * @returns `{ ok, kind, why }`. `kind` says why (#2481): `risk-download`,
+   *   `private` or `listed` when permitted, `public-ip` or `unlisted` when
+   *   not; `why` is the refusal's sentence, or ''
    */
-  outboundListPermits(hostname: unknown): { ok: boolean, why: string } {
+  outboundListPermits(hostname: unknown):
+      { ok: boolean, kind: string, why: string } {
     const { log } = this.deps;
+    const netModule = this.deps.net || net;
     log.debug("Entering FederationHttp.outboundListPermits().");
-    const host = String(hostname || '').replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '');
+    const host = FederationHttp.canonicalHost(hostname);
     if (this.ownedRiskHost(host)) {
       log.debug("Leaving FederationHttp.outboundListPermits(). A risk " +
                 "download host.");
-      return { ok: true, why: '' };
+      return { ok: true, kind: 'risk-download', why: '' };
     }
-    const problem = this.internalAddressProblem(host);
-    if (/loopback, private, link-local or reserved/.test(problem)) {
+    const address = netModule.isIP(host) !== 0;
+    if (address && this.internalAddressProblem(host) !== '') {
       log.debug("Leaving FederationHttp.outboundListPermits(). Private.");
-      return { ok: true, why: '' };
+      return { ok: true, kind: 'private', why: '' };
     }
-    const allowed: string[] = [].concat(
-      this.deps.config.value('security.outboundAllowedHosts') || [])
-      .join(',').split(',').map(function (one: string) {
-        return one.trim().toLowerCase();
-      }).filter(Boolean);
-    const named = host.toLowerCase();
-    if (problem === '') {
+    const allowed = this.allowedHostEntries();
+    if (address) {
       const exact = allowed.some(function (one) {
-        return one !== '*' && one === named;
+        return one !== '*' && one === host;
       });
       if (exact) {
         log.debug("Leaving FederationHttp.outboundListPermits(). A listed " +
                   "public IP.");
-        return { ok: true, why: '' };
+        return { ok: true, kind: 'listed', why: '' };
       }
       log.debug("Leaving FederationHttp.outboundListPermits(). Public IP.");
-      return { ok: false,
+      return { ok: false, kind: 'public-ip',
                why: '"' + host + '" is a public IP address and is not in ' +
                     'security.outboundAllowedHosts. A * entry does not ' +
                     'name a public IP address; write the address itself.' };
@@ -784,14 +904,14 @@ class FederationHttp {
       if (one === '*') {
         return true;
       }
-      return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
+      return one.charAt(0) === '.' ? host.endsWith(one) : host === one;
     });
     if (onList) {
       log.debug("Leaving FederationHttp.outboundListPermits(). Listed.");
-      return { ok: true, why: '' };
+      return { ok: true, kind: 'listed', why: '' };
     }
     log.debug("Leaving FederationHttp.outboundListPermits(). Not listed.");
-    return { ok: false,
+    return { ok: false, kind: 'unlisted',
              why: '"' + host + '" is not in security.outboundAllowedHosts.' };
   }
 
@@ -867,7 +987,10 @@ class FederationHttp {
     if (!permit.ok) {
       log.debug("Leaving FederationHttp.vetHost(). Not permitted.");
       return Promise.resolve({ ok: false, address: '', family: 0,
-        kind: /public IP/.test(permit.why) ? 'public-ip' : 'internal',
+        // The refusal's kind from the permit's own (#2481), never read off
+        // its sentence: a public IP keeps `public-ip`, and a host the list
+        // does not name keeps `internal`, the kind callers coded it with.
+        kind: permit.kind === 'public-ip' ? 'public-ip' : 'internal',
         why: permit.why });
     }
     if (allowPrivate && !blockPublic) {
@@ -933,20 +1056,12 @@ class FederationHttp {
                    why: internalWhy(bad) };
         }
       }
-      // An unlisted public IP never reaches here: outboundListPermits()
-      // refused it. An exact entry, which is what let this address through,
-      // is pinned. `*` did not.
-      if (blockPublic && netModule.isIP(host) &&
-          self.internalAddressProblem(host) === '' &&
-          !self.metadataHost(host) &&
-          !self.outboundListPermits(host).ok) {
-        log.debug("Leaving judge(). Public IP.");
-        return { ok: false, address: '', family: 0, kind: 'public-ip',
-                 why: '"' + host + '" is a public IP address and is not ' +
-                      'in security.outboundAllowedHosts. A * entry does ' +
-                      'not name a public IP address; write the address ' +
-                      'itself.' };
-      }
+      // AN UNLISTED PUBLIC IP NEVER REACHES HERE: `permit`, asked once
+      // above, refused it, and the list is not asked a second time (#2481) —
+      // a second reading, after the lookup, could only disagree with the
+      // first if the setting changed in between, and the request is judged
+      // by the value it started under. An exact entry, which is what let a
+      // public IP through, is pinned below like every other address.
       log.debug("Leaving judge(). ok.");
       return { ok: true, address: addresses[0].address,
                family: addresses[0].family };
@@ -2574,6 +2689,10 @@ export = {
    * Forwards to `FederationHttp.outboundListPermits()`.
    */
   outboundListPermits: slot.forward('outboundListPermits'),
+  /**
+   * Forwards to `FederationHttp.ownedRiskHost()`.
+   */
+  ownedRiskHost: slot.forward('ownedRiskHost'),
   /**
    * Forwards to `FederationHttp.vetHost()`.
    */
