@@ -705,6 +705,15 @@ function checkTheScopeUpgrade(t) {
   t.check(/INSERT INTO sts_changes \(origin, kind\)\s+SELECT 'upgrade-1\.1\.0', 'appconfig' WHERE EXISTS \(SELECT 1 FROM written\)/
             .test(code),
           'the write records a change-log row, and only when it wrote');
+  // #2491: an upgraded store keeps warn, where a new install is on.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'transactions\.enforce', '\{"raw": "warn"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'transactions.enforce gets {"raw": "warn"} only where no row is ' +
+          'stored (#2491)');
+  const enforceAt = text.indexOf("key: 'transactions.enforce'");
+  t.check(enforceAt >= 0 && /dflt: 'on'/.test(
+            text.slice(enforceAt, enforceAt + 400)),
+          'transactions.enforce defaults to on for a new install (#2491)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

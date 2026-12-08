@@ -26,7 +26,9 @@
 -- is given `legacy` — the default realm's sts_appconfig row
 -- {"raw": "legacy"}, every realm's fallback — only where no value is
 -- stored, and a change-log row (origin `upgrade-1.1.0`) follows the write
--- when ROW_COUNT() says it changed something.
+-- when ROW_COUNT() says it changed something. transactions.enforce is
+-- kept at warn, where 1.2.0's default is on for a new install, the same
+-- way and only where nothing is stored (#2491).
 --
 -- THIS FILE IS HAND-WRITTEN. tests/mariadb_schema.js holds it to that step.
 --
@@ -75,6 +77,31 @@ EXECUTE IMMEDIATE IF(
   @sts_upgrade_scope_tables = 3,
   'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''oauth2.undeclaredClientScopes''), ''(default)'') AS undeclared_client_scopes',
   'SELECT ''sts_appconfig, sts_ldap_entries or sts_changes is not in this database; oauth2.undeclaredClientScopes was not written'' AS undeclared_client_scopes');
+
+-- THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE (#2491):
+-- transactions.enforce kept at warn, which 1.1.x clients need since none
+-- sends Iya-Transaction-ID, in the default realm's sts_appconfig row
+-- {"raw": "warn"} only where no value is stored, with a change-log row
+-- when it wrote. postgres/upgrade-1.1.0.sql argues it.
+SET @sts_upgrade_txn_tables := (
+  SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('sts_appconfig', 'sts_changes')
+);
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_txn_tables = 2,
+  'INSERT IGNORE INTO sts_appconfig (`key`, value) SELECT ''transactions.enforce'', JSON_OBJECT(''raw'', ''warn'') FROM DUAL',
+  'DO 0');
+SET @sts_upgrade_txn_written := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_txn_tables = 2 AND @sts_upgrade_txn_written > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_txn_tables = 2,
+  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''transactions.enforce''), ''(default)'') AS transactions_enforce',
+  'SELECT ''sts_appconfig or sts_changes is not in this database; transactions.enforce was not written'' AS transactions_enforce');
 
 -- ---------------------------------------------------------------------------
 -- THE AUDIT LOG, APPEND-ONLY (#1616, ASVS 5.0.0 16.4.2; schema version 33).
