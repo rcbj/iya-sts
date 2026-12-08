@@ -355,6 +355,8 @@ SAML 1.1 identity provider.
 ## Related
 
 * [WS-Federation](ws-federation.md): the behaviour and every setting.
+* [WS-Federation with idptools.com](ws-federation-video.md): a narrated
+  video of the setup, a sign-in with a step-up, SAML 2.0 by `wreq`, and sign-out.
 * [Configuring WS-Trust](configure-ws-trust.md), [Configuring SAML profiles](configure-saml.md)
   and [Configuring OpenID Connect flows](configure-oidc-flows.md).
 * [Identity-provider-initiated sign-in](idp-initiated-sso.md),
