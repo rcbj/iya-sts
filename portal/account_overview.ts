@@ -901,10 +901,10 @@ class AccountOverview {
    * @param body - the checked body: `attribute`, `values`, `seen`
    * @returns nothing
    */
-  setDirectoryAttribute(ctx: AccountContext,
-                        res: AccountAnswering<'setCustomAttribute'>,
-                        caller: AccountCaller,
-                        body: Json): unknown {
+  async setDirectoryAttribute(ctx: AccountContext,
+                              res: AccountAnswering<'setCustomAttribute'>,
+                              caller: AccountCaller,
+                              body: Json): Promise<unknown> {
     const { log, inetOrgPerson } = this.deps;
     log.debug("Entering AccountOverview.setDirectoryAttribute().");
     const username = caller.username;
@@ -974,10 +974,12 @@ class AccountOverview {
     }
     let written: Json = null;
     try {
-      written = editor.replaceValues(username, schema.ldap, sent,
-                                     carried ? String(body.seen) : null,
-                                     { actor: username,
-                                       via: 'the user portal' });
+      // AWAITED: a write with `seen` is answered once the store has decided
+      // it across processes (#2503), a 409 when another changed it first.
+      written = await editor.replaceValues(username, schema.ldap, sent,
+                                           carried ? String(body.seen) : null,
+                                           { actor: username,
+                                             via: 'the user portal' });
     } catch (e) {
       log.debug("Caught in AccountOverview.setDirectoryAttribute(): " +
                 ((e && e.message) || e));

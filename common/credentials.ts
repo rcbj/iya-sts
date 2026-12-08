@@ -2055,8 +2055,14 @@ class Credentials {
   //     previous password during its rotation overlap.
   //   * COMPARE AND SET. The write happens only while the entry still holds
   //     the hash that verified, read with no await between it and the
-  //     write: a password changed in the meantime, here or on another node,
-  //     is never overwritten by a rehash of the old one.
+  //     write: a password changed in the meantime in THIS process is never
+  //     overwritten by a rehash of the old one. One changed in another
+  //     request worker or on another node is not in this process's copy
+  //     yet, so the compare is finished by the store (#2503): the write is
+  //     guarded on `userPassword` (`guardWrite`, `persistence.js`'s *A
+  //     guarded directory write*), and where the stored hash had moved the
+  //     upgrade does not hold, the newer password stands here too, and the
+  //     Kerberos keys are not re-stamped.
   //   * THE HASH ALONE. `writePassword()` without a history: `pwdHistory` and
   //     `pwdChangedTime` are untouched, because the password did not change.
   //     No credential-change signal and no "your password was changed"
@@ -2093,10 +2099,13 @@ class Credentials {
     return spec;
   }
 
-  // The compare-and-set write, with no await between the read and the write.
-  private rehashWrite(name, password, stored, hash) {
+  // The compare-and-set write, with no await between the read and the write;
+  // answers null when nothing was written, or a promise of whether the store
+  // let it stand (#2503) — the Kerberos re-stamp waits for that answer.
+  private rehashWrite(name, password, stored, hash): Promise<boolean> | null {
     const { log, crypto, errorCodes } = this.deps;
     log.debug('Entering Credentials.rehashWrite().');
+    let decided: Promise<any> | null = null;
     try {
       const now = String(this.directory.readPassword(name) || '');
       if (now !== String(stored)) {
@@ -2104,14 +2113,19 @@ class Credentials {
                  ' changed while it was being upgraded, so the upgrade was ' +
                  'dropped; the newer password stands.');
         log.debug('Leaving Credentials.rehashWrite(). Superseded.');
-        return false;
+        return null;
       }
       if (!this.directory.writePassword(name, hash)) {
         log.warn(errorCodes.tag('STS-AUTHN-0409') +
                  'credentials: the upgraded password hash for ' + name +
                  ' could not be written (no entry); the sign-in stands.');
         log.debug('Leaving Credentials.rehashWrite(). Not written.');
-        return false;
+        return null;
+      }
+      // IN THE SAME TURN AS THE WRITE (#2503): the store decides whether
+      // the hash compared above was still the stored one everywhere.
+      if (typeof this.directory.guardWrite === 'function') {
+        decided = this.directory.guardWrite(name, ['userPassword']);
       }
     } catch (e) {
       log.debug('Caught in Credentials.rehashWrite(): ' +
@@ -2121,22 +2135,36 @@ class Credentials {
                 ' threw, and the sign-in stands: ' +
                 ((e && e.message) || e));
       log.debug('Leaving Credentials.rehashWrite(). The store threw.');
-      return false;
+      return null;
     }
     const from = crypto.storedSecretParameters(stored);
     const to = crypto.storedSecretParameters(hash);
-    log.info('credentials: the stored password hash for ' + name + ' was ' +
-             'upgraded at a verified sign-in, from ' +
-             (from ? from.algorithm : 'an unknown form') + ' to ' +
-             (to ? to.algorithm : 'an unknown form') + ' at the password ' +
-             'policy\'s parameters.');
-    // THE HASH IT REPLACED GOES WITH IT (2026-10-22, #820): the Kerberos
-    // keys were stamped with that one, and are the same keys under the new
-    // one, since the password did not change. krb5_person_keys.ts re-stamps
-    // them instead of deriving them again.
-    this.notifyPassword(name, password, 'rehash', hash, 0, stored);
-    log.debug('Leaving Credentials.rehashWrite(). Written.');
-    return true;
+    log.debug('Leaving Credentials.rehashWrite(). Written, decided at the ' +
+              'commit.');
+    return Promise.resolve(decided || { held: true }).then((verdict) => {
+      if (!verdict || !verdict.held) {
+        log.info('credentials: the upgraded password hash for ' + name +
+                 ' did not hold: another process changed the password ' +
+                 'while it was being upgraded, and the newer password ' +
+                 'stands (#2503).');
+        return false;
+      }
+      log.info('credentials: the stored password hash for ' + name + ' was ' +
+               'upgraded at a verified sign-in, from ' +
+               (from ? from.algorithm : 'an unknown form') + ' to ' +
+               (to ? to.algorithm : 'an unknown form') + ' at the password ' +
+               'policy\'s parameters.');
+      // THE HASH IT REPLACED GOES WITH IT (2026-10-22, #820): the Kerberos
+      // keys were stamped with that one, and are the same keys under the new
+      // one, since the password did not change. krb5_person_keys.ts re-stamps
+      // them instead of deriving them again.
+      this.notifyPassword(name, password, 'rehash', hash, 0, stored);
+      return true;
+    }, (e) => {
+      log.debug('Caught in Credentials.rehashWrite(): ' +
+                ((e && e.message) || e));
+      return false;
+    });
   }
 
   /**
@@ -2170,7 +2198,10 @@ class Credentials {
       log.debug('Leaving Credentials.upgradeHash(). The hash failed.');
       return false;
     }
-    const written = this.rehashWrite(name, password, stored, hash);
+    // WRITTEN NOW; whether it stands is the store's answer (#2503), which
+    // this synchronous door does not wait for: the re-stamp of the Kerberos
+    // keys follows that answer on its own.
+    const written = this.rehashWrite(name, password, stored, hash) !== null;
     log.debug('Leaving Credentials.upgradeHash(). ' + written);
     return written;
   }
@@ -2194,7 +2225,7 @@ class Credentials {
     }
     log.debug('Leaving Credentials.upgradeHashAsync(). On libuv.');
     return crypto.hashPasswordAsync(password, spec).then((hash) => {
-      return this.rehashWrite(name, password, stored, hash);
+      return this.rehashWrite(name, password, stored, hash) || false;
     }, (e) => {
       log.debug('Caught in Credentials.upgradeHashAsync(): ' +
                 ((e && e.message) || e));

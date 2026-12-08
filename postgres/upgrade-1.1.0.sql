@@ -17,6 +17,8 @@
 --   * THE HOSTS THIS SERVICE MAY DIAL: the marker
 --     security.outboundEmptyMeansAny, so an empty list still means any
 --     host name, as it did in 1.1.x (#2474, #2481);
+--   * THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE: transactions.enforce
+--     kept at warn, where nothing is stored (#2491);
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
 --     `sts_audit`, its index, the two SECURITY DEFINER functions rows leave
 --     it through, the application role's INSERT and SELECT on it and
@@ -262,6 +264,54 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 \echo 'upgrade-1.1.0: security.outboundEmptyMeansAny stored for the default realm, the fallback of every realm:' :'outbound_empty_means_any'
 \else
 \echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so security.outboundEmptyMeansAny was not written. Set it to true by hand, or set security.outboundAllowedHosts to the hosts this service dials.'
+\endif
+
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE (#2491; rcbj
+-- 2026-12-08: `on` in product and `warn` in development for a new install,
+-- `warn` kept for an upgraded one).
+--
+-- 1.2.0 marks the sensitive operations of /admin-api, /account-api,
+-- /authn-api, /report-api and /gnap-api as redeeming an Iya-Transaction-ID,
+-- and transactions.enforce defaults to `on` in product: a marked call
+-- without one is refused 400. No 1.1.x client sends the header, so every script and
+-- integration a 1.1.x store serves that calls one of those operations
+-- would be refused at its next call. So an upgraded store is given `warn`
+-- — the call runs and the audit log records transaction.missing
+-- (STS-TXN-0027), which is how the operator finds each caller — and the
+-- operator moves it to `on` once they send the header. In development the
+-- write changes nothing, `warn` being that mode's default already, and it
+-- keeps a store that later moves to product at `warn`. A new install gets
+-- the default.
+--
+-- WHAT IS WRITTEN, only where NO value is stored, so a value an operator
+-- set wins and a second run writes nothing: the default realm's
+-- sts_appconfig row {"raw": "warn"}, every realm's fallback. A realm
+-- storing a value of its own keeps it. A change-log row follows when it
+-- wrote, so a running 1.2.0 process reads it at its next pull. A database
+-- without sts_appconfig or sts_changes is skipped, saying so: set the value
+-- by hand there (POST /admin-api/config/set, transactions.enforce = warn).
+-- ---------------------------------------------------------------------------
+SELECT (to_regclass('sts_appconfig') IS NOT NULL
+        AND to_regclass('sts_changes') IS NOT NULL)::int
+       AS txn_tables_present
+\gset
+\if :txn_tables_present
+WITH written AS (
+  INSERT INTO sts_appconfig (key, value)
+  SELECT 'transactions.enforce', '{"raw": "warn"}'::jsonb
+  ON CONFLICT (key) DO NOTHING
+  RETURNING 1)
+INSERT INTO sts_changes (origin, kind)
+SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
+
+SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
+                  WHERE key = 'transactions.enforce'), '(default)')
+         AS transactions_enforce
+\gset
+\echo 'upgrade-1.1.0: transactions.enforce stored for the default realm, the fallback of every realm:' :'transactions_enforce'
+\else
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so transactions.enforce was not written. Set it to warn by hand to keep 1.1.x clients working.'
 \endif
 
 -- ---------------------------------------------------------------------------

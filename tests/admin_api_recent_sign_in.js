@@ -470,7 +470,10 @@ async function run(t) {
   });
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // in product, which this child runs; it drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   ARS_ROOT: ROOT, ARS_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
     });

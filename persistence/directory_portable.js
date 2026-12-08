@@ -980,16 +980,19 @@ function create(deps) {
         // ONLY A ROW BEING MERGED IS OPENED (PostgreSQL's 2026-10-02 note).
         const theirs = old ? entryFromRow(old) : null;
         const base = row.base ? JSON.parse(row.base) : null;
-        const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+        const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                                  row.guard);
         if (verdict.outcome === 'theirs' || verdict.outcome === 'deleted') {
           ctx.outcomes.push({ realm: row.realm, key: row.key,
                               outcome: verdict.outcome,
-                              entry: verdict.entry });
+                              entry: verdict.entry,
+                              conflicts: verdict.conflicts });
           return;
         }
         if (verdict.outcome === 'merged') {
           ctx.outcomes.push({ realm: row.realm, key: row.key,
-                              outcome: 'merged', entry: verdict.entry });
+                              outcome: 'merged', entry: verdict.entry,
+                              conflicts: verdict.conflicts });
         }
         entry = verdict.entry;
       }
@@ -1068,16 +1071,19 @@ function create(deps) {
         outcomes.splice(i, 1);
       }
     }
-    const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+    const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                              row.guard);
     if (verdict.outcome === 'theirs' || verdict.outcome === 'deleted') {
       outcomes.push({ realm: row.realm, key: row.key,
-                      outcome: verdict.outcome, entry: verdict.entry });
+                      outcome: verdict.outcome, entry: verdict.entry,
+                      conflicts: verdict.conflicts });
       log.debug("Leaving mergeLostRow(). The stored row stands.");
       return;
     }
     if (verdict.outcome === 'merged') {
       outcomes.push({ realm: row.realm, key: row.key, outcome: 'merged',
-                      entry: verdict.entry });
+                      entry: verdict.entry,
+                      conflicts: verdict.conflicts });
     }
     const write = entryWrite(row.realm, row.key, verdict.entry);
     if (now) {

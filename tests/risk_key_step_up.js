@@ -91,11 +91,29 @@ function childMain() {
       });
     }
 
+    // The refusal's own rows, counted by their code. An act sent with an
+    // Iya-Transaction-ID (#2491; the helper sends one where the index marks
+    // the act, as the page does) also settles that identifier FAILED, and
+    // `transaction.failed` carries the code the act was refused under
+    // (`common/transactions.ts`, `settle()`): a row about the identifier,
+    // not a second refusal, so it is not counted. `rowsOf()` says which
+    // actions carried the code, for a failure's detail.
     async function counted(code) {
       await sleep(50);
       return audit.list().filter(function (row) {
-        return row.errorCode === code;
+        return row.errorCode === code &&
+          String(row.action || '').indexOf('transaction.') !== 0;
       }).length;
+    }
+
+    function rowsOf(code) {
+      const seen = {};
+      audit.list().forEach(function (row) {
+        if (row.errorCode === code) {
+          seen[row.action] = (seen[row.action] || 0) + 1;
+        }
+      });
+      return seen;
     }
 
     function detailOf(page) {
@@ -321,6 +339,7 @@ function childMain() {
         op: op, body: { code: code } });
       const after = await counted(CODE);
       const answer = refusalOf(posted, before, after);
+      answer.rows = rowsOf(CODE);
       note(answer.ok && !w.sessionOf(who), refusedWhat,
            JSON.stringify(answer));
       const proof = await prove();

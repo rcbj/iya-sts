@@ -2518,6 +2518,21 @@ const CODES = [
       'than put back, so memory, the shadow and the store agree; the ' +
       'request is still refused (#2483).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0189',
+    summary: 'A guarded directory write did not hold: a door compared an ' +
+      'entry\'s attributes before writing it (a seen token, a password ' +
+      'hash upgraded only while the verified hash is stored, Kerberos keys ' +
+      'written only while their password is), and another request worker ' +
+      'or node had changed a compared attribute since this process last ' +
+      'read the store. The stored values stand, in this process too, and ' +
+      'the door refuses or drops its write (#2503).',
+    spec: 'none — an info line in the log; a door that refuses answers its ' +
+      'own code' },
+  { code: 'STS-STORE-0190',
+    summary: 'A guarded directory write was refused at once because 10,000 ' +
+      'are already waiting for the store to decide them, which only a ' +
+      'store that has stopped committing allows (#2503).',
+    spec: 'none — a warning in the log; the door refuses' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -3144,6 +3159,20 @@ const CODES = [
       'empty, or no cell key is configured for it to be the previous one ' +
       'of (#2220); the service does not start.',
     spec: 'Log line (fatal at start)' },
+  { code: 'STS-CELL-0214',
+    summary: 'A guarded directory write to a person projected into this ' +
+      'cell could not be decided at their home cell: it was unreachable, ' +
+      'answered without a decision, or is a version that does not know ' +
+      'projection-write-guarded (#2503). The write is refused: the guarded ' +
+      'attributes go back to what was projected, and nothing is written ' +
+      'unguarded.',
+    spec: '' },
+  { code: 'STS-CELL-0215',
+    summary: 'At a person\'s home cell, a guarded write sent from a ' +
+      'visiting cell did not hold: an attribute it compared changed after ' +
+      'that cell read it (#2503). The values at home stand, and the ' +
+      'visiting cell is told.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -31009,6 +31038,13 @@ const CODES = [
       'rows deleted, which every other node follows) and the create ' +
       'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
       'nobody can enter under an id a second create refuses as taken.',
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0999',
+    summary: 'A person\'s previous Kerberos key versions were not dropped: ' +
+      'another request worker or node changed their keys (a derivation, a ' +
+      'drop) after this one read them, and the store decided the write ' +
+      'against the stored keys (#2503). Nothing was dropped; the keys the ' +
+      'other process wrote stand. Look at them again and retry.',
     spec: 'HTTP 400 { ok: false, errors }' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
