@@ -395,6 +395,14 @@
     "en": "48b8568f7be81d2a",
     "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ein einzelnes Sternchen, der Standard dieser Liste, nennt jeden Host, sodass das Einschalten ohne Einengen der Liste jeder externen Website vertraut. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
   },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Vor einer Protokollweiterleitung fragen, die diesen Dienst verlässt"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "Eingeschaltet hält eine Browser-Navigation, die zu einer registrierten Relying Party oder einem Verbundpartner führen würde, auf einer Seite an, die die Adresse zeigt, mit Fortfahren und Abbrechen. Das umfasst eine Autorisierungsweiterleitung, einen Formularversand, eine SAML- oder WS-Federation-Antwort, eine Verbundübergabe und eine Weiterleitung nach der Abmeldung. Ausgeschaltet gehen diese Sprünge sofort, und das ist der Standard in der Entwicklung. Ein Programm, das keine Navigationskopfzeilen eines Browsers sendet, wird so oder so weitergeleitet, und eine Adresse auf diesem Dienst fragt nicht. Der Produktmodus ist standardmäßig eingeschaltet."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Sensible Werte in der Konsole und im Portal maskieren"

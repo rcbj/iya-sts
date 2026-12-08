@@ -1859,6 +1859,29 @@ const SETTINGS = [
                  'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
+  // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
+  // link already asks (`web_leaving.ts`). A redirect a protocol requires
+  // did not. On, a browser document navigation to a registered relying
+  // party or a federation partner stops on a page that shows the address,
+  // with Continue and Cancel (`common/redirect_notice.ts`). Development
+  // stays off. A program that sends no browser navigation headers is sent
+  // on either way, and an address on this service does not ask.
+  { key: 'security.protocolLeavingNotice', group: 'Web security',
+    label: 'Ask before a protocol redirect leaves this service',
+    env: 'STS_SECURITY_PROTOCOL_LEAVING_NOTICE', type: 'bool',
+    dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On, a browser navigation that would leave for a ' +
+                 'registered relying party or a federation partner ' +
+                 'stops on a page that shows the address, with Continue ' +
+                 'and Cancel. That covers an authorization redirect, a ' +
+                 'form post, a SAML or WS-Federation reply, a federation ' +
+                 'hand-off and a post-logout redirect. Off, those hops ' +
+                 'leave at once, which is the development default. A ' +
+                 'program that does not send a browser\'s navigation ' +
+                 'headers is sent on either way, and an address on this ' +
+                 'service does not ask. Product mode defaults to on.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a

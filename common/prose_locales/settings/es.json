@@ -395,6 +395,14 @@
     "en": "48b8568f7be81d2a",
     "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Un asterisco solo, que es el valor predeterminado de esa lista, nombra cada host, así que activarlo sin acotar la lista confía en cada sitio externo. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
   },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Preguntar antes de que una redirección de protocolo salga de este servicio"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "Activado, una navegación del navegador que saldría hacia una parte de confianza registrada o un socio de federación se detiene en una página que muestra la dirección, con Continuar y Cancelar. Cubre una redirección de autorización, un envío de formulario, una respuesta SAML o WS-Federation, un traspaso de federación y una redirección tras el cierre de sesión. Desactivado, esos saltos salen de inmediato, que es el valor de desarrollo. Un programa que no envía las cabeceras de navegación de un navegador sigue en cualquier caso, y una dirección de este servicio no pregunta. El modo de producto queda activado."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Enmascarar los valores sensibles en la consola y el portal"

@@ -158,6 +158,7 @@ import zlib = require('zlib');
 // registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
 import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 // The other listeners SAML 2.0 is on, for its metadata (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
 import xmldom = require('../common/xml_parser');
@@ -2550,11 +2551,14 @@ class Saml2Sso {
   // the POST or GET that carried the request, and no GET redraws it without
   // issuing again — it is on screen for an instant.
   private postBindingPage(destination, field, message, relayState, note,
-                          extra?) {
+                          extra?, hold?) {
     const { log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Saml2Sso.postBindingPage(). destination=" +
               destination);
     const t = note.t;
+    // Cancel sits outside the form so it does not post the response
+    // (ASVS 5.0.0 3.7.3, #2518). Absent unless the notice holds, so the
+    // page a suite already reads stays the same bytes.
     const inner = '<h1>' + xmlEscape(note.title) + '</h1>' +
       '<p class="sub">' + note.sub + '</p>' +
       '<form method="post" action="' + xmlEscape(destination) + '" ' +
@@ -2571,6 +2575,7 @@ class Saml2Sso {
         t.html('handoff.saml2.continueToSp') +
         '</button></div>' +
       '</form>' +
+      (hold ? RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta">' +
       '<div>' + t.html('handoff.common.postingTo',
                        { destination: destination }) + '</div>' +
@@ -2580,26 +2585,39 @@ class Saml2Sso {
       (relayState
         ? t.html('handoff.saml2.relayStateEchoed', { relayState: relayState })
         : t.html('handoff.saml2.relayStateNone')) + '</div><div>' +
-      t.html('handoff.common.autopost',
-             { script: BASE_PATH + '/autopost.js' }) +
+      (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('handoff.common.autopost',
+                 { script: BASE_PATH + '/autopost.js' })) +
       '</div></div>';
     log.debug("Leaving Saml2Sso.postBindingPage().");
     return inner;
   }
 
-  private sendPostBinding(res, title, inner, t) {
+  private sendPostBinding(res, title, inner, t, hold?) {
     const { app } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.sendPostBinding().");
     // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
     // 3.4.3, #2402), drawn here after the body and the policy built from
     // what was drawn, never from the page, which carries the RelayState.
-    const scripts = ScriptIntegrity.scripts();
-    const tag = scripts.tag(BASE_PATH + '/autopost.js',
-                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
+    // Not drawn while the notice holds (ASVS 5.0.0 3.7.3, #2518), so no
+    // unused nonce is issued. Off, or not a browser, the form still
+    // submits itself.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag(BASE_PATH + '/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
     inner = inner + tag;
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
+    // While the notice holds, the page has no script.
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
     res.status(200)
        .type('text/html')
        .set('Cache-Control', 'no-store')
@@ -2880,7 +2898,12 @@ class Saml2Sso {
       // 303, not 302: this may follow the POST that carried the AuthnRequest,
       // and a 307 would repeat that body at the service provider. The same
       // reasoning authn.js's returnToCaller() writes down at length.
-      res.set('Cache-Control', 'no-store').redirect(303, url);
+      // A browser document navigation stops on the notice instead
+      // (ASVS 5.0.0 3.7.3, #2518). Off, or not a browser, the 303 is
+      // the binding's hop.
+      if (!RedirectNotice.redirect(res, 303, url)) {
+        res.set('Cache-Control', 'no-store').redirect(303, url);
+      }
       log.debug("Leaving Saml2Sso.deliver(). By artifact.");
       return;
     }
@@ -2906,7 +2929,10 @@ class Saml2Sso {
                  'exactly this reason. It is being sent anyway; ask for ' +
                  'ProtocolBinding=HTTP-POST or HTTP-Artifact instead.');
       }
-      res.set('Cache-Control', 'no-store').redirect(303, url);
+      // The same notice as the artifact hop (ASVS 5.0.0 3.7.3, #2518).
+      if (!RedirectNotice.redirect(res, 303, url)) {
+        res.set('Cache-Control', 'no-store').redirect(303, url);
+      }
       log.debug("Leaving Saml2Sso.deliver(). By redirect.");
       return;
     }
@@ -2919,6 +2945,10 @@ class Saml2Sso {
     const note = Object.assign({}, opts.note,
                                opts.note.words ? opts.note.words(t) : {},
                                { t: t });
+    // A browser document navigation stops until Continue. The button is
+    // Continue either way (ASVS 5.0.0 3.7.3, #2518).
+    const hold = RedirectNotice.holds(res.req,
+                                      String(opts.destination || ''));
     if (opts.binding === BINDING_SIMPLESIGN) {
       const form = await this.simpleSignFields(opts.field, opts.xml,
                                                opts.relayState,
@@ -2926,14 +2956,16 @@ class Saml2Sso {
       this.sendPostBinding(res, note.title,
                            this.postBindingPage(opts.destination, opts.field,
                                                 form.message, opts.relayState,
-                                                note, form.extra), t);
+                                                note, form.extra, hold), t,
+                           hold);
       log.debug("Leaving Saml2Sso.deliver(). By SimpleSign.");
       return;
     }
     this.sendPostBinding(res, note.title,
                          this.postBindingPage(opts.destination, opts.field,
                                               this.encodePost(opts.xml),
-                                              opts.relayState, note), t);
+                                              opts.relayState, note,
+                                              undefined, hold), t, hold);
     log.debug("Leaving Saml2Sso.deliver(). By form POST.");
   }
 
