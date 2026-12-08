@@ -1747,8 +1747,12 @@ count, 210,000, was OWASP's PBKDF2-HMAC-SHA512 figure.
   (`why: 'superseded'`). An administrator's `dropPreviousPersonKeys()` is
   guarded on the key attributes too, and answers a PROMISE once it has
   written: a drop another process overtook is refused `STS-ADMIN-0999`,
-  with no audit row and no CAEP signal. The service-principal and krbtgt
-  drops are not guarded: `guardWrite` names a person.
+  with no audit row of its own and no CAEP signal (the management API's
+  `api.change` row carries the code, as for every refusal of the action).
+  A service principal's and the krbtgt's drops are guarded the same way by
+  their entry's DN (`guardWrite` takes a username or a DN), on
+  `krb5ServiceKeys` and `krb5ServiceKeyInfo`, and `kerberosPrincipalsAction()`
+  answers a promise for any of the three.
   **Exports made on 1.1.0 left no mark** (the review's B1), only their
   `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
   (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's

@@ -197,8 +197,10 @@ interface DirectoryHooks {
                info: string | null): boolean;
   serviceKeyInfos(): Json[];
   // A COMPARE THE STORE DECIDES (#2503), called in the same turn as a
-  // `writePerson()` that compared first: settles `{ held }` once that write
-  // has committed. Optional: without it every compare is this process's.
+  // `writePerson()` or `writeService()` that compared first: settles
+  // `{ held }` once that write has committed. `name` is a username or an
+  // entry's DN (a service's, from `readService()`). Optional: without it
+  // every compare is this process's.
   guardWrite?(name: string, compared: string[],
               written?: string[]): Promise<{ held: boolean;
                                             conflicts?: string[] }>;
@@ -1632,7 +1634,8 @@ class Krb5PersonKeys {
   // in the same turn as the write; a directory without `guardWrite` decides
   // in this process, as before.
   // -------------------------------------------------------------------------
-  private keyWriteHeld(name: string, compared: string[]): Promise<boolean> {
+  private keyWriteHeld(name: string, compared: string[],
+                       written: string[] = KEY_ATTRIBUTES): Promise<boolean> {
     const { log } = this.deps;
     log.debug('Entering Krb5PersonKeys.keyWriteHeld(). name=' + name);
     const directory = this.directory;
@@ -1641,7 +1644,7 @@ class Krb5PersonKeys {
       return Promise.resolve(true);
     }
     log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). The store decides.');
-    return directory.guardWrite(name, compared, KEY_ATTRIBUTES)
+    return directory.guardWrite(name, compared, written)
       .then(function (verdict) {
         if (verdict && verdict.held) {
           return true;
@@ -2570,6 +2573,49 @@ class Krb5PersonKeys {
     return this.droppedPrevious(kind, label, context, kvnos, opened.record);
   }
 
+  // A SERVICE'S (OR THE KRBTGT'S) KEY WRITE, GUARDED (#2503): the write
+  // made through `write`, then in the same turn the store asked to decide it
+  // against the keys `current` was read with, by the entry's DN. `settle`
+  // answers false for a write that was never made.
+  private guardedServiceWrite(current: Json,
+                              write: (keysValue: string,
+                                      infoValue: string) => boolean): {
+    current: Json;
+    write: (keysValue: string, infoValue: string) => boolean;
+    settle: () => Promise<boolean>;
+  } {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.guardedServiceWrite().');
+    const self = this;
+    const attributes = [SERVICE_KEYS_ATTRIBUTE, SERVICE_INFO_ATTRIBUTE];
+    let held: Promise<boolean> | null = null;
+    log.debug('Leaving Krb5PersonKeys.guardedServiceWrite().');
+    return {
+      current: current,
+      write: function (keysValue, infoValue) {
+        const written = write(keysValue, infoValue);
+        if (written && current && current.dn) {
+          held = self.keyWriteHeld(String(current.dn), attributes,
+                                   attributes);
+        }
+        return written;
+      },
+      settle: function () {
+        return held || Promise.resolve(false);
+      }
+    };
+  }
+
+  // An answer that may be a promise (a guarded write's), finished by `fn`
+  // now or once it settles.
+  private static whenAnswered(result: Json | Promise<Json>,
+                              fn: (one: Json) => Json): Json | Promise<Json> {
+    if (result && typeof (result as any).then === 'function') {
+      return (result as Promise<Json>).then(fn);
+    }
+    return fn(result as Json);
+  }
+
   // A drop that was written (and, guarded, held): audited, logged, answered.
   private droppedPrevious(kind: string, label: string,
                           context: ActContext | null | undefined,
@@ -2676,14 +2722,8 @@ class Krb5PersonKeys {
       }
       return one;
     };
-    if (result && typeof (result as any).then === 'function') {
-      log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). Decided ' +
-                'by the store.');
-      return (result as Promise<Json>).then(answered);
-    }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). ok=' +
-              (result as Json).ok);
-    return answered(result as Json);
+    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys().');
+    return Krb5PersonKeys.whenAnswered(result, answered);
   }
 
   /**
@@ -2694,7 +2734,8 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousServiceKeys(raw: unknown, context?: ActContext): Json {
+  dropPreviousServiceKeys(raw: unknown,
+                          context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousServiceKeys().');
@@ -2723,18 +2764,20 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    // Unguarded, so answered in this turn.
-    const result = <Json>this.dropPrevious('service', spn.identifier,
-      directory.readService(spn.identifier), context,
-      function (keysValue, infoValue) {
+    // GUARDED (#2503), as a person's drop is: on the service's own entry.
+    const guarded = this.guardedServiceWrite(
+      directory.readService(spn.identifier), function (keysValue, infoValue) {
         return directory.writeService(spn.identifier, keysValue, infoValue);
       });
-    if (result.ok) {
-      result.spn = spn.spn;
-    }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys(). ok=' +
-              result.ok);
-    return result;
+    const result = this.dropPrevious('service', spn.identifier,
+      guarded.current, context, guarded.write, undefined, guarded.settle);
+    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys().');
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = spn.spn;
+      }
+      return one;
+    });
   }
 
   // =========================================================================
@@ -3596,7 +3639,7 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousKrbtgtKeys(context?: ActContext): Json {
+  dropPreviousKrbtgtKeys(context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     const identifier = this.krbtgtIdentifier();
@@ -3612,18 +3655,20 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    // Unguarded, so answered in this turn.
-    const result = <Json>this.dropPrevious('krbtgt', identifier,
-      directory.readService(identifier), context,
-      function (keysValue, infoValue) {
+    // GUARDED (#2503): the krbtgt's entry, as a service's is.
+    const guarded = this.guardedServiceWrite(
+      directory.readService(identifier), function (keysValue, infoValue) {
         return directory.writeService(identifier, keysValue, infoValue);
-      }, this.krbtgtTtlSeconds());
-    if (result.ok) {
-      result.spn = identifier.replace(/@[^@]*$/, '');
-    }
-    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys(). ok=" +
-              result.ok);
-    return result;
+      });
+    const result = this.dropPrevious('krbtgt', identifier, guarded.current,
+      context, guarded.write, this.krbtgtTtlSeconds(), guarded.settle);
+    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys().");
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = identifier.replace(/@[^@]*$/, '');
+      }
+      return one;
+    });
   }
 
   // -------------------------------------------------------------------------

@@ -920,8 +920,34 @@ async function productChild() {
     out.servicesListed = (personKeys.listServices().filter(function (s) {
       return s.spn === 'HTTP/web.example.com';
     })[0] || {}).retained || null;
+    // A DROP ANOTHER PROCESS OVERTOOK (#2503), as for a person, by the
+    // service entry's DN.
+    const serviceHooks = personKeys.currentDirectory();
+    const serviceGuards = [];
+    personKeys.setDirectory(Object.assign({}, serviceHooks, {
+      writeService: function () {
+        return true;
+      },
+      guardWrite: function (name, compared) {
+        serviceGuards.push({ name: name, compared: compared });
+        return Promise.resolve({ held: false,
+                                 conflicts: ['krb5servicekeys'] });
+      }
+    }));
+    let racedService = null;
+    try {
+      racedService = await actions.kerberosPrincipalsAction(
+        { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
+        { actor: 'test', via: 'api' });
+    } finally {
+      personKeys.setDirectory(serviceHooks);
+    }
+    out.dropServiceRaced = {
+      ok: racedService && racedService.ok,
+      code: require(R + '/common/error_codes').codeOf(racedService),
+      guards: serviceGuards };
     // DROP NOW, and kvno 4 goes the way kvno 3 did while 5 carries on.
-    const droppedService = actions.kerberosPrincipalsAction(
+    const droppedService = await actions.kerberosPrincipalsAction(
       { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
       { actor: 'test', via: 'api' });
     out.dropService = { ok: droppedService.ok, dropped: droppedService.dropped,
@@ -1379,6 +1405,13 @@ function previousServiceVersionsAreKept(t, r) {
           r.servicesListed[0].etypes.length === PRODUCT_ENCTYPES,
           'the service list shows kvno 4 kept',
           JSON.stringify(r.servicesListed));
+  t.check(r.dropServiceRaced && r.dropServiceRaced.ok === false &&
+          r.dropServiceRaced.code === 'STS-ADMIN-0999' &&
+          r.dropServiceRaced.guards.length === 1 &&
+          /,/.test(r.dropServiceRaced.guards[0].name),
+          'A SERVICE DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS ' +
+          'REFUSED (STS-ADMIN-0999), guarded by the service entry\'s DN ' +
+          '(#2503)', JSON.stringify(r.dropServiceRaced));
   t.check(r.dropService.ok === true && r.dropService.dropped === 1 &&
           JSON.stringify(r.dropService.kvnos) === '[4]',
           'drop-previous-service-keys drops kvno 4',

@@ -458,7 +458,34 @@ async function child(phase) {
   // --- drop previous versions, through the service action ---
   await rotation.rotate('', { reason: 'requested' });
   noteKeys();
-  const dropped = actions.kerberosPrincipalsAction(
+  // A DROP ANOTHER PROCESS OVERTOOK (#2503): the store answers that the
+  // krbtgt's keys read here are no longer the stored ones. The write is a
+  // stand-in that touches nothing, so the real drop below still drops.
+  const realHooks = personKeys.currentDirectory();
+  const guardedOn = [];
+  personKeys.setDirectory(Object.assign({}, realHooks, {
+    writeService: function () {
+      return true;
+    },
+    guardWrite: function (name, compared) {
+      guardedOn.push({ name: name, compared: compared });
+      return Promise.resolve({ held: false,
+                               conflicts: ['krb5servicekeys'] });
+    }
+  }));
+  let raced = null;
+  try {
+    raced = await actions.kerberosPrincipalsAction(
+      { action: 'drop-previous-service-keys', spn: 'krbtgt/' + REALM },
+      { actor: 'tester', via: 'api' });
+  } finally {
+    personKeys.setDirectory(realHooks);
+  }
+  out.droppedRaced = { ok: raced && raced.ok,
+                       code: errorCodes.codeOf(raced),
+                       guardedOn: guardedOn,
+                       retained: personKeys.krbtgtState().retained.length };
+  const dropped = await actions.kerberosPrincipalsAction(
     { action: 'drop-previous-service-keys', spn: 'krbtgt/' + REALM },
     { actor: 'tester', via: 'api' });
   out.dropped = { ok: dropped.ok, dropped: dropped.dropped,
@@ -718,6 +745,16 @@ function product(t, dir, kekFile) {
           'G4. krbtgt is still refused as a service principal (create, ' +
           'rotate-service): no keytab is ever made for it',
           j([r.createKrbtgt, r.rotateKrbtgtAsService]));
+  t.check(r.droppedRaced && r.droppedRaced.ok === false &&
+          r.droppedRaced.code === 'STS-ADMIN-0999' &&
+          r.droppedRaced.retained > 0 &&
+          r.droppedRaced.guardedOn.length === 1 &&
+          /^cn=|,/.test(r.droppedRaced.guardedOn[0].name) &&
+          r.droppedRaced.guardedOn[0].compared.join() ===
+            'krb5ServiceKeys,krb5ServiceKeyInfo',
+          'G4b. A KRBTGT DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS ' +
+          'REFUSED (STS-ADMIN-0999), guarded by the entry\'s DN on its key ' +
+          'attributes, and the window stays (#2503)', j(r.droppedRaced));
   t.check(r.dropped && r.dropped.ok && r.dropped.dropped === 1 &&
           r.dropped.retainedAfter === 0,
           'G5. drop-previous-service-keys takes the krbtgt and ends the ' +
