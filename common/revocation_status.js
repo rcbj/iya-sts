@@ -1458,9 +1458,12 @@ function hostAllowed(text) {
 // reserved address when `security.blockPrivateAddresses` is on, and otherwise
 // answers the address the connection is then PINNED to.
 //
-// `pki.revocationInternalHosts` is the unpinned exception: a host an operator
-// names there is dialled with no pin (the outbound list still applies,
-// through `hostAllowed()`). Product dials a private address and pins it
+// `pki.revocationInternalHosts` is the exception to the private-address
+// rule: a host an operator names there is dialled although it is private
+// (the outbound list still applies, through `hostAllowed()`). Until #2480 it
+// was dialled unpinned and unchecked; since then product still refuses it
+// when it is, or resolves to, a cloud metadata address, and pins it to the
+// address that was checked (`vetExemptHost()`). Product dials a private address and pins it
 // whether or not it is listed, unless the setting above is on, when only a
 // listed host is dialled. Required lazily: `federation_http.ts` requires
 // `helpers`, which reaches this module.
@@ -1524,15 +1527,18 @@ function internalHostListed(host) {
  */
 function vetRevocationHost(host) {
   log.debug("Entering vetRevocationHost(). host=" + host);
-  if (internalHostListed(host)) {
-    log.debug("Leaving vetRevocationHost(). Named in " +
-              "pki.revocationInternalHosts.");
-    return Promise.resolve({ ok: true, address: '', family: 0 });
-  }
-  log.debug("Leaving vetRevocationHost(). Asking vetHost().");
+  // A listed host is exempt from the private-address rule, never from the
+  // cloud metadata one (#2480): `vetExemptHost()` refuses a metadata name,
+  // or a name that resolves to a metadata address, and in product pins the
+  // connection to the address it checked.
+  const listed = internalHostListed(host);
+  log.debug("Leaving vetRevocationHost(). " + (listed
+    ? "Named in pki.revocationInternalHosts; asking vetExemptHost()."
+    : "Asking vetHost()."));
   return Promise.resolve()
     .then(function () {
-      return require('../federation/federation_http').vetHost(host);
+      const outbound = require('../federation/federation_http');
+      return listed ? outbound.vetExemptHost(host) : outbound.vetHost(host);
     })
     .then(function (vetted) {
       noteRefusedHost(host, vetted);
@@ -1580,7 +1586,7 @@ function noteRefusedHost(host, vetted) {
 }
 
 // A `lookup` answering the vetted address, or undefined when nothing was
-// pinned (development, or a host in pki.revocationInternalHosts).
+// pinned (development).
 function pinnedLookupFor(vetted) {
   log.debug("Entering pinnedLookupFor().");
   log.debug("Leaving pinnedLookupFor().");
