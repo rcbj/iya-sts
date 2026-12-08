@@ -18610,6 +18610,9 @@ day of the upgrade. The documents keep the header `required: false` for
 that reason. The test stacks run `warn` (`tests/run.js`,
 `docker-compose-run-tests.yml`): the protocol jobs call marked operations
 bare, and `tests/protocol/transaction_protection.js` sets `on` itself.
+An in-process file whose child starts with a clean environment and drives
+a marked operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in that
+child's environment, #751's *old default, set explicitly*.
 **A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
 GNAP's interaction): `sessionOf()` takes it as the session without the
 `jti` lookup, and `chargeCreate()` counts the budget per `sid`.
