@@ -1744,7 +1744,11 @@ count, 210,000, was OWASP's PBKDF2-HMAC-SHA512 figure.
   guarded directory write*): the mark on the key attributes, a derivation
   and a re-stamp on `userPassword` and the keys, so a change another worker
   or node made first is decided by the store and the write yields
-  (`why: 'superseded'`). `dropPreviousPersonKeys()` is still a plain write.
+  (`why: 'superseded'`). An administrator's `dropPreviousPersonKeys()` is
+  guarded on the key attributes too, and answers a PROMISE once it has
+  written: a drop another process overtook is refused `STS-ADMIN-0999`,
+  with no audit row and no CAEP signal. The service-principal and krbtgt
+  drops are not guarded: `guardWrite` names a person.
   **Exports made on 1.1.0 left no mark** (the review's B1), only their
   `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
   (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's

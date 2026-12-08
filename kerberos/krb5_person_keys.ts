@@ -2502,7 +2502,8 @@ class Krb5PersonKeys {
                        context: ActContext | null | undefined,
                        write: (keysValue: string,
                                infoValue: string) => boolean,
-                       ttlS?: number): Json {
+                       ttlS?: number,
+                       settle?: () => Promise<boolean>): Json | Promise<Json> {
     const { log, audit } = this.deps;
     log.debug('Entering Krb5PersonKeys.dropPrevious(). ' + kind + '=' +
               label);
@@ -2544,6 +2545,38 @@ class Krb5PersonKeys {
     const kvnos = live.map(function (one) {
       return Number(one.kvno);
     });
+    if (settle) {
+      // A GUARDED WRITE (#2503): the store decides whether the keys this
+      // read are still the stored ones, and the drop is audited and
+      // answered only once it has. A derivation or another drop elsewhere
+      // first, and nothing here is dropped: the act is refused, and the
+      // keys the other process wrote stand.
+      const self = this;
+      log.debug('Leaving Krb5PersonKeys.dropPrevious(). Decided by the ' +
+                'store.');
+      return settle().then(function (held) {
+        if (!held) {
+          return self.refusal('STS-ADMIN-0999', 'The Kerberos keys of ' +
+                              label + ' were changed by another request ' +
+                              'while their previous versions were being ' +
+                              'dropped, so nothing was dropped. Look at ' +
+                              'them again and retry.');
+        }
+        return self.droppedPrevious(kind, label, context, kvnos,
+                                    opened.record);
+      });
+    }
+    log.debug('Leaving Krb5PersonKeys.dropPrevious(). Written.');
+    return this.droppedPrevious(kind, label, context, kvnos, opened.record);
+  }
+
+  // A drop that was written (and, guarded, held): audited, logged, answered.
+  private droppedPrevious(kind: string, label: string,
+                          context: ActContext | null | undefined,
+                          kvnos: number[], record: Json): Json {
+    const { log, audit } = this.deps;
+    log.debug('Entering Krb5PersonKeys.droppedPrevious(). ' + kind + '=' +
+              label);
     audit.audit({
       action: 'admin.krb5.previous.dropped',
       actor: String((context || {}).actor || ''),
@@ -2560,10 +2593,10 @@ class Krb5PersonKeys {
              ' (' + (kvnos.join(', ') || 'only expired ones were left') +
              '); a ticket under any of them is now refused ' +
              'KRB_AP_ERR_BADKEYVER.');
-    log.debug('Leaving Krb5PersonKeys.dropPrevious(). ' + kvnos.length +
+    log.debug('Leaving Krb5PersonKeys.droppedPrevious(). ' + kvnos.length +
               ' dropped.');
     return { ok: true, dropped: kvnos.length, kvnos: kvnos, principal: label,
-             currentKvno: Number(opened.record.kvno),
+             currentKvno: Number(record.kvno),
              message: kvnos.length
                ? 'Dropped previous kvno ' + kvnos.join(', ') + ' of ' +
                  label + '. ' +
@@ -2571,7 +2604,7 @@ class Krb5PersonKeys {
                  'under ' + (kvnos.length === 1 ? 'it' : 'any of ' +
                      'them') +
                  ' is now refused KRB_AP_ERR_BADKEYVER; kvno ' +
-                 opened.record.kvno +
+                 record.kvno +
                  ' is untouched.'
                : label + ' kept only previous versions already past their ' +
                  'window; they are removed from storage now.' };
@@ -2582,9 +2615,11 @@ class Krb5PersonKeys {
    *
    * @param name - the username
    * @param context - who acted and through which door
-   * @returns the directory write's result, or a refusal
+   * @returns the directory write's result, or a refusal; a PROMISE of it
+   *   once the write is made, because the store decides it (#2503)
    */
-  dropPreviousPersonKeys(name: unknown, context?: ActContext): Json {
+  dropPreviousPersonKeys(name: unknown,
+                         context?: ActContext): Json | Promise<Json> {
     const { log, principals } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousPersonKeys(). name=' +
@@ -2616,21 +2651,39 @@ class Krb5PersonKeys {
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
+    // GUARDED (#2503): the write is the read's previous versions taken out,
+    // so it holds only while the stored keys are the ones read here.
+    const self = this;
+    let held: Promise<boolean> | null = null;
     const result = this.dropPrevious('person', who + '@' + principals.REALM,
       current, context,
       function (keysValue, infoValue) {
-        return directory.writePerson(who, keysValue, infoValue);
+        const written = directory.writePerson(who, keysValue, infoValue);
+        if (written) {
+          held = self.keyWriteHeld(who, KEY_ATTRIBUTES);
+        }
+        return written;
+      }, undefined, function () {
+        return held || Promise.resolve(false);
       });
-    if (result.ok) {
-      result.username = who;
-      if (result.dropped) {
-        this.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
-                        result.kvnos.join(', ') + ' dropped');
+    const answered = function (one: Json): Json {
+      if (one.ok) {
+        one.username = who;
+        if (one.dropped) {
+          self.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
+                          one.kvnos.join(', ') + ' dropped');
+        }
       }
+      return one;
+    };
+    if (result && typeof (result as any).then === 'function') {
+      log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). Decided ' +
+                'by the store.');
+      return (result as Promise<Json>).then(answered);
     }
     log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). ok=' +
-              result.ok);
-    return result;
+              (result as Json).ok);
+    return answered(result as Json);
   }
 
   /**
@@ -2670,7 +2723,8 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('service', spn.identifier,
+    // Unguarded, so answered in this turn.
+    const result = <Json>this.dropPrevious('service', spn.identifier,
       directory.readService(spn.identifier), context,
       function (keysValue, infoValue) {
         return directory.writeService(spn.identifier, keysValue, infoValue);
@@ -3558,7 +3612,8 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('krbtgt', identifier,
+    // Unguarded, so answered in this turn.
+    const result = <Json>this.dropPrevious('krbtgt', identifier,
       directory.readService(identifier), context,
       function (keysValue, infoValue) {
         return directory.writeService(identifier, keysValue, infoValue);

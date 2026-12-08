@@ -30,7 +30,13 @@
 //      each round, both sides win some rounds, and this process's memory
 //      ends with the stored value whether it won or lost. Then the applier
 //      path (the other process's row applied here BEFORE this process's
-//      flush), and a write without a guard still winning last (1.1).
+//      flush), a write without a guard still winning last (1.1), and an
+//      unguarded write in the same flush as an overtaken guard on the same
+//      attribute keeping its own value while the guard does not hold.
+//   D. A PERSON PROJECTED INTO A VISITING CELL: a guarded write to them is
+//      refused and its attributes go back to what was projected, because
+//      the change goes home as `projection-write`, which carries no compare;
+//      the rest of the change still goes home.
 //
 // WHY IN PROCESS (tests/CLAUDE.md's first question): a race between
 // processes on one row, decided inside a transaction, cannot be arranged
@@ -201,6 +207,21 @@ function sectionA(check) {
         !plain.conflicts,
         'A7 NO GUARD IS LAST-WRITER-WINS, AS IN 1.1: mine replaces the ' +
         'stored value', JSON.stringify(plain));
+  const later = merge.mergeEntry(base, mine, theirs,
+    { compared: ['telephonenumber'], written: [], yields: [] });
+  check(later.conflicts && later.conflicts[0] === 'telephonenumber' &&
+        later.entry.attributes.telephonenumber[0] === '2',
+        'A8 a failed clause whose attribute a LATER write here changed again ' +
+        '(not in its yields) still fails, and the later write keeps its ' +
+        'last-writer-wins value', JSON.stringify(later));
+  const projected = merge.refuseGuarded(JSON.stringify(base),
+    entry(KEY, Object.assign({ cn: ['Danny'] }, withPhone('2'))), guard);
+  check(projected.entry.attributes.telephonenumber[0] === '1' &&
+        projected.entry.attributes.cn[0] === 'Danny' &&
+        projected.conflicts[0] === 'telephonenumber',
+        'A9 a guard nobody can decide (a projected person): its attributes ' +
+        'go back to the base, the rest of the change is kept',
+        JSON.stringify(projected));
   log.debug("Leaving sectionA().");
 }
 
@@ -378,6 +399,12 @@ async function sectionC(check, db, drivers) {
     const held = dirs.get(REALM).get(KEY);
     return held ? String((held.attributes.telephonenumber || [])[0]) : '';
   };
+  // A DOOR GUARDS IN ITS OWN REALM, as every door runs in one.
+  const guardHere = function () {
+    return realms.run(REALM, function () {
+      return persistence.guardDirectoryWrite(KEY, ['telephoneNumber']);
+    });
+  };
   const writeHere = function (value) {
     dirs.get(REALM).set(KEY, entry(KEY, withPhone(value)));
     persistence.directoryChanged(KEY);
@@ -416,7 +443,7 @@ async function sectionC(check, db, drivers) {
     const local = 'c' + round + '-here';
     const racing = [gate.then(function () {
       writeHere(local);
-      return persistence.guardDirectoryWrite(KEY, ['telephoneNumber']);
+      return guardHere();
     }).then(function (verdict) {
       return { value: local, held: !!(verdict && verdict.held), here: true };
     })];
@@ -486,7 +513,7 @@ async function sectionC(check, db, drivers) {
   const heldFlush = persistence.flush();
   await tick(20);
   writeHere('c4-here');
-  const guarded = persistence.guardDirectoryWrite(KEY, ['telephoneNumber']);
+  const guarded = guardHere();
   // The other process's row, committed (straight into the table) and
   // announced, and pulled here while this process's flush is still held.
   seedRow(db, 'c4-there');
@@ -518,6 +545,25 @@ async function sectionC(check, db, drivers) {
         'C7 A WRITE WITHOUT A GUARD WINS LAST, as in 1.1',
         storedPhone(db) + ' / ' + livePhone());
 
+  // C9: A GUARDED WRITE, THEN AN UNGUARDED ONE OF THE SAME ATTRIBUTE, IN ONE
+  // FLUSH, while another process changed it in the store: the guard does
+  // not hold, and the unguarded write keeps its last-writer-wins value.
+  await seedEverywhere('c9-seed');
+  writeHere('c9-guarded');
+  const overtaken = guardHere();
+  writeHere('c9-plain');
+  seedRow(db, 'c9-there');
+  await persistence.flush();
+  const plainVerdict = await settledWithin(overtaken, 5000);
+  check(plainVerdict !== 'wedged' && plainVerdict.held === false,
+        'C9 a guarded write overtaken in the store does not hold, though a ' +
+        'later unguarded write of the same attribute rode the same flush',
+        JSON.stringify(plainVerdict));
+  check(storedPhone(db) === 'c9-plain' && livePhone() === 'c9-plain',
+        'C10 and the unguarded write keeps its value, in the store and here: ' +
+        'it asked for no guard, so it is last-writer-wins',
+        storedPhone(db) + ' / ' + livePhone());
+
   // C8: a guard where the store cannot be asked is decided here at once.
   const none = await persistence.guardDirectoryWrite('', ['cn']);
   check(none && none.held === true,
@@ -526,6 +572,75 @@ async function sectionC(check, db, drivers) {
   await persistence.stop();
   await tick(20);
   log.debug("Leaving sectionC().");
+}
+
+// ---------------------------------------------------------------------------
+// D. A PERSON PROJECTED INTO A VISITING CELL (#98): the tiered driver never
+// writes their entry here and sends the change home as `projection-write`,
+// which carries no compare. A guarded write to it is refused; its
+// attributes go back to what was projected and the rest still goes home.
+// ---------------------------------------------------------------------------
+async function sectionD(check) {
+  log.debug("Entering sectionD().");
+  const tiered = require('../persistence/persistence_tiered');
+  const stub = function () {
+    return new Proxy({}, {
+      get: function (target, name) {
+        if (name === 'then') {
+          return undefined;
+        }
+        return function () {
+          return Promise.resolve(name === 'saveDirectory'
+            ? { outcomes: [] } : null);
+        };
+      }
+    });
+  };
+  const d = tiered.create({ global: stub(), cell: stub(), cellId: 'visit',
+                            digest: function (realm, kind, value) {
+                              return kind + ':' + value;
+                            } });
+  const sent = [];
+  d.setCellHooks({ projectionWrite: function (realm, key, row, base) {
+    sent.push({ key: key, row: row, base: base });
+  } });
+  const projectedEntry = function (phone, cn) {
+    const one = entry(KEY, Object.assign({ cn: [cn] }, withPhone(phone)));
+    one.origin = 'projection:home';
+    return one;
+  };
+  const baseJson = JSON.stringify(projectedEntry('1', 'Dan'));
+  const guardedRow = { realm: REALM, key: KEY,
+                       entry: projectedEntry('2', 'Danny'), base: baseJson,
+                       guard: [{ compared: ['telephonenumber'],
+                                 written: [] }] };
+  const answer = await d.saveDirectory({ upserts: [guardedRow], deletes: [],
+                                         touched: [REALM],
+                                         removedRealms: [], all: null });
+  const outcome = ((answer && answer.outcomes) || [])[0] || {};
+  check(outcome.key === KEY &&
+        (outcome.conflicts || [])[0] === 'telephonenumber' &&
+        outcome.entry.attributes.telephonenumber[0] === '1',
+        'D1 a guarded write to a projected person does not hold, and the ' +
+        'guarded attribute goes back to what was projected',
+        JSON.stringify(outcome));
+  check(sent.length === 1 &&
+        sent[0].row.attributes.telephonenumber[0] === '1' &&
+        sent[0].row.attributes.cn[0] === 'Danny',
+        'D2 what goes home is the rest of the change, without the refused ' +
+        'value', JSON.stringify(sent));
+  sent.length = 0;
+  const plainRow = Object.assign({}, guardedRow);
+  delete plainRow.guard;
+  const plain = await d.saveDirectory({ upserts: [plainRow], deletes: [],
+                                        touched: [REALM],
+                                        removedRealms: [], all: null });
+  check(((plain && plain.outcomes) || []).length === 0 &&
+        sent.length === 1 &&
+        sent[0].row.attributes.telephonenumber[0] === '2',
+        'D3 an unguarded write to a projected person goes home whole, as ' +
+        'before', JSON.stringify({ plain: plain, sent: sent }));
+  log.debug("Leaving sectionD().");
 }
 
 // ---------------------------------------------------------------------------
@@ -544,6 +659,7 @@ async function childMain() {
   let threw = '';
   try {
     sectionA(check);
+    await sectionD(check);
     const lww = require('./cluster_lww_stores');
     const db = serialised(lww.fakeDatabase());
     require('./tools/store_double').install(lww.fakePg(db));
@@ -596,7 +712,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child process threw', result.threw);
   }
-  t.check(result.seen.length >= 19,
+  t.check(result.seen.length >= 26,
           'every section ran — a section that stopped being reached would ' +
           'take its assertions with it and still say "passed"',
           String(result.seen.length) + ' assertion(s) recorded');

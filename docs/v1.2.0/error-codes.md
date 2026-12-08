@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6380** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6381** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -97,7 +97,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 326
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 327
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 126
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
@@ -6529,6 +6529,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |
 | `STS-ADMIN-0998` | A trust realm was created in product mode and its bootstrap administrator could not be made, or could not be given its generated password (STS-ADMIN-0789), so the realm is removed again (its key rows deleted, which every other node follows) and the create refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console nobody can enter under an id a second create refuses as taken. | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-0999` | A person's previous Kerberos key versions were not dropped: another request worker or node changed their keys (a derivation, a drop) after this one read them, and the store decided the write against the stored keys (#2503). Nothing was dropped; the keys the other process wrote stand. Look at them again and retry. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 

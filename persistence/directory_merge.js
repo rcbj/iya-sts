@@ -127,7 +127,7 @@ const MULTI = ['member', 'uniquemember', 'memberof', 'objectclass',
 
 // A HOT PATH, AND EVERY FUNCTION IN THIS FILE IS ON IT: `same()`, `uuidOf()`,
 // `countOf()`, `listOf()`, `mergeValues()`, `mergeAttributes()`,
-// `mergeEntry()`, the guard's four helpers and `canonicalJson()`
+// `mergeEntry()`, the guard's six helpers and `canonicalJson()`
 // run once per attribute, or once per entry, of every row a flush writes. So
 // no Entering/Leaving pair in any of them, for the reason `usernameKeysOf()`
 // in ldap_server.js gives — at `debug` the pairs would be several lines per
@@ -342,6 +342,14 @@ function mergeCreations(mine, theirs) {
 // the answer carries `conflicts` — every attribute that took theirs — so the
 // door can refuse.
 //
+// A clause may carry `yields`, the attributes that take theirs when it fails
+// (default: compared and written). `persistence.js` leaves out an attribute
+// a LATER write of this process changed again after the guarded one, in the
+// same flush: that later write is its own, unguarded or with a clause of its
+// own, and an unguarded write stays last-writer-wins whatever another write
+// in its flush was guarded on. The failed clause still reports every name
+// it covers, so its door hears that its compare did not hold.
+//
 // No guard, no change: a write without one stays last-writer-wins by the rules
 // above, as in 1.1. A row gone from the store (`deleted`) or replaced by a
 // different entry (`theirs`) fails every clause.
@@ -379,6 +387,22 @@ function failedClauses(clauses, base, theirs) {
   });
 }
 
+// The attributes the failed clauses put back to theirs: each clause's
+// `yields` where it says, else everything it names.
+function yieldsOf(clauses) {
+  const out = [];
+  clauses.forEach(function (one) {
+    const names = Array.isArray(one.yields)
+      ? one.yields : one.compared.concat(one.written || []);
+    names.forEach(function (name) {
+      if (out.indexOf(name) < 0) {
+        out.push(name);
+      }
+    });
+  });
+  return out;
+}
+
 // The merged attributes with `names` put back to theirs.
 function yieldGuarded(attributes, names, theirs) {
   const t = (theirs && theirs.attributes) || {};
@@ -391,6 +415,28 @@ function yieldGuarded(attributes, names, theirs) {
     }
   });
   return out;
+}
+
+// A GUARDED WRITE THAT CANNOT BE DECIDED HERE is refused whole: a person
+// PROJECTED into a visiting cell is never written in that cell, and its
+// change goes home as `projection-write`, which carries no compare (#98,
+// `common/cell_sessions.ts`). The tiered driver asks this for such a row:
+// mine with every clause's attributes put back to the base (what was
+// projected), and every name the clauses cover as `conflicts`. The rest of
+// the change still goes home.
+function refuseGuarded(base, mine, guard) {
+  const clauses = clausesOf(guard);
+  if (!clauses.length || !mine) {
+    return { entry: mine, conflicts: [] };
+  }
+  const before = typeof base === 'string' ? JSON.parse(base) : base;
+  return {
+    entry: Object.assign({}, mine, {
+      attributes: yieldGuarded(mine.attributes || {}, yieldsOf(clauses),
+                               before)
+    }),
+    conflicts: namesOf(clauses)
+  };
 }
 
 function mergeEntry(base, mine, theirs, guard) {
@@ -441,11 +487,12 @@ function mergeEntry(base, mine, theirs, guard) {
       return { outcome: 'mine', entry: mine };
     }
   }
-  const conflicts = clauses.length
-    ? namesOf(failedClauses(clauses, effectiveBase, theirs)) : [];
+  const failed = clauses.length
+    ? failedClauses(clauses, effectiveBase, theirs) : [];
+  const conflicts = namesOf(failed);
   let attributes = mergeAttributes(effectiveBase, mine, theirs);
   if (conflicts.length) {
-    attributes = yieldGuarded(attributes, conflicts, theirs);
+    attributes = yieldGuarded(attributes, yieldsOf(failed), theirs);
   }
   const merged = {
     dn: mine.dn,
@@ -507,5 +554,6 @@ module.exports = {
   MULTI: MULTI,
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
-  canonicalJson: canonicalJson
+  canonicalJson: canonicalJson,
+  refuseGuarded: refuseGuarded
 };

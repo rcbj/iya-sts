@@ -2284,20 +2284,43 @@ flush already does on a row it already holds; nothing is scanned.
 (`common/credentials.ts`, compared `userPassword`: the Kerberos re-stamp and
 its info line wait for `held`), the Kerberos key derivation and re-stamp
 (`kerberos/krb5_person_keys.ts`, compared `userPassword` and the two key
-attributes) and the keytab mark (compared the key attributes).
-`dropPreviousPersonKeys()` is still a plain write. **#2492's `seen` token is
+attributes), the keytab mark and an administrator's "drop previous
+versions" (compared the key attributes; a drop overtaken elsewhere is
+refused `STS-ADMIN-0999` and audits nothing). **#2492's `seen` token is
 meant to use it** as `directory.guard(person.dn, [attribute])` right after
 its `write()`, refusing `STS-LDAP-0303` when `held` is false.
 
-**Two limits, both stated.** A person PROJECTED into a visiting cell is sent
-home as an ordinary write, so its guard is decided by the home cell's merge
-only once that write lands there; the visiting cell answers `held: true`.
-And a write with no guard that is carried in the same flush as a failed
-guard on the same attribute takes the stored value with it; there is one row
-per key per flush. `tests/directory_guarded_writes.js` holds the rule, two
-store clients racing (exactly one of four guarded writers holds, 60 rounds),
-this process against two others (one of three, 40 rounds), the applier path,
-and an unguarded write winning last.
+**A guarded write to a person PROJECTED into a visiting cell is refused**
+(`persistence_tiered.js`, `directoryMerge.refuseGuarded()`): the entry is
+never written in that cell, and its change goes home as `projection-write`
+(`common/cell_sessions.ts`), which carries the changed values and no
+compare, fire-and-forget after the flush. So nothing can decide the guard;
+its attributes go back to what was projected, `held` is false, and the rest
+of the change still goes home. No caller reaches it today: credentials are
+left out of a projection and a sign-in restarts at home, so the guarded doors
+(the hash upgrade, the Kerberos keys) never write one. Deciding it at home
+instead would need `projection-write` to carry the compared values and the
+flush to wait for home's answer, a change to the protocol between cells,
+which is rcbj's to decide when a door that writes a projected person's
+profile asks for a guard.
+
+**An unguarded write keeps last-writer-wins even beside a failed guard.**
+There is one row per key per flush, so a guarded write and a later write of
+the same attribute in this process ride together. Each guard records what its
+write left in every attribute it names (`left`), and `guardOf()` gives the
+driver as a clause's `yields` only the attributes the row still holds as
+the guard left them: one a later write changed again keeps that later value
+when the clause fails, while the clause still fails and its door still
+hears `held: false`. An entry not found when the guard is made records
+nothing, and a failed clause takes back everything it names.
+
+`tests/directory_guarded_writes.js` holds the rule, two store clients racing
+(exactly one of four guarded writers holds, 60 rounds), this process against
+two others (one of three, 40 rounds), the applier path, an unguarded write
+winning last alone and beside an overtaken guard, and the projected person.
+`tests/directory_portable.js` C22g races four guarded writers over two pools
+against a real MariaDB (`STS_TEST_MARIADB_URL`), and
+`tests/kerberos_person_keys.js` the refused drop.
 
 ### The front process catches up on a settings write (#2019; rcbj, 2026-11-23)
 

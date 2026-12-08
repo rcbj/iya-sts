@@ -1083,10 +1083,17 @@ function guardDirectoryWrite(key, compared, written) {
     return Promise.resolve({ held: false, conflicts: [],
                              error: 'too many guarded writes waiting' });
   }
+  // WHAT THIS WRITE LEFT in each attribute it names, so a flush can tell an
+  // attribute a later write of this process changed again (it keeps that
+  // later value when this guard fails: `guardOf()`).
+  const live = entryAt(realms.currentId(), id);
+  // An entry not found here leaves no record, and a failed guard then takes
+  // back everything it names: the safe reading.
+  const left = live ? valuesOf(live, names.concat(wrote)) : null;
   const answer = new Promise(function (resolve) {
     const list = pendingGuards.get(id) || [];
     list.push({ compared: names, written: wrote, through: dirGeneration,
-                resolve: resolve, broken: null });
+                left: left, resolve: resolve, broken: null });
     pendingGuards.set(id, list);
     pendingGuardCount += 1;
   });
@@ -1096,13 +1103,37 @@ function guardDirectoryWrite(key, compared, written) {
   return answer;
 }
 
+// Each named attribute's value in `entry`, as text (`same()`'s reading).
+function valuesOf(entry, names) {
+  log.debug("Entering valuesOf().");
+  const attributes = (entry && entry.attributes) || {};
+  const out = {};
+  names.forEach(function (name) {
+    out[name] = JSON.stringify(attributes[name] === undefined
+      ? null : attributes[name]);
+  });
+  log.debug("Leaving valuesOf().");
+  return out;
+}
+
 // The guards on one key as the driver's `guard`: one clause each, so a clause
-// that fails takes back only what its own write compared and wrote.
-function guardOf(list) {
+// that fails takes back only what its own write compared and wrote — and of
+// that, only what `entry` (the row being sent, or the live entry) still holds
+// as the guarded write left it. An attribute a later write here changed again
+// keeps the later value: that write did not ask for this guard, and a write
+// that asks for none is last-writer-wins.
+function guardOf(list, entry) {
   log.debug("Entering guardOf().");
   log.debug("Leaving guardOf().");
   return list.map(function (one) {
-    return { compared: one.compared, written: one.written };
+    const clause = { compared: one.compared, written: one.written };
+    if (one.left) {
+      const now = valuesOf(entry, Object.keys(one.left));
+      clause.yields = Object.keys(one.left).filter(function (name) {
+        return now[name] === one.left[name];
+      });
+    }
+    return clause;
   });
 }
 
@@ -1158,7 +1189,8 @@ function withGuards(upserts, taken) {
   log.debug("Leaving withGuards().");
   return upserts.map(function (row) {
     const list = taken.get(String(row.key));
-    return list ? Object.assign({}, row, { guard: guardOf(list) }) : row;
+    return list ? Object.assign({}, row, { guard: guardOf(list, row.entry) })
+                : row;
   });
 }
 
@@ -7087,7 +7119,7 @@ function applyDirectoryChange(change) {
       const guards = pendingGuards.get(String(key)) || null;
       const verdict = directoryMerge.mergeEntry(
         base ? JSON.parse(base) : null, live, row ? row.entry : null,
-        guards ? guardOf(guards) : null);
+        guards ? guardOf(guards, live) : null);
       if (verdict.conflicts && verdict.conflicts.length) {
         breakGuards(guards, verdict.conflicts);
       }

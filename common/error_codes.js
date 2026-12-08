@@ -30920,6 +30920,13 @@ const CODES = [
       'refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console ' +
       'nobody can enter under an id a second create refuses as taken.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0999',
+    summary: 'A person\'s previous Kerberos key versions were not dropped: ' +
+      'another request worker or node changed their keys (a derivation, a ' +
+      'drop) after this one read them, and the store decided the write ' +
+      'against the stored keys (#2503). Nothing was dropped; the keys the ' +
+      'other process wrote stand. Look at them again and retry.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
   { code: 'STS-ADMIN-1100',

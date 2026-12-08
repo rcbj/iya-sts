@@ -13911,7 +13911,21 @@ class AdminActions {
     } else if (action === 'drop-previous-service-keys') {
       result = krb5PersonKeys.dropPreviousServiceKeys(asked.spn, ctx);
     } else if (action === 'drop-previous-person-keys') {
-      result = krb5PersonKeys.dropPreviousPersonKeys(asked.username, ctx);
+      // A PROMISE once the drop is written (#2503): the store decides it.
+      // Both callers resolve whatever this returns.
+      const dropped = krb5PersonKeys.dropPreviousPersonKeys(asked.username,
+                                                            ctx);
+      if (dropped && typeof dropped.then === 'function') {
+        log.debug("Leaving AdminActions.kerberosPrincipalsAction(). " +
+                  "Decided by the store.");
+        return Promise.resolve(dropped).then(function (answer) {
+          if (answer && answer.ok) {
+            answer.trustRealm = realms.currentId();
+          }
+          return self.refusedBy('STS-ADMIN-0602', answer);
+        });
+      }
+      result = dropped;
     } else if (action === 'rotate-krbtgt' ||
                action === 'rotate-krbtgt-invalidate') {
       result = this.deps.krbtgtRotation().requestRotation(realms.currentId(),
