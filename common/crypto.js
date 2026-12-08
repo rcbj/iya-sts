@@ -1049,7 +1049,7 @@ function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
  * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
  *
  * @param key - the public key
- * @param options - `{ registration, partner }`
+ * @param options - `{ registration, partner, serviceKey }`
  * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
  */
 function xmlRsaFloorVerdict(key, options) {
@@ -1063,6 +1063,15 @@ function xmlRsaFloorVerdict(key, options) {
   const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
   if (!(floor > 0) || bits >= floor) {
     log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
+    return null;
+  }
+  // This realm's own key (#2465). verifyOwnXml is the only caller that
+  // sets serviceKey. The size is defaultRsaBits(), 2048 in development,
+  // and a test that then sets product mode still holds that key. A peer
+  // stays at the realm floor. Under 2048 is still refused.
+  if (options && options.serviceKey && bits >= PEER_RSA_RFC_BITS) {
+    log.debug("Leaving xmlRsaFloorVerdict(). This realm's own key, " +
+              bits + " bits.");
     return null;
   }
   const thumbprint = xmlRsaThumbprint(key);
@@ -1093,9 +1102,9 @@ function xmlRsaFloorVerdict(key, options) {
  * @param found - `verificationKeyFrom()`'s answer
  * @returns the problem, or empty when the key may verify
  */
-function xmlRsaFloorProblem(found) {
+function xmlRsaFloorProblem(found, options) {
   log.debug("Entering xmlRsaFloorProblem().");
-  const verdict = xmlRsaFloorVerdict(found && found.key);
+  const verdict = xmlRsaFloorVerdict(found && found.key, options);
   if (!verdict) {
     log.debug("Leaving xmlRsaFloorProblem(). Allowed.");
     return '';
@@ -1581,7 +1590,8 @@ function verifyXmlSignature(xml, opts) {
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
   }
-  const floorProblem = xmlRsaFloorProblem(found);
+  const floorProblem = xmlRsaFloorProblem(found,
+    options.serviceKey ? { serviceKey: true } : null);
   if (floorProblem) {
     log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
     return errorCodes.mark({ ok: false, present: true,
@@ -5147,12 +5157,12 @@ function pqPublicBytes(key) {
 // path throws (an ECDSA signature of the wrong length, a key that will not
 // load, an algorithm this service does not implement).
 // ---------------------------------------------------------------------------
-function checkPreparedSignature(prepared, key) {
+function checkPreparedSignature(prepared, key, opts) {
   log.debug('Entering checkPreparedSignature(). alg=' + prepared.header.alg);
   const ok = prepared.spec.family === 'pq'
     ? pqJose.verify(prepared.header.alg, prepared.pub, prepared.signingInput,
                     prepared.signature)
-    : verifyBytes(prepared, key);
+    : verifyBytes(prepared, key, opts);
   log.debug('Leaving checkPreparedSignature(). ' + !!ok);
   return !!ok;
 }
@@ -5331,7 +5341,7 @@ function pqKeyKindProblem(alg, key) {
 
 // Everything but post-quantum, which is every algorithm whose check is
 // microseconds and belongs in the process that is holding the request open.
-function verifyBytes(prepared, key) {
+function verifyBytes(prepared, key, opts) {
   log.debug('Entering verifyBytes(). alg=' + prepared.header.alg);
   const spec = prepared.spec;
   const signingInput = prepared.signingInput;
@@ -5385,8 +5395,13 @@ function verifyBytes(prepared, key) {
     throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
       wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
   }
+  // serviceKey is this realm's own compact JWS (verifyOwnCompactJws, and
+  // verifyOwnJws for an algorithm jsonwebtoken does not check). The peer
+  // floor stays on every other caller. Under 2048 is still refused.
+  const rsaFloor = opts && opts.serviceKey ? PEER_RSA_RFC_BITS
+    : peerRsaFloorBits();
   const weakRsa = spec.family === 'rsa'
-    ? rsaKeyProblem(publicKey, peerRsaFloorBits()) : '';
+    ? rsaKeyProblem(publicKey, rsaFloor) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
     throw new Error('this JWS cannot be verified with ' + weakRsa + '.');
@@ -5435,7 +5450,7 @@ function verifyCompactJws(token, key, opts) {
   const options = opts || {};
   log.debug('Entering verifyCompactJws().');
   const prepared = prepareVerification(token, key, options);
-  const ok = checkPreparedSignature(prepared, key);
+  const ok = checkPreparedSignature(prepared, key, options);
   const out = finishVerification(prepared, ok);
   log.debug('Leaving verifyCompactJws(). ' + prepared.header.alg +
             ' verified.');
@@ -5467,7 +5482,8 @@ function verifyCompactJwsAsync(token, key, opts) {
   }
   if (prepared.spec.family !== 'pq') {
     try {
-      const out = finishVerification(prepared, verifyBytes(prepared, key));
+      const out = finishVerification(prepared,
+        verifyBytes(prepared, key, options));
       log.debug('Leaving verifyCompactJwsAsync(). In process.');
       return Promise.resolve(out);
     } catch (e) {
@@ -5681,8 +5697,11 @@ function verifyJws(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].ownSigner) {
-    const verified = verifyCompactJws(token, key,
-                                      { algorithms: options.algorithms });
+    const compactOpts = { algorithms: options.algorithms };
+    if (options.serviceKey) {
+      compactOpts.serviceKey = true;
+    }
+    const verified = verifyCompactJws(token, key, compactOpts);
     log.debug('Leaving verifyJws(). ' + peeked.alg + ' via the shared ' +
               'verifier.');
     return checkJwtClaims(verified.claims, options);
@@ -5725,6 +5744,8 @@ function verifyJws(token, key, opts) {
   // attacker also has — became the two best-known JWT vulnerabilities. The
   // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
+  // verifyOwnJws sets this. jsonwebtoken does not know the name.
+  delete verifyOptions.serviceKey;
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();
   }
@@ -15539,6 +15560,20 @@ function sha256Hex(bytes) {
     .digest('hex');
 }
 
+// The same digest, base64url and unpadded. The transaction registry hashes
+// an identifier here so no other module requires node's crypto for it.
+// Hot path: one hash per create and per redeem; no Entering/Leaving pair.
+/**
+ * Returns the unpadded base64url SHA-256 of bytes.
+ *
+ * @param bytes - the bytes, or a string read as UTF-8
+ * @returns the digest
+ */
+function sha256Base64Url(bytes) {
+  return nodeCrypto.createHash('sha256').update(Buffer.from(bytes || []))
+    .digest('base64url');
+}
+
 /**
  * Returns the lower-case hex SHA-512 of bytes.
  *
@@ -22226,8 +22261,9 @@ function certificateFacts(cert) {
 
 // Is this key strong enough to rely on, whatever mode the realm is in: '' or a
 // sentence.
-function certificateKeyStrengthProblem(parsed, facts) {
+function certificateKeyStrengthProblem(parsed, facts, options) {
   log.debug("Entering certificateKeyStrengthProblem().");
+  const opts = options || {};
   let problem = '';
   if (!facts.keyAlg) {
     if (!pqcX509.algForOid(facts.spkiOid)) {
@@ -22238,13 +22274,15 @@ function certificateKeyStrengthProblem(parsed, facts) {
     problem = rsaKeyProblem(parsed.publicKey, 0);
     // Development keeps refusing under 2048, in every mode, as before.
     // Product holds a new certificate to 3072 and waives only a
-    // grandfathered key that still meets the RFC floor. A key under 2048
-    // that the 3072 pass also recorded is not waived here.
+    // grandfathered key, or this process's own signing certificate
+    // (`serviceKey`, which the trust door sets when the SPKI is one it
+    // holds), that still meets the RFC floor. A key under 2048 is not
+    // waived here. A partner's new 2048-bit key is not `serviceKey`.
     const certFloor = mode.isProduct() ? PEER_RSA_FLOOR_BITS
                                         : CERT_MINIMUM_RSA_BITS;
     if (!problem && facts.keyBits < certFloor &&
         !(facts.keyBits >= CERT_MINIMUM_RSA_BITS &&
-          peerRsaGrandfathered(parsed.publicKey))) {
+          (peerRsaGrandfathered(parsed.publicKey) || opts.serviceKey))) {
       problem = certFloor > CERT_MINIMUM_RSA_BITS &&
                 facts.keyBits >= CERT_MINIMUM_RSA_BITS
         ? 'a ' + facts.keyBits + '-bit RSA key, under the ' + certFloor +
@@ -22283,8 +22321,10 @@ function certificateKeyStrengthProblem(parsed, facts) {
  * @param cert - PEM text, DER bytes or a parsed certificate
  * @param options - `{ role, now, skewMs, keyUsage (any of; empty asks
  *   nothing), eku: { oids, required } | null, mayBeCa, allowSha1,
- *   allowCritical (OIDs), validityAt }`; `validityAt` replaces `now` for the
- *   window alone, which is sigstore's rule
+ *   allowCritical (OIDs), validityAt, serviceKey }`; `validityAt` replaces
+ *   `now` for the window alone, which is sigstore's rule. `serviceKey` is
+ *   this process's own signing certificate: product then holds it to 2048,
+ *   the size `defaultRsaBits()` minted before a mode flip
  * @returns an array of `{ check, code, why }`, empty when all hold
  * @throws Error when the input is not a certificate
  */
@@ -22353,7 +22393,7 @@ function certificateFieldProblems(cert, options) {
     refuse('signature-strength', FIELD_CHECK_CODES['signature-strength'],
            'is signed with a broken hash (' + facts.sigAlg + ')');
   }
-  const weakKey = certificateKeyStrengthProblem(parsed, facts);
+  const weakKey = certificateKeyStrengthProblem(parsed, facts, opts);
   if (weakKey) {
     refuse('key-strength', FIELD_CHECK_CODES['key-strength'],
            'holds ' + weakKey);
@@ -25901,6 +25941,7 @@ module.exports = {
   verifyRekorSet: verifyRekorSet,
   dssePae: dssePae,
   sha256Hex: sha256Hex,
+  sha256Base64Url: sha256Base64Url,
   sha512Hex: sha512Hex,
   ecdsaIntegersToP1363: ecdsaIntegersToP1363,
   tpmKdfa: tpmKdfa,

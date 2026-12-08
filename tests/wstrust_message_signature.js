@@ -271,7 +271,7 @@ async function childBody() {
   const issueFor = async function (key, spec, realmId) {
     log.debug("Entering issueFor(). " + key);
     const r = await tlsClient.issue(realmId, Object.assign(
-      { label: key, keyAlg: 'rsa-2048', purpose: 'message-signing' }, spec));
+      { label: key, keyAlg: 'rsa-3072', purpose: 'message-signing' }, spec));
     t.check(r.ok, 'precondition: a certificate for ' + key,
             JSON.stringify(r.errors || ''));
     issued[key] = r.ok ? { certPem: r.issued.certificatePem,
@@ -482,8 +482,10 @@ async function childBody() {
           'E5. a disabled person\'s signature is STS-WSTRUST-0052', brief(r));
 
   const outsideCa = require(ROOT + '/tests/tools/pep-credential.js');
+  // Product holds a new certificate to 3072. This leaf is a partner's,
+  // stored on the person, and the signature is checked against it.
   const outside = await outsideCa.mint({ subject: 'CN=wmsdave,O=Outside',
-                                         crlBase: '' });
+                                         crlBase: '', keyAlg: 'rsa-3072' });
   const dave = { certPem: outside.leaf.pem, keyPem: outside.leaf.privateKeyPem };
   r = await ask('product', signedRst(xmldsig, pki, dave));
   t.check(failed(r, 'STS-WSTRUST-0043') && !/>wmsdave</.test(r.body),
