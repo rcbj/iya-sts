@@ -8577,6 +8577,24 @@ the description as the tooltip), and comments here that cite the old names
 mean those. `sourceNote()` stays as a method, because the token-lifetime and
 SAML assertion rows draw a Source column of their own.
 
+**EVERY CLOSED LIST OF ALGORITHMS IS THE ORDERED PICKER (2026-12-08).**
+rcbj, after a demonstration video showed `keys.signingAlgorithms` as a text
+box: "I don't want people to have to know the algorithm identifiers to be
+able to configure iya-sts." A list row draws `orderedChoiceControl()` when
+it carries `ordered: true` and `csvValues`, so a new algorithm list owes
+both; `tests/algorithm_pickers.js` fails on a closed list of algorithms that
+is not ordered. **A `string` row may be ordered too**, for OpenSSL's colon
+lists (`tls.signatureAlgorithms`): `SettingsForms.separatorOf()` splits on
+colons, the hidden `.ordered` marker carries `:`, and
+`AdminActions.foldOrderedChoices()` joins with what the marker says. The
+marker is disabled with the boxes of a row that cannot be changed here, or
+every Save of its section would be refused (STS-ADMIN-0840).
+**Directory → Policies draws a `list` field with `values` the same way**
+(`PoliciesPage.chosenListControl()`: `<key>.choose.<v>`, `<key>.order.<v>`
+and `<key>.chosen` carrying the empty word), folded in the browser by
+`ConsoleRuntime.foldChosenLists()` before the form is read, because a
+policy's empty list is legal and its operation's schema is closed.
+
 **THE BLOCK SAID THREE THINGS ABOUT THE PROCESS, AND THEY ARE IN THE VIEW
 NOW**, because a browser has no process:
 

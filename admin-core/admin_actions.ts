@@ -11631,6 +11631,9 @@ class AdminActions {
     let refusal = null;
     markers.forEach(function (marker) {
       const key = marker.slice(0, -'.ordered'.length);
+      // A MARKER OF `:` IS AN OPENSSL COLON LIST (2026-12-08,
+      // `tls.signatureAlgorithms`); every other ordered row is a csv.
+      const separator = String(body[marker]) === ':' ? ':' : ',';
       const picks = [];
       Object.keys(body).forEach(function (name, n) {
         if (name.indexOf(key + '.pick.') === 0) {
@@ -11656,7 +11659,9 @@ class AdminActions {
       picks.sort(function (a, b) {
         return a.rank - b.rank || a.n - b.n;
       });
-      body[key] = picks.map(function (one) { return one.value; }).join(',');
+      body[key] = picks.map(function (one) {
+        return one.value;
+      }).join(separator);
     });
     log.debug("Leaving AdminActions.foldOrderedChoices(). " +
               markers.length + " folded.");
