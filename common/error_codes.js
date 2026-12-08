@@ -1485,6 +1485,22 @@ const CODES = [
       'it is a cloud metadata address or could not be resolved (#2481). ' +
       'The upload is refused as unscanned.',
     spec: 'none — handled as an unreachable scanner' },
+  { code: 'STS-CORE-0188',
+    summary: 'A cloud provider SDK (AWS, Google or Azure) was not allowed to ' +
+      'open a connection under the outbound policy: its host is neither ' +
+      'one of that provider\'s own service domains nor in ' +
+      'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
+      'metadata address or could not be resolved (#2481). The SDK call ' +
+      'fails, and its caller reports it. Recorded once per provider and ' +
+      'host per process.',
+    spec: 'none — the SDK call fails' },
+  { code: 'STS-CORE-0189',
+    summary: 'The ECS task metadata endpoint was not read because ' +
+      'ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way ' +
+      'it may: plain http to an IP address that is not link-local or a ' +
+      'cloud metadata address other than the agent\'s own 169.254.170.2 ' +
+      '(#2481). The reader behaves as if the endpoint did not answer.',
+    spec: 'none — handled as an endpoint that did not answer' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -2874,6 +2890,12 @@ const CODES = [
   { code: 'STS-CELL-0069',
     summary: 'An inter-cell dead letter could not be retried.',
     spec: '' },
+  { code: 'STS-CELL-0070',
+    summary: 'A peer cell was not dialled because, in product mode, its ' +
+      'host is or resolves to a cloud metadata address, or could not be ' +
+      'resolved here and would have been resolved again by the connection ' +
+      '(#2481). The inter-cell call fails as an unreachable peer.',
+    spec: 'none — handled as an unreachable peer' },
   { code: 'STS-CELL-0100',
     summary: 'An ACME request naming its account only by key (a newAccount ' +
       'with no External Account Binding) or an RFC 9773 renewal-info ' +

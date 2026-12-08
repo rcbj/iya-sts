@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6392** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6395** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -51,11 +51,11 @@ is an ordinary outcome.
 
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 32
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 119
+* [Service core (`STS-CORE`)](#sts-core) — 121
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 90
+* [Cells and residency (`STS-CELL`)](#sts-cell) — 91
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
@@ -296,6 +296,8 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0185` | A page drew a script tag for a path whose bytes no route registered (`ScriptIntegrity.register()`), so the tag carries this response's nonce and no integrity value (ASVS 5.0.0 3.4.3). The script still runs; a surface that adds a script owes its registration. Logged once per path. | an error log line |
 | `STS-CORE-0186` | A shell's Content-Security-Policy was asked for without the script set its document was drawn with (`ShellDocument.policy()` or `serve()` handed no `ScriptSet`), so its `script-src` is `'none'` and the page runs no script (ASVS 5.0.0 3.4.3, #2402). A caller makes the set with `ShellDocument.scripts()` and hands the same object to the drawing and to the policy. | an error log line |
 | `STS-CORE-0187` | A malware scan was not made because the ICAP scanner named by malwareScan.url cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The upload is refused as unscanned. | none — handled as an unreachable scanner |
+| `STS-CORE-0188` | A cloud provider SDK (AWS, Google or Azure) was not allowed to open a connection under the outbound policy: its host is neither one of that provider's own service domains nor in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The SDK call fails, and its caller reports it. Recorded once per provider and host per process. | none — the SDK call fails |
+| `STS-CORE-0189` | The ECS task metadata endpoint was not read because ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way it may: plain http to an IP address that is not link-local or a cloud metadata address other than the agent's own 169.254.170.2 (#2481). The reader behaves as if the endpoint did not answer. | none — handled as an endpoint that did not answer |
 
 ## STS-WORKER
 
@@ -597,6 +599,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0067` | The periodic summary of inter-cell deliveries in a realm: sent, retried and dead-lettered since the last line. | — |
 | `STS-CELL-0068` | The inter-cell delivery sweep failed; it runs again at its next slot. | — |
 | `STS-CELL-0069` | An inter-cell dead letter could not be retried. | — |
+| `STS-CELL-0070` | A peer cell was not dialled because, in product mode, its host is or resolves to a cloud metadata address, or could not be resolved here and would have been resolved again by the connection (#2481). The inter-cell call fails as an unreachable peer. | none — handled as an unreachable peer |
 | `STS-CELL-0100` | An ACME request naming its account only by key (a newAccount with no External Account Binding) or an RFC 9773 renewal-info request could not be asked of every other cell; it is refused 503 rather than answered by a cell that could not know. | RFC 8555 section 7.3.1; RFC 9773 section 4 |
 | `STS-CELL-0101` | An EST enrollment on behalf of a person homed in another cell was refused: the certificate is written onto their entry only in that cell, and the administrator's own credential is checked only in theirs. | RFC 7030 section 4.2 |
 | `STS-CELL-0120` | Two cells' short keyed tags collide, so a SAML artifact whose handle carries one is served where it arrives rather than relayed to either. | — |

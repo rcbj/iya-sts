@@ -20,9 +20,11 @@
 // `requestConfigured()`, the outbound SCIM client, the XACML PEP nudge (and
 // its `urlVerdict()`), the audit export's host screen, the SMTP relay, the
 // ICAP scanner, a Vault secret destination, and an attribute source's
-// database. Then (M) the 1.1.x marker still reads an empty list as any host
-// for them, and (Z) barrier-started callers in two realms whose lists differ
-// are each answered from their own realm's list.
+// database. Then (J) a cloud provider SDK's agent and its provider's own
+// domains, (K) the ECS task metadata address, (L) a peer cell's addresses,
+// (M) the 1.1.x marker still reading an empty list as any host for them,
+// and (Z) barrier-started callers in two realms whose lists differ, each
+// answered from its own realm's list.
 //
 // The listener is a plain TCP server on the address `localhost` resolves to:
 // it counts connections and answers nothing, so a dial is seen whatever the
@@ -337,6 +339,210 @@ async function run(t) {
             'checks the certificate against the name',
             JSON.stringify({ code: sourceIn.code,
                              host: connection && connection.host }));
+
+    // ------------------------------------------------------------- J
+    // A cloud provider SDK's connection (`common/cloud_agent.ts`): an
+    // unlisted endpoint override refused and nothing dialled, the
+    // provider's own domain dialled without an entry, another provider's
+    // domain refused, a metadata address refused even under the provider's
+    // own suffix. The names are answered by a stubbed resolver at the
+    // listener's address, and the SDKs' own options carry the agents.
+    const CloudAgent = require(ROOT + '/common/cloud_agent');
+    CloudAgent.reset();
+    const names = {
+      'localstack.test': where.address,
+      'kms.us-east-1.amazonaws.com': where.address,
+      'gmail.googleapis.com': where.address,
+      'tenant.vault.azure.net': where.address,
+      'evil.amazonaws.com': '169.254.169.254'
+    };
+    const realLookup = dns.lookup;
+    dns.lookup = function (name, options, callback) {
+      const done = typeof options === 'function' ? options : callback;
+      const all = options && typeof options === 'object' && options.all;
+      if (!Object.prototype.hasOwnProperty.call(names, name)) {
+        return realLookup.apply(dns, arguments);
+      }
+      const address = names[name];
+      const family = net.isIP(address);
+      setImmediate(function () {
+        if (all) {
+          done(null, [{ address: address, family: family }]);
+        } else {
+          done(null, address, family);
+        }
+      });
+      return undefined;
+    };
+    const http = require('http');
+    const through = function (provider, name) {
+      log.debug("Entering through(). " + provider + " " + name);
+      log.debug("Leaving through().");
+      return new Promise(function (resolve) {
+        const request = http.get({ host: name, port: port, path: '/',
+          agent: CloudAgent.forProvider(provider).http, timeout: 2000 },
+        function (res) {
+          res.resume();
+          resolve({ code: '', why: 'answered ' + res.statusCode });
+        });
+        request.on('timeout', function () {
+          request.destroy(new Error('timed out'));
+        });
+        request.on('error', function (e) {
+          resolve({ code: errorCodes.codeOf(e),
+                    why: String((e && e.message) || e) });
+        });
+      });
+    };
+    const cloud = async function (label, provider, name, expectDial) {
+      log.debug("Entering cloud(). " + label);
+      const before = seen.count;
+      const out = await through(provider, name);
+      await settle();
+      const dialled = seen.count > before;
+      t.check(expectDial ? dialled && out.code !== 'STS-CORE-0188' :
+              !dialled && out.code === 'STS-CORE-0188', label,
+              JSON.stringify(out));
+      log.debug("Leaving cloud().");
+    };
+    try {
+      config.setOverride('security.outboundAllowedHosts', 'unrelated.example');
+      await cloud('J1. an AWS client\'s endpoint override the list does not ' +
+                  'name is refused (STS-CORE-0188) and nothing is dialled',
+                  'aws', 'localstack.test', false);
+      config.setOverride('security.outboundAllowedHosts', 'localstack.test');
+      await cloud('J2. and dialled, pinned, once the list names it', 'aws',
+                  'localstack.test', true);
+      config.setOverride('security.outboundAllowedHosts', '');
+      config.setOverride('security.outboundEmptyMeansAny', false);
+      await cloud('J3. an AWS client reaches .amazonaws.com with an empty ' +
+                  'list', 'aws', 'kms.us-east-1.amazonaws.com', true);
+      await cloud('J4. a Google client reaches .googleapis.com with an ' +
+                  'empty list', 'gcp', 'gmail.googleapis.com', true);
+      await cloud('J5. an Azure client reaches its vault with an empty list',
+                  'azure', 'tenant.vault.azure.net', true);
+      await cloud('J6. an Azure client may not reach .amazonaws.com, a ' +
+                  'provider it was not configured for', 'azure',
+                  'kms.us-east-1.amazonaws.com', false);
+      await cloud('J7. nor a Google client an Azure vault', 'gcp',
+                  'tenant.vault.azure.net', false);
+      await cloud('J8. a name under the provider\'s own suffix that ' +
+                  'resolves to a metadata address is refused in product',
+                  'aws', 'evil.amazonaws.com', false);
+      await cloud('J9. and so is the metadata address itself, whatever the ' +
+                  'list says', 'aws', '169.254.169.254', false);
+    } finally {
+      dns.lookup = realLookup;
+    }
+    const limits = secrets.sdkLimits;
+    const awsOptions = limits.aws({ region: 'us-east-1' });
+    const azureOptions = limits.azure();
+    t.check(awsOptions.requestHandler.httpsAgent ===
+              CloudAgent.forProvider('aws').https &&
+            awsOptions.requestHandler.httpAgent ===
+              CloudAgent.forProvider('aws').http &&
+            azureOptions.agent === CloudAgent.forProvider('azure').https,
+            'J10. the AWS clients\' request handler and the Azure clients\' ' +
+            'pipeline are given their provider\'s agents');
+    const captured = {};
+    const sdkTransports = new tm.MailTransports(Object.assign(
+      tm.MailTransports.defaultDeps(), {
+        load: function (name) {
+          if (name === '@aws-sdk/client-sesv2') {
+            return { SESv2Client: function (options) {
+              captured.ses = options;
+            } };
+          }
+          if (name === '@azure/communication-email') {
+            return { EmailClient: function (connection, options) {
+              captured.acs = options;
+            } };
+          }
+          return require(name);
+        },
+        readSecret: function () {
+          return Promise.resolve('endpoint=https://x.communication.azure.com' +
+                                 '/;accesskey=a2V5');
+        }
+      }));
+    await caught(function () {
+      return sdkTransports.build({ transport: 'ses', sesRegion: 'us-east-1',
+                                   timeoutMs: 2000 });
+    });
+    await caught(function () {
+      return sdkTransports.build({ transport: 'acs',
+                                   acsAuth: 'connection-string',
+                                   timeoutMs: 2000 });
+    });
+    t.check(!!captured.ses && captured.ses.requestHandler.httpsAgent ===
+              CloudAgent.forProvider('aws').https &&
+            !!captured.acs &&
+              captured.acs.agent === CloudAgent.forProvider('azure').https,
+            'J11. the SES and Communication Services mail clients are given ' +
+            'their provider\'s agents', JSON.stringify({
+              ses: !!captured.ses, acs: !!captured.acs }));
+
+    // ------------------------------------------------------------- K
+    // The ECS task metadata endpoint: the agent's own address, and nothing
+    // else link-local.
+    const CloudMetadata = require(ROOT + '/common/cloud_metadata');
+    const ecs = [
+      ['http://169.254.170.2/v4/abc', true],
+      ['http://127.0.0.1:9', true],
+      ['http://169.254.169.254/latest', false],
+      ['http://169.254.170.23/', false],
+      ['http://169.254.1.1/', false],
+      ['http://[fe80::1]/', false],
+      ['http://[fd00:ec2::254]/', false],
+      ['http://metadata.google.internal/', false],
+      ['http://ecs.example/', false],
+      ['https://169.254.170.2/v4/abc', false]
+    ];
+    const ecsWrong = ecs.filter(function (one) {
+      return CloudMetadata.ecsTaskEndpoint(one[0]).ok !== one[1];
+    });
+    t.check(ecsWrong.length === 0,
+            'K1. only the ECS agent\'s address, or an address that is not ' +
+            'link-local, over http and by address, is a task metadata ' +
+            'endpoint', JSON.stringify(ecsWrong));
+    const SpiffeTargets = require(ROOT + '/cluster/spiffe_targets');
+    const task = await caught(function () {
+      return SpiffeTargets.readTask('http://169.254.169.254');
+    });
+    t.check(/STS-CORE-0189/.test(task.why),
+            'K2. the SPIFFE target reconcile does not read a task metadata ' +
+            'address that is not the agent\'s', JSON.stringify(task));
+    const ProcessMemory = require(ROOT + '/common/process_memory');
+    const savedEcs = process.env.ECS_CONTAINER_METADATA_URI_V4;
+    process.env.ECS_CONTAINER_METADATA_URI_V4 = 'http://169.254.169.254';
+    let limit = 0;
+    try {
+      limit = ProcessMemory.ecsTaskLimit();
+    } finally {
+      if (savedEcs === undefined) {
+        delete process.env.ECS_CONTAINER_METADATA_URI_V4;
+      } else {
+        process.env.ECS_CONTAINER_METADATA_URI_V4 = savedEcs;
+      }
+    }
+    t.check(limit === null, 'K3. nor does the memory limit\'s read',
+            String(limit));
+
+    // ------------------------------------------------------------- L
+    // A peer cell, in product: not at a metadata address, never by a name
+    // that did not resolve here.
+    const CellChannel = require(ROOT + '/common/cell_channel').CellChannel;
+    t.check(CellChannel.peerAddressProblem('cell-b', [where.address]) ===
+              '' &&
+            /metadata/.test(CellChannel.peerAddressProblem('cell-b',
+              ['10.0.0.5', '169.254.169.254'])) &&
+            /metadata/.test(CellChannel.peerAddressProblem(
+              'metadata.google.internal', ['10.0.0.6'])) &&
+            /could not be resolved/.test(CellChannel.peerAddressProblem(
+              'cell-b', ['cell-b'])),
+            'L1. a peer cell resolved to a metadata address, named as one, ' +
+            'or unresolved is not dialled in product; one resolved to an ' +
+            'ordinary address is');
 
     // ------------------------------------------------------------- M
     // The 1.1.x marker (#2481's first half): an EMPTY list is any host

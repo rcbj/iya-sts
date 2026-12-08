@@ -376,8 +376,8 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "5fe1257aba1cf18b",
-    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。本服务发出的每一个出站调用都会查询此列表：公共 IP 地址或域名只有出现在其中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。专用地址无需列出也会被连接。`security.blockPrivateAddresses` 只在调用方或已发布的文档给出该地址时拒绝它，从不拒绝管理员配置的地址。产品模式下从不连接云元数据地址。不受其约束的有：本服务启动所依赖的数据库和机密存储、其云提供商 SDK、其自身任务的元数据，以及其对等单元。"
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。本服务发出的每一个出站调用都会查询此列表：公共 IP 地址或域名只有出现在其中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。专用地址无需列出也会被连接。`security.blockPrivateAddresses` 只在调用方或已发布的文档给出该地址时拒绝它，从不拒绝管理员配置的地址。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",

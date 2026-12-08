@@ -56,6 +56,7 @@ import crypto = require('./crypto');
 import nodeTls = require('tls');
 import OutboundTls = require('./outbound_tls');
 import truststores = require('./truststores');
+import CloudAgent = require('./cloud_agent');
 
 type Json = any;
 
@@ -864,8 +865,14 @@ class MailTransports {
     const self = this;
     log.debug("Entering MailTransports.ses().");
     const sdk = this.sdk('@aws-sdk/client-sesv2', 'ses');
-    const client = new sdk.SESv2Client(cfg.sesRegion
-      ? { region: String(cfg.sesRegion) } : {});
+    // The connection asks the outbound list first (#2481,
+    // `common/cloud_agent.ts`): `.amazonaws.com` without an entry, an
+    // endpoint override only when it is listed.
+    const agents = CloudAgent.forProvider('aws');
+    const client = new sdk.SESv2Client(Object.assign(cfg.sesRegion
+      ? { region: String(cfg.sesRegion) } : {}, {
+      requestHandler: { httpAgent: agents.http, httpsAgent: agents.https }
+    }));
     log.debug("Leaving MailTransports.ses().");
     return {
       name: 'ses',
@@ -947,6 +954,11 @@ class MailTransports {
     const self = this;
     log.debug("Entering MailTransports.acs().");
     const sdk = this.sdk('@azure/communication-email', 'acs');
+    // The pipeline's agent (#2481, `common/cloud_agent.ts`): a
+    // `.communication.azure.com` resource without an entry, any other
+    // endpoint only when listed. The managed identity's credential keeps
+    // its own, because it is answered at a metadata address.
+    const pipeline = { agent: CloudAgent.forProvider('azure').https };
     let client: any;
     if (cfg.acsAuth === 'connection-string') {
       const connection = await readSecret(secrets.MAIL_ACS_CONNECTION_STRING);
@@ -956,7 +968,7 @@ class MailTransports {
                         'mail.acsConnectionStringProvider is "none"',
                         'STS-MAIL-0004', false);
       }
-      client = new sdk.EmailClient(connection);
+      client = new sdk.EmailClient(connection, pipeline);
     } else {
       if (!/^https:\/\//.test(String(cfg.acsEndpoint || ''))) {
         log.debug("Leaving MailTransports.acs(). No endpoint.");
@@ -966,7 +978,8 @@ class MailTransports {
       }
       const identity = this.sdk('@azure/identity', 'acs');
       client = new sdk.EmailClient(String(cfg.acsEndpoint),
-                                   new identity.DefaultAzureCredential());
+                                   new identity.DefaultAzureCredential(),
+                                   pipeline);
     }
     log.debug("Leaving MailTransports.acs().");
     return {
@@ -1049,13 +1062,18 @@ class MailTransports {
                       'client_email and private_key', 'STS-MAIL-0004', false);
     }
     const subject = String(cfg.gmailSender || cfg.from || '');
+    // The token request and the send through the outbound list's agent
+    // (#2481, `common/cloud_agent.ts`): `.googleapis.com` without an entry.
+    // gaxios hands `agent` to node-fetch, which opens the connection with it.
+    const agent = CloudAgent.forProvider('gcp').https;
     const auth = new sdk.auth.JWT({
       email: key.client_email,
       key: key.private_key,
       scopes: ['https://www.googleapis.com/auth/gmail.send'],
-      subject: subject
+      subject: subject,
+      transporterOptions: { agent: agent }
     });
-    const api = sdk.gmail({ version: 'v1', auth: auth });
+    const api = sdk.gmail({ version: 'v1', auth: auth, agent: agent });
     log.debug("Leaving MailTransports.gmail(). As " + subject);
     return {
       name: 'gmail',

@@ -1009,12 +1009,19 @@ class FederationHttp {
    * product metadata refusal and the pin still apply.
    *
    * @param hostname - the host name or IP literal
-   * @param options - `{ internalAllowed }`
+   * `options.implicitSuffixes` (#2481) are a cloud provider's own service
+   * domains, permitted without an entry for that provider's SDK only
+   * (`common/cloud_agent.ts`): a leading-dot entry names a suffix, any
+   * other one host.
+   *
+   * @param options - `{ internalAllowed, implicitSuffixes }`
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
    *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
   vetHost(hostname: unknown,
-          options?: { internalAllowed?: boolean }): Promise<VettedHost> {
+          options?: { internalAllowed?: boolean,
+                      implicitSuffixes?: readonly string[] }):
+      Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
     const netModule = this.deps.net || net;
@@ -1040,7 +1047,20 @@ class FederationHttp {
              'outbound request may not reach it.' });
     }
     const permit = self.outboundListPermits(host);
-    if (!permit.ok) {
+    // A CLOUD PROVIDER'S OWN DOMAINS (#2481, `common/cloud_agent.ts`): a
+    // host name under one of `implicitSuffixes` is permitted unlisted. Only
+    // that provider's SDK passes them, and only from the call that uses the
+    // provider an operator configured; a name, never an IP literal, and the
+    // metadata refusal above and the pin below still apply.
+    const implicit = !permit.ok && permit.kind === 'unlisted' &&
+      netModule.isIP(host) === 0 &&
+      ((options && options.implicitSuffixes) || []).some(function (one) {
+        const suffix = String(one).toLowerCase();
+        const name = host.toLowerCase().replace(/\.$/, '');
+        return suffix.charAt(0) === '.' ? name.endsWith(suffix) :
+          name === suffix;
+      });
+    if (!permit.ok && !implicit) {
       log.debug("Leaving FederationHttp.vetHost(). Not permitted.");
       return Promise.resolve({ ok: false, address: '', family: 0,
         // The refusal's kind from the permit's own (#2481), never read off

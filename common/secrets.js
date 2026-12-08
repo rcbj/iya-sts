@@ -215,11 +215,18 @@ function storeAttempts() {
 function awsLimits(base) {
   log.debug("Entering awsLimits().");
   const ms = storeTimeoutMs();
+  // The connection the client opens asks the outbound list first (#2481,
+  // `common/cloud_agent.ts`): `.amazonaws.com` without an entry, an
+  // endpoint override (`AWS_ENDPOINT_URL`) only when it is listed, and in
+  // product no cloud metadata address. The credential chain keeps its own.
+  const agents = require('./cloud_agent').forProvider('aws');
   log.debug("Leaving awsLimits().");
   return Object.assign({}, base || {}, {
     maxAttempts: storeAttempts(),
     requestHandler: { requestTimeout: ms,
-                      connectionTimeout: Math.min(ms, 10000) }
+                      connectionTimeout: Math.min(ms, 10000),
+                      httpAgent: agents.http,
+                      httpsAgent: agents.https }
   });
 }
 
@@ -270,6 +277,10 @@ function azureLimits(base) {
   const ms = storeTimeoutMs();
   log.debug("Leaving azureLimits().");
   return Object.assign({}, base || {}, {
+    // The pipeline's agent (#2481, `common/cloud_agent.ts`): a vault, a
+    // Communication Services resource and Entra ID's sign-in host without an
+    // entry, any other host only when listed, in product no metadata.
+    agent: require('./cloud_agent').forProvider('azure').https,
     retryOptions: { maxRetries: storeAttempts() - 1 },
     additionalPolicies: [{
       position: 'perRetry',
@@ -5471,9 +5482,13 @@ async function pushAzure(target) {
     throw missingDestinationSdk('@azure/identity', 'azure', e);
   }
   const client = new secretsSdk.SecretClient(target.endpoint,
+    // The client-secret credential signs in at Entra ID through the same
+    // agent (#2481); `DefaultAzureCredential` elsewhere keeps its own,
+    // because a managed identity is answered at a metadata address.
     new identitySdk.ClientSecretCredential(String(credential.tenantId),
                                            String(credential.clientId),
-                                           String(credential.clientSecret)),
+                                           String(credential.clientSecret),
+                                           azureLimits()),
     azureLimits());
   let exists = false;
   try {

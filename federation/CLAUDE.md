@@ -902,16 +902,37 @@ refusal and the pin are what is new. `docs/v1.2.0/communications.md`,
 | `common/malware_scan.ts` `converse()` | before the socket; connected to the vetted address | `STS-CORE-0187` |
 | `common/secrets.js` `vaultRequest()` | before the request, except this service's own Vault origin | `STS-SECDEST-0019` |
 | `attribute-sources/attribute_source_drivers.ts` `pool()` | when the pool is built; `host` the vetted address | `STS-ATTR-0016` |
+| the cloud SDKs that take an agent (`common/cloud_agent.ts`): AWS KMS, Secrets Manager, SES, the SPIFFE IID attestor and target reconcile; Azure Key Vault, Communication Services, Resource Manager, a destination's client-secret sign-in; Gmail | the agent's `createConnection()`, before the socket; pinned. The provider's own domains (`CloudAgent.SUFFIXES`) pass unlisted for that provider's SDK only, through `vetHost()`'s `implicitSuffixes` | `STS-CORE-0188` |
+
+**A cloud provider's own domains are implicit, and only for its own SDK**
+(rcbj on #2515, "do what can be done reasonably"): an agent is made per
+provider at the call that uses the provider an operator configured, so
+`.amazonaws.com` passes for the AWS clients and nothing else, and an
+endpoint override (`AWS_ENDPOINT_URL`, `spiffe.awsIidEndpoint`) must be
+listed. China regions and Azure's national clouds are not implied. Two
+narrower rules replace the list where it cannot apply:
+`CloudMetadata.ecsTaskEndpoint()` lets the three ECS readers dial only an
+http IP literal that is the agent's `169.254.170.2` or not link-local
+(`STS-CORE-0189`), and `CellChannel.peerAddressProblem()` refuses, in
+product, a peer cell that is or resolves to a metadata address or did not
+resolve here (`STS-CELL-0070`); every address a cell dials was resolved here.
 
 | Not held to the list | Why |
 |---|---|
 | the persistence database, and the secret store holding the key-encryption key and the database password (and a Vault destination on that origin) | opened before any setting is read; the list is itself in the database, and the database login's push returns to the store it reads |
-| the cloud SDKs (AWS, Google Cloud, Azure secrets and keys; SES, ACS, Gmail) | the SDK resolves its own regional endpoint and offers no hook; choosing the provider is the decision |
-| ECS task metadata (`common/process_memory.ts`, `cluster/spiffe_targets.js`, `admin-ui/node_health_admin.ts`) | an address the platform hands the process, not configuration |
-| `common/cell_channel.ts` | the cells of one deployment are one service over mutual TLS; a list edit must not split it |
+| Google Cloud's gRPC clients: Secret Manager, KMS (and the SPIFFE GCP attestor's Compute client) | `@grpc/grpc-js` and google-gax's REST fallback take no node agent; the endpoint is the SDK's own `*.googleapis.com`, which no setting changes |
+| the credential providers: the AWS default chain, `DefaultAzureCredential`, Google's application default credentials | they reach the platform's identity endpoint, a metadata address by design |
+| ECS task metadata (`common/process_memory.ts`, `cluster/spiffe_targets.js`, `admin-ui/node_health_admin.ts`) | an address the platform hands the process; held to `ecsTaskEndpoint()` instead |
+| `common/cell_channel.ts` | the cells of one deployment are one service over mutual TLS; a list edit must not split it. Held to `peerAddressProblem()` and pinned instead |
 | unix sockets (`common/request_pool.js`, `requestLocalSocket()`), the PKCS#11 library | nothing leaves the host, or the library dials |
 | `debugger/` | its own guard, `debugger.allowedDestinations` |
 | `risk/risk_install.ts`, `spiffe/workload_agent.ts`, `common/healthcheck_probe.js` | separate processes, or loopback only |
+
+None of the last five takes the metadata refusal: the database and the
+startup secret store are opened before the stored settings are read, the
+module and the socket never leave the host, the debugger has its own guard,
+and the processes are not this service.
+
 Callers that classify
 `public-ip` and `metadata` with `internal` mark them with the same code.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses

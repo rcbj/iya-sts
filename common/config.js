@@ -1817,10 +1817,12 @@ const SETTINGS = [
                  '`security.blockPrivateAddresses` refuses one only where ' +
                  'a caller or a published document named it, never at an ' +
                  'address an administrator configured. A cloud metadata ' +
-                 'address is never dialled in product mode. Not governed: ' +
-                 'the database and secret store this service starts from, ' +
-                 'its cloud provider SDKs, its own task metadata, and its ' +
-                 'peer cells.' },
+                 'address is never dialled in product mode. A cloud ' +
+                 'provider\'s SDK reaches that provider\'s own service ' +
+                 'domains without an entry. Not governed: the database and ' +
+                 'secret store this service starts from, Google Cloud\'s ' +
+                 'gRPC clients, the cloud credential providers, its own ' +
+                 'task metadata, and its peer cells.' },
 
   // THE 1.1.x MARKER (#2481). Stored true by postgres/ and
   // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
