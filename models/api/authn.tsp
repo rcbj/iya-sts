@@ -4319,7 +4319,7 @@ op `postAuthnTransactions`(`parameters/0/schema`: string,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postAuthnTransactionsStatus`(`parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: {
@@ -4372,7 +4372,7 @@ op `postAuthnTransactionsStatus`(`parameters/0/schema`: string,
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postAuthnTransactionsRevoke`(`parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: {

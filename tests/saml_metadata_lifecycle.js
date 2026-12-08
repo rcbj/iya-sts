@@ -1261,7 +1261,7 @@ async function run(t) {
                 codeOf(prod) + ' ' + prod.xml.slice(0, 300));
       });
     const encryptionKey = stsCrypto.selfSignedRsaCertificate({
-      commonName: 'sp-encryption', bits: 2048 });
+      commonName: 'sp-encryption', bits: 3072 });
     const spWants = newSp('wants-encryption');
     const wants = spMetadata.upload(spWants, entity(spWants,
       { encryption: encryptionKey.certB64 }));

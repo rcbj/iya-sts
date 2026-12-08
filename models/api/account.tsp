@@ -7408,7 +7408,7 @@ op `postTransactions`(`requestBody/content/application~1json/schema`: {
     },
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postTransactionsStatus`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
@@ -7449,7 +7449,7 @@ op `postTransactionsStatus`(`requestBody/content/application~1json/schema`: {
     },
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string

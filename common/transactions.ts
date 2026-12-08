@@ -1778,11 +1778,9 @@ class Transactions {
   private hash(secret: string): string {
     const { log } = this.deps;
     log.debug("Entering Transactions.hash().");
+    const digest = this.deps.crypto().sha256Base64Url(String(secret));
     log.debug("Leaving Transactions.hash().");
-    // Through `common/crypto.js`, the one module that computes a digest
-    // (#453; `tests/crypto_centralised.js`).
-    return String(this.deps.crypto().digest('sha256', String(secret),
-                                            'base64url'));
+    return digest;
   }
 
   /**
