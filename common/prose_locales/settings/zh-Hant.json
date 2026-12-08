@@ -14688,16 +14688,24 @@
     "text": "保留的活動交易數"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "登記處願意保留多少活動交易列。活動列是仍已簽發且尚未過期的列，或已核銷且尚未記為未知的列。超過後，新的識別碼會被拒絕。已簽發的識別碼從不會為了騰出位置而被刪除。"
+    "en": "3fff63e999332b1c",
+    "text": "每個領域可以保留多少筆作用中的交易列。作用中的列是仍已簽發且未過期的列，或已兌換且仍待處理的列。已完成、失敗或未知的列不是作用中的列。超過此數後，該領域中的新識別碼會以 503 和 Retry-After 被拒絕，其他領域不受影響。已簽發的識別碼絕不會為騰出空間而被刪除。"
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "保留的交易墓碑數"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "登記處願意保留多少交易墓碑。超過後，新的識別碼會被拒絕。墓碑用來阻止一個已使用的識別碼在其內容消失之後再次被接受。"
+    "en": "4ef5170d8e3162a5",
+    "text": "登錄保留多少筆交易墓碑。每日墓碑清理會刪除超出此數的最舊墓碑。墓碑使已使用的識別碼在其內容被清除後仍能作為重送被拒絕。沒有墓碑時，同一識別碼會作為未知被拒絕。無論哪種情況都不會再次被接受。"
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "未結算的兌換何時變為未知（秒）"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "已兌換的交易在停用作業將其結果記錄為未知之前，可以保持待處理多長時間。當其處理程序在回應完成前停止，或結果無法寫入時，兌換會保持待處理。識別碼仍為已使用。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

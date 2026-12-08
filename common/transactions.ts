@@ -63,6 +63,7 @@ const CONCURRENT_MS = 2000;
 const EXPIRE_MS = 60 * 1000;
 const PURGE_BODY_MS = 10 * 60 * 1000;
 const PURGE_TOMBSTONE_MS = 24 * 60 * 60 * 1000;
+const RETIRE_PENDING_MS = 5 * 60 * 1000;
 const UNAVAILABLE_WINDOW_MS = 60 * 1000;
 
 // The MariaDB widths. A value wider than its column is refused at create
@@ -110,6 +111,10 @@ interface MemRow {
 class Transactions {
   private readonly rows = new Map<string, MemRow>();
   private readonly byStatus = new Map<string, string>();
+  // The map's live candidates per realm (#2482): every ISSUED row is added
+  // at insert, and `liveMemory()` drops a row the first time it finds it no
+  // longer live. Only this process's thread touches it.
+  private readonly liveByRealm = new Map<string, Set<string>>();
   private mapCache: Json | null = null;
   private unavailableSince = 0;
   private unavailableQuiet = 0;
@@ -208,13 +213,34 @@ class Transactions {
       { id: 'transactions.purge-tombstone',
         title: 'Purge transaction tombstones',
         describe: 'Deletes transaction tombstones past their retention, ' +
-          'so the hash of an identifier can be stored again. A live ' +
-          'identifier is never deleted to make room.',
+          'and the oldest beyond transactions.maxTombstones, so the ' +
+          'registry never refuses a new identifier for want of room. A ' +
+          'live identifier is never deleted.',
         every: PURGE_TOMBSTONE_MS,
         run: function (): Promise<Json> {
           return self.purgeTombstonesNow().then(function (count) {
             return { removed: count };
           });
+        } },
+      // #2482: a redemption whose response never settled — the process
+      // died, or the settle could not be written — leaves PENDING for
+      // UNKNOWN once it is older than transactions.pendingRetireS, so the
+      // status handle stops saying "pending" for ever and the row stops
+      // counting against its realm's live cap. The redemption stays
+      // REDEEMED: nothing here can make an identifier usable again.
+      { id: 'transactions.retire-pending',
+        title: 'Retire abandoned transaction redemptions',
+        describe: 'Records the outcome of a redeemed transaction as ' +
+          'unknown once it has been pending longer than ' +
+          'transactions.pendingRetireS, because its response never ' +
+          'settled. The identifier stays used.',
+        every: RETIRE_PENDING_MS,
+        run: function (): Promise<Json> {
+          return self.retirePending(
+            self.intSetting('transactions.pendingRetireS', 900))
+            .then(function (count) {
+              return { retired: count };
+            });
         } }
     ];
     let registered = false;
@@ -250,6 +276,7 @@ class Transactions {
     log.debug("Entering Transactions.resetForTests().");
     this.rows.clear();
     this.byStatus.clear();
+    this.liveByRealm.clear();
     this.mapCache = null;
     this.unavailableSince = 0;
     this.unavailableQuiet = 0;
@@ -350,9 +377,26 @@ class Transactions {
           retryAfterS: rate.retryAfterS || 1
         });
     }
-    let counts: Json;
+    // THE LIVE CAP IS A REALM'S (#2482). It counts this realm's rows that
+    // are still ISSUED inside their lifetime or REDEEMED and still PENDING,
+    // and stops counting at the cap, so a create costs at most the cap's
+    // worth of one realm's index entries and nothing of the settled
+    // history, the tombstones or another realm. Until #2482 it was one
+    // count of every row of every realm, settled rows included, so one busy
+    // realm or one day's traffic refused every create everywhere.
+    //
+    // Count, then insert, is not one statement: two creates racing at the
+    // edge can both pass, so a realm may hold the cap plus the creates in
+    // flight at that instant. That is a capacity bound, not a security
+    // property — the per-subject budget above is the abuse bound, and the
+    // redeem is the single-use guarantee — so a lock here would buy
+    // nothing but contention.
+    const realmOfRow = String(caller.realm || this.deps.realms().currentId() ||
+                              '');
+    const cap = this.intSetting('transactions.maxLive', 100000);
+    let live = 0;
     try {
-      counts = await this.counts();
+      live = await this.liveCount(realmOfRow, cap);
     } catch (err) {
       log.debug("Caught in Transactions.create(): " +
                 ((err && err.message) || err));
@@ -361,23 +405,18 @@ class Transactions {
       return this.refusal(503, 'STS-TXN-0001', 'transaction_unavailable',
         'The transaction registry could not be reached.');
     }
-    if (counts.live >= this.intSetting('transactions.maxLive', 100000)) {
+    if (live >= cap) {
       log.debug("Leaving Transactions.create(). Live cap.");
       return this.refusal(503, 'STS-TXN-0002', 'transaction_unavailable',
-        'The transaction registry is full.');
-    }
-    if (counts.tombstones >=
-        this.intSetting('transactions.maxTombstones', 5000000)) {
-      log.debug("Leaving Transactions.create(). Tombstone cap.");
-      return this.refusal(503, 'STS-TXN-0003', 'transaction_unavailable',
-        'The transaction registry cannot accept a new identifier.');
+        'The transaction registry is full for this realm. Try again later.',
+        { retryAfterS: 60 });
     }
     const ttlS = this.ttlSeconds(input.body && input.body.ttlSeconds);
     const resource = binds.resource
       ? String((input.body && input.body.resource) || '') : '';
     const bound = {
       type: asked,
-      realm: String(caller.realm || this.deps.realms().currentId() || ''),
+      realm: realmOfRow,
       clientId: String(caller.clientId || ''),
       subject: String(caller.sub || ''),
       sessionId: sessionId,
@@ -699,11 +738,23 @@ class Transactions {
     log.debug("Entering Transactions.purgeTombstonesNow().");
     const retention = this.intSetting(
       'transactions.tombstoneRetentionS', 31622400) * 1000;
+    const keep = this.intSetting('transactions.maxTombstones', 5000000);
     const driver = this.driver();
     try {
-      const count = driver
-        ? Number(await driver.purgeTransactionTombstones(retention)) || 0
-        : this.purgeTombstonesMemory(retention);
+      // Past the retention first, then the oldest beyond the cap (#2482).
+      // The cap used to refuse every create once it was reached; keeping
+      // the newest `keep` instead costs only the replay CLASS of a very old
+      // identifier, which a presentation then hears as unknown — refused
+      // either way.
+      let count = 0;
+      if (driver) {
+        count = Number(await driver.purgeTransactionTombstones(retention)) ||
+                0;
+        count += Number(await driver.trimTransactionTombstones(keep)) || 0;
+      } else {
+        count = this.purgeTombstonesMemory(retention) +
+                this.trimTombstonesMemory(keep);
+      }
       log.debug("Leaving Transactions.purgeTombstonesNow(). " + count);
       return count;
     } catch (err) {
@@ -717,8 +768,8 @@ class Transactions {
 
   /**
    * Moves REDEEMED rows still PENDING, older than `olderThanSeconds`, to
-   * UNKNOWN. There is no HTTP route for this in the portal slice; tests
-   * and a later admin operation call it. The redemption stays REDEEMED.
+   * UNKNOWN. The `transactions.retire-pending` job calls it (#2482). The
+   * redemption stays REDEEMED.
    *
    * @param olderThanSeconds - how old a pending row must be, 120 to 86400
    * @returns how many rows moved
@@ -738,11 +789,16 @@ class Transactions {
       const count = driver
         ? Number(await driver.retirePendingTransactions(seconds * 1000)) || 0
         : this.retireMemory(seconds * 1000);
-      this.audit({
-        action: 'transaction.retired', outcome: 'success',
-        channel: 'internal', target: 'sts_transactions',
-        detail: { count: count, olderThanSeconds: seconds }
-      });
+      if (count > 0) {
+        // A row the job retires is one whose response never settled, so
+        // this is a fact an operator wants, not a heartbeat: nothing is
+        // recorded for a run that moved nothing.
+        this.audit({
+          action: 'transaction.retired', outcome: 'success',
+          channel: 'internal', target: 'sts_transactions',
+          detail: { count: count, olderThanSeconds: seconds }
+        });
+      }
       log.debug("Leaving Transactions.retirePending(). " + count);
       return count;
     } catch (err) {
@@ -983,52 +1039,71 @@ class Transactions {
   }
 
   /**
-   * Live and tombstone counts.
+   * How many of one realm's rows are live, counted no further than `cap`
+   * (#2482): ISSUED and not expired, or REDEEMED and still PENDING.
    *
-   * @returns the two counts
+   * @param realm - the realm the new row would be written in
+   * @param cap - the most worth counting
+   * @returns the count, at most `cap` from the store's side
    */
-  private async counts(): Promise<Json> {
+  private async liveCount(realm: string, cap: number): Promise<number> {
     const { log } = this.deps;
-    log.debug("Entering Transactions.counts().");
+    log.debug("Entering Transactions.liveCount().");
     const driver = this.driver();
     if (driver) {
-      const answer = await driver.countTransactions();
-      log.debug("Leaving Transactions.counts().");
-      return {
-        live: Number(answer && answer.live) || 0,
-        tombstones: Number(answer && answer.tombstones) || 0
-      };
+      const n = Number(await driver.countLiveTransactions(realm, cap)) || 0;
+      log.debug("Leaving Transactions.liveCount().");
+      return n;
     }
     if (this.failClosed()) {
-      log.debug("Leaving Transactions.counts(). Fail closed.");
+      log.debug("Leaving Transactions.liveCount(). Fail closed.");
       throw new Error('no registry on this worker');
     }
-    log.debug("Leaving Transactions.counts(). Memory.");
-    return this.countMemory();
+    log.debug("Leaving Transactions.liveCount(). Memory.");
+    return this.liveMemory(realm, cap);
   }
 
   /**
-   * @returns the memory map's live and tombstone counts
+   * The map's live count for one realm. It walks that realm's set of live
+   * candidates only — a row joins it when it is issued and leaves it the
+   * first time it is seen settled, revoked, expired or purged — so the cost
+   * is the realm's live rows, as the store's index range is, and never the
+   * settled history. Synchronous: one thread, no await between the walk
+   * and the answer.
+   *
+   * @param realm - the realm
+   * @param cap - the most worth counting
+   * @returns the count
    */
-  private countMemory(): Json {
+  private liveMemory(realm: string, cap: number): number {
     const { log } = this.deps;
-    log.debug("Entering Transactions.countMemory().");
+    log.debug("Entering Transactions.liveMemory().");
+    const ids = this.liveByRealm.get(realm);
+    if (!ids) {
+      log.debug("Leaving Transactions.liveMemory(). None.");
+      return 0;
+    }
     const now = Date.now();
     let live = 0;
-    let tombstones = 0;
-    this.rows.forEach(function (row) {
-      if (row.redemption === 'TOMBSTONE') {
-        tombstones++;
+    const self = this;
+    ids.forEach(function (idHash) {
+      const row = self.rows.get(idHash);
+      const still = !!row && row.realm === realm &&
+        ((row.redemption === 'ISSUED' && row.expiresAt > now) ||
+         (row.redemption === 'REDEEMED' && row.outcome === 'PENDING'));
+      if (!still) {
+        ids.delete(idHash);
         return;
       }
-      if (row.redemption === 'ISSUED' && row.expiresAt > now) {
-        live++;
-      } else if (row.redemption === 'REDEEMED' && row.outcome !== 'UNKNOWN') {
+      if (live < cap) {
         live++;
       }
     });
-    log.debug("Leaving Transactions.countMemory().");
-    return { live: live, tombstones: tombstones };
+    if (ids.size === 0) {
+      this.liveByRealm.delete(realm);
+    }
+    log.debug("Leaving Transactions.liveMemory().");
+    return live;
   }
 
   /**
@@ -1078,6 +1153,12 @@ class Transactions {
     };
     this.rows.set(idHash, row);
     this.byStatus.set(statusHash, idHash);
+    let ids = this.liveByRealm.get(row.realm);
+    if (!ids) {
+      ids = new Set<string>();
+      this.liveByRealm.set(row.realm, ids);
+    }
+    ids.add(idHash);
     log.debug("Leaving Transactions.insertRow().");
     return true;
   }
@@ -1182,7 +1263,10 @@ class Transactions {
       return;
     }
     if (!row) {
-      this.auditRefusal('transaction.unavailable', 'STS-TXN-0008', idHash,
+      // Its own action (#2482): `transaction.unavailable` means the
+      // registry could not be asked, and an outage alarm on it must not
+      // fire for every mistyped, guessed or long-purged identifier.
+      this.auditRefusal('transaction.unknown', 'STS-TXN-0008', idHash,
                         expected, {});
       this.sendRefusal(input, 400, 'STS-TXN-0008', 'transaction_unknown',
         'No such transaction.');
@@ -1333,8 +1417,20 @@ class Transactions {
   }
 
   /**
-   * Arms the finish listener that writes COMPLETED or FAILED. `won` stays
-   * false until the redeem update matches, so a refusal does not settle.
+   * Arms the listeners that settle the outcome: COMPLETED or FAILED when
+   * the response finishes, UNKNOWN when its connection closes first
+   * (#2482). `won` stays false until the redeem update matches, so a
+   * refusal does not settle.
+   *
+   * A CLOSE WITHOUT A FINISH is a client that went away, a proxy that cut
+   * the connection, or a socket error. The handler may still be running and
+   * may still change something, so neither COMPLETED nor FAILED is true:
+   * the row is settled UNKNOWN, which is what the status handle then says,
+   * rather than left PENDING forever. Until #2482 only `finish` was
+   * listened to, and every such row stayed PENDING, counted as live and
+   * never purged. Node emits `close` after `finish` as well, so the one
+   * `settled` flag makes the first listener the only one; the store's
+   * PENDING-only update is the guard across processes.
    *
    * @param res - the response
    * @param idHash - the identifier's hash
@@ -1353,18 +1449,30 @@ class Transactions {
     const self = this;
     const realms = this.deps.realms();
     const realm = realms.current();
-    res.once('finish', realms.bind(realm, function () {
-      if (!flag.won) {
+    let settled = false;
+    const settleAs = function (outcome: string): void {
+      if (!flag.won || settled) {
         return;
       }
-      const code = Number(res.statusCode) || 0;
-      const outcome = code >= 200 && code < 300 ? 'COMPLETED' : 'FAILED';
+      settled = true;
       self.settle(idHash, redemptionId, outcome, res).catch(function (err) {
         // The response has already left. The row stays PENDING when the
-        // update throws, which is what STS-TXN-0018 records inside settle.
+        // update throws, which is what STS-TXN-0018 records inside settle,
+        // and the retire job moves it to UNKNOWN later.
         log.debug("Caught in Transactions.armFinish(): " +
                   ((err && err.message) || err));
       });
+    };
+    res.once('finish', realms.bind(realm, function () {
+      const code = Number(res.statusCode) || 0;
+      settleAs(code >= 200 && code < 300 ? 'COMPLETED' : 'FAILED');
+    }));
+    res.once('close', realms.bind(realm, function () {
+      if (res.writableFinished === true) {
+        // `finish` has run (or is about to on this tick) and settles.
+        return;
+      }
+      settleAs('UNKNOWN');
     }));
     log.debug("Leaving Transactions.armFinish().");
     return flag;
@@ -1375,7 +1483,7 @@ class Transactions {
    *
    * @param idHash - the identifier's hash
    * @param redemptionId - the winning redemption id
-   * @param outcome - COMPLETED or FAILED
+   * @param outcome - COMPLETED, FAILED or UNKNOWN
    * @param res - the response, for a code the handler marked
    */
   private async settle(idHash: string, redemptionId: string, outcome: string,
@@ -1390,6 +1498,16 @@ class Transactions {
                 ((err && err.message) || err));
       this.settleFailed(idHash, redemptionId, outcome, err);
       log.debug("Leaving Transactions.settle(). Failed.");
+      return;
+    }
+    if (affected > 0 && outcome === 'UNKNOWN') {
+      this.audit({
+        action: 'transaction.retired', outcome: 'error', channel: 'http',
+        target: idHash, errorCode: 'STS-TXN-0026',
+        detail: { outcome: outcome, redemptionId: redemptionId,
+                  reason: 'connection closed before the response finished' }
+      });
+      log.debug("Leaving Transactions.settle(). Unknown.");
       return;
     }
     if (affected > 0) {
@@ -1962,6 +2080,39 @@ class Transactions {
       self.rows.delete(idHash);
     });
     log.debug("Leaving Transactions.purgeTombstonesMemory().");
+    return gone.length;
+  }
+
+  /**
+   * Deletes the map's oldest tombstones beyond `keep`.
+   *
+   * @param keep - how many tombstones to keep
+   * @returns how many memory rows were deleted
+   */
+  private trimTombstonesMemory(keep: number): number {
+    const { log } = this.deps;
+    log.debug("Entering Transactions.trimTombstonesMemory().");
+    const stones: MemRow[] = [];
+    this.rows.forEach(function (row) {
+      if (row.redemption === 'TOMBSTONE') {
+        stones.push(row);
+      }
+    });
+    const most = Math.max(1, Math.floor(Number(keep) || 0));
+    if (stones.length <= most) {
+      log.debug("Leaving Transactions.trimTombstonesMemory(). None.");
+      return 0;
+    }
+    stones.sort(function (a, b) {
+      return b.tombstonedAt - a.tombstonedAt;
+    });
+    const self = this;
+    const gone = stones.slice(most);
+    gone.forEach(function (row) {
+      self.byStatus.delete(row.statusHash);
+      self.rows.delete(row.idHash);
+    });
+    log.debug("Leaving Transactions.trimTombstonesMemory().");
     return gone.length;
   }
 

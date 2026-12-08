@@ -754,6 +754,13 @@ CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemp
 
 CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
 
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
+
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
 -- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both

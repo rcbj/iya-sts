@@ -980,7 +980,15 @@
     "text": "Purga de las lápidas de transacción"
   },
   "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "adbaae95a3f8bde5",
-    "text": "Borra las lápidas de transacción que superan su conservación, para que el hash de un identificador pueda almacenarse de nuevo. Un identificador activo no se borra nunca para hacer sitio."
+    "en": "fb532893344e16e0",
+    "text": "Elimina las lápidas de transacción que superan su retención, y las más antiguas por encima de transactions.maxTombstones, para que el registro nunca rechace un identificador nuevo por falta de espacio. Nunca se elimina un identificador activo."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Retirar canjes de transacciones abandonados"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registra como desconocido el resultado de una transacción canjeada cuando lleva pendiente más de transactions.pendingRetireS, porque su respuesta nunca se resolvió. El identificador sigue usado."
   }
 }

@@ -33843,15 +33843,17 @@ const CODES = [
       'try again.',
     spec: 'HTTP 503 from POST /account-api/transactions' },
   { code: 'STS-TXN-0002',
-    summary: 'A transaction identifier was not created: the registry ' +
-      'already holds transactions.maxLive live rows. A live row is one ' +
-      'still issued, or redeemed and not yet unknown. Nothing was stored.',
-    spec: 'HTTP 503 from POST /account-api/transactions' },
+    summary: 'A transaction identifier was not created: the caller\'s ' +
+      'realm already holds transactions.maxLive live rows. A live row is ' +
+      'one still issued and unexpired, or redeemed and still pending; a ' +
+      'settled row is not live (#2482). Nothing was stored.',
+    spec: 'HTTP 503 with Retry-After from POST /account-api/transactions' },
   { code: 'STS-TXN-0003',
     summary: 'A transaction identifier was not created: the registry ' +
-      'already holds transactions.maxTombstones tombstones. Nothing was ' +
-      'stored. The tombstone sweep is what makes room.',
-    spec: 'HTTP 503 from POST /account-api/transactions' },
+      'already held transactions.maxTombstones tombstones. Retired by ' +
+      '#2482: a create no longer counts tombstones, and the tombstone ' +
+      'sweep keeps the newest transactions.maxTombstones instead.',
+    spec: '', retired: true },
   { code: 'STS-TXN-0004',
     summary: 'A transaction identifier was not created: the named ' +
       'operation is not protected, the type does not match its ' +
@@ -33948,7 +33950,13 @@ const CODES = [
   { code: 'STS-TXN-0025',
     summary: 'Retiring pending redemptions threw. Those rows stay ' +
       'pending. The next call tries again.',
-    spec: 'Log line' }
+    spec: 'Log line' },
+  { code: 'STS-TXN-0026',
+    summary: 'A redeemed transaction\'s connection closed before its ' +
+      'response finished, so its outcome is not known: the row was ' +
+      'settled UNKNOWN rather than left pending. The identifier stays ' +
+      'redeemed; the status handle answers UNKNOWN (#2482).',
+    spec: 'Audit row' }
   // ===== END ===============================================================
 ];
 

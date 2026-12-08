@@ -1989,6 +1989,7 @@ var config = {
     tombstoneRetentionS: 31622400, // How long a transaction tombstone is kept (seconds)
     maxLive: 100000,               // Live transactions kept
     maxTombstones: 5000000,        // Transaction tombstones kept
+    pendingRetireS: 900,           // When an unsettled redemption becomes unknown (seconds)
     createsPerSubject: 60,         // Transaction identifiers created per person per window
     createWindowS: 60              // Transaction create window (seconds)
   },
