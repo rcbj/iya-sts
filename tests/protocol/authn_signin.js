@@ -224,6 +224,79 @@ async function screen(base, where, options) {
  *   `contentType` to send something else (a refusal test)
  * @returns {Promise<object>} the answer, as `submit()` describes it
  */
+// WHICH ACTS REDEEM A TRANSACTION IDENTIFIER (#2447, #2491), per base,
+// read once from `GET /authn-api` as `authn/web_authn.ts` reads it. The
+// page creates an identifier for each such act and sends it as
+// Iya-Transaction-ID, and a realm on `transactions.enforce=on` — a new
+// install's default — refuses the act without one, so this helper does
+// what the page does. A promise per base, so concurrent callers share one
+// read; it holds only the index's marks, which are the same for every
+// caller of that base.
+const markedActs = new Map();
+
+function marksOf(b, headers) {
+  log.debug("Entering marksOf().");
+  if (!markedActs.has(b.base)) {
+    markedActs.set(b.base, (async function () {
+      const rows = [];
+      try {
+        const res = await fetch(b.base + "/authn-api", {
+          headers: { accept: "application/json",
+                     "user-agent": headers["user-agent"] || "" } });
+        const index = await res.json();
+        ((index && index.operations) || []).forEach(function (op) {
+          const kind = op.transaction && op.transaction.type;
+          if ((kind === "api" || kind === "navigation") &&
+              String(op.method || "").toUpperCase() === "POST") {
+            rows.push({ operationId: op.operationId, type: kind,
+              pattern: new RegExp("^" + String(op.path)
+                .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+                .replace(/\{[^}]+\}|:[A-Za-z0-9_]+/g, "[^/]+") + "$") });
+          }
+        });
+      } catch (e) {
+        // No index: every act goes as it is, which a realm on warn
+        // answers and a realm on on refuses, saying so.
+        log.debug("Caught in marksOf(): " + ((e && e.message) || e));
+      }
+      return rows;
+    })());
+  }
+  log.debug("Leaving marksOf().");
+  return markedActs.get(b.base);
+}
+
+// Creates the identifier an act redeems, with the act's own cookie, Origin
+// and CSRF token, or answers '' where the act is not marked or the create
+// was refused (the act then goes without one, and its answer says why).
+async function identifierFor(b, path, headers) {
+  log.debug("Entering identifierFor().");
+  const bare = String(path).split("?")[0];
+  const spec = (await marksOf(b, headers)).find(function (row) {
+    return row.pattern.test(bare);
+  });
+  if (!spec) {
+    log.debug("Leaving identifierFor(). Not marked.");
+    return "";
+  }
+  let id = "";
+  try {
+    const res = await fetch(b.base + "/authn-api/transactions", {
+      method: "POST", redirect: "manual",
+      headers: Object.assign({}, headers,
+        { "content-type": "application/json" }),
+      body: JSON.stringify({ operation: spec.operationId,
+                             type: spec.type }) });
+    const json = await res.json();
+    id = String((json && json.transactionId) || "");
+  } catch (e) {
+    log.debug("Caught in identifierFor(): " + ((e && e.message) || e));
+    id = "";
+  }
+  log.debug("Leaving identifierFor(). " + (id ? "Created." : "None."));
+  return id;
+}
+
 async function act(base, path, body, options) {
   // The id is a bearer capability: not logged.
   log.debug("Entering act(). " +
@@ -242,6 +315,10 @@ async function act(base, path, body, options) {
   }
   if (opts.cookie) {
     headers.cookie = opts.cookie;
+  }
+  const transactionId = await identifierFor(b, path, headers);
+  if (transactionId) {
+    headers["iya-transaction-id"] = transactionId;
   }
   const res = await fetch(b.base + path, { method: "POST",
     redirect: "manual", headers: headers,
