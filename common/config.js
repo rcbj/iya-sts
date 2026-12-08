@@ -1796,24 +1796,30 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
+  // Derived: product starts empty and development starts at `*`. A literal
+  // in env/defaults.js would freeze one of those and hide the other
+  // (#2474). `*` names host names only; a public IP is an exact entry.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '*',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
+    dflt: strongerInProduct('', '*'), derived: true,
     runtime: true,
-    description: '`*` is the default and allows any host name. An exact ' +
-                 'name, or a leading dot for a whole domain such as ' +
-                 '.example.com, names the hosts. Empty blocks every host, ' +
-                 'including the hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl`. A list that names ' +
-                 'other hosts still leaves those three diallable. A public ' +
-                 'IP address is not dialled in product mode. Private ' +
-                 'addresses are dialled unless ' +
-                 '`security.blockPrivateAddresses` is on. A cloud metadata ' +
-                 'address is never dialled in product mode.' },
+    description: '`*` allows any host name and is the development ' +
+                 'default. Product defaults to empty. An exact name, or a ' +
+                 'leading dot for a whole domain such as .example.com, ' +
+                 'names the hosts. A public IP address or a domain name is ' +
+                 'dialled only when it is on this list. A `*` entry does ' +
+                 'not name a public IP address; write the address itself. ' +
+                 'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
+                 'and `risk.breachApiUrl` stay diallable when they are ' +
+                 'not. A private address is dialled without being listed, ' +
+                 'unless `security.blockPrivateAddresses` is on. A cloud ' +
+                 'metadata address is never dialled in product mode.' },
 
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
-  // for. A literal public IP and a cloud metadata address are refused in
+  // for. A public IP is dialled in product only when that address is on
+  // security.outboundAllowedHosts. A cloud metadata address is refused in
   // product either way (`federation/federation_http.ts`).
   { key: 'security.blockPrivateAddresses', group: 'Web security',
     label: 'Block private addresses',
@@ -1826,9 +1832,10 @@ const SETTINGS = [
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
                  'and `risk.breachApiUrl`. A cloud metadata address is ' +
                  'refused either way. A literal public IP address is ' +
-                 'refused in product mode either way; name the host ' +
-                 'instead. Development mode dials every address whatever ' +
-                 'this says.' },
+                 'dialled in product mode only when that address is in ' +
+                 '`security.outboundAllowedHosts`. Development mode dials ' +
+                 'a private address whatever this says, and dials an ' +
+                 'address the list allows, unpinned.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1846,9 +1853,10 @@ const SETTINGS = [
                  'and Cancel. On, a link to a host named in Hosts this ' +
                  'service may dial opens without the notice, and that list ' +
                  'is written into those pages for the browser to read. A ' +
-                 'single asterisk, which is that list\'s default, names ' +
-                 'every host, so turning this on without narrowing the ' +
-                 'list trusts every outside site. Off, the default, every ' +
+                 'single asterisk names every host, so turning this on ' +
+                 'while the list is a single asterisk trusts every outside ' +
+                 'site. That asterisk is the development default; product ' +
+                 'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
@@ -9967,13 +9975,15 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
-  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH UNPINNED (#2403, ASVS
-  // 5.0.0 1.3.6). A certificate names its CRL and OCSP addresses, so in
-  // product they are vetted and pinned like every other outbound request.
-  // A private address is dialled unless security.blockPrivateAddresses is
-  // on. An enterprise CA publishing its CRL on an internal host is the case
-  // this list exists for: a listed host is dialled and not pinned, which is
-  // what a deployment that must not pin its own resolver asks for.
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH (#2403, ASVS
+  // 5.0.0 1.3.6, #2480). A certificate names its CRL and OCSP
+  // addresses, so in product they are vetted and pinned like
+  // every other outbound request. A private address is dialled
+  // unless security.blockPrivateAddresses is on. An enterprise CA
+  // publishing its CRL on an internal host is the case this list
+  // exists for: a listed host is dialled even when that switch is
+  // on and even when the outbound list omits it, the connection
+  // is pinned, and a cloud metadata address is still refused.
   { key: 'pki.revocationInternalHosts', group: 'PKI',
     label: 'Internal hosts revocation may be fetched from',
     env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
@@ -9984,15 +9994,16 @@ const SETTINGS = [
                  'address, and the connection is pinned to the address that ' +
                  'was checked, unless `security.blockPrivateAddresses` is ' +
                  'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway, and are still refused ' +
-                 'when one is, or resolves to, a cloud metadata address: ' +
-                 'comma separated, an exact name or a leading dot for a ' +
-                 'whole domain, such as .pki.example.internal. A literal ' +
-                 'public IP address is still refused unless it is listed ' +
-                 'here. ' +
-                 'Empty, the default, lists none. Development mode dials ' +
-                 'every address unpinned whatever this says, and ' +
-                 '`security.outboundAllowedHosts` still applies.' },
+                 'listed here are dialled anyway and pinned, and are still ' +
+                 'refused when one is, or resolves to, a cloud metadata ' +
+                 'address: comma separated, an exact name or a leading dot ' +
+                 'for a whole domain, such as .pki.example.internal. A ' +
+                 'literal public IP address listed here is dialled and ' +
+                 'pinned. One named only in `security.outboundAllowedHosts` ' +
+                 'is dialled and pinned in product, and one named in neither ' +
+                 'is refused. Empty, the default, lists none. Development ' +
+                 'mode dials an address the outbound list allows, unpinned, ' +
+                 'whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -24484,28 +24495,38 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  // OVERVIEW'S SELF-EDITS ARE OFF BY DEFAULT (#2484). #2452 shipped them
+  // on, so every realm upgraded from 1.1.0 let every person rewrite their
+  // own entry; a realm that changes nothing keeps the read-only Overview it
+  // had. Even on, `portal/account_overview.ts`'s `editKind()` never offers
+  // an attribute authorization, a policy or identity assurance reads.
   { key: 'portalPages.overview.updateCore', group: 'Portal pages',
     label: 'Update core LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'the attributes their account is required to hold, ' +
-                 'except uid, dn and cn, which the directory sets in ' +
-                 'its own way. Off, they cannot change those required ' +
-                 'attributes from Overview. A password, a binary ' +
-                 'value and mail stay on their own pages. A required ' +
-                 'value still cannot be emptied.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the attributes the ' +
+                 'account is required to hold and does not let the ' +
+                 'person change them. On, the person may change them, ' +
+                 'except uid, dn and cn, which the directory sets in its ' +
+                 'own way, and except an attribute an access policy, ' +
+                 'identity assurance or the attribute policy relies on. ' +
+                 'A password, a binary value and mail stay on their own ' +
+                 'pages. A required value still cannot be emptied.' },
   { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
     label: 'Update extended LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'every attribute that page shows about them except ' +
-                 'the required ones and except uid, dn and cn. Off, ' +
-                 'they cannot change those attributes from Overview. ' +
-                 'A password, a binary value and mail stay on their ' +
-                 'own pages. A custom attribute the definition already ' +
-                 'lets them edit stays editable either way.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the other attributes ' +
+                 'it lists and does not let the person change them. On, ' +
+                 'the person may change the contact details and other ' +
+                 'text attributes that page shows, except the required ' +
+                 'ones, uid, dn and cn, and except an attribute an access ' +
+                 'policy, identity assurance or the attribute policy ' +
+                 'relies on: employeeType, departmentNumber, ou, o, ' +
+                 'employeeNumber, title, manager and the birth details ' +
+                 'among them. A password, a binary value and mail stay on ' +
+                 'their own pages. A custom attribute is editable only ' +
+                 'where its definition says so, whatever this says.' },
   { key: 'portalPages.applications', group: 'Portal pages',
     label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
     type: 'bool', dflt: true, runtime: true,

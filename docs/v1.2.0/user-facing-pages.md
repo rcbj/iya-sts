@@ -209,12 +209,28 @@ own offer switch, such as `oid4vci.enabled`, `oauth2.claimsAggregation`,
 `delegation.enabled` or an enrolment switch, and none of those stops a
 credential or a link a person already holds from working.
 
-On Overview, two switches that are on by default let you change directory
-attributes from that page. **Update core LDAP attributes** covers the
-attributes your account is required to hold, except the username, the
+On Overview, two switches that are **off by default** let you change
+directory attributes from that page. **Update core LDAP attributes** covers
+the attributes your account is required to hold, except the username, the
 common name and the directory entry's name. **Update extended LDAP
-attributes** covers the other attributes that page shows about you. A
-password, a binary value and your email address stay on their own pages.
+attributes** covers the other attributes that page shows about you, such as
+your telephone numbers and postal address. A password, a binary value and
+your email address stay on their own pages.
+
+Neither switch ever offers an attribute that something decides on, because
+whoever can write it could claim it about themselves: `employeeType`,
+`departmentNumber`, `ou`, `o`, `businessCategory`, `employeeNumber`,
+`title`, `manager`, `secretary`, `seeAlso`, `x500UniqueIdentifier`, your
+language (it has its own card), and your birth names, place and date of
+birth, nationality and other names. Nor does it offer an attribute that
+any access policy stored in the realm names, or one behind a claim an
+identity-assurance verification covers for you. A custom attribute is
+editable only where its definition says so. A change replaces the
+attribute's values in one write, and only if they are still what the page
+showed you: if they changed meanwhile, nothing is written and the page asks
+you to look again. A program calling `POST /account-api/directory-attribute`
+gets that check when it sends back the row's `seen`; one that leaves `seen`
+out has its values written as in 1.1, the last write winning.
 
 **Switch user**, with [several accounts in one browser](multiple-accounts.md)
 on in the realm (the default), is a menu in the header beside Sign out: it lists

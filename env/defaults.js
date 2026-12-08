@@ -87,7 +87,6 @@ var config = {
     fileRoots: "/etc/ssl,/etc/pki,/usr/share/ca-certificates,/usr/local/share/ca-certificates,/run/secrets,/var/run/secrets,/etc/sts", // Directories a named file may be read from; restart to apply
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
     passwordContextWords: "",                                                                                                          // Words a password may not contain
-    outboundAllowedHosts: "*",                                                                                                         // Hosts this service may dial
     blockPrivateAddresses: false,                                                                                                      // Block private addresses
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
@@ -1941,44 +1940,44 @@ var config = {
 
   // --- Portal pages ----------------------------------------------------
   portalPages: {
-    "section.owned": true,           // Show Resources I own
-    "section.sharing": true,         // Show Sharing
-    "section.signIn": true,          // Show How I sign in
-    overview: true,                  // Show Overview
-    "overview.updateCore": true,     // Update core LDAP attributes
-    "overview.updateExtended": true, // Update extended LDAP attributes
-    applications: true,              // Show Applications
-    signals: true,                   // Show Security activity
-    signIns: true,                   // Show Recent sign-ins
-    consents: true,                  // Show Consents
-    gnap: true,                      // Show GNAP grants
-    email: true,                     // Show Email
-    pseudonyms: true,                // Show Sign-in names
-    claimLanguages: true,            // Show Claim languages
-    ownedRoles: true,                // Show Roles you own
-    ownedGroups: true,               // Show Groups you own
-    ownedServiceAccounts: true,      // Show Service accounts you own
-    ownedApplications: true,         // Show Applications you own
-    shared: true,                    // Show What I share
-    sharedWithMe: true,              // Show Shared with me
-    password: true,                  // Show Password
-    keys: true,                      // Show Passkeys
-    tokensAndKeys: true,             // Show Tokens and keys
-    mfa: true,                       // Show Authenticator app
-    signingKey: true,                // Show Signing keys
-    certificates: true,              // Show Certificates
-    appPasswords: true,              // Show App passwords
-    kerberos: true,                  // Show Kerberos
-    delegate: true,                  // Show Who may act for you
-    selfIssued: true,                // Show Self-issued IDs
-    wallet: true,                    // Show Add to your wallet
-    devices: true,                   // Show Devices
-    ciba: true,                      // Show Sign-in requests
-    accessRequests: true,            // Show Access requests
-    accessRequest: true,             // Show Your access requests
-    device: true,                    // Show Sign in a device
-    claimSources: true,              // Show Claim sources
-    connectedAccounts: true          // Show Connected accounts
+    "section.owned": true,            // Show Resources I own
+    "section.sharing": true,          // Show Sharing
+    "section.signIn": true,           // Show How I sign in
+    overview: true,                   // Show Overview
+    "overview.updateCore": false,     // Update core LDAP attributes
+    "overview.updateExtended": false, // Update extended LDAP attributes
+    applications: true,               // Show Applications
+    signals: true,                    // Show Security activity
+    signIns: true,                    // Show Recent sign-ins
+    consents: true,                   // Show Consents
+    gnap: true,                       // Show GNAP grants
+    email: true,                      // Show Email
+    pseudonyms: true,                 // Show Sign-in names
+    claimLanguages: true,             // Show Claim languages
+    ownedRoles: true,                 // Show Roles you own
+    ownedGroups: true,                // Show Groups you own
+    ownedServiceAccounts: true,       // Show Service accounts you own
+    ownedApplications: true,          // Show Applications you own
+    shared: true,                     // Show What I share
+    sharedWithMe: true,               // Show Shared with me
+    password: true,                   // Show Password
+    keys: true,                       // Show Passkeys
+    tokensAndKeys: true,              // Show Tokens and keys
+    mfa: true,                        // Show Authenticator app
+    signingKey: true,                 // Show Signing keys
+    certificates: true,               // Show Certificates
+    appPasswords: true,               // Show App passwords
+    kerberos: true,                   // Show Kerberos
+    delegate: true,                   // Show Who may act for you
+    selfIssued: true,                 // Show Self-issued IDs
+    wallet: true,                     // Show Add to your wallet
+    devices: true,                    // Show Devices
+    ciba: true,                       // Show Sign-in requests
+    accessRequests: true,             // Show Access requests
+    accessRequest: true,              // Show Your access requests
+    device: true,                     // Show Sign in a device
+    claimSources: true,               // Show Claim sources
+    connectedAccounts: true           // Show Connected accounts
   },
 
   // --- Transactions ----------------------------------------------------

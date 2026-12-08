@@ -6,12 +6,14 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 33. This file does two
+-- Release 1.1.x is schema version 32; 1.2.0 is 33. This file does three
 -- things, each idempotent:
 --
 --   * ONE DATA STEP, which keeps a 1.1.x deployment's OAuth clients
 --     working across a changed default — THE DEFAULT SCOPES OF A CLIENT
 --     THAT DECLARES NONE, below (#1589);
+--   * A SECOND, which keeps it dialling the hosts it dialled — THE HOSTS
+--     THIS SERVICE MAY DIAL, below (#2474, #2481);
 --   * THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE: transactions.enforce
 --     kept at warn, where nothing is stored (#2491);
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
@@ -152,6 +154,84 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 \echo 'upgrade-1.1.0: oauth2.undeclaredClientScopes stored for the default realm, the fallback of every realm:' :'undeclared_client_scopes'
 \else
 \echo 'upgrade-1.1.0: sts_appconfig, sts_ldap_entries or sts_changes is not in this database, so oauth2.undeclaredClientScopes was not written. Set it to legacy by hand while any client declares no scopes.'
+\endif
+
+-- ---------------------------------------------------------------------------
+-- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481).
+--
+-- 1.2.0 makes security.outboundAllowedHosts default to EMPTY in product
+-- mode, and an empty list dials no public IP address and no domain name
+-- (a private address and the three risk-download hosts still need no
+-- entry). Release 1.1.x read the same setting the other way round: its
+-- default was empty, and EMPTY MEANT ANY PUBLIC HOST. So a 1.1.x product
+-- deployment that never wrote the setting — or wrote it empty — dialled
+-- every partner's jwks_uri, metadata URL, token endpoint and CRL by name,
+-- and on the new default it would dial none of them at its first 1.2.0
+-- start. `*`, any host name, is what that store meant, so it is written:
+--
+--   * the default realm's sts_appconfig row {"raw": "*"} (every realm's
+--     fallback, as #1589's row above is) where NO value is stored, and in
+--     place of a stored value that names nothing — empty, or only spaces,
+--     commas, brackets and quotes, which is how 1.1.x stored "any host";
+--   * `*` in a realm's own sts_realms.overrides where that realm stores
+--     such an empty value; a realm storing nothing inherits the row above.
+--
+-- A STORED LIST THAT NAMES HOSTS IS LEFT ALONE: it meant those hosts in
+-- 1.1.x and means them in 1.2.0. A store that runs this file existed before
+-- 1.2.0 by definition; a new install builds its store with schema.sql,
+-- never with this file, and keeps the empty default. A value set by an
+-- environment variable or an appconfig file is above the store and is not
+-- touched; docs/v1.2.0/release-notes.md says what an empty one now means.
+-- `*` still does not name a public IP literal (1.1.x refused those in
+-- product anyway). An operator who wants the new default sets the list
+-- (POST /admin-api/config/set) once the hosts are known; a reset puts the
+-- empty default back, and nothing here runs again.
+--
+-- WHY HERE AND NOT AT THE FIRST START: this file is the one step every
+-- database upgrade takes exactly once (the 1.2.0 service refuses to start
+-- without the audit table it creates), it runs before any 1.2.0 process
+-- has dialled anything, and the write cannot be repeated by a later start
+-- after an operator reset the value. A change-log row (origin
+-- `upgrade-1.1.0`) follows each write that changed something, so a running
+-- process reads it at its next pull. An ldif store has no upgrade script;
+-- its operator sets the value by hand (docs/v1.2.0/release-notes.md).
+-- ---------------------------------------------------------------------------
+SELECT (to_regclass('sts_appconfig') IS NOT NULL
+        AND to_regclass('sts_realms') IS NOT NULL
+        AND to_regclass('sts_changes') IS NOT NULL)::int
+       AS outbound_tables_present
+\gset
+\if :outbound_tables_present
+WITH written AS (
+  INSERT INTO sts_appconfig (key, value)
+  VALUES ('security.outboundAllowedHosts', '{"raw": "*"}'::jsonb)
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+   WHERE translate(COALESCE(sts_appconfig.value->>'raw', ''),
+                   E' ,[]"\t', '') = ''
+  RETURNING 1)
+INSERT INTO sts_changes (origin, kind)
+SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
+
+WITH written AS (
+  UPDATE sts_realms AS r
+     SET overrides = r.overrides ||
+                     '{"security.outboundAllowedHosts": "*"}'::jsonb
+   WHERE r.id <> 'default'
+     AND jsonb_exists(COALESCE(r.overrides, '{}'::jsonb),
+                      'security.outboundAllowedHosts')
+     AND translate(COALESCE(r.overrides->>'security.outboundAllowedHosts',
+                            ''), E' ,[]"\t', '') = ''
+  RETURNING 1)
+INSERT INTO sts_changes (origin, kind)
+SELECT 'upgrade-1.1.0', 'realms' WHERE EXISTS (SELECT 1 FROM written);
+
+SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
+                  WHERE key = 'security.outboundAllowedHosts'), '(default)')
+         AS outbound_allowed_hosts
+\gset
+\echo 'upgrade-1.1.0: security.outboundAllowedHosts stored for the default realm, the fallback of every realm:' :'outbound_allowed_hosts'
+\else
+\echo 'upgrade-1.1.0: sts_appconfig, sts_realms or sts_changes is not in this database, so security.outboundAllowedHosts was not written. Set it to * by hand, or to the hosts this service dials.'
 \endif
 
 -- ---------------------------------------------------------------------------

@@ -6220,10 +6220,17 @@ const directoryHooks = {
   // Adopting a frozen entry copies its attribute arrays again, so the
   // live entry does not share them with the image. Parsing the string
   // happens here, on the failure, not on the write. This is not a
-  // replicated write and not a local one: no `touchDirectory()` (that
-  // would journal the undo as a new write) and no create-race merge.
+  // replicated write and not a local one: no create-race merge.
   // The indexes follow the map, in the row's realm, the way
-  // `removeEntry()` keeps them.
+  // `removeEntry()` keeps them, and so does everything `touchDirectory()`
+  // keeps (#2483): the directory version, the group reverse index, the
+  // subtree clocks the listings are cached on, the service-account, user
+  // handle and certificate indexes and the console gate's remembered
+  // names. Without it a put-back member stayed out of the group's claim
+  // until something else moved the directory. The caller
+  // (`persistence.js`'s `applyDirectoryUndo()`) holds its journal off
+  // around this call, as the change-log applier does, so the undo is not
+  // journalled as a new write.
   restoreLocal: function (realmId, key, json) {
     log.debug('Entering restoreLocal(). realmId=' + realmId +
               ', key=' + key);
@@ -6259,6 +6266,7 @@ const directoryHooks = {
         } else {
           store.set(key, stored);
         }
+        touchDirectory(stored.dn);
         noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
         noteUuidIndexPut(stored, current.uuid && !replaced);
       } else {
@@ -6268,6 +6276,7 @@ const directoryHooks = {
           directoryWindow.dropCountsAbove(realmId, key);
         }
         if (gone && previous) {
+          touchDirectory(previous.dn);
           noteIndexesDelete(previous, current);
         }
       }

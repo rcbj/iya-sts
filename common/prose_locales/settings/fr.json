@@ -376,23 +376,23 @@
     "text": "Hôtes que ce service peut contacter"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` est la valeur par défaut et autorise tout nom d’hôte. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Vide bloque chaque hôte, y compris les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une liste qui nomme d’autres hôtes laisse ces trois-là joignables. Une adresse IP publique n’est pas contactée en mode produit. Les adresses privées sont contactées sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
+    "en": "3023594c33ace5d0",
+    "text": "`*` autorise tout nom d’hôte et est la valeur par défaut en développement. Le produit commence vide. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Une adresse IP publique ou un nom de domaine n’est contacté que lorsqu’il figure sur cette liste. Une entrée `*` ne nomme pas d’adresse IP publique ; écrivez l’adresse elle-même. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse privée est contactée sans y figurer, sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Bloquer les adresses privées"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale est refusée en mode produit dans les deux cas ; nommez l’hôte à la place. Le mode développement contacte toute adresse, quoi que dise ce paramètre."
+    "en": "dae5b6634283f2ec",
+    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale n’est contactée en mode produit que lorsque cette adresse figure dans `security.outboundAllowedHosts`. Le mode développement contacte une adresse privée quoi que dise ce paramètre, et une adresse que la liste autorise, sans épingle."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
+    "en": "b0dff70f1852b20b",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et épinglés, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale listée ici est appelée et épinglée. Une adresse nommée seulement dans `security.outboundAllowedHosts` est appelée et épinglée en mode produit, et une adresse nommée dans aucune des deux listes est refusée. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle une adresse que la liste sortante autorise, sans l’épingler, quoi que dise ce paramètre."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14384,16 @@
     "text": "Mettre à jour les attributs LDAP de base"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Activé, la valeur par défaut, Vue d’ensemble laisse une personne modifier les attributs que son compte doit détenir, sauf uid, dn et cn, que l’annuaire fixe à sa manière. Désactivé, elle ne peut pas modifier ces attributs requis depuis Vue d’ensemble. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les attributs que le compte doit détenir et ne laisse pas la personne les modifier. Activé, la personne peut les modifier, sauf uid, dn et cn, que l'annuaire fixe à sa façon, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Mettre à jour les attributs LDAP étendus"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Activé, la valeur par défaut, Vue d’ensemble laisse une personne modifier chaque attribut que cette page montre à son sujet, sauf les requis et sauf uid, dn et cn. Désactivé, elle ne peut pas modifier ces attributs depuis Vue d’ensemble. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé que la définition laisse déjà modifier reste modifiable dans les deux cas."
+    "en": "e618d0f91868df13",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les autres attributs qu'elle liste et ne laisse pas la personne les modifier. Activé, la personne peut modifier les coordonnées et les autres attributs texte que cette page montre, sauf les attributs requis, uid, dn et cn, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs : parmi eux employeeType, departmentNumber, ou, o, employeeNumber, title, manager et les données de naissance. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé n'est modifiable que là où sa définition le dit, quoi que dise ce réglage."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",

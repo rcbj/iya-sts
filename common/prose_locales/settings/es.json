@@ -376,23 +376,23 @@
     "text": "Hosts a los que este servicio puede conectarse"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` es el valor predeterminado y permite cualquier nombre de host. Un nombre exacto, o un punto inicial para todo un dominio, como .example.com, nombra los hosts. Vacío bloquea cada host, incluidos los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`. Una lista que nombra otros hosts deja esos tres accesibles. Una dirección IP pública no se contacta en modo producto. Las direcciones privadas se contactan salvo que `security.blockPrivateAddresses` esté activado. Una dirección de metadatos de la nube no se contacta nunca en modo producto."
+    "en": "3023594c33ace5d0",
+    "text": "`*` permite cualquier nombre de host y es el valor predeterminado en desarrollo. El producto empieza vacío. Un nombre exacto, o un punto inicial para todo un dominio, como .example.com, nombra los hosts. Una dirección IP pública o un nombre de dominio se contacta solo cuando está en esta lista. Una entrada `*` no nombra una dirección IP pública; escriba la propia dirección. Los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl` siguen siendo accesibles cuando no están. Una dirección privada se contacta sin estar en la lista, salvo que `security.blockPrivateAddresses` esté activado. Una dirección de metadatos de la nube no se contacta nunca en modo producto."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Bloquear las direcciones privadas"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Desactivado, el valor predeterminado, una solicitud saliente puede alcanzar una dirección privada, de bucle invertido, de enlace local o reservada, y el modo producto fija la conexión a la dirección comprobada. Activado, el modo producto rechaza esas direcciones, excepto los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`. Una dirección de metadatos de la nube se rechaza en ambos casos. Una dirección IP pública literal se rechaza en modo producto en ambos casos; nombre el host en su lugar. El modo de desarrollo contacta cualquier dirección diga lo que diga este ajuste."
+    "en": "dae5b6634283f2ec",
+    "text": "Desactivado, el valor predeterminado, una solicitud saliente puede alcanzar una dirección privada, de bucle invertido, de enlace local o reservada, y el modo producto fija la conexión a la dirección comprobada. Activado, el modo producto rechaza esas direcciones, excepto los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`. Una dirección de metadatos de la nube se rechaza en ambos casos. Una dirección IP pública literal se contacta en modo producto solo cuando esa dirección está en `security.outboundAllowedHosts`. El modo de desarrollo contacta una dirección privada diga lo que diga este ajuste, y una dirección que la lista permite, sin fijar."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Omitir el aviso de salida para los hosts a los que este servicio puede conectarse"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "Un enlace del portal, la página de inicio, la aplicación de informes o la consola que lleva a un sitio fuera de este servicio muestra primero adónde lleva, con Continuar y Cancelar. Activado, un enlace a un host nombrado en Hosts a los que este servicio puede conectarse se abre sin el aviso, y esa lista se escribe en esas páginas para que el navegador la lea. Un asterisco solo, que es el valor predeterminado de esa lista, nombra cada host, así que activarlo sin acotar la lista confía en cada sitio externo. Desactivado, el valor predeterminado, todo sitio externo pregunta primero."
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "Hosts internos desde los que se puede obtener la revocación"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos, y se siguen rechazando cuando uno es, o se resuelve a, una dirección de metadatos de la nube: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal sigue rechazándose salvo que esté listada aquí. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta cualquier dirección sin fijarla diga lo que diga este ajuste, y `security.outboundAllowedHosts` sigue aplicándose."
+    "en": "b0dff70f1852b20b",
+    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos y se fijan, y se siguen rechazando cuando uno es, o se resuelve a, una dirección de metadatos de la nube: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal listada aquí se contacta y se fija. Una nombrada solo en `security.outboundAllowedHosts` se contacta y se fija en modo producto, y una que no está en ninguna de las dos listas se rechaza. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta una dirección que la lista de salida permite, sin fijarla, diga lo que diga este ajuste."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14384,16 @@
     "text": "Actualizar los atributos LDAP básicos"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie los atributos que su cuenta debe tener, excepto uid, dn y cn, que el directorio fija a su manera. Desactivado, no puede cambiar esos atributos requeridos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un valor requerido sigue sin poder vaciarse."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Desactivado, el valor predeterminado, Resumen muestra los atributos que la cuenta debe tener y no permite que la persona los cambie. Activado, la persona puede cambiarlos, excepto uid, dn y cn, que el directorio fija a su manera, y excepto un atributo en el que se basa una política de acceso, la garantía de identidad o la política de atributos. Una contraseña, un valor binario y mail se quedan en sus propias páginas. Un valor obligatorio sigue sin poder vaciarse."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Actualizar los atributos LDAP ampliados"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Activado, el valor predeterminado, Resumen deja que una persona cambie cada atributo que esa página muestra sobre ella, excepto los requeridos y excepto uid, dn y cn. Desactivado, no puede cambiar esos atributos desde Resumen. Una contraseña, un valor binario y mail permanecen en sus propias páginas. Un atributo personalizado que la definición ya deja editar sigue siendo editable de cualquier modo."
+    "en": "e618d0f91868df13",
+    "text": "Desactivado, el valor predeterminado, Resumen muestra los demás atributos que lista y no permite que la persona los cambie. Activado, la persona puede cambiar los datos de contacto y los demás atributos de texto que muestra esa página, excepto los obligatorios, uid, dn y cn, y excepto un atributo en el que se basa una política de acceso, la garantía de identidad o la política de atributos: entre ellos employeeType, departmentNumber, ou, o, employeeNumber, title, manager y los datos de nacimiento. Una contraseña, un valor binario y mail se quedan en sus propias páginas. Un atributo personalizado solo es editable donde su definición lo dice, diga esto lo que diga."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
