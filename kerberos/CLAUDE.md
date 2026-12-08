@@ -1740,6 +1740,11 @@ count, 210,000, was OWASP's PBKDF2-HMAC-SHA512 figure.
   waits for `cluster_barrier.catchUp()`, queues behind the person's
   derivations here, and `writeKeytabMark()` reads the entry and writes it
   in one turn, so a stale copy cannot carry an older key generation back.
+  **Since #2503 that one turn is GUARDED** (`persistence/CLAUDE.md`, *A
+  guarded directory write*): the mark on the key attributes, a derivation
+  and a re-stamp on `userPassword` and the keys, so a change another worker
+  or node made first is decided by the store and the write yields
+  (`why: 'superseded'`). `dropPreviousPersonKeys()` is still a plain write.
   **Exports made on 1.1.0 left no mark** (the review's B1), only their
   `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
   (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's

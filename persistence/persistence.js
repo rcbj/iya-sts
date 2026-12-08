@@ -1216,14 +1216,16 @@ function settleGuards(taken, outcomes, skipped) {
         one.resolve({ held: true, conflicts: [] });
       }
     });
+    const brokenNames = list.reduce(function (all, one) {
+      return all.concat(one.broken || []);
+    }, []);
     if (list.some(function (one) {
       return !!one.broken;
     })) {
       log.info(errorCodes.tag('STS-STORE-0189') + 'persistence: a guarded ' +
                'write of ' + id.slice(0, 80) + ' did not hold: another ' +
-               'process changed ' + lowerNames(list.reduce(function (all, one) {
-                 return all.concat(one.broken || []);
-               }, [])).join(', ') + ' after this one last read it. ' +
+               'process changed ' + lowerNames(brokenNames).join(', ') +
+               ' after this one last read it. ' +
                'The stored values stand, here too.');
     }
   });
