@@ -1339,17 +1339,19 @@ function joseSigProfile(c, t) {
   if (skip) {
     return skip;
   }
-  // Product holds a new peer RSA key to 3072 (ASVS 5.0.0 11.2.3). A
-  // corpus vector the file calls valid is the door's profile when the
-  // modulus is under that: expect reject. RSA-3072 and above stay with
-  // the corpus. Development still accepts 2048.
-  if (c.key && c.key.kty === 'RSA' &&
-      require('../common/mode').isProduct()) {
+  // keys.peerRsaMinBits holds a new peer RSA key to its floor (#2479;
+  // ASVS 5.0.0 11.2.3): 3072 by default in product, 2048 in development.
+  // A corpus vector the file calls valid is the door's profile when the
+  // modulus is under that floor: expect reject. The floor is read from
+  // the setting, as the doors read it, not inferred from the mode.
+  if (c.key && c.key.kty === 'RSA') {
+    const floor = Math.max(2048, Math.floor(Number(
+      require('../common/config').value('keys.peerRsaMinBits'))) || 0);
     const bits = rsaJwkBits(c.key.n);
-    if (bits > 0 && bits < 3072) {
-      return { expect: 'reject', why: 'product holds a new peer RSA key ' +
-        'to 3072 bits (NIST SP 800-57); the corpus calls this signature ' +
-        String(t.result || '') };
+    if (bits > 0 && bits < floor) {
+      return { expect: 'reject', why: 'keys.peerRsaMinBits holds a new ' +
+        'peer RSA key to ' + floor + ' bits (NIST SP 800-57); the corpus ' +
+        'calls this signature ' + String(t.result || '') };
     }
   }
   const comment = String(t.comment || '');
