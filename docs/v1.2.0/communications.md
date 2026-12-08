@@ -132,11 +132,19 @@ default realm when no value is stored or the stored value names no host, and
 The script prints the value it leaves. A new install never runs it and starts
 empty. The new default is reached by setting the list, for example
 `POST /admin-api/config/set` with the hosts this service dials; a reset puts
-the empty default back and is not undone later. Two cases are not upgraded
-for you: an ldif store, which has no upgrade script, and a value set by
-`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` or in an appconfig file (1.1.x's
-`env/defaults.js` carries `outboundAllowedHosts: ""`). Set `*`, or the
-hosts, there.
+the empty default back and is not undone later. **The stored value is a
+runtime override, the first level a value is resolved from**
+([How a value is resolved](configuration.md#how-a-value-is-resolved)), so on
+an upgraded database store it wins over `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`
+and over the appconfig files. It hides 1.1.x's `env/defaults.js`, which
+carries `outboundAllowedHosts: ""`. It also hides a host list set only in the
+environment or an appconfig file: that list was never stored, so `*` is
+written. Set the list again with `POST /admin-api/config/set` to narrow it.
+Only a trust realm's own value is above the stored one. Where nothing was
+stored — the in-memory store, an ldif store, which has no upgrade script, or
+a database store after a reset — the environment and the files decide, and
+an empty value there refuses every public host. See
+[From 1.1.x: an empty `security.outboundAllowedHosts` now refuses every public host](configuration.md#from-11x-an-empty-securityoutboundallowedhosts-now-refuses-every-public-host).
 
 **An IPv6 entry is compared as an address.** `[2001:DB8:0::1]`,
 `2001:db8::1` and `2001:0db8::0001` are one entry. Each entry and each host
