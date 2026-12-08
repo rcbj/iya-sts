@@ -206,9 +206,11 @@ class AccountApiSpec {
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'Required only when transactions.enforce is on. Under warn, the ' +
-        'default, a call without it runs and the audit log records ' +
-        'transaction.missing; under off it is not asked for. One use, ' +
+        'Required when transactions.enforce is on, the default of a ' +
+        'new install. A store upgraded from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
         'for this operation, this caller and this sign-on session. A ' +
         'second presentation is refused.'
     };

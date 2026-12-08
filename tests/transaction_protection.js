@@ -116,10 +116,35 @@ function run(t) {
   const header = spec.transactionHeader('postTransactionsProbe');
   t.equal(header && header.name, 'Iya-Transaction-ID',
     '2a. the api probe declares Iya-Transaction-ID');
-  // Optional in the document: under the default `warn` a 1.1.0 client
-  // that sends no header keeps working (#2491).
+  // Optional in the document: a store upgraded from 1.1.x keeps `warn`,
+  // where a 1.1.0 client that sends no header keeps working (#2491).
   t.equal(header && header.required, false,
     '2b. and the header is optional in the document');
+  // ON FOR A NEW INSTALL, WARN KEPT ON AN UPGRADE (rcbj, 2026-12-08). The
+  // row's default is `on` in both modes; both upgrade-1.1.0.sql files
+  // store `warn` where nothing is stored (postgres_schema, mariadb_schema).
+  const row = require('../common/config').SETTINGS.find(function (one) {
+    return one.key === 'transactions.enforce';
+  });
+  t.equal(row && row.dflt, 'on',
+    '2b2. transactions.enforce defaults to on for a new install');
+  t.check(row && typeof row.dflt === 'string' &&
+    /upgraded from 1\.1\.x keeps warn/.test(row.description),
+    '2b3. its description says an upgraded store keeps warn');
+  const said = String(header && header.description);
+  t.check(/Required when transactions\.enforce is on, the default of a new install/
+      .test(said) && /upgraded from 1\.1\.x stays at warn/.test(said),
+    '2b4. the header says it is required under on, the new-install ' +
+    'default, and that an upgraded store stays at warn', said);
+  const fs = require('fs');
+  const path = require('path');
+  ['postgres', 'mariadb'].forEach(function (engine) {
+    const sql = fs.readFileSync(path.join(__dirname, '..', engine,
+      'upgrade-1.1.0.sql'), 'utf8');
+    t.check(/transactions\.enforce/.test(sql) && /warn/.test(sql),
+      '2b5. ' + engine + '/upgrade-1.1.0.sql keeps an upgraded store at ' +
+      'warn');
+  });
   t.equal(spec.transactionHeader('postTransactionsProbeNavigation') &&
     spec.transactionHeader('postTransactionsProbeNavigation').name,
     'Iya-Transaction-ID',

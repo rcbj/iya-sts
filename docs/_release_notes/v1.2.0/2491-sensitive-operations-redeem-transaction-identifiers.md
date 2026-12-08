@@ -26,12 +26,21 @@ this change only each API's two probes redeemed an identifier.
   was always refused. An identifier there is now bound to the browser's
   sign-on session, read from its cookie after the CSRF check. Each browser
   session has its own create budget.
-- **Existing callers keep working.** A new per-realm setting,
-  `transactions.enforce` (`on`, `warn`, `off`), decides what a marked call
-  without `Iya-Transaction-ID` does. The default is `warn`: the call runs,
-  and the audit log records `transaction.missing` (`STS-TXN-0027`). A
-  script written before 1.2.0 therefore keeps working, and its owner can
-  find it in the audit log before the realm is set to `on`. An identifier
-  that is sent is always held to every rule, so a replay is refused under
-  `warn` too. The OpenAPI documents declare the header as optional, and its
-  description says it is required only when `transactions.enforce` is `on`.
+- **New installs enforce; upgraded installs keep working.** A new
+  per-realm setting, `transactions.enforce` (`on`, `warn`, `off`), decides
+  what a marked call without `Iya-Transaction-ID` does.
+  - `on` refuses the call with `400` `transaction_required`. It is the
+    default of a new install, in both modes. This service's own pages
+    always send an identifier.
+  - `warn` runs the call, and the audit log records `transaction.missing`
+    (`STS-TXN-0027`). A store upgraded from 1.1.x keeps `warn`:
+    `postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql` store it
+    for the default realm unless a value is already stored. A script
+    written before 1.2.0 therefore keeps working, and its owner can find it
+    in the audit log before the realm is set to `on`.
+  - An identifier that is sent is always held to every rule, so a replay
+    is refused under `warn` too.
+
+  The OpenAPI documents declare the header as optional, because upgraded
+  installs and `warn` exist. Its description says it is required when
+  `transactions.enforce` is `on`, the default of a new install.

@@ -18597,13 +18597,19 @@ management API (`mgmt-api/CLAUDE.md`), the report API
 the GNAP interaction API (`gnap/CLAUDE.md`).
 Each document marks its sensitive operations as well as its probes
 (#2491), with `@transactionProtection` in `models/api/*.tsp`.
-**`transactions.enforce`** (per realm: `on`, `warn`, `off`; default
-`warn`) decides what a marked call WITHOUT an identifier does: `warn` runs
-it and audits `transaction.missing` (`STS-TXN-0027`), `on` refuses 400,
-`off` asks nothing. A sent identifier is held to every rule in every mode
-but `off`. An unreadable value is `on`. The default is `warn` because the
-marks landed on operations scripts and the protocol suite already call
-bare, and `on` would break each on upgrade (backwards compatibility).
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`) decides what
+a marked call WITHOUT an identifier does: `warn` runs it and audits
+`transaction.missing` (`STS-TXN-0027`), `on` refuses 400, `off` asks
+nothing. A sent identifier is held to every rule in every mode but `off`.
+An unreadable value is `on`. **`on` is the default of a NEW install, in
+both modes (rcbj, 2026-12-08); an UPGRADED store keeps `warn`**: both
+`upgrade-1.1.0.sql` files write the default realm's `{"raw": "warn"}`
+where nothing is stored (#1589's mechanism), because no 1.1.x client
+sends the header and `on` would refuse each of their marked calls on the
+day of the upgrade. The documents keep the header `required: false` for
+that reason. The test stacks run `warn` (`tests/run.js`,
+`docker-compose-run-tests.yml`): the protocol jobs call marked operations
+bare, and `tests/protocol/transaction_protection.js` sets `on` itself.
 **A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
 GNAP's interaction): `sessionOf()` takes it as the session without the
 `jti` lookup, and `chargeCreate()` counts the budget per `sid`.

@@ -608,12 +608,14 @@ class Transactions {
       log.debug("Leaving Transactions.enforce(). Safe method.");
       return false;
     }
-    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`
-    // refuses a marked operation sent without an identifier. `warn`, the
-    // default, runs it and records `transaction.missing`, so a script
-    // written before 1.2.0 marked the operation keeps working while its
-    // owner finds it in the audit log; an identifier that IS sent is
-    // redeemed and refused exactly as under `on`. `off` consults nothing.
+    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`,
+    // the default of a new install, refuses a marked operation sent
+    // without an identifier. `warn`, which a store upgraded from 1.1.x
+    // keeps (upgrade-1.1.0.sql), runs it and records
+    // `transaction.missing`, so a script written before 1.2.0 marked the
+    // operation keeps working while its owner finds it in the audit log;
+    // an identifier that IS sent is redeemed and refused exactly as under
+    // `on`. `off` consults nothing.
     const header = this.headerOf(input.req);
     const mode = this.enforcement();
     if (mode === 'off') {

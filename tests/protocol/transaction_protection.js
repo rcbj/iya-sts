@@ -25,7 +25,7 @@
 //   5. A token that holds only account:read may create, and is then
 //      challenged for account:manage.
 //   6. A real marked operation, the password change (#2491): it runs
-//      without an identifier under the default warn and is audited, is
+//      without an identifier under warn and is audited, is
 //      refused without one under on, runs once with one, refuses a replay,
 //      and of eight concurrent submits of one identifier exactly one runs.
 //
@@ -368,7 +368,9 @@ async function test() {
 }
 
 // 6. A REAL MARKED OPERATION (#2491): the portal's password change. Under
-// the default `warn` a call without an identifier still runs and is audited;
+// `warn` — what an upgraded store keeps, set here because a new install's
+// default is `on` and the stack's is the launcher's choice — a call
+// without an identifier still runs and is audited;
 // under `on` it is refused; with an identifier it runs once, a second use
 // is a replay, and of a double submit exactly one runs.
 async function checkTheMarkedOperation(rb, realm, session, password) {
@@ -381,9 +383,10 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
   const p2 = "Z8k#4nR1@vC6tW";
   const p3 = "M3q#8hD5@yF2pL";
   const p4 = "R6w#1jT7@bN9xK";
+  await realmSet(realm, "transactions.enforce", "warn");
   const warned = await call(session, "POST", "/account-api/password",
     { current: password, next: p2, confirm: p2 });
-  check("6b. warn, the default: without an identifier it still runs",
+  check("6b. warn: without an identifier it still runs",
     function () {
       assert.strictEqual(warned.status, 200, warned.text.slice(0, 300));
     });
