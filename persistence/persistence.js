@@ -5686,6 +5686,13 @@ function openStore(chosen, resolvedUrl, globalUrls) {
                                                                entry, base);
           log.debug("Leaving projectionWrite().");
         },
+        projectionGuardedWrite: function (realmId, key, entry, base,
+                                          guard) {
+          log.debug("Entering projectionGuardedWrite().");
+          log.debug("Leaving projectionGuardedWrite().");
+          return require('../common/cell_sessions')
+            .onProjectionGuardedWrite(realmId, key, entry, base, guard);
+        },
         personWritten: function (realmId, key, entry) {
           log.debug("Entering personWritten().");
           require('../common/cell_sessions').onPersonWritten(realmId, key,

@@ -417,13 +417,13 @@ function yieldGuarded(attributes, names, theirs) {
   return out;
 }
 
-// A GUARDED WRITE THAT CANNOT BE DECIDED HERE is refused whole: a person
-// PROJECTED into a visiting cell is never written in that cell, and its
-// change goes home as `projection-write`, which carries no compare (#98,
-// `common/cell_sessions.ts`). The tiered driver asks this for such a row:
-// mine with every clause's attributes put back to the base (what was
-// projected), and every name the clauses cover as `conflicts`. The rest of
-// the change still goes home.
+// A GUARDED WRITE THAT CANNOT BE DECIDED is refused whole: a person
+// PROJECTED into a visiting cell is decided at their home (#98,
+// `common/cell_sessions.ts`, `projection-write-guarded`), and when home
+// cannot be asked — unreachable, or too old to know the operation — the
+// tiered driver asks this for the row: mine with every clause's attributes
+// put back to the base (what was projected), and every name the clauses
+// cover as `conflicts`. It is never written unguarded.
 function refuseGuarded(base, mine, guard) {
   const clauses = clausesOf(guard);
   if (!clauses.length || !mine) {
@@ -555,5 +555,8 @@ module.exports = {
   mergeEntry: mergeEntry,
   mergeValues: mergeValues,
   canonicalJson: canonicalJson,
+  clausesOf: clausesOf,
+  namesOf: namesOf,
+  yieldsOf: yieldsOf,
   refuseGuarded: refuseGuarded
 };

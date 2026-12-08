@@ -107,6 +107,15 @@ const exports_ = realms.map({ persist: 'cells.exports' });
 // `${realm}|${uuid}` -> { at, state }: home's last answer, in this process.
 const confirmed = new Map<string, { at: number; state: string }>();
 
+// A TEST'S CHANNEL (#2503): `setChannelCall()` replaces the inter-cell call
+// for the guarded projection write, so a test drives a visiting cell and a
+// home cell in one process. Null is the channel.
+let channelCaller: ((cell: string, op: string, body: any) => any) | null =
+  null;
+// And its directory: `{ entryByUuid, writePerson, guardDirectoryWrite }`
+// in place of `ldap/ldap_server.js` at the home cell. Null is the directory.
+let homeDirectoryOverride: any = null;
+
 /**
  * Sessions held away from their person's home: export, the projection,
  * writes sent home, and home's authority over both.
@@ -598,12 +607,7 @@ class CellSessions {
       log.debug("Leaving CellSessions.opProjectionWrite(). Malformed.");
       throw new Error('a malformed projection write');
     }
-    const refused = Object.keys(set).filter(function (name) {
-      const lower = name.toLowerCase();
-      return CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
-        CREDENTIAL_PATTERN.test(lower) || lower === 'entryuuid' ||
-        lower === 'uid' || lower === 'memberof' || lower === 'objectclass';
-    });
+    const refused = CellSessions.notWritableFromAfar(set);
     if (refused.length) {
       log.warn(errorCodes.tag('STS-CELL-0054') + 'cells: cell "' + ctx.peer +
                '" sent a change to ' + refused.join(', ') + ' of a person ' +
@@ -634,6 +638,306 @@ class CellSessions {
     });
     log.debug("Leaving CellSessions.opProjectionWrite(). " + written);
     return { written: written };
+  }
+
+  // The attributes of `set` no other cell may write: credentials, the
+  // entry's identity and its groups.
+  private static notWritableFromAfar(set: Record<string, any>): string[] {
+    log.debug("Entering CellSessions.notWritableFromAfar().");
+    log.debug("Leaving CellSessions.notWritableFromAfar().");
+    return Object.keys(set).filter(function (name) {
+      const lower = name.toLowerCase();
+      return CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
+        CREDENTIAL_PATTERN.test(lower) || lower === 'entryuuid' ||
+        lower === 'uid' || lower === 'memberof' || lower === 'objectclass';
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // A GUARDED WRITE TO A PROJECTED PERSON IS DECIDED AT HOME (#2503, rcbj
+  // 2026-12-08).
+  //
+  // A door that compared before it wrote (`persistence/CLAUDE.md`, *A
+  // guarded directory write*) and wrote a person projected here cannot be
+  // decided here: the entry is never written in this cell, and its home is
+  // where the row and the lock are. So the change goes home as its own
+  // operation, `projection-write-guarded`, carrying the clauses (what was
+  // compared and written) and the values the compare READ — the projected
+  // values. Home compares those with the entry it holds, writes what held,
+  // asks its own store to decide the write against its locked row (the same
+  // guard, at home), and answers `{ held, conflicts, current }`. The
+  // visiting cell waits for that answer before telling the door.
+  //
+  // **A NEW OPERATION, NOT A NEW FIELD ON `projection-write`.** A home on
+  // an older version would ignore a field it does not know and write the
+  // change unguarded, the silent drop this must never be. An operation it
+  // does not know is answered 404 (`STS-CELL-0035` there), which the
+  // visiting cell reads as a refusal, as it reads home unreachable: the
+  // guard does not hold, `STS-CELL-0214`, and the guarded attributes go
+  // back to what was projected. It never falls back to the unguarded write.
+  // -------------------------------------------------------------------------
+  private opProjectionWriteGuarded(body: any,
+                                   ctx: { peer: string }): Promise<any> {
+    log.debug("Entering CellSessions.opProjectionWriteGuarded().");
+    const realm = realms.get(String(body.realm || '')) ||
+      (String(body.realm || '') ? null : realms.get(realms.DEFAULT_ID));
+    const set = body.set || {};
+    const clauses = CellSessions.clausesOf(body.guard);
+    const read = body.read || {};
+    if (!realm || !body.uuid || typeof set !== 'object' || !clauses.length ||
+        typeof read !== 'object') {
+      log.debug("Leaving CellSessions.opProjectionWriteGuarded(). " +
+                "Malformed.");
+      return Promise.reject(new Error('a malformed guarded projection ' +
+                                      'write'));
+    }
+    const refused = CellSessions.notWritableFromAfar(set);
+    if (refused.length) {
+      log.warn(errorCodes.tag('STS-CELL-0054') + 'cells: cell "' + ctx.peer +
+               '" sent a change to ' + refused.join(', ') + ' of a person ' +
+               'homed here, which no other cell may write; refused.');
+      log.debug("Leaving CellSessions.opProjectionWriteGuarded(). Refused.");
+      return Promise.reject(new Error('attributes no other cell may write: ' +
+                                      refused.join(', ')));
+    }
+    const same = function (a: any, b: any): boolean {
+      return JSON.stringify(a === undefined ? null : a) ===
+        JSON.stringify(b === undefined ? null : b);
+    };
+    let decided: Promise<any> = Promise.resolve({
+      held: false, written: false, conflicts: CellSessions.namesOf(clauses),
+      yielded: [], current: {}, error: 'no such person homed here'
+    });
+    realms.run(realm, function () {
+      const ldap = CellSessions.homeDirectory();
+      const entry = ldap.entryByUuid(String(body.uuid));
+      if (!entry || String(entry.origin || '')
+            .indexOf(PROJECTION_ORIGIN) === 0) {
+        return;
+      }
+      const held = entry.attributes || {};
+      // THE COMPARE, AT HOME, IN ONE TURN WITH THE WRITE: a clause whose
+      // compared value here is no longer what the visiting cell read fails
+      // now, and what it would have written is not written. The rest are
+      // written, and then decided by this cell's own store (below), which
+      // is how two workers or nodes of this cell are told apart.
+      const failedNow = clauses.filter(function (one) {
+        return one.compared.some(function (name) {
+          return !same(held[name], read[name]);
+        });
+      });
+      const holding = clauses.filter(function (one) {
+        return failedNow.indexOf(one) < 0;
+      });
+      const yieldedNow = CellSessions.yieldsOf(failedNow);
+      const attrs = Object.assign({}, held);
+      let changed = false;
+      Object.keys(set).forEach(function (name) {
+        const lower = name.toLowerCase();
+        if (yieldedNow.indexOf(lower) >= 0) {
+          return;
+        }
+        changed = true;
+        if (set[name] === null) {
+          delete attrs[lower];
+        } else {
+          attrs[lower] = [].concat(set[name]).map(String);
+        }
+      });
+      const answer = changed ? ldap.writePerson(entry.dn, attrs, {}) : null;
+      const written = !!(answer && answer.ok);
+      let stored: Promise<any> = Promise.resolve({ held: true });
+      if (holding.length && (!changed || !written)) {
+        // Nothing of a holding clause could be written here: it did not
+        // hold either.
+        stored = Promise.resolve({ held: !changed });
+      } else if (holding.length) {
+        stored = ldap.guardDirectoryWrite(
+          entry.dn, CellSessions.flat(holding, 'compared'),
+          CellSessions.flat(holding, 'written'));
+      }
+      const dn = entry.dn;
+      decided = stored.then(function (verdict: any) {
+        const lost = failedNow.concat(verdict && verdict.held ? []
+                                                              : holding);
+        const yielded = CellSessions.yieldsOf(lost);
+        // What home holds now of every name put back, read after its own
+        // store answered, so the visiting cell shows home's values.
+        const current: Record<string, any> = {};
+        realms.run(realm, function () {
+          const now = ldap.entryByUuid(String(body.uuid));
+          const nowAttrs = (now && now.attributes) || {};
+          yielded.forEach(function (name) {
+            current[name] = nowAttrs[name] === undefined ? null
+                                                         : nowAttrs[name];
+          });
+        });
+        if (lost.length) {
+          log.info(errorCodes.tag('STS-CELL-0215') + 'cells: a guarded ' +
+                   'write from cell "' + ctx.peer + '" to ' +
+                   String(dn).slice(0, 80) + ' did not hold here: ' +
+                   CellSessions.namesOf(lost).join(', ') + ' changed ' +
+                   'after that cell read them. The values here stand.');
+        }
+        return { held: lost.length === 0, written: written,
+                 conflicts: CellSessions.namesOf(lost), yielded: yielded,
+                 current: current };
+      });
+    });
+    log.debug("Leaving CellSessions.opProjectionWriteGuarded().");
+    return decided;
+  }
+
+  // The guard's clauses as the wire carries them, names in lower case.
+  private static clausesOf(guard: any): Array<{ compared: string[];
+                                                written: string[];
+                                                yields?: string[] }> {
+    log.debug("Entering CellSessions.clausesOf().");
+    const lower = function (list: any): string[] {
+      return [].concat(list || []).map(function (one: any) {
+        return String(one).toLowerCase();
+      });
+    };
+    const out = [].concat(guard || []).filter(function (one: any) {
+      return one && one.compared && [].concat(one.compared).length;
+    }).map(function (one: any) {
+      const clause: { compared: string[]; written: string[];
+                      yields?: string[] } = {
+        compared: lower(one.compared), written: lower(one.written)
+      };
+      if (Array.isArray(one.yields)) {
+        clause.yields = lower(one.yields);
+      }
+      return clause;
+    });
+    log.debug("Leaving CellSessions.clausesOf().");
+    return out;
+  }
+
+  // Every name the clauses' `key` lists hold, once each.
+  private static flat(clauses: any[], key: string): string[] {
+    log.debug("Entering CellSessions.flat().");
+    const out: string[] = [];
+    clauses.forEach(function (one: any) {
+      [].concat(one[key] || []).forEach(function (name: string) {
+        if (out.indexOf(name) < 0) {
+          out.push(name);
+        }
+      });
+    });
+    log.debug("Leaving CellSessions.flat().");
+    return out;
+  }
+
+  // Every name the clauses cover, compared or written.
+  private static namesOf(clauses: any[]): string[] {
+    log.debug("Entering CellSessions.namesOf().");
+    const out = CellSessions.flat(clauses, 'compared');
+    CellSessions.flat(clauses, 'written').forEach(function (name) {
+      if (out.indexOf(name) < 0) {
+        out.push(name);
+      }
+    });
+    log.debug("Leaving CellSessions.namesOf().");
+    return out;
+  }
+
+  // What failed clauses put back: each one's `yields` where it says (a
+  // later unguarded write of the same flush keeps its value,
+  // `persistence/directory_merge.js`), else everything it names.
+  private static yieldsOf(clauses: any[]): string[] {
+    log.debug("Entering CellSessions.yieldsOf().");
+    const out: string[] = [];
+    clauses.forEach(function (one: any) {
+      const names = Array.isArray(one.yields) ? one.yields
+        : one.compared.concat(one.written || []);
+      names.forEach(function (name: string) {
+        if (out.indexOf(name) < 0) {
+          out.push(name);
+        }
+      });
+    });
+    log.debug("Leaving CellSessions.yieldsOf().");
+    return out;
+  }
+
+  // At the visiting cell: a guarded write to a projected person, sent home
+  // and decided there (above). Answers `{ held, conflicts, yielded,
+  // current }`, or `{ held: false, error }` when home could not decide it —
+  // unreachable, or a home that does not know the operation, answered 404
+  // — and never rejects. The tiered driver logs the refusal.
+  private projectionGuardedWrite(realmId: string, key: string, entry: any,
+                                 base: any, guard: any): Promise<any> {
+    log.debug("Entering CellSessions.projectionGuardedWrite().");
+    const home = String((entry && entry.origin) || '').split(':')[1] || '';
+    const before = base ? (typeof base === 'string' ? JSON.parse(base) : base)
+                        : null;
+    const now = (entry && entry.attributes) || {};
+    const was = (before && before.attributes) || {};
+    const clauses = CellSessions.clausesOf(guard);
+    const set: Record<string, any> = {};
+    Object.keys(now).forEach(function (name) {
+      if (JSON.stringify(now[name]) !== JSON.stringify(was[name])) {
+        set[name] = now[name];
+      }
+    });
+    Object.keys(was).forEach(function (name) {
+      if (!(name in now)) {
+        set[name] = null;
+      }
+    });
+    delete set.memberof;
+    // The values the compare read: what was projected, which is what the
+    // door saw (a projection is never written here).
+    const read: Record<string, any> = {};
+    CellSessions.flat(clauses, 'compared').forEach(function (name) {
+      read[name] = was[name] === undefined ? null : was[name];
+    });
+    const uuid = CellSessions.uuidOf(now) || CellSessions.uuidOf(was);
+    if (!home || !uuid || !clauses.length) {
+      log.debug("Leaving CellSessions.projectionGuardedWrite(). No home.");
+      return Promise.resolve({ held: false,
+                               error: 'no home cell or entryUUID' });
+    }
+    log.debug("Leaving CellSessions.projectionGuardedWrite(). Sent home.");
+    return CellSessions.channelCall(home, 'projection-write-guarded',
+      { realm: realmId, uuid: uuid, set: set, guard: clauses, read: read })
+      .then(function (answer: any) {
+        if (!answer || typeof answer.held !== 'boolean' ||
+            !Array.isArray(answer.yielded)) {
+          return { held: false, error: 'cell "' + home + '" answered ' +
+                   'without a decision' };
+        }
+        return { held: answer.held,
+                 conflicts: [].concat(answer.conflicts || []),
+                 yielded: answer.yielded, current: answer.current || {} };
+      }, function (err: any) {
+        log.debug("Caught in CellSessions.projectionGuardedWrite(): " +
+                  ((err && err.message) || err));
+        return { held: false, error: 'cell "' + home + '": ' +
+                 String((err && err.message) || err) };
+      });
+  }
+
+  // The directory a guarded projection write is decided against at home:
+  // `ldap/ldap_server.js`, or a test's (`setHomeDirectory()`).
+  private static homeDirectory(): any {
+    log.debug("Entering CellSessions.homeDirectory().");
+    log.debug("Leaving CellSessions.homeDirectory().");
+    return homeDirectoryOverride || require('../ldap/ldap_server');
+  }
+
+  // The channel's `call()`, through one seam a test can replace
+  // (`setChannelCall()`), so two cells can be driven in one process.
+  private static channelCall(cell: string, op: string,
+                             body: any): Promise<any> {
+    log.debug("Entering CellSessions.channelCall(). " + op);
+    log.debug("Leaving CellSessions.channelCall().");
+    return channelCaller
+      ? Promise.resolve().then(function () {
+        return channelCaller!(cell, op, body);
+      })
+      : require('./cell_channel').call(cell, op, body);
   }
 
   // -------------------------------------------------------------------------
@@ -902,6 +1206,10 @@ class CellSessions {
     channel.registerOp('projection-write', function (b: any, c: any) {
       return self.opProjectionWrite(b, c);
     });
+    channel.registerOp('projection-write-guarded', function (b: any,
+                                                             c: any) {
+      return self.opProjectionWriteGuarded(b, c);
+    });
     log.debug("Leaving CellSessions.install().");
   }
 
@@ -919,6 +1227,39 @@ class CellSessions {
     log.debug("Entering CellSessions.onProjectionWrite().");
     this.projectionWrite(realmId, key, entry, base);
     log.debug("Leaving CellSessions.onProjectionWrite().");
+  }
+
+  /**
+   * The tiered driver's hook: a GUARDED write to a projected entry, sent
+   * home to be decided there (#2503).
+   *
+   * @param realmId - the realm
+   * @param key - the normalised DN
+   * @param entry - the entry as it is now
+   * @param base - what was last projected, a JSON string or object
+   * @param guard - the clauses, `{ compared, written }` each
+   * @returns a promise of `{ held, conflicts, yielded, current }` or
+   *   `{ held: false, error }`; never rejects
+   */
+  onProjectionGuardedWrite(realmId: string, key: string, entry: any,
+                           base: any, guard: any): Promise<any> {
+    log.debug("Entering CellSessions.onProjectionGuardedWrite().");
+    log.debug("Leaving CellSessions.onProjectionGuardedWrite().");
+    return this.projectionGuardedWrite(realmId, key, entry, base, guard);
+  }
+
+  /**
+   * The home cell's operation, for a test that drives two cells in one
+   * process without the channel.
+   *
+   * @param body - the operation's body
+   * @param peer - the calling cell
+   * @returns a promise of the answer
+   */
+  answerProjectionWriteGuarded(body: any, peer: string): Promise<any> {
+    log.debug("Entering CellSessions.answerProjectionWriteGuarded().");
+    log.debug("Leaving CellSessions.answerProjectionWriteGuarded().");
+    return this.opProjectionWriteGuarded(body, { peer: peer });
   }
 
   /**
@@ -949,6 +1290,22 @@ export = {
   install: (): void => sessions.install(),
   onProjectionWrite: (r: string, k: string, e: any, b: any): void =>
     sessions.onProjectionWrite(r, k, e, b),
+  onProjectionGuardedWrite: (r: string, k: string, e: any, b: any,
+                             g: any): Promise<any> =>
+    sessions.onProjectionGuardedWrite(r, k, e, b, g),
+  answerProjectionWriteGuarded: (b: any, p: string): Promise<any> =>
+    sessions.answerProjectionWriteGuarded(b, p),
+  setChannelCall: (fn: ((cell: string, op: string, body: any) => any) |
+                   null): void => {
+    log.debug("Entering setChannelCall().");
+    channelCaller = fn;
+    log.debug("Leaving setChannelCall().");
+  },
+  setHomeDirectory: (directory: any): void => {
+    log.debug("Entering setHomeDirectory().");
+    homeDirectoryOverride = directory || null;
+    log.debug("Leaving setHomeDirectory().");
+  },
   onPersonWritten: (r: string, k: string, e: any): void =>
     sessions.onPersonWritten(r, k, e),
   middleware: () => sessions.middleware(),

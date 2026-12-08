@@ -36,10 +36,20 @@
 //      the portal's `seen` write (`PersonEditor.replaceValues()`, #2484)
 //      racing two other processes: one of three holds, the editor 409s
 //      STS-LDAP-0303 when it is not the one.
-//   D. A PERSON PROJECTED INTO A VISITING CELL: a guarded write to them is
-//      refused and its attributes go back to what was projected, because
-//      the change goes home as `projection-write`, which carries no compare;
-//      the rest of the change still goes home.
+//   D. A PERSON PROJECTED INTO A VISITING CELL, at the visiting cell's
+//      tiered driver: a guarded write is never sent as the unguarded
+//      `projection-write`; it goes home as `projection-write-guarded` and
+//      the door hears home's answer. A home that cannot decide it —
+//      unreachable, or an older version answering 404 — is a refusal, back
+//      to what was projected, and nothing is written unguarded.
+//   E. THE VISITING CELL AND THE HOME CELL, RACED (rcbj 2026-12-08): the
+//      home is this process's `persistence.js` (section C's store life) and
+//      `common/cell_sessions.ts`'s own home operation; the visiting cell is
+//      a tiered driver whose hook is `cell_sessions.ts`'s own visitor, the
+//      channel replaced by a direct call. Each round the visitor and two
+//      other processes of the home cell write one compared attribute from
+//      one read: exactly one holds, both kinds win some rounds, and a
+//      visitor that lost is handed home's value.
 //
 // WHY IN PROCESS (tests/CLAUDE.md's first question): a race between
 // processes on one row, decided inside a transaction, cannot be arranged
@@ -661,6 +671,9 @@ async function sectionC(check, db, drivers) {
         'STS-LDAP-0303 with conflict: true when another process did',
         editorWins + ' won, ' + editorRefusedRight + ' refused');
 
+  await sectionE(check, db, drivers, { dirs: dirs, announce: announce,
+                                      seedEverywhere: seedEverywhere });
+
   // C8: a guard where the store cannot be asked is decided here at once.
   const none = await persistence.guardDirectoryWrite('', ['cn']);
   check(none && none.held === true,
@@ -672,72 +685,303 @@ async function sectionC(check, db, drivers) {
 }
 
 // ---------------------------------------------------------------------------
-// D. A PERSON PROJECTED INTO A VISITING CELL (#98): the tiered driver never
-// writes their entry here and sends the change home as `projection-write`,
-// which carries no compare. A guarded write to it is refused; its
-// attributes go back to what was projected and the rest still goes home.
+// D. A PERSON PROJECTED INTO A VISITING CELL (#98, #2503): the tiered driver
+// never writes their entry here. A guarded write to it goes home as
+// `projection-write-guarded` and is decided there; when home cannot decide
+// it the write is refused, and it is never sent as the unguarded
+// `projection-write`.
 // ---------------------------------------------------------------------------
+function tieredStub() {
+  log.debug("Entering tieredStub().");
+  log.debug("Leaving tieredStub().");
+  return new Proxy({}, {
+    get: function (target, name) {
+      if (name === 'then') {
+        return undefined;
+      }
+      return function () {
+        return Promise.resolve(name === 'saveDirectory'
+          ? { outcomes: [] } : null);
+      };
+    }
+  });
+}
+
+function visitingDriver() {
+  log.debug("Entering visitingDriver().");
+  const tiered = require('../persistence/persistence_tiered');
+  log.debug("Leaving visitingDriver().");
+  return tiered.create({ global: tieredStub(), cell: tieredStub(),
+                         cellId: 'visit',
+                         digest: function (realm, kind, value) {
+                           return kind + ':' + value;
+                         } });
+}
+
+function projectedEntry(phone, cn) {
+  log.debug("Entering projectedEntry().");
+  const one = entry(KEY, Object.assign({ cn: [cn] }, withPhone(phone)));
+  one.origin = 'projection:home';
+  log.debug("Leaving projectedEntry().");
+  return one;
+}
+
 async function sectionD(check) {
   log.debug("Entering sectionD().");
-  const tiered = require('../persistence/persistence_tiered');
-  const stub = function () {
-    return new Proxy({}, {
-      get: function (target, name) {
-        if (name === 'then') {
-          return undefined;
-        }
-        return function () {
-          return Promise.resolve(name === 'saveDirectory'
-            ? { outcomes: [] } : null);
-        };
-      }
-    });
-  };
-  const d = tiered.create({ global: stub(), cell: stub(), cellId: 'visit',
-                            digest: function (realm, kind, value) {
-                              return kind + ':' + value;
-                            } });
+  const d = visitingDriver();
   const sent = [];
-  d.setCellHooks({ projectionWrite: function (realm, key, row, base) {
-    sent.push({ key: key, row: row, base: base });
-  } });
-  const projectedEntry = function (phone, cn) {
-    const one = entry(KEY, Object.assign({ cn: [cn] }, withPhone(phone)));
-    one.origin = 'projection:home';
-    return one;
-  };
+  const asked = [];
+  let answerWith = null;
+  d.setCellHooks({
+    projectionWrite: function (realm, key, row, base) {
+      sent.push({ key: key, row: row, base: base });
+    },
+    projectionGuardedWrite: function (realm, key, row, base, guard) {
+      asked.push({ key: key, row: row, base: base, guard: guard });
+      return answerWith;
+    }
+  });
   const baseJson = JSON.stringify(projectedEntry('1', 'Dan'));
   const guardedRow = { realm: REALM, key: KEY,
                        entry: projectedEntry('2', 'Danny'), base: baseJson,
                        guard: [{ compared: ['telephonenumber'],
                                  written: [] }] };
-  const answer = await d.saveDirectory({ upserts: [guardedRow], deletes: [],
-                                         touched: [REALM],
-                                         removedRealms: [], all: null });
-  const outcome = ((answer && answer.outcomes) || [])[0] || {};
+  const saveRow = function (row) {
+    return d.saveDirectory({ upserts: [row], deletes: [], touched: [REALM],
+                            removedRealms: [], all: null });
+  };
+  // D1: home says it held.
+  answerWith = Promise.resolve({ held: true, conflicts: [], yielded: [],
+                                 current: {} });
+  const held = await saveRow(guardedRow);
+  check(((held && held.outcomes) || []).length === 0 && asked.length === 1 &&
+        sent.length === 0 &&
+        asked[0].guard[0].compared[0] === 'telephonenumber' &&
+        asked[0].row.attributes.telephonenumber[0] === '2',
+        'D1 a guarded write to a projected person goes home WITH its ' +
+        'guard, never as the unguarded projection-write, and holds when ' +
+        'home says so', JSON.stringify({ held: held, asked: asked,
+                                         sent: sent }));
+  // D2: home says it did not hold, and what it holds now.
+  asked.length = 0;
+  answerWith = Promise.resolve({ held: false,
+                                 conflicts: ['telephonenumber'],
+                                 yielded: ['telephonenumber'],
+                                 current: { telephonenumber: ['9'] } });
+  const lost = await saveRow(guardedRow);
+  const outcome = ((lost && lost.outcomes) || [])[0] || {};
   check(outcome.key === KEY &&
         (outcome.conflicts || [])[0] === 'telephonenumber' &&
-        outcome.entry.attributes.telephonenumber[0] === '1',
-        'D1 a guarded write to a projected person does not hold, and the ' +
-        'guarded attribute goes back to what was projected',
+        outcome.entry.attributes.telephonenumber[0] === '9' &&
+        outcome.entry.attributes.cn[0] === 'Danny' && sent.length === 0,
+        'D2 when home says it did not hold, the door hears so and the ' +
+        'copy here takes home\'s value; the unguarded rest stays',
         JSON.stringify(outcome));
-  check(sent.length === 1 &&
-        sent[0].row.attributes.telephonenumber[0] === '1' &&
-        sent[0].row.attributes.cn[0] === 'Danny',
-        'D2 what goes home is the rest of the change, without the refused ' +
-        'value', JSON.stringify(sent));
+  // D3: home unreachable, or a home that does not know the operation (an
+  // older version answers 404): refused, back to what was projected.
+  let refusedRight = 0;
+  const failures = [
+    function () {
+      return Promise.resolve({ held: false,
+                               error: 'cell "home": no operation' });
+    },
+    function () {
+      return Promise.reject(new Error('unreachable'));
+    },
+    function () {
+      // An answer without a decision, as a home that dropped the guard
+      // would give.
+      return Promise.resolve({ written: true });
+    },
+    function () {
+      throw new Error('the hook threw');
+    }
+  ];
+  for (const fail of failures) {
+    sent.length = 0;
+    d.setCellHooks({
+      projectionWrite: function (realm, key, row, base) {
+        sent.push({ key: key, row: row, base: base });
+      },
+      projectionGuardedWrite: function () {
+        return fail();
+      }
+    });
+    const refused = await saveRow(guardedRow);
+    const one = ((refused && refused.outcomes) || [])[0] || {};
+    if ((one.conflicts || [])[0] === 'telephonenumber' &&
+        one.entry.attributes.telephonenumber[0] === '1' &&
+        sent.length === 0) {
+      refusedRight += 1;
+    }
+  }
+  check(refusedRight === failures.length,
+        'D3 a home that cannot decide (unreachable, an older version, an ' +
+        'answer without a decision, a hook that throws) refuses: back to ' +
+        'what was projected, nothing sent unguarded',
+        refusedRight + '/' + failures.length);
+  // D4: no hook installed at all.
+  d.setCellHooks({ projectionWrite: function (realm, key, row, base) {
+    sent.push({ key: key, row: row, base: base });
+  } });
   sent.length = 0;
+  const noHook = await saveRow(guardedRow);
+  const none = ((noHook && noHook.outcomes) || [])[0] || {};
+  check((none.conflicts || [])[0] === 'telephonenumber' &&
+        none.entry.attributes.telephonenumber[0] === '1' && sent.length === 0,
+        'D4 with no guarded hook installed the write is refused, not sent ' +
+        'unguarded', JSON.stringify(none));
+  // D5: an unguarded write goes home whole, as before.
   const plainRow = Object.assign({}, guardedRow);
   delete plainRow.guard;
-  const plain = await d.saveDirectory({ upserts: [plainRow], deletes: [],
-                                        touched: [REALM],
-                                        removedRealms: [], all: null });
+  const plain = await saveRow(plainRow);
   check(((plain && plain.outcomes) || []).length === 0 &&
         sent.length === 1 &&
         sent[0].row.attributes.telephonenumber[0] === '2',
-        'D3 an unguarded write to a projected person goes home whole, as ' +
+        'D5 an unguarded write to a projected person goes home whole, as ' +
         'before', JSON.stringify({ plain: plain, sent: sent }));
   log.debug("Leaving sectionD().");
+}
+
+// ---------------------------------------------------------------------------
+// E. A VISITING CELL AND THE HOME CELL, RACED. Runs inside section C's store
+// life: this process is the home cell (its `persistence.js`, its directory
+// `dirs`), and drivers[0..1] are two other processes of the home cell.
+// ---------------------------------------------------------------------------
+async function sectionE(check, db, drivers, home) {
+  log.debug("Entering sectionE().");
+  const realms = require('../common/realms');
+  const persistence = require('../persistence/persistence');
+  const sessions = require('../common/cell_sessions');
+  const dirs = home.dirs;
+  sessions.setHomeDirectory({
+    entryByUuid: function (uuid) {
+      const held = dirs.get(realms.currentId()) || new Map();
+      let found = null;
+      held.forEach(function (one) {
+        if ([].concat((one.attributes || {}).entryuuid || [])[0] === uuid) {
+          found = one;
+        }
+      });
+      return found;
+    },
+    writePerson: function (dn, attrs) {
+      const key = String(dn).toLowerCase();
+      dirs.get(realms.currentId()).set(key, entry(KEY, attrs));
+      persistence.directoryChanged(key);
+      return { ok: true };
+    },
+    guardDirectoryWrite: function (dn, compared, written) {
+      return persistence.guardDirectoryWrite(String(dn).toLowerCase(),
+                                             compared, written);
+    }
+  });
+  let calls = 0;
+  sessions.setChannelCall(function (cell, op, body) {
+    calls += 1;
+    if (cell !== 'home' || op !== 'projection-write-guarded') {
+      return Promise.reject(new Error('no operation "' + op + '"'));
+    }
+    return sessions.answerProjectionWriteGuarded(
+      JSON.parse(JSON.stringify(body)), 'visit');
+  });
+  const d = visitingDriver();
+  d.setCellHooks({
+    projectionWrite: function () {
+      throw new Error('an unguarded projection-write was sent');
+    },
+    projectionGuardedWrite: function (realm, key, row, base, guard) {
+      return sessions.onProjectionGuardedWrite(realm, key, row, base, guard);
+    }
+  });
+  let exactlyOne = 0;
+  let visitorWins = 0;
+  let homeWins = 0;
+  let loserSeesHome = 0;
+  let visitorLosses = 0;
+  let firstBad = '';
+  for (let round = 0; round < ROUNDS_C; round++) {
+    const baseJson = await home.seedEverywhere('e' + round + '-seed');
+    const projectedBase = JSON.parse(baseJson);
+    projectedBase.origin = 'projection:home';
+    let open = null;
+    const gate = new Promise(function (resolve) {
+      open = resolve;
+    });
+    const visiting = 'e' + round + '-visit';
+    const mine = entry(KEY, withPhone(visiting));
+    mine.origin = 'projection:home';
+    const racing = [gate.then(function () {
+      return d.saveDirectory({
+        upserts: [{ realm: REALM, key: KEY, entry: mine,
+                    base: JSON.stringify(projectedBase),
+                    guard: [{ compared: ['telephonenumber'],
+                              written: [] }] }],
+        deletes: [], touched: [REALM], removedRealms: [], all: null });
+    }).then(function (answer) {
+      const outcome = ((answer && answer.outcomes) || [])[0] || null;
+      return { value: visiting, visitor: true, outcome: outcome,
+               held: !(outcome && outcome.conflicts &&
+                       outcome.conflicts.length) };
+    })];
+    [0, 1].forEach(function (n) {
+      const value = 'e' + round + '-home' + n;
+      racing.push(gate.then(function () {
+        return round % 2 ? tick(0) : null;
+      }).then(function () {
+        return save(drivers[n], upsertOf(value, baseJson, true));
+      }).then(function (answer) {
+        home.announce();
+        return { value: value, held: heldBy(answer), visitor: false };
+      }));
+    });
+    open();
+    const answers = await settledWithin(Promise.all(racing), 15000);
+    if (answers === 'wedged') {
+      check(false, 'E round ' + round + ' settled', 'wedged');
+      break;
+    }
+    await persistence.syncNow();
+    const winners = answers.filter(function (one) {
+      return one.held;
+    });
+    if (winners.length === 1 && storedPhone(db) === winners[0].value) {
+      exactlyOne += 1;
+      if (winners[0].visitor) {
+        visitorWins += 1;
+      } else {
+        homeWins += 1;
+      }
+    } else if (!firstBad) {
+      firstBad = 'round ' + round + ': ' + JSON.stringify(answers) +
+        ' stored ' + storedPhone(db);
+    }
+    const visitor = answers[0];
+    if (!visitor.held) {
+      visitorLosses += 1;
+      const told = visitor.outcome && visitor.outcome.entry &&
+        visitor.outcome.entry.attributes.telephonenumber;
+      if (told && String(told[0]) !== visiting) {
+        loserSeesHome += 1;
+      }
+    }
+  }
+  check(exactlyOne === ROUNDS_C,
+        'E1 a visiting cell and two processes of the home cell, racing one ' +
+        'compared attribute from one read: exactly one holds every round, ' +
+        'and the store holds its value',
+        exactlyOne + '/' + ROUNDS_C + ' ' + firstBad);
+  check(visitorWins > 0 && homeWins > 0,
+        'E2 both the visiting cell and the home cell\'s processes win ' +
+        'some rounds', visitorWins + ' visitor, ' + homeWins + ' home');
+  check(visitorLosses > 0 && loserSeesHome === visitorLosses,
+        'E3 a visiting cell that lost is handed a value home held, not ' +
+        'its own', loserSeesHome + '/' + visitorLosses);
+  check(calls >= ROUNDS_C,
+        'E4 every round asked home over the (replaced) channel', '' + calls);
+  sessions.setChannelCall(null);
+  sessions.setHomeDirectory(null);
+  log.debug("Leaving sectionE().");
 }
 
 // ---------------------------------------------------------------------------
@@ -757,6 +1001,9 @@ async function childMain() {
   try {
     sectionA(check);
     await sectionD(check);
+    // Built before the store opens, as the protocol stack builds it: its
+    // stores are declared at require (section E is its home operation).
+    require('../common/cell_sessions');
     const lww = require('./cluster_lww_stores');
     const db = serialised(lww.fakeDatabase());
     require('./tools/store_double').install(lww.fakePg(db));
