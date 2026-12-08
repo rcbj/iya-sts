@@ -177,9 +177,15 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 -- A STORED LIST THAT NAMES HOSTS IS LEFT ALONE: it meant those hosts in
 -- 1.1.x and means them in 1.2.0. A store that runs this file existed before
 -- 1.2.0 by definition; a new install builds its store with schema.sql,
--- never with this file, and keeps the empty default. A value set by an
--- environment variable or an appconfig file is above the store and is not
--- touched; docs/v1.2.0/release-notes.md says what an empty one now means.
+-- never with this file, and keeps the empty default. A STORED VALUE IS A
+-- RUNTIME OVERRIDE, the first level common/config.js's resolve() asks, so
+-- the `*` written here also wins over STS_SECURITY_OUTBOUND_ALLOWED_HOSTS
+-- and over the appconfig files: a 1.1.x env/defaults.js's empty value is
+-- hidden by it, and so is a host list set only in the environment or a file
+-- (it was never stored, so `*` is written). Only a trust realm's own value
+-- is above it. docs/v1.2.0/configuration.md (From 1.1.x: an empty
+-- security.outboundAllowedHosts) says what an empty one means where nothing
+-- was stored.
 -- `*` still does not name a public IP literal (1.1.x refused those in
 -- product anyway). An operator who wants the new default sets the list
 -- (POST /admin-api/config/set) once the hosts are known; a reset puts the
