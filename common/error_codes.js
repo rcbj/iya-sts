@@ -2480,6 +2480,21 @@ const CODES = [
       'the next rotation repairs the store. Otherwise the password held is ' +
       'kept (#2412).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0189',
+    summary: 'A guarded directory write did not hold: a door compared an ' +
+      'entry\'s attributes before writing it (a seen token, a password ' +
+      'hash upgraded only while the verified hash is stored, Kerberos keys ' +
+      'written only while their password is), and another request worker ' +
+      'or node had changed a compared attribute since this process last ' +
+      'read the store. The stored values stand, in this process too, and ' +
+      'the door refuses or drops its write (#2503).',
+    spec: 'none — an info line in the log; a door that refuses answers its ' +
+      'own code' },
+  { code: 'STS-STORE-0190',
+    summary: 'A guarded directory write was refused at once because 10,000 ' +
+      'are already waiting for the store to decide them, which only a ' +
+      'store that has stopped committing allows (#2503).',
+    spec: 'none — a warning in the log; the door refuses' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

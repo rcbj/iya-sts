@@ -365,7 +365,13 @@ function create(options) {
       const cellAttrs = oc ? (oc.outcome === 'deleted' ? {}
                               : (oc.entry && oc.entry.attributes) || {})
         : group.halves.cell;
-      out.push({
+      // A GUARDED WRITE (#2503) is decided per half, each against its own
+      // half of the base: what either half found moved did not hold.
+      const conflicts = ((og && og.conflicts) || [])
+        .concat(((oc && oc.conflicts) || []).filter(function (name) {
+          return !((og && og.conflicts) || []).includes(name);
+        }));
+      out.push(Object.assign({
         realm: group.row.realm, key: group.row.key,
         outcome: og && og.outcome === 'theirs' &&
                  (!oc || oc.outcome === 'theirs') ? 'theirs' : 'merged',
@@ -373,7 +379,7 @@ function create(options) {
           attributes: tiers.joinGroup(globalEntry.attributes || {},
                                       cellAttrs)
         })
-      });
+      }, conflicts.length ? { conflicts: conflicts } : {}));
     });
     log.debug("Leaving joinOutcomes(). " + out.length);
     return out;

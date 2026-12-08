@@ -2901,16 +2901,19 @@ function create(options) {
           outcomes.splice(i, 1);
         }
       }
-      const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+      const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                                row.guard);
       if (verdict.outcome === 'theirs' || verdict.outcome === 'deleted') {
         outcomes.push({ realm: row.realm, key: row.key,
-                        outcome: verdict.outcome, entry: verdict.entry });
+                        outcome: verdict.outcome, entry: verdict.entry,
+                        conflicts: verdict.conflicts });
         log.debug("Leaving mergeLostRow(). The stored row stands.");
         return null;
       }
       if (verdict.outcome === 'merged') {
         outcomes.push({ realm: row.realm, key: row.key,
-                        outcome: 'merged', entry: verdict.entry });
+                        outcome: 'merged', entry: verdict.entry,
+                        conflicts: verdict.conflicts });
       }
       // After the two outcomes that do not write: a deleted verdict has no
       // entry, and entryParams() reads entry.dn.
@@ -6588,17 +6591,20 @@ function create(options) {
             }
             const theirs = stored.get(idOf(row.realm, row.key)) || null;
             const base = row.base ? JSON.parse(row.base) : null;
-            const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+            const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                                      row.guard);
             if (verdict.outcome === 'theirs' ||
                 verdict.outcome === 'deleted') {
               outcomes.push({ realm: row.realm, key: row.key,
                               outcome: verdict.outcome,
-                              entry: verdict.entry });
+                              entry: verdict.entry,
+                              conflicts: verdict.conflicts });
               return;
             }
             if (verdict.outcome === 'merged') {
               outcomes.push({ realm: row.realm, key: row.key,
-                              outcome: 'merged', entry: verdict.entry });
+                              outcome: 'merged', entry: verdict.entry,
+                              conflicts: verdict.conflicts });
             }
             if (theirs) {
               updates.push({ row: row, entry: verdict.entry });

@@ -196,7 +196,19 @@ interface DirectoryHooks {
   writeService(identifier: string, keys: string | null,
                info: string | null): boolean;
   serviceKeyInfos(): Json[];
+  // A COMPARE THE STORE DECIDES (#2503), called in the same turn as a
+  // `writePerson()` that compared first: settles `{ held }` once that write
+  // has committed. Optional: without it every compare is this process's.
+  guardWrite?(name: string, compared: string[],
+              written?: string[]): Promise<{ held: boolean;
+                                            conflicts?: string[] }>;
 }
+
+// THE ATTRIBUTES A KEY WRITE COMPARES (#2503): the password the keys come
+// from, and the record it replaces (an operator's "drop previous versions",
+// or another process's derivation, must not be written back over).
+const KEY_ATTRIBUTES = ['stsKrb5Keys', 'stsKrb5KeyInfo'];
+const KEY_COMPARED = ['userPassword'].concat(KEY_ATTRIBUTES);
 
 // What this file reads of the (JavaScript) principal database.
 interface PrincipalDatabase {
@@ -1610,8 +1622,44 @@ class Krb5PersonKeys {
   // Same keys, same kvno, nothing retired, no `update` signal: to a KDC and to
   // a keytab nothing changed.
   // ---------------------------------------------------------------------------
-  private restamp(name: string, record: Json, info: Json,
-                  stamp: string): Json {
+  // -------------------------------------------------------------------------
+  // A KEY WRITE'S COMPARE, FINISHED BY THE STORE (#2503). Every write of a
+  // person's keys here reads the entry, checks it is still the password and
+  // the record the keys were built against, and writes, with no await
+  // between: atomic in this process. Another request worker or node may
+  // have set a password or derived keys that this process has not applied
+  // yet, so the write is guarded and the store says whether it stood. Called
+  // in the same turn as the write; a directory without `guardWrite` decides
+  // in this process, as before.
+  // -------------------------------------------------------------------------
+  private keyWriteHeld(name: string, compared: string[]): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyWriteHeld(). name=' + name);
+    const directory = this.directory;
+    if (!directory || typeof directory.guardWrite !== 'function') {
+      log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). In this process.');
+      return Promise.resolve(true);
+    }
+    log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). The store decides.');
+    return directory.guardWrite(name, compared, KEY_ATTRIBUTES)
+      .then(function (verdict) {
+        if (verdict && verdict.held) {
+          return true;
+        }
+        log.info('krb5-keys: the Kerberos key write for ' + name + ' did ' +
+                 'not hold: another process changed ' +
+                 ((verdict && verdict.conflicts) || []).join(', ') +
+                 ' first, and what it wrote stands (#2503).');
+        return false;
+      }, function (e) {
+        log.debug('Caught in Krb5PersonKeys.keyWriteHeld(): ' +
+                  ((e && e.message) || e));
+        return false;
+      });
+  }
+
+  private async restamp(name: string, record: Json, info: Json,
+                        stamp: string): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug('Entering Krb5PersonKeys.restamp(). name=' + name);
     const sealed = this.sealRecord(Object.assign({}, record,
@@ -1633,6 +1681,10 @@ class Krb5PersonKeys {
                 'written to their entry.');
       log.debug('Leaving Krb5PersonKeys.restamp(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.restamp(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
     }
     log.info('krb5-keys: ' + name + '\'s Kerberos keys (kvno ' +
              record.kvno + ') were re-stamped for its upgraded password ' +
@@ -1808,6 +1860,12 @@ class Krb5PersonKeys {
       });
       log.debug('Leaving Krb5PersonKeys.derive(). Not written.');
       return { derived: false, why: 'write' };
+    }
+    // WHETHER IT STOOD (#2503): `again` above is this process's copy, and a
+    // password set or keys derived in another process may not be in it yet.
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.derive(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
     }
     // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
     // holds was the current one until this write (#2404). Said once, here,
@@ -3881,16 +3939,17 @@ class Krb5PersonKeys {
    * NOW, read and written with no await between (a compare-and-set within
    * this process): the keys go back exactly as they are read, so a mark
    * never carries an older key generation back over a newer one. A mark at
-   * a lower kvno than the one held is never written over it.
+   * a lower kvno than the one held is never written over it. The store
+   * finishes the compare across processes (#2503).
    *
    * @param name - the username
    * @param kvno - the version the keytab holds
    * @param at - when it was made
    * @param options - `{ backfill }`: only where nothing is marked yet
-   * @returns true when the mark was written
+   * @returns true (or a promise of it) when the mark was written and stood
    */
   private writeKeytabMark(name: string, kvno: number, at: Date,
-                          options: Json): boolean {
+                          options: Json): Promise<boolean> | boolean {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
@@ -3909,7 +3968,9 @@ class Krb5PersonKeys {
     const written = directory.writePerson(name, current.keys || null,
                                           JSON.stringify(info));
     log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). ' + written);
-    return written;
+    // AND WHETHER IT STOOD (#2503): the keys go back as this process read
+    // them, so a derivation in another process meanwhile must win.
+    return written ? this.keyWriteHeld(name, KEY_ATTRIBUTES) : false;
   }
 
   /**

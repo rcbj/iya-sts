@@ -211,6 +211,16 @@ interface PersonDirectory {
     errors?: string[];
     reason?: string;
   };
+  // A COMPARE THE STORE DECIDES (#2503), called in the same turn as a
+  // `write()` that compared first: settles once that write has committed,
+  // `held: false` when another process changed a compared attribute (which
+  // then holds the stored values again). Optional: a directory without it
+  // decides every compare in this process.
+  guard?(dn: string, compared: string[], written?: string[]): Promise<{
+    held: boolean;
+    conflicts: string[];
+    error?: string;
+  }>;
 }
 
 interface EditRequest {

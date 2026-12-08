@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6378** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6380** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 125
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -496,6 +496,8 @@ Raised from: persistence/.
 | `STS-STORE-0184` | The database login's new password was not sent to the database: this process has no database whose password it can change, or no verifier could be made for it (#2412). | none — the rotation fails and pushes the held password back |
 | `STS-STORE-0185` | The database refused, or did not answer, the role's change of its own password (ALTER ROLE / SET PASSWORD). The rotation checks with a login whether it happened (#2412). | none — the rotation verifies, then pushes the held password back |
 | `STS-STORE-0186` | The database refuses the password its secret store holds. Where the previous value beside it (<field>Previous) is accepted, new connections use that: a rotation of the database login was interrupted between its push and the change at the database, and the next rotation repairs the store. Otherwise the password held is kept (#2412). | none — a warning in the log |
+| `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
+| `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
 
 ## STS-CLUSTER
 
