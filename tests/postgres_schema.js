@@ -720,8 +720,9 @@ function checkTheScopeUpgrade(t) {
   // security.outboundEmptyMeansAny where no row is stored — never a `*`
   // list, which as a runtime override would replace a narrower list set in
   // the environment or an appconfig file. A new store is built by
-  // schema.sql, which writes neither. The three change-log rows are the
-  // scope step, the peer floor and the marker.
+  // schema.sql, which writes neither. The four change-log rows are the
+  // scope step, the peer floor, the marker and transactions.enforce
+  // (#2491).
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'security\.outboundEmptyMeansAny', '\{"raw": "true"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
             .test(code),
           'the default realm gets the marker {"raw": "true"} only where ' +
@@ -732,15 +733,25 @@ function checkTheScopeUpgrade(t) {
   }).join('\n');
   t.check(!/security\.outboundAllowedHosts/.test(body) &&
           !/sts_realms AS r/.test(body) &&
-          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 3,
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
           'no statement writes the outbound list itself, in the default ' +
-          'realm or a realm, and each of the three writes has a change-log ' +
-          'row only when it wrote (#1589, #2479, #2481)');
+          'realm or a realm, and each of the four writes has a change-log ' +
+          'row only when it wrote (#1589, #2479, #2481, #2491)');
   const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
                                 'utf8');
   t.check(!/security\.outbound(AllowedHosts|EmptyMeansAny)/.test(fresh),
           'a new store (schema.sql) stores no outbound list and no marker, ' +
           'so an empty list keeps its strict reading');
+  // #2491: an upgraded store keeps warn, where product's default is on.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'transactions\.enforce', '\{"raw": "warn"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'transactions.enforce gets {"raw": "warn"} only where no row is ' +
+          'stored (#2491)');
+  const enforceAt = text.indexOf("key: 'transactions.enforce'");
+  t.check(enforceAt >= 0 && /dflt: strongerInProduct\('on', 'warn'\)/.test(
+            text.slice(enforceAt, enforceAt + 400)),
+          'transactions.enforce defaults to on in product, warn in ' +
+          'development (#2491)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

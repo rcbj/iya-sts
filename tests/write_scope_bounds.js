@@ -333,7 +333,7 @@ async function theMintedJournal(t) {
   const keystore = require('../common/keystore');
   const minted = require('../persistence/persistence_minted');
   const scope = require('../persistence/write_scope');
-  const sessions = realms.map({ persist: 'scope_bounds.sessions' });
+  const sessions = realms.map({ persist: 'test.scope_bounds.sessions' });
 
   // B1. Development on a database store: the journal is discarded at every
   // flush, and the scope with it.
@@ -433,7 +433,7 @@ async function theHeldMintedKey(t, dir) {
       return {};
     });
   }), 'postgres');
-  const tokens = realms.map({ persist: 'scope_bounds.tokens' });
+  const tokens = realms.map({ persist: 'test.scope_bounds.tokens' });
   tokens.set('held', 'stored');
   release();
   await minted.flush();

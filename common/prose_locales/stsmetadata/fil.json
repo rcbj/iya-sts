@@ -1032,8 +1032,8 @@
     "text": "NON-SPEC na pinto sa section 4 (#578). Sinasagot ng GET ang itinatanong ng approval page sa naka-sign-in na resource owner, bilang mga fact, o ibinabalik ang browser sa page kapag kailangan muna nitong mag-sign in o mag-step up; ang POST ang sagot — ang mga karapatang nanatiling naka-tick, ang mga limit ayon sa pagbaba sa mga ito, at kung sasabihin kung sino sila — nakatali gaya ng bawat act, at sinasagot ang finish URI na pupuntahan o ang sasabihin."
   },
   "stsmetadata.endpoints./gnap-api/transactions.what": {
-    "en": "277002df9ee22803",
-    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng interaksiyon ng GNAP, pagkatapos ng CSRF binding. Ang isang pahina ng interaksiyon ay hindi naghaharap ng access token, kaya ang isang tawag na walang dalang token ay tinatanggihan at walang iniimbak. Walang nire-redeem dito."
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng interaksiyon ng GNAP, pagkatapos ng CSRF binding, na nakatali sa sign-on session ng browser (#2491). Walang nire-redeem dito."
   },
   "stsmetadata.endpoints./gnap-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",
@@ -3616,8 +3616,8 @@
     "text": "NON-SPEC (2026-10-12). Ang Magsimula muli ng bawat pahina ng hakbang: tinatapos ang hakbang kasama ang lahat ng hawak nito, walang sesyong sinisimulan, at ibinabalik sa screen ng pag-sign in ang nakabinbing pag-sign in na dala nito, kaya natatapos pa rin ang orihinal na kahilingan."
   },
   "stsmetadata.endpoints./authn-api/transactions.what": {
-    "en": "34111643c5d85473",
-    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng pag-sign in, pagkatapos ng CSRF binding. Ang isang screen ng pag-sign in ay hindi naghaharap ng access token, kaya ang isang tawag na walang dalang token ay tinatanggihan at walang iniimbak. Walang nire-redeem dito."
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng pag-sign in, pagkatapos ng CSRF binding, na nakatali sa sign-on session ng browser (#2491). Walang nire-redeem dito."
   },
   "stsmetadata.endpoints./authn-api/transactions/status.what": {
     "en": "967dc2ba47b5a953",

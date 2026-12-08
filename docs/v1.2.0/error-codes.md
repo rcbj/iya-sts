@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6386** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6391** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,9 +53,9 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 129
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 90
+* [Cells and residency (`STS-CELL`)](#sts-cell) — 92
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
@@ -97,7 +97,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 326
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 327
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 127
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
@@ -498,6 +498,8 @@ Raised from: persistence/.
 | `STS-STORE-0186` | The database refuses the password its secret store holds. Where the previous value beside it (<field>Previous) is accepted, new connections use that: a rotation of the database login was interrupted between its push and the change at the database, and the next rotation repairs the store. Otherwise the password held is kept (#2412). | none — a warning in the log |
 | `STS-STORE-0187` | A request reached the write scope's bound on the keys held with a before-image, or on the keys a request owns. That request was taken off the undo path: its rows are isolated one by one as before #2454, a value the store drops still refuses it, and nothing it wrote is put back. Counted on the persistence status (#2483). | none — an error in the log; the request is answered as without the undo |
 | `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
+| `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
+| `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
 
 ## STS-CLUSTER
 
@@ -642,6 +644,8 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0211` | A provider's server-to-server notification could not reach every cell (#727): it is answered 503 and its once-ever claim is released, so the provider's retry is accepted and fanned out again. | HTTP 503 with Retry-After |
 | `STS-CELL-0212` | A synchronous call to another cell answered more than cells.maxAnswerBytes: the connection was closed and the call failed without reading the answer (#2220). | — |
 | `STS-CELL-0213` | keys.previousCellKekProvider is set and its location is empty, or no cell key is configured for it to be the previous one of (#2220); the service does not start. | Log line (fatal at start) |
+| `STS-CELL-0214` | A guarded directory write to a person projected into this cell could not be decided at their home cell: it was unreachable, answered without a decision, or is a version that does not know projection-write-guarded (#2503). The write is refused: the guarded attributes go back to what was projected, and nothing is written unguarded. | — |
+| `STS-CELL-0215` | At a person's home cell, a guarded write sent from a visiting cell did not hold: an attribute it compared changed after that cell read it (#2503). The values at home stand, and the visiting cell is told. | — |
 
 ## STS-SCHED
 
@@ -6533,6 +6537,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |
 | `STS-ADMIN-0998` | A trust realm was created in product mode and its bootstrap administrator could not be made, or could not be given its generated password (STS-ADMIN-0789), so the realm is removed again (its key rows deleted, which every other node follows) and the create refused (ASVS 5.0.0 2.3.3, #1590): kept, it would have a console nobody can enter under an id a second create refuses as taken. | HTTP 400 { ok: false, errors } |
+| `STS-ADMIN-0999` | A person's previous Kerberos key versions were not dropped: another request worker or node changed their keys (a derivation, a drop) after this one read them, and the store decided the write against the stored keys (#2503). Nothing was dropped; the keys the other process wrote stand. Look at them again and retry. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 

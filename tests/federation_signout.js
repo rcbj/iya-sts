@@ -1025,7 +1025,10 @@ function runMode(t, modeName) {
   }
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', FSO_ROOT: ROOT,
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // in product, which this child runs; it drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', FSO_ROOT: ROOT,
         STS_SECURITY_FILE_ROOTS: os.tmpdir(),
                                   FSO_OUT: out, FSO_MODE: modeName }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

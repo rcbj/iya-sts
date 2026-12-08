@@ -579,6 +579,7 @@ instead, but only a key `generate-did-key` made can sign the domain linkage
 
 ## Related
 
+* [Verifiable credentials with idptools.com](verifiable-credential-videos.md): two videos, issuance and presentation
 * [OpenID4VP, wallet sign-in and DIDs](oid4vp.md): the behaviour and every setting.
 * [Configuring OpenID4VCI](configure-oid4vci.md): issuing what a wallet presents.
 * [Authentication](authentication.md), for the sign-in screen and second factors.

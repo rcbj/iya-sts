@@ -566,6 +566,7 @@ own User-Agent is scored as an automated client and refused at sign-in.
 
 ## Related
 
+* [Verifiable credentials with idptools.com](verifiable-credential-videos.md): two videos, issuance and presentation
 * [OpenID4VCI](oid4vci.md): what each feature does, and every setting.
 * [Configuring OpenID4VP and wallet sign-in](configure-oid4vp.md): presenting what was issued.
 * [Account API](account-api.md) and [User-facing pages](user-facing-pages.md#the-user-portal): the portal's side.

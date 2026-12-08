@@ -608,12 +608,14 @@ class Transactions {
       log.debug("Leaving Transactions.enforce(). Safe method.");
       return false;
     }
-    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`
-    // refuses a marked operation sent without an identifier. `warn`, the
-    // default, runs it and records `transaction.missing`, so a script
-    // written before 1.2.0 marked the operation keeps working while its
-    // owner finds it in the audit log; an identifier that IS sent is
-    // redeemed and refused exactly as under `on`. `off` consults nothing.
+    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`,
+    // the default in product, refuses a marked operation sent without an
+    // identifier. `warn`, development's default and what a store upgraded
+    // from 1.1.x keeps (upgrade-1.1.0.sql), runs it and records
+    // `transaction.missing`, so a script written before 1.2.0 marked the
+    // operation keeps working while its owner finds it in the audit log;
+    // an identifier that IS sent is redeemed and refused exactly as under
+    // `on`. `off` consults nothing.
     const header = this.headerOf(input.req);
     const mode = this.enforcement();
     if (mode === 'off') {
@@ -1888,6 +1890,13 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.sendRefusal(). " + code);
     const res = input.res;
+    // THE REFUSAL IS THE REGISTRY'S, NOT THE OPERATION'S (#2491): the
+    // response check holds it to the operation's `default` refusal model
+    // rather than to whatever the operation declares at this status.
+    // Per response, so nothing is shared between requests.
+    if (res && res.locals && typeof res.locals === 'object') {
+      res.locals.transactionRefusal = true;
+    }
     if (typeof input.refuse === 'function') {
       // error-code: none — the code is the registry's, passed in as code
       input.refuse(res, status, code, [sentence], { error: error });

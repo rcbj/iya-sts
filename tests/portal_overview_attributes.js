@@ -239,8 +239,8 @@ async function checks(t, tag, touched) {
   t.check(coreOff.ok === true && extendedOff.ok === true,
           'B. both switches are pinned off',
           JSON.stringify([coreOff.errors, extendedOff.errors]));
-  const offSn = postDir({ attribute: 'sn', values: ['Byron'] });
-  const offTitle = postDir({ attribute: 'roomNumber', values: ['12'] });
+  const offSn = await postDir({ attribute: 'sn', values: ['Byron'] });
+  const offTitle = await postDir({ attribute: 'roomNumber', values: ['12'] });
   t.check(offSn.status === 403 && offSn.code === 'STS-PORTAL-0640' &&
           offTitle.status === 403 && offTitle.code === 'STS-PORTAL-0640' &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Lovelace"]' &&
@@ -270,15 +270,17 @@ async function checks(t, tag, touched) {
                           rowOf(offView, 'roomNumber').editable]));
 
   const coreOn = turn(touched, 'portalPages.overview.updateCore', true);
-  const snWrite = postDir({ attribute: 'sn', values: ['Byron'] });
-  const cnWrite = postDir({ attribute: 'cn', values: ['Ada Byron'] });
-  const mailWrite = postDir({ attribute: 'mail',
-                              values: ['other@poa.example.test'] });
-  const secretWrite = postDir({ attribute: 'userPassword',
-                                values: ['secret'] });
-  const binaryWrite = postDir({ attribute: 'jpegPhoto', values: ['abcd'] });
-  const titleOff = postDir({ attribute: 'roomNumber', values: ['12'] });
-  const customDoor = postDir({ attribute: 'badgeColour', values: ['red'] });
+  const snWrite = await postDir({ attribute: 'sn', values: ['Byron'] });
+  const cnWrite = await postDir({ attribute: 'cn', values: ['Ada Byron'] });
+  const mailWrite = await postDir({ attribute: 'mail',
+                                    values: ['other@poa.example.test'] });
+  const secretWrite = await postDir({ attribute: 'userPassword',
+                                      values: ['secret'] });
+  const binaryWrite = await postDir({ attribute: 'jpegPhoto',
+                                      values: ['abcd'] });
+  const titleOff = await postDir({ attribute: 'roomNumber', values: ['12'] });
+  const customDoor = await postDir({ attribute: 'badgeColour',
+                                     values: ['red'] });
   const coreView = overview.overview(caller);
   t.check(coreOn.ok === true && snWrite.status === 200 &&
           JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
@@ -302,8 +304,8 @@ async function checks(t, tag, touched) {
   const coreBack = turn(touched, 'portalPages.overview.updateCore', false);
   const extendedOn = turn(touched,
     'portalPages.overview.updateExtended', true);
-  const titleWrite = postDir({ attribute: 'roomNumber', values: ['12'] });
-  const snOff = postDir({ attribute: 'sn', values: ['King'] });
+  const titleWrite = await postDir({ attribute: 'roomNumber', values: ['12'] });
+  const snOff = await postDir({ attribute: 'sn', values: ['King'] });
   const extendedView = overview.overview(caller);
   const badgeOn = customOf(extendedView, 'badgeColour');
   const badgeNow = postCustom({ attribute: 'badgeColour',
@@ -324,13 +326,13 @@ async function checks(t, tag, touched) {
           JSON.stringify([titleWrite.status, snOff.code, badgeNow.status,
                           badgeNow.body]));
 
-  lockedChecks(t, person, overview, caller, postDir, touched);
+  await lockedChecks(t, person, overview, caller, postDir, touched);
   await compareChecks(t, person, overview, caller, ctx, touched);
   log.debug('Leaving checks().');
 }
 
 // E. WHAT SOMETHING DECIDES ON IS NEVER OFFERED, BOTH SWITCHES ON (#2484).
-function lockedChecks(t, person, overview, caller, postDir, touched) {
+async function lockedChecks(t, person, overview, caller, postDir, touched) {
   log.debug('Entering lockedChecks().');
   turn(touched, 'portalPages.overview.updateCore', true);
   turn(touched, 'portalPages.overview.updateExtended', true);
@@ -344,19 +346,24 @@ function lockedChecks(t, person, overview, caller, postDir, touched) {
   const view = overview.overview(caller);
   // "Written nowhere" is the entry's values unchanged, not absent: a
   // person is created holding some of these (a preferredLanguage).
-  const refused = fixed.filter(function (name) {
+  // One at a time: each write is awaited (#2503), and each is checked
+  // against the entry as it stood before it.
+  const refused = [];
+  for (const name of fixed) {
     const before = JSON.stringify(attributeOf(person, name));
-    const out = postDir({ attribute: name,
-                          values: [name === 'manager' ||
-                                   name === 'seeAlso' ||
-                                   name === 'secretary'
-                            ? 'uid=boss,ou=users,dc=example,dc=test'
-                            : 'X1'] });
+    const out = await postDir({ attribute: name,
+                                values: [name === 'manager' ||
+                                         name === 'seeAlso' ||
+                                         name === 'secretary'
+                                  ? 'uid=boss,ou=users,dc=example,dc=test'
+                                  : 'X1'] });
     const row = rowOf(view, name);
-    return out.status === 400 && out.code === 'STS-PORTAL-0641' &&
-      JSON.stringify(attributeOf(person, name)) === before &&
-      (!row || !row.editable);
-  });
+    if (out.status === 400 && out.code === 'STS-PORTAL-0641' &&
+        JSON.stringify(attributeOf(person, name)) === before &&
+        (!row || !row.editable)) {
+      refused.push(name);
+    }
+  }
   t.check(refused.length === fixed.length,
           'E. with both switches on, every attribute authorization, ' +
           'policy or identity assurance relies on is refused (0641), ' +
@@ -426,14 +433,14 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
     return out;
   };
   const first = seenOf(overview, caller, 'telephoneNumber');
-  const several = write({ attribute: 'telephoneNumber',
-                         values: ['+1 555 0100', '+1 555 0101',
-                                  '+1 555 0102'],
-                         seen: first });
-  const stale = write({ attribute: 'telephoneNumber',
-                        values: ['+1 555 0199'], seen: first });
-  const empty = write({ attribute: 'telephoneNumber',
-                        values: ['+1 555 0197'], seen: '' });
+  const several = await write({ attribute: 'telephoneNumber',
+                               values: ['+1 555 0100', '+1 555 0101',
+                                        '+1 555 0102'],
+                               seen: first });
+  const stale = await write({ attribute: 'telephoneNumber',
+                              values: ['+1 555 0199'], seen: first });
+  const empty = await write({ attribute: 'telephoneNumber',
+                              values: ['+1 555 0197'], seen: '' });
   t.check(several.status === 200 &&
           stale.status === 409 && stale.code === 'STS-LDAP-0303' &&
           empty.status === 409 && empty.code === 'STS-LDAP-0303' &&
@@ -447,8 +454,8 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
   // WITHOUT `seen` (1.1's body, back-compat): no comparison, so even after
   // the values changed under the caller the write is made, last write
   // winning, and it is still one replace of the whole list.
-  const none = write({ attribute: 'telephoneNumber',
-                       values: ['+1 555 0198', '+1 555 0199'] });
+  const none = await write({ attribute: 'telephoneNumber',
+                             values: ['+1 555 0198', '+1 555 0199'] });
   t.check(none.status === 200 &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             JSON.stringify(['+1 555 0198', '+1 555 0199']),
@@ -457,8 +464,8 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
           JSON.stringify([none.status, none.code, none.body,
                           attributeOf(person, 'telephoneNumber')]));
   const now = seenOf(overview, caller, 'telephoneNumber');
-  const replaced = write({ attribute: 'telephoneNumber',
-                           values: ['+1 555 0101'], seen: now });
+  const replaced = await write({ attribute: 'telephoneNumber',
+                                 values: ['+1 555 0101'], seen: now });
   t.check(replaced.status === 200 &&
           JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
             '["+1 555 0101"]',

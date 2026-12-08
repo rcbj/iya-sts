@@ -4427,6 +4427,26 @@ hooks to `credentials.setDirectory()` — `readAppPasswords`, `writeAppPasswords
 `OWN_NAMES`, `SECRET_ATTRIBUTES` (withheld from every read, a verifier like
 `userPassword`) and `persistence/directory_merge.js`'s `SINGLE`.
 
+## `guardDirectoryWrite()`: A COMPARE THE STORE DECIDES (#2503, 2026-12-08)
+
+`ldap_server.js` exports `guardDirectoryWrite(dn, compared, written)` and
+hands it to the slots that need it: `person_editor`'s `guard`, and
+`guardWrite` for `credentials.ts` and `krb5_person_keys.ts`. **Call it in the
+same synchronous turn as the write it guards, after the write**: it locates
+the entry, names its normalised DN to `persistence.guardDirectoryWrite()`,
+and answers a promise of `{ held, conflicts }` once the flush carrying the
+write has been decided against the stored row. `held: false` means another
+request worker or node changed a compared attribute first; the stored
+values are already back in this process's memory, and the door refuses or
+drops its write. An entry that cannot be located answers `held: false`.
+`persistence/CLAUDE.md`, *A guarded directory write*, has the mechanism and
+its limits. **`replaceValues()`'s `seen` token (#2484) uses it**:
+`write()`, then `guard(person.dn, [attribute])` in the same turn, then
+`STS-LDAP-0303` with `conflict: true` on `held: false`, with the audit row
+after the answer. So a write with `seen` answers a PROMISE, which
+`portal/account_overview.ts`'s `setDirectoryAttribute()` awaits; a write
+without it is answered at once, last-writer-wins, as in 1.1.
+
 ## `person_editor.ts`: WHAT AN ADMINISTRATOR MAY CHANGE ON A PERSON (#228, 2026-09-26)
 
 The user page's attribute editor (Set, Add to, Remove from), and `POST
