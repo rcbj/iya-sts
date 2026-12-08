@@ -154,10 +154,11 @@ class AdminApiSpec {
   //
   // **THE SCOPE A GIVEN OPERATION NEEDS IS DECIDED BY ITS METHOD, AND THE
   // AUTHORITY IS THE GATE RATHER THAN THIS FILE.** `admin_api.ts`'s
-  // `app.use(BASE, ...)` middleware reads `req.method === 'GET' ? 'admin:read'
-  // : 'admin:write'`, and `scopeForMethod()` below is that one line written a
-  // second time — which is a duplication worth naming, because a document that
-  // disagrees with the gate is exactly the failure this whole change is about.
+  // `app.use(BASE, ...)` middleware reads `req.method === 'GET' ||
+  // readingPost ? 'admin:read' : 'admin:write'`, and `scopeForMethod()` below
+  // is that rule written a second time — which is a duplication worth naming,
+  // because a document that disagrees with the gate is exactly the failure
+  // this whole change is about. A readsOnly POST (#2447) is a read.
   // `tests/admin_api_document_security.js` compares the two over every
   // operation in the table, so the copy cannot drift silently.
   //
@@ -185,8 +186,9 @@ class AdminApiSpec {
   // `device:compliance` and not `admin:write` — `admin_api.ts`'s
   // `isDeviceComplianceFeed()` — so a posture feed holds nothing else.
   /**
-   * Returns the scope an operation needs: `admin:read` for a GET, `admin:write`
-   * for any other method, `admin:security` for a write of
+   * Returns the scope an operation needs: `admin:read` for a GET and for
+   * `POST /admin-api/transactions/status` (#2447), `admin:write` for any
+   * other method, `admin:security` for a write of
    * `/admin-api/policies/{action}` (#645), `device:compliance` for `POST
    * /admin-api/device-compliance`, and `xacml:pep-audit` for `POST
    * /admin-api/pep-audit` (#1827).
@@ -225,6 +227,15 @@ class AdminApiSpec {
     if (String(method).toUpperCase() !== 'GET' &&
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
+    }
+    // A POST the route table marks readsOnly (#2447). The gate asks
+    // admin:read of POST /admin-api/transactions/status. This copy cannot
+    // require admin_api.ts (that file requires this one). The one such
+    // management path is named here; a console readsOnly action is already
+    // admin:console above.
+    if (String(method).toUpperCase() === 'POST' &&
+        String(path || '') === '/admin-api/transactions/status') {
+      return 'admin:read';
     }
     return String(method).toUpperCase() === 'GET' ? 'admin:read' :
            'admin:write';

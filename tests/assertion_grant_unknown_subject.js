@@ -109,7 +109,7 @@ function childMain() {
                                 use: 'sig' });
     // The RFC 7522 certificate: self-signed, pinned on the application.
     const samlCert = stsCrypto.selfSignedRsaCertificate({
-      commonName: 'ug saml issuer ' + stamp });
+      commonName: 'ug saml issuer ' + stamp, bits: 3072 });
 
     applications.createApplication({ identifier: 'ug-client-' + stamp,
       protocols: ['oauth2'],

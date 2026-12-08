@@ -486,7 +486,15 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    (`verifyBytes`, `verifyCoseSignature`, `httpsigCheckKey`) and in
    `certificateKeyStrengthProblem()`. A recorded key of at least 2048 bits
    keeps verifying while `saml.xmlSignatureRsaHonourGrandfathered` is on;
-   a key under 2048 is never waived there. PKINIT in product drops RFC
+   a key under 2048 is never waived there. **This realm's own signatures
+   are not peers** (#2465): `verifyOwnXml` passes `serviceKey` into
+   `xmlRsaFloorProblem`, and `verifyOwnJws` / `verifyOwnCompactJws` pass
+   it into `verifyBytes`, so a key this realm minted is held to 2048
+   rather than 3072. The size is `defaultRsaBits()` — 2048 in
+   development — and a test that starts there and then sets product mode
+   still holds that key. A key under 2048 is still refused. A partner's
+   XML signature, a WS-Security signature, a query-string signature and
+   every other JWS stay at the peer floor. PKINIT in product drops RFC
    3526 group 14 at call time (`pkinitAcceptedGroups()`); development
    still offers it. Groups 15 to 18 and P-256, P-384 and P-521 stay.
    **XMLDSig has had a floor since 2026-12-01** (the same requirement):

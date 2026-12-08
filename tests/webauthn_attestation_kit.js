@@ -94,7 +94,9 @@ function cbor(value) {
 // ----- keys and certificates -------------------------------------------------
 
 const EC = { name: 'ECDSA', namedCurve: 'P-256' };
-const RSA = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+// 3072: product holds a new certificate to that floor (#2461). Development
+// accepts it, so one size serves both modes of the attestation tests.
+const RSA = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 3072,
               publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
 
 async function keyPair(kind) {
@@ -239,7 +241,7 @@ async function credential(alg) {
                       [-2, Buffer.from(jwk.x, 'base64url')],
                       [-3, Buffer.from(jwk.y, 'base64url')]]) };
   } else if (rsa) {
-    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
     const jwk = pair.publicKey.export({ format: 'jwk' });
     out = { pair: pair, sign: function (data) {
       return rsa[1] === 0
