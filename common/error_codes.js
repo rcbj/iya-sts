@@ -2480,6 +2480,21 @@ const CODES = [
       'the next rotation repairs the store. Otherwise the password held is ' +
       'kept (#2412).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0187',
+    summary: 'A request reached the write scope\'s bound on the keys held ' +
+      'with a before-image, or on the keys a request owns. That request ' +
+      'was taken off the undo path: its rows are isolated one by one as ' +
+      'before #2454, a value the store drops still refuses it, and ' +
+      'nothing it wrote is put back. Counted on the persistence status ' +
+      '(#2483).',
+    spec: 'none — an error in the log; the request is answered as ' +
+      'without the undo' },
+  { code: 'STS-STORE-0188',
+    summary: 'A refused request had keys in a save another flush had ' +
+      'already sent. They were left as that save will store them rather ' +
+      'than put back, so memory, the shadow and the store agree; the ' +
+      'request is still refused (#2483).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
