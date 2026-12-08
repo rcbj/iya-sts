@@ -903,6 +903,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -1796,6 +1797,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -2372,6 +2374,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -3265,6 +3268,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -3452,6 +3456,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -3641,6 +3646,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -3857,6 +3863,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -4446,6 +4453,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -4762,6 +4770,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -5097,6 +5106,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -5325,6 +5335,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -6093,6 +6104,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -6498,6 +6510,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -6726,6 +6739,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -7057,6 +7071,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -7342,6 +7357,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -7519,6 +7535,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -8399,6 +8416,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -8939,6 +8957,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -10163,6 +10182,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -11407,6 +11427,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -12220,6 +12241,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -12704,6 +12726,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13248,6 +13271,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13387,6 +13411,7 @@ Scope: `account:manage`, `ssh:certificate`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -13656,6 +13681,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -14666,7 +14692,7 @@ Scope: `account:manage`.
 
 **Redeems a transaction identifier bound to the sign-on session**
 
-A probe, and the only account operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.
+A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.
 
 Scope: `account:manage`.
 
@@ -14674,7 +14700,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
@@ -14798,7 +14824,7 @@ Scope: `account:manage`.
 
 **Redeems a transaction identifier bound to the sign-on session**
 
-A probe, and the only account operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller. It changes nothing else.
+A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller. It changes nothing else.
 
 Scope: `account:manage`.
 
@@ -14806,7 +14832,7 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `Iya-Transaction-ID` | header | string | yes | The transaction identifier this operation redeems. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 

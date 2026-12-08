@@ -249,11 +249,11 @@ const OPERATIONS = [
              'limits as lowered, and whether to say who they are' }
 ];
 
-// TRANSACTION REPLAY PROTECTION (#2447). The doors exist. Nothing an
-// interaction page calls is protected: a page does not present an access
-// token, so create with the empty caller is 403 STS-TXN-0004 and stores
-// nothing. Redeeming happens inside `transactions()`, after `bound()` and
-// after a body is accepted. A bad CSRF must not consume an identifier.
+// TRANSACTION REPLAY PROTECTION (#2447, #2491). Entering a user code and
+// answering an approval each redeem an identifier (`redeemAct()`), bound to
+// the resource owner's sign-on session through the cookie, after `bound()`
+// and after the body is accepted: a bad CSRF must not consume one. The
+// probes redeem inside `transactions()`.
 const TRANSACTION_OPERATIONS = [
   { method: 'POST', path: API + '/transactions',
     operationId: 'postGnapTransactions', mirrors: null,
@@ -1179,6 +1179,51 @@ class GnapInteract {
   // Asked BEFORE anything is looked up, so a request that is not bound
   // learns nothing about which handles or codes are live.
   // ---------------------------------------------------------------------------
+  /**
+   * Redeems a marked interaction act's identifier (#2491). True where the
+   * act may go on; otherwise the registry's refusal was sent. The caller is
+   * the resource owner's sign-on session, read from the cookie
+   * `bound()` already held to its CSRF token.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param operationId - `enterUserCode` or `answerApproval`
+   * @returns whether the act may go on
+   */
+  async redeemAct(req: Req, res: Res, operationId: string): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering GnapInteract.redeemAct(). " + operationId);
+    let tx: Json = null;
+    let door: Json = null;
+    try {
+      tx = require('../common/transactions');
+      door = require('./gnap_transactions');
+    } catch (e) {
+      log.debug("Caught in GnapInteract.redeemAct(): " +
+                ((e && e.message) || e));
+      const sentence = 'The transaction registry could not be reached.';
+      errorCodes.mark(res, 'STS-TXN-0014');
+      this.answerTransaction(res, 503, {
+        ok: false, errors: [sentence], error: 'transaction_unavailable',
+        error_description: sentence
+      });
+      log.debug("Leaving GnapInteract.redeemAct(). No registry.");
+      return false;
+    }
+    const interact = this;
+    const allowed = await tx.enforce({
+      document: 'gnap', operationId: operationId, method: req.method,
+      req: req, res: res, caller: door.GnapTransactions.callerOf(req),
+      refuse: function (response: Json, status: number, code: string,
+                        errors: Json, extra: Json): void {
+        door.GnapTransactions.refuse(interact, response, status, code,
+          errors, extra);
+      }
+    });
+    log.debug("Leaving GnapInteract.redeemAct(). " + allowed);
+    return !!allowed;
+  }
+
   private bound(req: Req, res: Res): boolean {
     const { log, cors, stsCrypto } = this.deps;
     log.debug("Entering GnapInteract.bound().");
@@ -1364,15 +1409,15 @@ class GnapInteract {
       if (creating) {
         await door.GnapTransactions.create(this, req, res, body);
       } else if (reading) {
-        await door.GnapTransactions.status(this, res, body);
+        await door.GnapTransactions.status(this, req, res, body);
       } else if (revoking) {
-        await door.GnapTransactions.revoke(this, res, body);
+        await door.GnapTransactions.revoke(this, req, res, body);
       } else {
         const interact = this;
         const allowed = await tx.enforce({
           document: 'gnap', operationId: id, method: req.method,
           req: req, res: res,
-          caller: door.GnapTransactions.callerOf(),
+          caller: door.GnapTransactions.callerOf(req),
           refuse: function (response: Json, status: number, code: string,
                             errors: Json, extra: Json): void {
             door.GnapTransactions.refuse(interact, response, status, code,
@@ -1496,6 +1541,12 @@ class GnapInteract {
                                       'STS-GNAP-0404',
                  Sentence.say('refusals.gnap.tooManyCodes',
                               { detail: String(allowed.detail) }));
+      }
+      // THE TRANSACTION IDENTIFIER (#2491), after the binding and the body
+      // and before the code is spent, so a refused shape keeps it issued.
+      if (!await self.redeemAct(req, res, 'enterUserCode')) {
+        log.debug("Leaving POST /gnap-api/code. Not redeemed.");
+        return undefined;
       }
       const code = grants.normaliseUserCode(posted.value.code);
       // WHICH CELL (#98): a user code carries no tag, so a code this cell
@@ -1742,6 +1793,15 @@ class GnapInteract {
                       : Promise.resolve(false)).then(function (refused) {
         if (refused) {
           log.debug("Leaving POST /gnap-api/approve. Not the owner.");
+          return null;
+        }
+        // THE TRANSACTION IDENTIFIER (#2491), once every refusal of the
+        // answer's shape and owner has been given and before the decision
+        // is claimed: a second submit of one answer is a replay here, as
+        // well as an "already answered" at the claim.
+        return self.redeemAct(req, res, 'answerApproval');
+      }).then(function (go) {
+        if (!go) {
           return null;
         }
         return self.claimDecision(res, grant);

@@ -108,7 +108,7 @@ is an ordinary outcome.
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 23
 * [Data retention (`STS-RETAIN`)](#sts-retain) — 9
-* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 23
+* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 24
 
 ## STS-HTTP
 
@@ -7246,6 +7246,7 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0023` | An Iya-Transaction-ID was not 43 characters of the unpadded base64url alphabet. The operation did not run and no identifier was consumed. | HTTP 400 |
 | `STS-TXN-0025` | Retiring pending redemptions threw. Those rows stay pending. The next call tries again. | Log line |
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
+| `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 
 ## Adding a code
 

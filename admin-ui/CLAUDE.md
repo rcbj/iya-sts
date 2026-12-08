@@ -9142,8 +9142,8 @@ when the form table loaded in `ensureShell()` marks that call, and then
 sends `Iya-Transaction-ID`. The map is the method, a space and the path,
 from `GET /admin-api/console/operations`. A sign-out (`discardViews`)
 drops it. Until the table is loaded, and for every operation whose
-`transaction` is null, the call is unchanged. The two probes are the
-only marked operations, and no page calls them. A GET, including the
+`transaction` is null, the call is unchanged. Since #2491 the sensitive
+acts are marked (`mgmt-api/CLAUDE.md`), so those forms ask. A GET, including the
 announcement poll, never asks. A 403 whose `WWW-Authenticate` names
 `insufficient_scope` is returned unread, so the existing step-up still
 runs. The door is `mgmt-api/CLAUDE.md`. `common/web_transactions.ts`

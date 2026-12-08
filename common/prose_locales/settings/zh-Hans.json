@@ -14707,6 +14707,14 @@
     "en": "b05a5af85aac75c0",
     "text": "已兑换的事务在停用作业将其结果记录为未知之前，可以保持待处理多长时间。当其进程在响应完成前停止，或结果无法写入时，兑换会保持待处理。标识符仍为已使用。"
   },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "事务标识符的强制执行"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "当标记的操作的调用未携带 Iya-Transaction-ID 时该操作的行为。on：以 400 拒绝。warn：照常运行，审计日志记录 transaction.missing。off：不要求也不兑换任何标识符。在 on 和 warn 下，发送的标识符只兑换一次，第二次使用会被拒绝。本服务自己的页面总会发送一个。按领域设置。"
+  },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
     "text": "每人每窗口可创建的事务标识数"

@@ -33949,6 +33949,13 @@ const CODES = [
       'response finished, so its outcome is not known: the row was ' +
       'settled UNKNOWN rather than left pending. The identifier stays ' +
       'redeemed; the status handle answers UNKNOWN (#2482).',
+    spec: 'Audit row' },
+  { code: 'STS-TXN-0027',
+    summary: 'A marked operation ran without a transaction identifier ' +
+      'because its realm\'s transactions.enforce is warn. Nothing was ' +
+      'refused; the audit row names the operation so the caller sending ' +
+      'no Iya-Transaction-ID can be found before the realm is set to on ' +
+      '(#2491).',
     spec: 'Audit row' }
   // ===== END ===============================================================
 ];
