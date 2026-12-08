@@ -1264,10 +1264,14 @@ function inAChild(t) {
       clean[key] = process.env[key];
     }
   });
+  // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+  // for a new install, and this child drives marked operations bare.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
-                         { STS_SECURITY_FILE_ROOTS: require('os').tmpdir(), LOG_LEVEL: 'fatal', R91_ROOT: ROOT, R91_OUT: out }),
+                         { STS_SECURITY_FILE_ROOTS: require('os').tmpdir(),
+                           STS_TRANSACTIONS_ENFORCE: 'warn', LOG_LEVEL: 'fatal',
+                           R91_ROOT: ROOT, R91_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
     });
   let findings = null;

@@ -2437,7 +2437,10 @@ function run(t) {
   });
   const child = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'],
-    { env: Object.assign(clean, { LOG_LEVEL: 'fatal', FCP_ROOT: ROOT,
+    // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+    // for a new install, and this child drives marked operations bare.
+    { env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', FCP_ROOT: ROOT,
                                   FCP_OUT: out }),
       encoding: 'utf8', timeout: 300000, maxBuffer: 64 * 1024 * 1024 });
   let findings = [];

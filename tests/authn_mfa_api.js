@@ -542,7 +542,10 @@ async function run(t) {
   // change of person ending the session it replaced.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // for a new install, and this child drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AM_ROOT: ROOT, AM_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

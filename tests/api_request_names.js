@@ -241,7 +241,10 @@ function loadReport() {
   });
   const result = childProcess.spawnSync(process.execPath,
     ['-e', 'const fs = require("fs");\n(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // for a new install, and this child drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   RN_ROOT: ROOT, RN_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT,
       maxBuffer: 64 * 1024 * 1024 });
