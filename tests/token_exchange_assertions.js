@@ -187,9 +187,9 @@ function childMain() {
     // The declared SAML issuer: a certificate by value, issued by this
     // realm's CA so that the stranger below is a fair comparison.
     const samlPair = await pki.issueSigningKeyPair(undefined,
-      { identifier: 'tea-saml-idp', purpose: 'saml' });
+      { identifier: 'tea-saml-idp', purpose: 'saml', keyAlg: 'rsa-3072' });
     const otherPair = await pki.issueSigningKeyPair(undefined,
-      { identifier: 'tea-other', purpose: 'saml' });
+      { identifier: 'tea-other', purpose: 'saml', keyAlg: 'rsa-3072' });
     note(samlPair.ok && otherPair.ok, 'precondition: two RFC 7522 key ' +
          'pairs issued by this realm\'s CA',
          JSON.stringify([samlPair.errors, otherPair.errors]));
@@ -200,7 +200,8 @@ function childMain() {
                   samlPair.issued.certificatePem } });
     // A PERSON who holds an RFC 7523 key pair of their own.
     const carolPair = await pki.issueSigningKeyPair(undefined,
-      { identifier: 'tea-carol', purpose: 'jwt', subjectKind: 'person' });
+      { identifier: 'tea-carol', purpose: 'jwt', subjectKind: 'person',
+        keyAlg: 'rsa-3072' });
     const carolWritten = carolPair.ok
       ? personAssertions.write('tea-carol', carolPair.issued, {})
       : { ok: false };

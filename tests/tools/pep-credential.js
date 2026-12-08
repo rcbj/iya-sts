@@ -715,6 +715,10 @@ async function issue(spec) {
 async function mint(opts) {
   log.debug("Entering mint().");
   const options = opts || {};
+  // rsa-2048 unless a caller names another algorithm. Product holds a new
+  // peer certificate to 3072, and a test that presents this leaf there
+  // passes keyAlg 'rsa-3072'. Every other caller keeps the old size.
+  const alg = options.keyAlg || 'rsa-2048';
   const host = options.crlBase === undefined
     ? require('../protocol/test_crl_host.js') : null;
   const rootList = host ? await host.reserve('root')
@@ -723,23 +727,26 @@ async function mint(opts) {
     : (options.crlBase ? { url: options.crlBase + '/issuing.crl' } : null);
   const root = await issue({
     subject: options.rootSubject || 'CN=iya-sts test Root CA,O=iya-sts tests',
-    ca: true, pathLen: 1, years: 10
+    ca: true, pathLen: 1, years: 10,
+    pair: await keys.generateKeyPair(alg)
   });
   const issuing = await issue({
     subject: options.issuingSubject ||
              'CN=iya-sts test Issuing CA,O=iya-sts tests',
     ca: true, pathLen: 0, years: 5,
     crl: rootList ? rootList.url : '',
+    pair: await keys.generateKeyPair(alg),
     issuer: { certificatePem: root.pem, privateKeyPem: root.privateKeyPem,
-              keyAlg: 'rsa-2048' }
+              keyAlg: alg }
   });
   const leaf = await issue({
     subject: options.subject || DEFAULT_SUBJECT,
     years: options.years || 1,
     san: options.leafSan,
     crl: issuingList ? issuingList.url : '',
+    pair: await keys.generateKeyPair(alg),
     issuer: { certificatePem: issuing.pem,
-              privateKeyPem: issuing.privateKeyPem, keyAlg: 'rsa-2048' }
+              privateKeyPem: issuing.privateKeyPem, keyAlg: alg }
   });
   let crls = null;
   if (host) {

@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC-Tür zu Abschnitt 4 (#578). GET antwortet, was die Genehmigungsseite den angemeldeten Ressourcenbesitzer fragt, als Fakten, oder schickt den Browser zurück auf die Seite, auf der zuerst eine Anmeldung oder ein Step-up nötig ist; POST ist die Antwort — die Rechte, die angehakt blieben, die Grenzen in der gesenkten Höhe und ob gesagt wird, wer sie sind — gebunden wie jede Aktion, und nennt die Finish-URI, zu der zu gehen ist, oder was zu sagen ist."
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte GNAP-Interaktionsoperation aus, nach der CSRF-Bindung. Eine Interaktionsseite legt kein Zugriffstoken vor, sodass ein Aufruf ohne eines abgelehnt wird und nichts gespeichert wird. Hier wird nichts eingelöst."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Der Zustand einer Kennung, benannt durch das Status-Handle, nach der CSRF-Bindung. Die Abfrage löst sie nicht ein."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Widerruft eine ausgestellte Kennung dieses Aufrufers, benannt durch das Status-Handle, nach der CSRF-Bindung."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). Die api-Sonde, nach der CSRF-Bindung. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Die Interaktionsseiten rufen sie nicht auf."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). Die Navigationssonde, nach der CSRF-Bindung. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Die Interaktionsseiten rufen sie nicht auf."
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "RFC 9767 Abschnitt 3.1: das Dokument, das ein Ressourcenserver liest, bevor er mit diesem Autorisierungsserver spricht — der Grant-Endpunkt, die Endpunkte für Introspection und Ressourcenregistrierung, die Key Proofs und die unterstützten Token-Formate. Ausgeliefert mit no-store."
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC. Die gespeicherten Bytes eines abgeschlossenen Auftrags, solange report.artifactRetentionS nicht verstrichen ist. Danach ist das Ergebnis weg."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Berichtsoperation aus. Sie ist an die Anmeldesitzung des Tokens gebunden, das sie erstellt hat, und an diese eine Operation. Hier wird nichts eingelöst. report:use oder report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). Der Zustand einer Kennung, benannt durch das Status-Handle. Die Abfrage löst sie nicht ein. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). Widerruft eine ausgestellte Kennung dieses Aufrufers, benannt durch das Status-Handle. report:use oder report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). Die api-Sonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). Die Navigationssonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "RFC 8935 ABSCHNITT 2.1 PUSH-ZUSTELLUNG, MIT DIESEM DIENST AN BEIDEN ENDEN (2026-09-10) — FÜR EINEN STREAM, DER WIEDER AUF PUSH GESTELLT WIRD, seit #771, das den mitgelieferten Stream des Portals zu einem Poll-Stream nach RFC 8936 gemacht hat, den er von /ssf/poll abholt; solange er einer ist, wird ein Push hier abgelehnt. Auf Push gestellt nennt der Stream diesen Pfad als seine `delivery.endpoint_url`, auf der eigenen Loopback-Adresse dieses Dienstes, und `ssf/ssf_http.ts` sendet jedes SET per POST hierher als application/secevent+jwt mit dem `authorization_header` des Streams. ES IST ABSICHTLICH EINE ECHTE HTTP-ANFRAGE: das Ereignis im Prozess an die Seite zu übergeben ließe den Body, den Medientyp, den Authorization-Header und die Signatur aus, und das ist alles, was ein Empfänger tut — das Argument, das `common/oidc_rp.ts` darüber führt, einen Autorisierungscode im Prozess einzulösen, hier erneut für ein anderes Protokoll. NICHT ÜBER DIE SITZUNG AUTHENTIFIZIERT UND DENNOCH NICHT UNBEWACHT: geprüft wird das Bearer-Token des eigenen Streams, je Stream und je Start geprägt und an nichts außer den eigenen Transmitter dieses Dienstes gegeben, in konstanter Zeit verglichen; dann das `aud`, mit Ablehnung von `invalid_audience` für ein SET, das an jemand anderen adressiert ist; dann die Signatur. Ein fehlerhaftes oder falsch adressiertes Token wird AUFGEZEICHNET UND ABGELEHNT statt verworfen, weil das Angekommene die gestellte Frage ist. Bewusst NICHT ratenbegrenzt, anders als jeder Anmeldedaten-Endpunkt in jener Datei: ein Begrenzer würde unter Last stillschweigend den Hinweis auf ein deaktiviertes Konto fallen lassen."
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "KEINE SPEZIFIKATION. Was die API ist und jede Operation darin, jeweils mit dem Steuerelement unter /admin, das sie spiegelt. Hier ändert nichts irgendetwas. NICHT GESCHÜTZT — nichts in diesem Dienst prüft Anmeldedaten."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Verwaltungsoperation aus. Sie ist an die Anmeldesitzung des Tokens gebunden, das sie erstellt hat, und an diese eine Operation. Hier wird nichts eingelöst. admin:write. Keine Konsolenseite spiegelt sie."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447). Der Zustand einer Kennung, benannt durch das Status-Handle. Die Abfrage löst sie nicht ein. admin:read."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447). Widerruft eine ausgestellte Kennung dieses Aufrufers, benannt durch das Status-Handle. Eine bereits verwendete Kennung bleibt verwendet. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447). Die api-Sonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447). Die Navigationssonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes. admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NICHT-SPEZ (2026-10-12). Das Neu beginnen jeder Schrittseite: der Schritt wird mit allem beendet, was er hielt, keine Sitzung wird gestartet, und die anhängige Anmeldung, die er trägt, wird für den Anmeldebildschirm zurückgestellt, sodass die ursprüngliche Anfrage weiterhin zum Abschluss kommt."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Anmeldeoperation aus, nach der CSRF-Bindung. Ein Anmeldebildschirm legt kein Zugriffstoken vor, sodass ein Aufruf ohne eines abgelehnt wird und nichts gespeichert wird. Hier wird nichts eingelöst."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Der Zustand einer Kennung, benannt durch das Status-Handle, nach der CSRF-Bindung. Die Abfrage löst sie nicht ein."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Widerruft eine ausgestellte Kennung dieses Aufrufers, benannt durch das Status-Handle, nach der CSRF-Bindung."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). Die api-Sonde, nach der CSRF-Bindung. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Die Anmeldebildschirme rufen sie nicht auf."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). Die Navigationssonde, nach der CSRF-Bindung. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Die Anmeldebildschirme rufen sie nicht auf."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",

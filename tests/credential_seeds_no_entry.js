@@ -164,7 +164,7 @@ function childMain() {
     // status reference it does not publish — `tests/oid4vp_sign_in.js` 6h's
     // arrangement.
     const partner = m.stsCrypto.selfSignedRsaCertificate(
-      { commonName: 'cs partner issuer' });
+      { commonName: 'cs partner issuer', bits: 3072 });
     w.inRealm(function () {
       m.config.setOverride('oid4vp.trustedIssuerCertificates',
                            partner.certPem);
