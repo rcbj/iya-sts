@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC-dörr till avsnitt 4 (#578). GET svarar med vad godkännandesidan frågar den inloggade resursägaren, som fakta, eller skickar tillbaka webbläsaren till sidan där den först måste logga in eller stega upp; POST är svaret — rättigheterna som förblev ikryssade, gränserna som de sänktes och om det ska sägas vem personen är — bundet som varje handling är, och svarar med avslutnings-URI:n att gå till eller vad som ska sägas."
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447). Utfärdar en identifierare för en skyddad GNAP-interaktionsoperation, efter CSRF-bindningen. En interaktionssida visar ingen åtkomsttoken, så ett anrop utan någon avvisas och ingenting lagras. Ingenting löses in här."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Tillståndet för en identifierare, namngiven av statushandtaget, efter CSRF-bindningen. Frågan löser inte in den."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Återkallar en utfärdad identifierare för denna anropare, namngiven av statushandtaget, efter CSRF-bindningen."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). api-sonden, efter CSRF-bindningen. En användning, för denna operation och denna inloggningssession. Interaktionssidorna anropar den inte."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). Navigationssonden, efter CSRF-bindningen. En användning, för denna operation och denna inloggningssession. Interaktionssidorna anropar den inte."
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "RFC 9767 avsnitt 3.1: dokumentet som en resursserver läser innan den talar med den här auktoriseringsservern — beviljandeslutpunkten, slutpunkterna för introspektion och resursregistrering, nyckelbevisen och de tokenformat som stöds. Serveras no-store."
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC. De lagrade bytes för ett färdigt jobb, så länge report.artifactRetentionS inte har passerat. Därefter är resultatet borta."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). Utfärdar en identifierare för en skyddad rapportoperation. Den är bunden till inloggningssessionen för den token som skapade den och till den enda operationen. Ingenting löses in här. report:use eller report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). Tillståndet för en identifierare, namngiven av statushandtaget. Frågan löser inte in den. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). Återkallar en utfärdad identifierare för denna anropare, namngiven av statushandtaget. report:use eller report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). api-sonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). Navigationssonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "PUSH-LEVERANS ENLIGT RFC 8935 AVSNITT 2.1, MED DEN HÄR TJÄNSTEN I BÅDA ÄNDAR (2026-09-10) — FÖR EN STRÖM SOM SATTS TILLBAKA TILL PUSH sedan #771, som gjorde portalens förinställda ström till en RFC 8936-pollningsström som portalen hämtar från /ssf/poll; så länge den är det nekas en push hit. Satt till push namnger strömmen den här sökvägen som sin `delivery.endpoint_url`, på den här tjänstens egen loopback-adress, och `ssf/ssf_http.ts` POSTar varje SET hit som application/secevent+jwt med strömmens `authorization_header`. DET ÄR EN RIKTIG HTTP-BEGÄRAN MED AVSIKT: att lämna händelsen till sidan inom processen skulle hoppa över kroppen, mediatypen, auktoriseringshuvudet och signaturen, vilket är allt en mottagare gör — samma argument som `common/oidc_rp.ts` för om att lösa in en auktoriseringskod inom processen, fört på nytt för ett annat protokoll. OAUTENTISERAD VIA SESSION MEN INTE OBEVAKAD: det den kontrollerar är bärartoken på dess egen ström, präglad per ström och per start och given till ingenting annat än den här tjänstens egen sändare, jämförd i konstant tid; därefter `aud`, med nekan `invalid_audience` för en SET adresserad till någon annan; därefter signaturen. En felformad eller feladresserad token REGISTRERAS OCH NEKAS snarare än kastas, eftersom det som kom fram är just frågan som ställs. Avsiktligt INTE hastighetsbegränsad, vilket varje slutpunkt för inloggningsuppgifter i den filen är: en begränsare skulle tyst kasta någons meddelande om inaktiverat konto under belastning."
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "ICKE-SPEC. Vad API:t är och varje operation i det, var och en med namnet på den /admin-kontroll den speglar. Ingenting här ändrar något. INTE SKYDDAD — ingenting i den här tjänsten kontrollerar en inloggningsuppgift."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). Utfärdar en identifierare för en skyddad hanteringsoperation. Den är bunden till inloggningssessionen för den token som skapade den och till den enda operationen. Ingenting löses in här. admin:write. Ingen konsolsida speglar den."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447). Tillståndet för en identifierare, namngiven av statushandtaget. Frågan löser inte in den. admin:read."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447). Återkallar en utfärdad identifierare för denna anropare, namngiven av statushandtaget. En identifierare som redan använts förblir använd. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447). api-sonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447). Navigationssonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat. admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12). Varje stegsidas Börja om: steget avslutas med allt det höll, ingen session startas, och den väntande inloggning det bär läggs tillbaka för inloggningsskärmen, så att den ursprungliga begäran ändå slutförs."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447). Utfärdar en identifierare för en skyddad inloggningsoperation, efter CSRF-bindningen. En inloggningsskärm visar ingen åtkomsttoken, så ett anrop utan någon avvisas och ingenting lagras. Ingenting löses in här."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). Tillståndet för en identifierare, namngiven av statushandtaget, efter CSRF-bindningen. Frågan löser inte in den."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Återkallar en utfärdad identifierare för denna anropare, namngiven av statushandtaget, efter CSRF-bindningen."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). api-sonden, efter CSRF-bindningen. En användning, för denna operation och denna inloggningssession. Inloggningsskärmarna anropar den inte."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). Navigationssonden, efter CSRF-bindningen. En användning, för denna operation och denna inloggningssession. Inloggningsskärmarna anropar den inte."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",

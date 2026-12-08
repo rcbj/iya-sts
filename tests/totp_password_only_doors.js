@@ -291,7 +291,11 @@ async function run(t) {
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
-                                  TD_ROOT: ROOT, TD_OUT: out }),
+                                  TD_ROOT: ROOT, TD_OUT: out,
+                                  // The listener is minted at start, before
+                                  // the child flips the realm to product.
+                                  // Product then refuses a 2048-bit peer.
+                                  STS_TLS_SELF_SIGNED_KEY_BITS: '3072' }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
     });
   let findings = null;
