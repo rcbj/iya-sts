@@ -1017,7 +1017,7 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
     `operationId`:"setDirectoryAttribute",
     `tags`:#["Overview"],
     `summary`:"Replaces your own values of one directory attribute Overview shows",
-    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows and offers as editable: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are off by default. uid, dn and cn are never accepted, nor a password, a binary value or mail, nor an attribute an access policy, identity assurance or the attribute policy relies on (employeeType, departmentNumber, ou, o, employeeNumber, title, manager and the birth details among them). `seen` is the row's `seen` from the Overview: the values are replaced in one write, and only while the attribute still holds what the page showed; otherwise the answer is 409 and nothing is written. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
+    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows and offers as editable: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are off by default. uid, dn and cn are never accepted, nor a password, a binary value or mail, nor an attribute an access policy, identity assurance or the attribute policy relies on (employeeType, departmentNumber, ou, o, employeeNumber, title, manager and the birth details among them). The values are replaced in one write. `seen`, optional, is the row's `seen` from the Overview: when it is sent the write happens only while the attribute still holds what the page showed, and otherwise the answer is 409 and nothing is written; without it the last write wins, as in 1.1. The portal always sends it. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
     `parameters`:#[
 
     ],
@@ -1060,8 +1060,8 @@ op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
     `values`?: post_account_api_attributes_b_application_json_values_h12;
     @js(#{
       `maxLength`:64,
-      `description`:"The `seen` the Overview carried on this attribute's row: a token of the values it showed."
-    }) `seen`: string
+      `description`:"Optional. The `seen` the Overview carried on this attribute's row: a token of the values it showed. Sent, a write is made only while the attribute still holds those values (409 otherwise); left out, the last write wins."
+    }) `seen`?: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{

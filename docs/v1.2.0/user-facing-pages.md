@@ -221,7 +221,9 @@ identity-assurance verification covers for you. A custom attribute is
 editable only where its definition says so. A change replaces the
 attribute's values in one write, and only if they are still what the page
 showed you: if they changed meanwhile, nothing is written and the page asks
-you to look again.
+you to look again. A program calling `POST /account-api/directory-attribute`
+gets that check when it sends back the row's `seen`; one that leaves `seen`
+out has its values written as in 1.1, the last write winning.
 
 **Switch user**, with [several accounts in one browser](multiple-accounts.md)
 on in the realm (the default), is a menu in the header beside Sign out: it lists

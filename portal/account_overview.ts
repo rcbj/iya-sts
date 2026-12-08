@@ -878,7 +878,9 @@ class AccountOverview {
   // **ONE WRITE, COMPARED (#2484).** #2452 read the held values here and
   // then made one `update()` per value added or removed, so two writers
   // interleaved and each saw only its own half. The whole list now goes to
-  // `personEditor.replaceValues()` with `seen`, the token the page drew:
+  // `personEditor.replaceValues()` with `seen`, the token the page drew
+  // (optional in the model, for 1.1's callers: without it nothing is
+  // compared and the last write wins):
   // the editor locates the entry, compares, asks the schema and the
   // attribute policy and writes the attribute once, without yielding in
   // between. A token that no longer matches is a 409 (STS-LDAP-0303) and
@@ -960,10 +962,20 @@ class AccountOverview {
       ? [] : body.values).map(function (one: Json): string {
       return String(one).trim();
     }).filter(Boolean);
+    // `seen` IS OPTIONAL (#2484's review): 1.1's operation had no such
+    // member, so a caller written against it must still be written for,
+    // last write winning as it did. The portal always sends it; a body
+    // without it is compared against nothing. An empty string is SENT and
+    // compared, so it matches no values and is a 409.
+    const carried = body.seen !== undefined && body.seen !== null;
+    if (!carried) {
+      log.debug("AccountOverview.setDirectoryAttribute(): no seen; " +
+                "written without a comparison, last write wins.");
+    }
     let written: Json = null;
     try {
       written = editor.replaceValues(username, schema.ldap, sent,
-                                     String(body.seen || ''),
+                                     carried ? String(body.seen) : null,
                                      { actor: username,
                                        via: 'the user portal' });
     } catch (e) {

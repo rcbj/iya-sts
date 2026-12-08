@@ -187,7 +187,11 @@ may already have rewritten, which is why the fixed list stays.
 `seen` (`person_editor.valuesToken()` of the values drawn), the form sends
 it back, and `personEditor.replaceValues()` locates, compares, checks and
 writes the attribute in one synchronous turn — a stale token is 409,
-`STS-LDAP-0303`, and nothing is written. Two request workers can still both
+`STS-LDAP-0303`, and nothing is written. **`seen` is OPTIONAL in the
+model** (back-compat with 1.1, where the operation had no such member): a
+body without it is written last-write-wins with no comparison, logged at
+debug. Do not make it required; the `openapi-breaking` check refuses that
+as a break. The portal always sends it. Two request workers can still both
 pass in the same instant (each holds its own copy of the entry until
 replication), which is every directory write's property here;
 `tests/portal_overview_attributes.js` G holds one process to one winner per

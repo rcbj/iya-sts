@@ -24,7 +24,9 @@ editable.
 A change on Overview replaces the attribute's values in one write, and only
 while they are still what the page showed. If they changed meanwhile the
 Account API answers `POST /account-api/directory-attribute` with 409, nothing
-is written, and the page asks the person to look again. That operation now
-requires `seen`, the token each editable row of `GET /account-api/overview`
-carries. See
+is written, and the page asks the person to look again. The comparison is
+made against `seen`, the token each editable row of
+`GET /account-api/overview` carries, which the portal always sends back. It
+is optional in the operation, so a 1.1 caller that leaves it out still has
+its write made as before, the last write winning. See
 [Hiding a portal page](user-facing-pages.md#hiding-a-portal-page).

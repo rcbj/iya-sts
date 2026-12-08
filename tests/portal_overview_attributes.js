@@ -16,8 +16,10 @@
 // attribute a stored policy names, one behind a verified claim — with
 // both switches on (E). A custom attribute is editable only where its
 // definition says so. The write is one replace, compared against the
-// token the page drew (F), and parallel writers on one entry are held to
-// one winner per round (G).
+// token the page drew when the body carries it and last-write-wins when it
+// does not, as in 1.1 (F); parallel writers on one entry are held to one
+// winner per round with the token, and to one writer's whole list without
+// it (G).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -212,7 +214,8 @@ async function checks(t, tag, touched) {
   const ctx = contextStub();
   const caller = callerFor(person);
   // EVERY WRITE SENDS THE TOKEN THE PAGE WOULD HAVE DRAWN, unless the
-  // body names its own: the door refuses a write without it (F).
+  // body names its own, as the portal always does; F holds a body
+  // without it.
   const editor = require('../ldap/person_editor');
   const postDir = function (body) {
     log.debug('Entering postDir().');
@@ -429,18 +432,30 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
                          seen: first });
   const stale = write({ attribute: 'telephoneNumber',
                         values: ['+1 555 0199'], seen: first });
-  const none = write({ attribute: 'telephoneNumber',
-                       values: ['+1 555 0198'] });
+  const empty = write({ attribute: 'telephoneNumber',
+                        values: ['+1 555 0197'], seen: '' });
   t.check(several.status === 200 &&
-          JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
-            JSON.stringify(['+1 555 0100', '+1 555 0101', '+1 555 0102']) &&
           stale.status === 409 && stale.code === 'STS-LDAP-0303' &&
-          none.status === 409 && none.code === 'STS-LDAP-0303' &&
-          attributeOf(person, 'telephoneNumber').length === 3,
+          empty.status === 409 && empty.code === 'STS-LDAP-0303' &&
+          JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
+            JSON.stringify(['+1 555 0100', '+1 555 0101', '+1 555 0102']),
           'F. three values are replaced in one write; a token from before ' +
-          'that write, or none, is 409 STS-LDAP-0303 and writes nothing',
+          'that write, or an empty one, is 409 STS-LDAP-0303 and writes ' +
+          'nothing',
           JSON.stringify([several.status, stale.status, stale.code,
-                          none.status]));
+                          empty.status, empty.code]));
+  // WITHOUT `seen` (1.1's body, back-compat): no comparison, so even after
+  // the values changed under the caller the write is made, last write
+  // winning, and it is still one replace of the whole list.
+  const none = write({ attribute: 'telephoneNumber',
+                       values: ['+1 555 0198', '+1 555 0199'] });
+  t.check(none.status === 200 &&
+          JSON.stringify(attributeOf(person, 'telephoneNumber')) ===
+            JSON.stringify(['+1 555 0198', '+1 555 0199']),
+          'F. a body without seen is written as in 1.1: last write wins, ' +
+          'the whole list replaced',
+          JSON.stringify([none.status, none.code, none.body,
+                          attributeOf(person, 'telephoneNumber')]));
   const now = seenOf(overview, caller, 'telephoneNumber');
   const replaced = write({ attribute: 'telephoneNumber',
                            values: ['+1 555 0101'], seen: now });
@@ -499,6 +514,49 @@ async function compareChecks(t, person, overview, caller, ctx, touched) {
           'G. ' + ROUNDS + ' rounds of ' + WRITERS + ' parallel writers ' +
           'on one entry: one winner each round, every other 409, and ' +
           'the entry holds the winner\'s value alone', detail);
+
+  // G, WITHOUT `seen`. Each round every writer asks for a two-value list
+  // of its own and carries no token: every one is written (last write
+  // wins, as in 1.1), and the entry holds ONE writer's whole list, never
+  // a mix of two, because each is one replace.
+  let mixed = 0;
+  let mixedDetail = '';
+  for (let round = 0; round < ROUNDS; round++) {
+    let open;
+    const barrier = new Promise(function (resolve) {
+      open = resolve;
+    });
+    const writers = [];
+    for (let w = 0; w < WRITERS; w++) {
+      writers.push(barrier.then(function () {
+        return new Promise(function (resolve) {
+          setImmediate(function () {
+            resolve(write({ attribute: 'pager',
+                            values: ['n' + round + 'w' + w + 'a',
+                                     'n' + round + 'w' + w + 'b'] }));
+          });
+        });
+      }));
+    }
+    open();
+    const answers = await Promise.all(writers);
+    const ok = answers.filter(function (one) {
+      return one.status === 200;
+    });
+    const held = attributeOf(person, 'pager').slice().sort();
+    const owner = held.length === 2 ? held[0].slice(0, -1) : '';
+    if (ok.length !== WRITERS || held.length !== 2 ||
+        held[0] !== owner + 'a' || held[1] !== owner + 'b' ||
+        owner.indexOf('n' + round + 'w') !== 0) {
+      mixed++;
+      mixedDetail = JSON.stringify({ round: round, ok: ok.length,
+                                     held: held });
+    }
+  }
+  t.check(mixed === 0,
+          'G. ' + ROUNDS + ' rounds of ' + WRITERS + ' parallel writers ' +
+          'without seen: every one written, and the entry holds one ' +
+          'writer\'s whole list', mixedDetail);
   log.debug('Leaving compareChecks().');
 }
 
