@@ -24495,28 +24495,38 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  // OVERVIEW'S SELF-EDITS ARE OFF BY DEFAULT (#2484). #2452 shipped them
+  // on, so every realm upgraded from 1.1.0 let every person rewrite their
+  // own entry; a realm that changes nothing keeps the read-only Overview it
+  // had. Even on, `portal/account_overview.ts`'s `editKind()` never offers
+  // an attribute authorization, a policy or identity assurance reads.
   { key: 'portalPages.overview.updateCore', group: 'Portal pages',
     label: 'Update core LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'the attributes their account is required to hold, ' +
-                 'except uid, dn and cn, which the directory sets in ' +
-                 'its own way. Off, they cannot change those required ' +
-                 'attributes from Overview. A password, a binary ' +
-                 'value and mail stay on their own pages. A required ' +
-                 'value still cannot be emptied.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the attributes the ' +
+                 'account is required to hold and does not let the ' +
+                 'person change them. On, the person may change them, ' +
+                 'except uid, dn and cn, which the directory sets in its ' +
+                 'own way, and except an attribute an access policy, ' +
+                 'identity assurance or the attribute policy relies on. ' +
+                 'A password, a binary value and mail stay on their own ' +
+                 'pages. A required value still cannot be emptied.' },
   { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
     label: 'Update extended LDAP attributes',
     env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
-    type: 'bool', dflt: true, runtime: true,
-    description: 'On, the default, Overview lets a person change ' +
-                 'every attribute that page shows about them except ' +
-                 'the required ones and except uid, dn and cn. Off, ' +
-                 'they cannot change those attributes from Overview. ' +
-                 'A password, a binary value and mail stay on their ' +
-                 'own pages. A custom attribute the definition already ' +
-                 'lets them edit stays editable either way.' },
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the other attributes ' +
+                 'it lists and does not let the person change them. On, ' +
+                 'the person may change the contact details and other ' +
+                 'text attributes that page shows, except the required ' +
+                 'ones, uid, dn and cn, and except an attribute an access ' +
+                 'policy, identity assurance or the attribute policy ' +
+                 'relies on: employeeType, departmentNumber, ou, o, ' +
+                 'employeeNumber, title, manager and the birth details ' +
+                 'among them. A password, a binary value and mail stay on ' +
+                 'their own pages. A custom attribute is editable only ' +
+                 'where its definition says so, whatever this says.' },
   { key: 'portalPages.applications', group: 'Portal pages',
     label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
     type: 'bool', dflt: true, runtime: true,

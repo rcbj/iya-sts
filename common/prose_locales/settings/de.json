@@ -14384,16 +14384,16 @@
     "text": "Zentrale LDAP-Attribute aktualisieren"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "An, die Vorgabe, lässt Übersicht eine Person die Attribute ändern, die ihr Konto halten muss, außer uid, dn und cn, die das Verzeichnis auf seine Weise setzt. Aus kann sie diese erforderlichen Attribute in Übersicht nicht ändern. Ein Passwort, ein Binärwert und mail bleiben auf ihren eigenen Seiten. Ein erforderlicher Wert kann weiterhin nicht geleert werden."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Aus, die Vorgabe, zeigt Übersicht die Attribute, die das Konto halten muss, und lässt die Person sie nicht ändern. An darf die Person sie ändern, außer uid, dn und cn, die das Verzeichnis auf seine Weise setzt, und außer einem Attribut, auf das sich eine Zugriffsrichtlinie, die Identitätssicherung oder die Attributrichtlinie stützt. Ein Passwort, ein Binärwert und mail bleiben auf ihren eigenen Seiten. Ein erforderlicher Wert kann weiterhin nicht geleert werden."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Erweiterte LDAP-Attribute aktualisieren"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "An, die Vorgabe, lässt Übersicht eine Person jedes Attribut ändern, das diese Seite über sie zeigt, außer den erforderlichen und außer uid, dn und cn. Aus kann sie diese Attribute in Übersicht nicht ändern. Ein Passwort, ein Binärwert und mail bleiben auf ihren eigenen Seiten. Ein eigenes Attribut, das die Definition bereits ändern lässt, bleibt so oder so änderbar."
+    "en": "e618d0f91868df13",
+    "text": "Aus, die Vorgabe, zeigt Übersicht die übrigen Attribute, die sie auflistet, und lässt die Person sie nicht ändern. An darf die Person die Kontaktangaben und die anderen Textattribute ändern, die diese Seite zeigt, außer den erforderlichen, uid, dn und cn, und außer einem Attribut, auf das sich eine Zugriffsrichtlinie, die Identitätssicherung oder die Attributrichtlinie stützt: darunter employeeType, departmentNumber, ou, o, employeeNumber, title, manager und die Geburtsangaben. Ein Passwort, ein Binärwert und mail bleiben auf ihren eigenen Seiten. Ein eigenes Attribut ist nur dort änderbar, wo seine Definition es sagt, gleich was hier steht."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
