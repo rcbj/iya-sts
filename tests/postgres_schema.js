@@ -726,8 +726,9 @@ function checkTheScopeUpgrade(t) {
             .test(code),
           'the default realm gets the marker {"raw": "true"} only where ' +
           'no row is stored (#2481)');
+  // Statements only: a comment or a psql \\echo may name the list.
   const body = code.split('\n').filter(function (line) {
-    return !/^\s*--/.test(line);
+    return !/^\s*(--|\\echo)/.test(line);
   }).join('\n');
   t.check(!/security\.outboundAllowedHosts/.test(body) &&
           !/sts_realms AS r/.test(body) &&
