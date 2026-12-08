@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "Transaktionsregistret kunde inte tillfrågas"
   },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "En transaktionsidentifierare som registret inte har presenterades"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "Utfärdade transaktionsidentifierare passerade sin livslängd"

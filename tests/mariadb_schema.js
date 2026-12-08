@@ -182,6 +182,39 @@ function checkTheScopeUpgrade(t) {
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 
+// THE TRANSACTION REGISTRY ON AN UPGRADED STORE (#2482): the upgrade used
+// to grant on `sts_transactions` without creating it, and stopped at the
+// grant. Every statement schema.sql runs for the table is in the upgrade,
+// the same text, before the grant.
+function checkTheTransactionUpgrade(t, sql) {
+  log.debug("Entering checkTheTransactionUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'mariadb', 'upgrade-1.1.0.sql'), 'utf8');
+  const ours = function (text) {
+    const body = text.split('\n').filter(function (line) {
+      return !/^\s*--/.test(line);
+    }).join('\n');
+    return body.split(';').map(function (one) {
+      return one.replace(/\s+/g, ' ').trim();
+    }).filter(function (one) {
+      return /^CREATE (TABLE|INDEX)/.test(one) &&
+        /\bsts_transactions\b/.test(one);
+    });
+  };
+  const fromSchema = ours(sql);
+  const fromUpgrade = ours(upgrade);
+  t.check(fromSchema.length === 6,
+          'I1. schema.sql builds sts_transactions and five indexes',
+          fromSchema.join('\n'));
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'I2. upgrade-1.1.0.sql builds sts_transactions with schema.sql\'s ' +
+          'statements, in the same order');
+  t.check(upgrade.indexOf('CREATE TABLE IF NOT EXISTS sts_transactions') <
+            upgrade.indexOf('.`sts_transactions` TO'),
+          'I3. and creates the table before it grants on it');
+  log.debug("Leaving checkTheTransactionUpgrade().");
+}
+
 // THE APPEND-ONLY AUDIT LOG ON MARIADB (#1616): a grant per table where
 // there was one on `<db>.*`, `sts_audit`'s SELECT and INSERT alone, the
 // same list in the schema script and the upgrade, every table of the model
@@ -341,6 +374,7 @@ async function run(t) {
   t.log.info('=== G. the release 1.1.0 upgrade (#1589) ===');
   checkTheScopeUpgrade(t);
   t.log.info('=== H. the append-only audit log (#1616) ===');
+  checkTheTransactionUpgrade(t, sql);
   checkTheAuditLog(t, sql);
   await floorAsTheApplication(t, sql);
   log.debug("Leaving run().");

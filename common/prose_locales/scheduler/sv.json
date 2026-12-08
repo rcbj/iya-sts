@@ -980,7 +980,15 @@
     "text": "Rensning av transaktionsgravstenar"
   },
   "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "adbaae95a3f8bde5",
-    "text": "Tar bort transaktionsgravstenar som passerat sin bevarande tid, så att hashen av en identifierare kan lagras igen. En levande identifierare raderas aldrig för att ge plats."
+    "en": "fb532893344e16e0",
+    "text": "Tar bort transaktionsgravstenar efter deras lagringstid, och de äldsta utöver transactions.maxTombstones, så att registret aldrig avvisar en ny identifierare av platsbrist. En aktiv identifierare tas aldrig bort."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Avveckla övergivna transaktionsinlösningar"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registrerar utfallet för en inlöst transaktion som okänt när den har väntat längre än transactions.pendingRetireS, eftersom dess svar aldrig avgjordes. Identifieraren förblir använd."
   }
 }

@@ -290,6 +290,13 @@ SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
 
 --@index sts_transactions_pending
 
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+--@index sts_transactions_live
+
+--@index sts_transactions_tombstoned
+
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
 -- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both
