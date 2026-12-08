@@ -7379,7 +7379,7 @@ op `spendPasswordReset`(`requestBody/content/application~1json/schema`: {
     },
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postTransactionsProbe",`type`:"api"}}}}
   })
 op `postTransactions`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
@@ -7420,7 +7420,7 @@ op `postTransactions`(`requestBody/content/application~1json/schema`: {
     },
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postTransactionsStatus`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
@@ -7461,7 +7461,7 @@ op `postTransactionsStatus`(`requestBody/content/application~1json/schema`: {
     },
     `security`:#[#{`portal`:#["account:manage"]}],
     `x-access`:"person",
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
   })
 op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string

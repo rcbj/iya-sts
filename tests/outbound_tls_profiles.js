@@ -124,10 +124,14 @@ async function child() {
   const outbound = require('../common/outbound_tls');
   const P = require('../common/outbound_tls_profiles');
   const kit = require('./tools/trust_kit');
+  const keyMaterial = require('../common/crypto_impl/key_material');
   outbound.installProcessWide();
   const r = {};
-  const root = await kit.mint({ cn: 'profiles root', ca: true });
-  const leaf = await kit.mint({ cn: 'localhost', issuer: root,
+  // Product holds a new peer certificate to 3072. One pair, shared the way
+  // trust_kit's own key is, so the root and the leaf are the same size.
+  const pair = await keyMaterial.generateKeyPair('rsa-3072');
+  const root = await kit.mint({ cn: 'profiles root', ca: true, pair: pair });
+  const leaf = await kit.mint({ cn: 'localhost', issuer: root, pair: pair,
     usages: ['digitalSignature', 'keyEncipherment'], eku: ['serverAuth'],
     san: ['DNS:localhost', 'DNS:other.test'] });
   const ca = [root.pem];
@@ -461,7 +465,10 @@ async function child() {
     })
   };
   // A stored value that does not compile (one no write rule saw: the
-  // environment) keeps the table before it, whole.
+  // environment) keeps the table before it, whole. The flipper may have
+  // stopped on set B. A profile a rule still names cannot be removed, so
+  // the rules go first, the same order the flipper uses.
+  set('outboundTls.rules', '');
   set('outboundTls.profiles', setA.p);
   set('outboundTls.rules', setA.rl);
   const before = P.table();
