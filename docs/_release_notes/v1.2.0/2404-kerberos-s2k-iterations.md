@@ -1,15 +1,19 @@
 ---
-title: "A person's Kerberos keys are derived with 210,000 PBKDF2 iterations in product"
+title: "A person's Kerberos keys are derived with 600,000 PBKDF2 iterations in product"
 kind: security
 issue: 2404
 ---
 A person's Kerberos keys for the RFC 8009 enctypes
 (aes128-cts-hmac-sha256-128 and aes256-cts-hmac-sha384-192) are derived with
-`krb5.s2kIterations` PBKDF2 iterations: 210,000 in product, RFC 8009's 32,768
-in development (ASVS 5.0.0 11.4.2, 11.4.4). The KDC advertises a count other
+`krb5.s2kIterations` PBKDF2 iterations: 600,000 in product, RFC 8009's 32,768
+in development (ASVS 5.0.0 11.4.2, 11.4.4). 600,000 is OWASP's figure for
+PBKDF2-HMAC-SHA256, which aes128-cts-hmac-sha256-128 uses;
+aes256-cts-hmac-sha384-192 uses the same count. The KDC advertises a count other
 than the default in ETYPE-INFO2's `s2kparams`, whatever `krb5.s2kparams`
 says, so MIT Kerberos and Heimdal clients derive the same key. The RFC 3962
-enctypes keep 4,096.
+enctypes keep 4,096. ASVS 5.0.0 11.4.2 stays Partial: development still uses
+32,768, the RFC 3962 enctypes stay at 4,096, and a stored key keeps its count
+until it is next derived.
 
 **Keys already stored are derived again, and that changes their key
 version.** A stored key keeps its old count until the next time the person's
@@ -45,6 +49,9 @@ node before you expect keys to move. A 1.1.x node that joins after some keys
 have moved cannot be held back: do not add an older node to an upgraded
 cluster. The check reads the membership as of the last heartbeat, so a node
 that joined within that heartbeat is seen at the next derivation.
+
+**Upgrading.** Nothing to run. Upgrade every node of a cluster before you
+expect keys to move; the service holds them at the default count until then.
 
 See
 [Kerberos keys derived from a password](key-management.md#kerberos-keys-derived-from-a-password).

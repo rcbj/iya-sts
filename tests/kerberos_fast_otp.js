@@ -679,6 +679,53 @@ async function productChild() {
                   strengthened: good.strengthened, flags: good.flags };
   out.otpReplay = brief(await fastReq('kfotp',
     otpRequest(challenge, cookie, PW, nextCode)));
+  // --- 4d-i. the cheap refusals come before the PIN's PBKDF2 (#2488) ---
+  // Every string-to-key the KDC makes is counted, so "refused before the
+  // PIN" is observed rather than inferred from a code.
+  let derivations = 0;
+  const wrapped = [17, 18, 19, 20].map(function (id) {
+    const e = kcrypto.etypeById(id);
+    const original = e.stringToKey;
+    e.stringToKey = function () {
+      derivations += 1;
+      return original.apply(this, arguments);
+    };
+    return function () {
+      e.stringToKey = original;
+    };
+  });
+  const derivedFor = async function (fn) {
+    const before = derivations;
+    const r = brief(await fn());
+    r.derivations = derivations - before;
+    return r;
+  };
+  try {
+    out.otpNotACode = await derivedFor(function () {
+      return fastReq('kfotp', otpRequest(challenge, cookie, PW,
+                                         'not-a-code'));
+    });
+    const demand = credentials.secondFactorDemand;
+    credentials.secondFactorDemand = function (name) {
+      return Object.assign({}, demand(name), { totp: false });
+    };
+    try {
+      out.otpNoCodeHeld = await derivedFor(function () {
+        return fastReq('kfotp', otpRequest(challenge, cookie, PW,
+                                           '123456'));
+      });
+    } finally {
+      credentials.secondFactorDemand = demand;
+    }
+    out.otpShapedWrongPin = await derivedFor(function () {
+      return fastReq('kfotp', otpRequest(challenge, cookie,
+                                         'Not-The-Password-1!', '123 456'));
+    });
+  } finally {
+    wrapped.forEach(function (restore) {
+      restore();
+    });
+  }
   // --- 4d-ii. the PIN over enctype 20, whose key is at a raised count ---
   const keys20 = personKeys.personKeys('kfotp20');
   out.otp20Iterations = keys20 && keys20.iterations
@@ -1033,6 +1080,21 @@ function otpPreauthentication(t, r) {
   t.check(!r.otpReplay.ok && r.otpReplay.code === 24,
           'the same code a second time is refused',
           JSON.stringify(r.otpReplay));
+  t.check(!r.otpNotACode.ok && r.otpNotACode.code === 24 &&
+          r.otpNotACode.derivations === 0,
+          'A VALUE THAT CANNOT BE A CODE IS REFUSED BEFORE THE PIN: ' +
+          'PREAUTH_FAILED and no string-to-key (#2488)',
+          JSON.stringify(r.otpNotACode));
+  t.check(!r.otpNoCodeHeld.ok && r.otpNoCodeHeld.code === 24 &&
+          r.otpNoCodeHeld.derivations === 0,
+          'a principal holding no one-time code is refused before the PIN: ' +
+          'PREAUTH_FAILED and no string-to-key (#2488)',
+          JSON.stringify(r.otpNoCodeHeld));
+  t.check(!r.otpShapedWrongPin.ok && r.otpShapedWrongPin.code === 24 &&
+          r.otpShapedWrongPin.derivations > 0,
+          'the control: a code-shaped value (spaces allowed) with a wrong ' +
+          'PIN still derives the PIN and is PREAUTH_FAILED',
+          JSON.stringify(r.otpShapedWrongPin));
   t.check(r.steps.confirmed20 === true && r.otp20Iterations === 600000,
           'a holder\'s aes256-cts-hmac-sha384-192 key is made at 600000 ' +
           'iterations in product (#2404)', JSON.stringify({

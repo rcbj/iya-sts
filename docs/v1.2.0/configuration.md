@@ -180,6 +180,90 @@ rest. If you mount the whole checkout's `env/`, update the checkout to the
 release you run. `env/defaults.js` is generated from the image's own table and
 is never the place to configure a deployment.
 
+#### From 1.1.x: an empty `security.outboundAllowedHosts` now refuses every public host
+
+**This one is not an old value kept but a meaning changed, and no warning
+names it.** Release 1.1.x's `env/defaults.js` carries
+
+```js
+  security: {
+    outboundAllowedHosts: "",   // Hosts this service may dial
+```
+
+and in 1.1.x an empty list meant *any public host*. In 1.2.0 an empty
+`security.outboundAllowedHosts` (`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`) means
+the opposite: **every public IP address and every domain name is refused, in
+development and in product alike.** A 1.1.x `env/` mounted over a 1.2.0 image
+therefore stops the outbound requests this list governs from reaching any
+public host: a client's `jwks_uri` or `sector_identifier_uri`, a registered
+`request_uri`, a partner's published metadata and keys, an OpenID Federation
+entity, a credential status list, a Back-Channel Logout Token, a Shared
+Signals push, a GNAP push finish URI, and a CRL, OCSP responder or LDAP
+directory a certificate names. What an empty list still dials: a private,
+loopback, link-local or reserved address (unless
+`security.blockPrivateAddresses` is on), and the hosts of
+`devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. See
+[Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
+
+**The start says nothing about it.** The setting's 1.2.0 default is derived
+from the mode (`*` in development, empty in product), and a derived setting is
+not compared by the `STS-CORE-0178` check above, so a mounted `""` is used
+without a warning. `/admin/config` and `GET /admin-api/config` show the value
+with source `defaults` (from the mounted `env/defaults.js`) or `appconfig`
+(from the file `CONFIG_FILE` names).
+
+**When it applies.** The 1.1→1.2 upgrade scripts
+(`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`) store `*` for an
+install whose stored list was absent or empty, and a stored value is a runtime
+override — level 1 above, which beats the environment and both files. So on an
+upgraded PostgreSQL or MariaDB store the mounted `""` is hidden. It takes
+effect where nothing was stored: the in-memory store (the default) and an ldif
+store, which has no upgrade script; and on a database store once the stored
+value is reset. A trust realm's own value is above all of these. An empty
+`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment has the same effect as
+the file.
+
+**What a refused dial looks like.** Nothing is refused at the start. Each dial
+is refused when it is made, before the name is resolved, for one of these
+reasons:
+
+```
+"idp.partner.example" is not in security.outboundAllowedHosts.
+"203.0.113.10" is a public IP address and is not in security.outboundAllowedHosts. A * entry does not name a public IP address; write the address itself.
+```
+
+The reason is recorded under the code of the feature that made the request:
+
+| Code | Where |
+|---|---|
+| `STS-PKI-0326` | A CRL, OCSP or LDAP revocation address a certificate names. Logged as a warning once per host while it stays refused: `[STS-PKI-0326] revocation: "<host>" is not dialled: <reason> Said once while it stays refused.` |
+| `STS-PKI-0188` | That certificate refused under `pki.revocationCheck=hard-fail`, because no revocation address it names may be dialled. |
+| `STS-OAUTH-1004` | A registered `request_uri`. The client is answered `invalid_request_uri` (HTTP 400). |
+| `STS-SSF-0158` | A Shared Signals push delivery. The delivery fails. |
+| `STS-GNAP-0606` | A GNAP push interaction finish URI, refused at the grant request (`invalid_interaction`). |
+
+Every other request the list governs carries the same reason in the failure
+its own feature records. [Error codes](error-codes.md) lists every code.
+
+**How to fix it.** Say what the service may dial, in a layer that is not the
+1.1.x `defaults.js`:
+
+* To keep 1.1.x's behaviour, set the list to `*`, which allows any host name:
+  `outboundAllowedHosts: "*"` under `security` in the file `CONFIG_FILE`
+  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`.
+* Or, better, list the hosts this service dials: exact names, a leading dot
+  for a whole domain, and any public IP address written out, because `*` does
+  not name an address — for example
+  `idp.partner.example,.trusted-partners.example,203.0.113.10`.
+* And stop carrying the 1.1.x `env/defaults.js`, as above. Without it a
+  development deployment gets `*` from the image. Product still starts empty,
+  so a product deployment sets the list either way.
+
+`POST /admin-api/config/set` and the console (*Web security*, *Hosts this
+service may dial*) set the same value as a runtime override. It lasts across a
+restart only where a persistent store keeps it, so on the in-memory store use
+the file or the environment.
+
 ### An environment variable is a string, and the table knows what to do with it
 
 A `bool` takes `1/true/yes/on` and `0/false/no/off` in either case. A `csv` is a
