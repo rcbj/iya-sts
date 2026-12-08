@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "باب NON-SPEC إلى القسم 4 (#578). يجيب GET بما تسأل صفحة الموافقة مالك المورد الذي سجّل دخوله، بوصفها وقائع، أو يعيد المتصفح إلى الصفحة التي يجب أن يُسجَّل الدخول فيها أو تُرفع المصادقة أولًا؛ وPOST هو الجواب — الحقوق المتروكة مؤشَّرة، والحدود كما خُفِّضت، وهل يُقال من هم — مربوطًا كما يُربَط كل فعل، ويجيب بـ URI الإنهاء الذي يُذهب إليه أو بما يُقال."
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447). يُصدر معرّفاً لعملية تفاعل GNAP محمية، بعد ربط CSRF. لا تقدّم صفحة التفاعل رمز وصول، لذا يُرفض النداء الذي لا يحمل واحداً ولا يُخزَّن شيء. لا يُستهلك شيء هنا."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). حالة معرّف واحد، المسمّى بمقبض الحالة، بعد ربط CSRF. لا يستهلكه السؤال."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). يُبطل معرّفاً مُصدَراً لهذا المستدعي، المسمّى بمقبض الحالة، بعد ربط CSRF."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). مسبار api، بعد ربط CSRF. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا تستدعيه صفحات التفاعل."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). مسبار التنقّل، بعد ربط CSRF. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا تستدعيه صفحات التفاعل."
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "القسم 3.1 من RFC 9767: الوثيقة التي يقرأها خادم الموارد قبل أن يكلم خادم التفويض هذا — مسار المنحة، ومسارا الاستبطان وتسجيل الموارد، وإثباتات المفاتيح وصيغ الرموز المدعومة. تُقدَّم no-store."
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "بلا مواصفة. البايتات المخزَّنة لوظيفة انتهت، ما دام report.artifactRetentionS لم ينقضِ. بعد ذلك تذهب النتيجة."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). يُصدر معرّفاً لعملية تقرير محمية. وهو مرتبط بجلسة تسجيل الدخول للرمز الذي أنشأه وبتلك العملية وحدها. لا يُستهلك شيء هنا. report:use أو report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). حالة معرّف واحد، المسمّى بمقبض الحالة. لا يستهلكه السؤال. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). يُبطل معرّفاً مُصدَراً لهذا المستدعي، المسمّى بمقبض الحالة. report:use أو report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). مسبار api. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). مسبار التنقّل. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "تسليم RFC 8935 القسم 2.1 بالدفع، وهذه الخدمة في الطرفين (2026-09-10) — لتدفق أُعيد إلى الدفع منذ #771، الذي جعل التدفق المبذور للبوابة تدفق استطلاع وفق RFC 8936 تجمعه من /ssf/poll؛ وما دام كذلك يُرفض الدفع هنا. عند ضبطه على الدفع، يسمّي التدفق هذا المسار `delivery.endpoint_url` الخاص به، على عنوان الاسترجاع الخاص بهذه الخدمة نفسها، ويرسل `ssf/ssf_http.ts` بـ POST كل SET إلى هنا بصيغة application/secevent+jwt مع `authorization_header` الخاص بالتدفق. إنه طلب HTTP حقيقي عن قصد: تسليم الحدث إلى الصفحة داخل العملية كان سيتخطى المتن ونوع الوسائط وترويسة التفويض والتوقيع، وهو كل ما يفعله المستقبِل — الحجة التي يقدّمها `common/oidc_rp.ts` عن استرداد رمز تفويض داخل العملية، تُقدَّم مرة أخرى لبروتوكول مختلف. غير مصادَق بالجلسة وليس بلا حراسة: ما يفحصه هو رمز الحامل على تدفقه الخاص، يُسكّ لكل تدفق ولكل بدء ولا يُعطى إلا لمرسِل هذه الخدمة نفسها، ويُقارَن في وقت ثابت؛ ثم `aud`، فيرفض `invalid_audience` لـ SET موجَّه إلى أي أحد آخر؛ ثم التوقيع. الرمز المشوَّه أو سيئ التوجيه يُسجَّل ويُرفض بدل أن يُسقَط، لأن ما وصل هو السؤال المطروح. غير مُحدَّد المعدّل عمدًا، خلافًا لكل نقطة نهاية لبيانات الاعتماد في ذلك الملف: كان المحدِّد ليسقط بصمت إشعار تعطيل حساب أحدهم تحت الحمل."
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "خارج المواصفة. ما هي واجهة API وكل عملية فيها، وتسمّي كل واحدة عنصر تحكم /admin الذي تطابقه. لا شيء هنا يغيّر أي شيء. غير محمي — لا شيء في هذه الخدمة يفحص بيانات اعتماد."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). يُصدر معرّفاً لعملية إدارة محمية. وهو مرتبط بجلسة تسجيل الدخول للرمز الذي أنشأه وبتلك العملية وحدها. لا يُستهلك شيء هنا. admin:write. لا تعكسه أي صفحة من وحدة التحكم."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447). حالة معرّف واحد، المسمّى بمقبض الحالة. لا يستهلكه السؤال. admin:read."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447). يُبطل معرّفاً مُصدَراً لهذا المستدعي، المسمّى بمقبض الحالة. المعرّف المستخدم من قبل يبقى مستخدماً. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447). مسبار api. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر. admin:write."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447). مسبار التنقّل. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر. admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12). البدء من جديد في كل صفحة خطوة: تُنهى الخطوة بما كانت تحمله، ولا تُبدأ أي جلسة، ويُعاد تسجيل الدخول المعلّق الذي تحمله إلى شاشة تسجيل الدخول، فيكتمل الطلب الأصلي."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447). يُصدر معرّفاً لعملية تسجيل دخول محمية، بعد ربط CSRF. لا تقدّم شاشة تسجيل الدخول رمز وصول، لذا يُرفض النداء الذي لا يحمل واحداً ولا يُخزَّن شيء. لا يُستهلك شيء هنا."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). حالة معرّف واحد، المسمّى بمقبض الحالة، بعد ربط CSRF. لا يستهلكه السؤال."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). يُبطل معرّفاً مُصدَراً لهذا المستدعي، المسمّى بمقبض الحالة، بعد ربط CSRF."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). مسبار api، بعد ربط CSRF. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا تستدعيه شاشات تسجيل الدخول."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). مسبار التنقّل، بعد ربط CSRF. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا تستدعيه شاشات تسجيل الدخول."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",

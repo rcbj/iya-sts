@@ -2250,7 +2250,8 @@ async function reportOverActBudget(req: any, res: any,
 // a 503 whose body carried `ok` would not match that schema and the
 // checker would turn it into a 500. A registry decision on a protected
 // operation is the doors' own shape, sent by the door.
-async function reportRedeem(req: any, res: any, who: any,
+async function reportRedeem(req: any,
+    res: ReportAnswering<keyof ReportOps>, who: any,
     row: any): Promise<boolean> {
   log.debug("Entering reportRedeem().");
   if (!row || !row.operationId) {

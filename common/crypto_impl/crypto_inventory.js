@@ -541,6 +541,10 @@ const SITES = {
     ['digests-and-keyed-identifiers', { createHash: 1 }],
   'common/crypto.js#sha256Hex':
     ['digests-and-keyed-identifiers', { createHash: 1 }],
+  // The transaction registry's identifier digest (#2447): the same SHA-256
+  // as sha256Hex, base64url, so no other module requires node's crypto.
+  'common/crypto.js#sha256Base64Url':
+    ['digests-and-keyed-identifiers', { createHash: 1 }],
   'common/crypto.js#sha256OfFile':
     ['digests-and-keyed-identifiers', { createHash: 1 }],
   'common/crypto.js#sha3_256': ['jose-kem', { createHash: 1 }],

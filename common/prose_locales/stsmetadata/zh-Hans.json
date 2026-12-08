@@ -1031,6 +1031,26 @@
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC，第 4 节的入口（#578）。GET 以事实形式返回批准页面向已登录的资源所有者询问的内容，或在必须先登录或提升认证时将浏览器送回该页面；POST 是答复——仍勾选的权限、调低后的限制以及是否说明其身份——与每个操作一样受到绑定，并返回要前往的结束 URI 或要显示的内容。"
   },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "277002df9ee22803",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的 GNAP 交互操作签发一个标识。交互页面不提供访问令牌，因此没有令牌的调用会被拒绝，并且不会存储任何内容。这里不核销任何标识。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，由状态句柄指名的一个标识的状态。这次查询不核销它。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，撤销此调用方的一个已签发标识，由状态句柄指名。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447)。api 探测，在 CSRF 绑定之后。仅一次，用于此操作和此登录会话。交互页面不调用它。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447)。导航探测，在 CSRF 绑定之后。仅一次，用于此操作和此登录会话。交互页面不调用它。"
+  },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
     "text": "RFC 9767 第 3.1 节：资源服务器在与此授权服务器通信之前读取的文档——授权端点、内省和资源注册端点、支持的密钥证明和令牌格式。以 no-store 提供。"
@@ -1639,6 +1659,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC。已完成作业的存储字节，在 report.artifactRetentionS 未到期时可用。此后结果即消失。"
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447)。为一项受保护的报告操作签发一个标识。它绑定到创建它的令牌的登录会话，并绑定到那一项操作。这里不核销任何标识。report:use 或 report:admin。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447)。由状态句柄指名的一个标识的状态。这次查询不核销它。report:read。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447)。撤销此调用方的一个已签发标识，由状态句柄指名。report:use 或 report:admin。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447)。api 探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447)。导航探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。"
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "RFC 8935 第 2.1 节推送投递，两端都是本服务（2026-09-10）——适用于自 #771 起被改回推送的流：#771 使门户预置的流成为 RFC 8936 轮询流，由门户从 /ssf/poll 收取；在它是轮询流期间，推送到这里会被拒绝。改回推送后，该流将此路径指定为其 `delivery.endpoint_url`，位于本服务自己的环回地址上，`ssf/ssf_http.ts` 将每个 SET 以 application/secevent+jwt 形式并携带流的 `authorization_header` POST 到这里。它刻意是一个真实的 HTTP 请求：在进程内把事件交给页面会跳过主体、媒体类型、授权头部和签名，而这些就是接收方所做的一切——这与 `common/oidc_rp.ts` 关于在进程内兑换授权码所作的论证相同，只是针对另一种协议再次提出。它不通过会话进行身份验证，但并非没有防护：它检查的是其自身流上的持有者令牌，该令牌按流、按启动生成，只交给本服务自己的发送方，并以恒定时间比较；然后检查 `aud`，对发给其他任何人的 SET 以 `invalid_audience` 拒绝；然后检查签名。格式错误或地址错误的令牌会被记录并拒绝，而不是被丢弃，因为收到了什么正是要问的问题。刻意不进行速率限制，而该文件中的每个凭据端点都有速率限制：限速器会在负载下悄悄丢弃某人的账户已禁用通知。"
@@ -1662,6 +1702,26 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "非规范。API 是什么以及其中的每个操作，每个操作都指明它所对应的 /admin 控件。这里的任何内容都不会改变任何东西。不受保护——本服务中没有任何东西检查凭据。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447)。为一项受保护的管理操作签发一个标识。它绑定到创建它的令牌的登录会话，并绑定到那一项操作。这里不核销任何标识。admin:write。没有控制台页面与之对应。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions/status.what": {
+    "en": "657681637ad3afeb",
+    "text": "NON-SPEC (#2447)。由状态句柄指名的一个标识的状态。这次查询不核销它。admin:read。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
+    "en": "1ee0aba0f23a7f11",
+    "text": "NON-SPEC (#2447)。撤销此调用方的一个已签发标识，由状态句柄指名。已经使用过的标识仍然是已使用。admin:write。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
+    "en": "830069cb36a334b1",
+    "text": "NON-SPEC (#2447)。api 探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。admin:write。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
+    "en": "2cc7f46e4862dea4",
+    "text": "NON-SPEC (#2447)。导航探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。admin:write。"
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -3554,6 +3614,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12)。每个步骤页面的“重新开始”：结束该步骤及其持有的一切，不启动会话，并将其承载的待处理登录放回登录屏幕，因此原始请求仍会完成。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "34111643c5d85473",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，为一项受保护的登录操作签发一个标识。登录屏幕不提供访问令牌，因此没有令牌的调用会被拒绝，并且不会存储任何内容。这里不核销任何标识。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，由状态句柄指名的一个标识的状态。这次查询不核销它。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447)。在 CSRF 绑定之后，撤销此调用方的一个已签发标识，由状态句柄指名。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447)。api 探测，在 CSRF 绑定之后。仅一次，用于此操作和此登录会话。登录屏幕不调用它。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447)。导航探测，在 CSRF 绑定之后。仅一次，用于此操作和此登录会话。登录屏幕不调用它。"
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",

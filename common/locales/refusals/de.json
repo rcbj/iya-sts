@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "die Sitzung, in der dieser Service Provider angemeldet war, ist bereits beendet, und damit ist ihre Abmeldeliste mit verschwunden",
   "logout.row.walletCredentialDisowned": "diese Wallet-Anmeldedaten wurden bereits aufgegeben oder sind abgelaufen",
   "logout.row.walletSignInCollected": "diese Wallet-Anmeldung wurde bereits abgeholt oder ist abgelaufen, daher bleibt nichts zu beenden",
-  "logout.signInAgain": "Melden Sie sich erneut an und kommen Sie dann zurück, um Ihre anderen Sitzungen zu beenden.",
-  "logout.signInAgainFirst": "Melden Sie sich unter /authn/login erneut an und kommen Sie dann zurück, um Ihre anderen Sitzungen zu beenden.",
   "logout.unreachable": "Der Dienst war nicht erreichbar, daher wurde niemand abgemeldet. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "passkey.alreadyEnrolled": "Dieser Authenticator ist bereits registriert. Verwenden Sie einen ANDEREN — eine Sicherung auf demselben Gerät geht mit dem Original verloren.",
   "passkey.assertionAnswered": "dieser Anmeldeschritt wurde bereits beantwortet",
