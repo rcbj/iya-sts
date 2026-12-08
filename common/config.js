@@ -20800,6 +20800,20 @@ const SETTINGS = [
                  'the destinations configured on Audit export. Off leaves ' +
                  'every destination\'s cursor where it is. A delivery ' +
                  'failure never fails the operation that was audited.' },
+  { key: 'auditExport.allowNone', group: 'Audit export',
+    label: 'Allow no audit export destination',
+    env: 'AUDIT_EXPORT_ALLOW_NONE', type: 'bool', dflt: false,
+    runtime: false,
+    restartReason: 'whether product mode may start with no destination ' +
+                   'is decided once, at startup',
+    description: 'Off, the default, product mode does not start when ' +
+                 'audit export is off or no destination is enabled ' +
+                 '(ASVS 5.0.0 16.4.3). On, the service starts and ' +
+                 'reports that gap (STS-AUDIT-0017). A fresh install ' +
+                 'has no destination, so the first start sets this on, ' +
+                 'adds and enables a destination, then sets it off and ' +
+                 'restarts. Development mode starts either way. Any ' +
+                 'enabled destination, including a file, is enough.' },
   { key: 'auditExport.intervalS', group: 'Audit export',
     label: 'Delivery interval (seconds)',
     env: 'AUDIT_EXPORT_INTERVAL_S', type: 'int',

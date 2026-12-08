@@ -692,8 +692,8 @@
     "text": "Es wird nichts gemeldet, wenn kein Ziel für den Auditexport aktiviert ist."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "Ein Bereich, dessen Auditexport aus ist oder der kein aktiviertes Ziel hat, wird hier, auf der Seite Auditexport und in GET /admin-api/audit-export (withoutDestination) als nicht erfüllt gemeldet und einmal pro Prozess protokolliert (STS-AUDIT-0017). Der Dienst läuft weiter."
+    "en": "55cedc534411525b",
+    "text": "Ein Bereich, dessen Auditexport aus ist oder der kein aktiviertes Ziel hat, startet nicht, es sei denn auditExport.allowNone ist an. Mit diesem Verzicht wird die Lücke hier, auf der Seite Auditexport und in GET /admin-api/audit-export (withoutDestination) als nicht erfüllt gemeldet und einmal je Prozess protokolliert (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

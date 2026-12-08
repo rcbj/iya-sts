@@ -692,8 +692,8 @@
     "text": "No se indica nada cuando no hay ningún destino de exportación de auditoría habilitado."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "Un dominio cuya exportación de auditoría está desactivada, o que no tiene ningún destino habilitado, se indica aquí como no cumplido, en la página Exportación de auditoría y en GET /admin-api/audit-export (withoutDestination), y se registra una vez por proceso (STS-AUDIT-0017). El servicio sigue funcionando."
+    "en": "55cedc534411525b",
+    "text": "Un dominio cuya exportación de auditoría está desactivada, o que no tiene ningún destino activado, no arranca salvo que auditExport.allowNone esté activado. Con esa excepción, la carencia se señala como no cumplida aquí, en la página Exportación de auditoría y en GET /admin-api/audit-export (withoutDestination), y se registra una vez por proceso (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

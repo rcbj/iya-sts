@@ -1245,6 +1245,15 @@ if (listenerProblem) {
             listenerProblem.code + ').');
   process.exit(1);
 }
+// A PRODUCT REALM WITH NOWHERE TO SEND ITS AUDIT LOG DOES NOT START
+// (ASVS 5.0.0 16.4.3, #2510). Destinations are already in the store.
+// Development, and a product realm with auditExport.allowNone, answer ''.
+const auditProblem = require('./common/audit_export').startupProblem();
+if (auditProblem) {
+  // error-code: none — the problem's own STS-AUDIT-0025 leads the message
+  log.fatal(auditProblem + ' The service is NOT STARTING.');
+  process.exit(1);
+}
 if (useHttps) {
   const serverCert = tlsServer.serverCertificate();
   // HTTP/2 AND HTTP/1.1 ON ONE PORT (#407), chosen per connection by ALPN:

@@ -64,6 +64,15 @@ function run(t) {
   t.check(commentLines.length === 2,
           'docker-compose.yml still carries only its two SPDX lines',
           commentLines.join(' | '));
+  t.check(/AUDIT_EXPORT_ALLOW_NONE=\$\{AUDIT_EXPORT_ALLOW_NONE:-false\}/
+            .test(main) &&
+          /AUDIT_EXPORT_ALLOW_NONE: "\$\{AUDIT_EXPORT_ALLOW_NONE:-false\}"/
+            .test(quick) &&
+          !/AUDIT_EXPORT_ALLOW_NONE:-true/.test(main + quick),
+          '5: a shipped stack does not waive the audit export destination');
+  t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(tests),
+          '5: the test stack passes the waiver only when the launcher ' +
+          'sets it');
   t.check(/STS_PKI_REVOCATION_INTERNAL_HOSTS=\$\{STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,/
             .test(tests),
           '3: the test stack names its own CRL hosts for product mode');

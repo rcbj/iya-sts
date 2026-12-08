@@ -692,8 +692,8 @@
     "text": "Walang sinasabi kapag walang naka-enable na destinasyon ng audit export."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "Ang isang realm na naka-off ang audit export, o walang naka-enable na destinasyon, ay iniuulat na hindi natutugunan dito, sa pahinang Audit export at sa GET /admin-api/audit-export (withoutDestination), at itinatala nang isang beses bawat proseso (STS-AUDIT-0017). Tumatakbo ang serbisyo."
+    "en": "55cedc534411525b",
+    "text": "Ang realm na naka-off ang audit export, o walang naka-enable na destinasyon, ay hindi nagsisimula maliban kung naka-on ang auditExport.allowNone. Sa waiver na iyon, ang puwang ay iniuulat na hindi natutugunan dito, sa pahina ng Audit export at sa GET /admin-api/audit-export (withoutDestination), at nilalagay sa log nang isang beses bawat proseso (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

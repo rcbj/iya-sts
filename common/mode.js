@@ -762,6 +762,17 @@ function warnsWithoutAuditDestination() {
 }
 
 /**
+ * @returns true when a product realm with no audit export destination must
+ *   not start (ASVS 5.0.0 16.4.3). The waiver is auditExport.allowNone.
+ */
+function requiresAuditDestination() {
+  log.debug("Entering requiresAuditDestination().");
+  log.debug("Leaving requiresAuditDestination().");
+  return isProduct() &&
+    config.value('auditExport.allowNone') !== true;
+}
+
+/**
  * @returns true when an inbound assertion must name its audience
  */
 function refusesAssertionWithoutAudience() {
@@ -956,8 +967,10 @@ function auditAppendOnlyWaivers() {
 
 // NO AUDIT EXPORT DESTINATION (#2403, ASVS 5.0.0 16.4.3): carried on the
 // `audit-export-destination` row as not met in a product realm whose audit
-// export is off or has no enabled destination. Lazily: `audit_export.ts`
-// requires this file. A module that cannot answer reports nothing.
+// export is off or has no enabled destination. The process is up only
+// because auditExport.allowNone is on; otherwise it did not start (#2510).
+// Lazily: `audit_export.ts` requires this file. A module that cannot answer
+// reports nothing.
 function auditExportWaivers() {
   log.debug("Entering auditExportWaivers().");
   let without = false;
@@ -3860,16 +3873,18 @@ const REQUIREMENTS = [
              'met (STS-AUDIT-0019) and the service runs.',
     where: 'persistence/audit_store.js, postgres/schema.sql, ' +
            'mariadb/schema.sql' },
-  // #2403 (ASVS 5.0.0 16.4.3): reported, never refused.
+  // #2510 (ASVS 5.0.0 16.4.3): product does not start unless the waiver
+  // is on. With the waiver, reported as #2403 did.
   { id: 'audit-export-destination',
     what: 'A copy of the audit log is sent outside the service',
     development: 'Nothing is said when no audit export destination is ' +
                  'enabled.',
     product: 'A realm whose audit export is off, or that has no enabled ' +
-             'destination, is reported as not met here, on the Audit ' +
-             'export page and in GET /admin-api/audit-export ' +
-             '(withoutDestination), and logged once per process ' +
-             '(STS-AUDIT-0017). The service runs.',
+             'destination, does not start unless auditExport.allowNone ' +
+             'is on. With that waiver the gap is reported as not met ' +
+             'here, on the Audit export page and in GET ' +
+             '/admin-api/audit-export (withoutDestination), and logged ' +
+             'once per process (STS-AUDIT-0017).',
     where: 'common/audit_export.ts' },
   // #1501 (ASVS 5.0.0 12.3.1).
   { id: 'malware-scan-tls',
@@ -5631,6 +5646,7 @@ module.exports = {
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,
   refusesAssertionWithoutAudience: refusesAssertionWithoutAudience,
   warnsWithoutAuditDestination: warnsWithoutAuditDestination,
+  requiresAuditDestination: requiresAuditDestination,
   omitsUnapprovedSigningCurves: omitsUnapprovedSigningCurves,
   refusesPlainSyslog: refusesPlainSyslog,
   refusesDefaultDatabasePassword: refusesDefaultDatabasePassword,

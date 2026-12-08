@@ -10895,6 +10895,18 @@
     "en": "2e61f36553b98426",
     "text": "本进程是否把自身的审计事件投递到审计导出上配置的目标。关闭时，每个目标的游标留在原处。投递失败从不会使被审计的操作失败。"
   },
+  "auditExport.allowNone|label": {
+    "en": "eafbec374d04ffc6",
+    "text": "允许没有审计导出目标"
+  },
+  "auditExport.allowNone|description": {
+    "en": "83679b14cf5724c8",
+    "text": "关闭（默认）时，若审计导出已关闭或未启用任何目标，产品模式不会启动（ASVS 5.0.0 16.4.3）。开启时，服务会启动并报告这一缺口（STS-AUDIT-0017）。全新安装没有目标，因此第一次启动先开启此项，添加并启用一个目标，再关闭此项并重新启动。开发模式无论是否有目标都会启动。任何已启用的目标，包括文件，都足够。"
+  },
+  "auditExport.allowNone|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "产品模式能否在没有目标时启动，只在启动时决定一次"
+  },
   "auditExport.intervalS|label": {
     "en": "6a9505dd2d6963e2",
     "text": "投递间隔（秒）"

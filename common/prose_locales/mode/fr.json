@@ -692,8 +692,8 @@
     "text": "Rien n'est signalé lorsqu'aucune destination d'export d'audit n'est activée."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "Un domaine dont l'export d'audit est désactivé, ou qui n'a aucune destination activée, est signalé comme non conforme ici, sur la page Export d'audit et dans GET /admin-api/audit-export (withoutDestination), et journalisé une fois par processus (STS-AUDIT-0017). Le service fonctionne."
+    "en": "55cedc534411525b",
+    "text": "Un domaine dont l’export d’audit est désactivé, ou qui n’a aucune destination activée, ne démarre pas sauf si auditExport.allowNone est activé. Avec cette dérogation, l’écart est signalé comme non satisfait ici, sur la page Export d’audit et dans GET /admin-api/audit-export (withoutDestination), et consigné une fois par processus (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

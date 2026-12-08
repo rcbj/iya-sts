@@ -54,6 +54,14 @@
 // Secrets are sealed when the keystore persists, and no view, log line or
 // audit row carries one.
 //
+// PRODUCT DOES NOT START WITH NOWHERE TO SEND THE LOG (ASVS 5.0.0 16.4.3,
+// #2510). startupProblem() refuses when a product realm has audit export
+// off or no enabled destination, unless auditExport.allowNone is on.
+// Development starts either way. With the waiver the warning stays
+// (STS-AUDIT-0017). Any enabled destination, including a file, clears
+// the check. A realm that appears after start is warned until the next
+// start. The argument is common/CLAUDE.md, 3da.
+//
 // A LIBRARY (rule 3da). It registers no route. The job is registered when
 // the instance is wired. The console's API is `mgmt-api/audit_export_api.ts`.
 // ===========================================================================
@@ -303,9 +311,10 @@ class AuditExport {
 
   /**
    * Whether the ambient realm is in product and sends its audit log nowhere
-   * (ASVS 5.0.0 16.4.3, #2403): export off, or no destination enabled. Not
-   * a refusal: the console's Audit export page and mode page, and
-   * `GET /admin-api/audit-export` and `/mode`, say it; the scheduler's tick
+   * (ASVS 5.0.0 16.4.3, #2403): export off, or no destination enabled.
+   * This is the warning the console and the mode page draw. The refusal
+   * to start is `startupProblem()` (#2510); with `auditExport.allowNone`
+   * the process is up and this warning still stands. The scheduler's tick
    * logs it once (`STS-AUDIT-0017`, `offIn()`).
    *
    * @returns true when the warning stands
@@ -343,6 +352,48 @@ class AuditExport {
     }
     logger.debug("Leaving AuditExport.offHere(). On.");
     return '';
+  }
+
+  /**
+   * Why this process must not start, or ''.
+   *
+   * Product mode refuses a realm whose audit export is off or that has
+   * no enabled destination, unless auditExport.allowNone is on
+   * (ASVS 5.0.0 16.4.3, #2510). Development starts either way. Asked
+   * once, before a socket is bound. A realm that appears after start is
+   * still only warned (`offIn`, STS-AUDIT-0017). Any enabled
+   * destination, including a file, clears the check.
+   *
+   * @returns the sentence, already tagged STS-AUDIT-0025, or ''
+   */
+  startupProblem(): string {
+    const { log: logger, realms: realmBook, mode: modeBook,
+            errorCodes: codes } = this.deps;
+    logger.debug("Entering AuditExport.startupProblem().");
+    let found = '';
+    const self = this;
+    realmBook.list().forEach(function (realm: Json): void {
+      if (found) {
+        return;
+      }
+      const why = realmBook.run(realm, function (): string {
+        if (!modeBook.requiresAuditDestination()) {
+          return '';
+        }
+        return self.offHere();
+      });
+      if (why) {
+        const id = realm && realm.id ? String(realm.id) : '';
+        found = codes.tag('STS-AUDIT-0025') + 'audit export: realm "' +
+          id + '" sends its audit log nowhere (' + why + '). Product ' +
+          'mode does not start until a destination is enabled, or ' +
+          'until auditExport.allowNone is on for this one start. Add ' +
+          'and enable a destination, turn the waiver off and restart.';
+      }
+    });
+    logger.debug("Leaving AuditExport.startupProblem(). " +
+                 (found ? 'refused' : 'ok'));
+    return found;
   }
 
   /**
@@ -3682,5 +3733,6 @@ export = {
   act: slot.forward('act'),
   view: slot.forward('view'),
   withoutDestination: slot.forward('withoutDestination'),
+  startupProblem: slot.forward('startupProblem'),
   resetForTests: slot.forward('resetForTests')
 };

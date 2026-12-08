@@ -10895,6 +10895,18 @@
     "en": "2e61f36553b98426",
     "text": "Si este proceso entrega sus propios eventos de auditoría a los destinos configurados en Exportación de auditoría. Desactivado, el cursor de cada destino se queda donde está. Un fallo de entrega nunca hace fallar la operación que se auditó."
   },
+  "auditExport.allowNone|label": {
+    "en": "eafbec374d04ffc6",
+    "text": "Permitir que no haya destino de exportación de auditoría"
+  },
+  "auditExport.allowNone|description": {
+    "en": "83679b14cf5724c8",
+    "text": "Desactivado, el valor predeterminado, el modo producto no arranca cuando la exportación de auditoría está desactivada o no hay ningún destino activado (ASVS 5.0.0 16.4.3). Activado, el servicio arranca y señala esa carencia (STS-AUDIT-0017). Una instalación nueva no tiene destino, así que el primer arranque lo activa, añade y activa un destino, luego lo desactiva y reinicia. El modo de desarrollo arranca en ambos casos. Cualquier destino activado, incluido un archivo, basta."
+  },
+  "auditExport.allowNone|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "si el modo producto puede arrancar sin destino se decide una vez, al arrancar"
+  },
   "auditExport.intervalS|label": {
     "en": "6a9505dd2d6963e2",
     "text": "Intervalo de entrega (segundos)"
