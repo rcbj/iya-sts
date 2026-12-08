@@ -422,16 +422,18 @@ async function test() {
   log.info("=== 1. discovery ===");
   const as = (await hop(null, "GET", base +
                         "/.well-known/oauth-authorization-server")).json;
-  check("the device endpoint and grant, bound_key and ML-DSA DPoP keys are " +
-        "published", function () {
+  check("the device endpoint and grant, bound_key and every post-quantum " +
+        "DPoP algorithm are published", function () {
     assert.strictEqual(as.device_authorization_endpoint, DEVICE);
     assert.ok(as.grant_types_supported.indexOf(DEVICE_GRANT) >= 0);
     assert.ok(as.scopes_supported.indexOf("bound_key") >= 0);
-    ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"].forEach(function (alg) {
+    // Every post-quantum JWS algorithm since 2026-12-08, not ML-DSA alone.
+    ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s", "ML-DSA-44-ES256", "ML-DSA-65-ES256",
+     "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"].forEach(function (alg) {
       assert.ok(as.dpop_signing_alg_values_supported.indexOf(alg) >= 0, alg);
     });
-    assert.ok(as.dpop_signing_alg_values_supported
-      .indexOf("SLH-DSA-SHA2-128s") < 0);
   });
 
   log.info("=== 2. the device flow ===");
