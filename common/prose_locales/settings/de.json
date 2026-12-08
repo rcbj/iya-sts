@@ -376,23 +376,23 @@
     "text": "Hosts, die dieser Dienst anwählen darf"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` ist der Standard und erlaubt jeden Hostnamen. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt die Hosts. Leer sperrt jeden Host, einschließlich der Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Liste, die andere Hosts nennt, lässt diese drei weiterhin anwählbar. Eine öffentliche IP-Adresse wird im Produktmodus nicht angewählt. Private Adressen werden angewählt, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt."
+    "en": "3023594c33ace5d0",
+    "text": "`*` erlaubt jeden Hostnamen und ist der Standard in der Entwicklung. Das Produkt beginnt leer. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt die Hosts. Eine öffentliche IP-Adresse oder ein Domänenname wird nur angewählt, wenn er auf dieser Liste steht. Ein `*` Eintrag nennt keine öffentliche IP-Adresse; schreiben Sie die Adresse selbst. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine private Adresse wird angewählt, ohne auf der Liste zu stehen, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Private Adressen sperren"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Aus, der Standard, darf eine ausgehende Anfrage eine private, Loopback-, Link-Local- oder reservierte Adresse erreichen, und der Produktmodus bindet die Verbindung an die geprüfte Adresse. Eingeschaltet lehnt der Produktmodus diese Adressen ab, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Eine wörtliche öffentliche IP-Adresse wird im Produktmodus in jedem Fall abgelehnt; nennen Sie stattdessen den Host. Der Entwicklungsmodus wählt jede Adresse an, gleich was hier steht."
+    "en": "dae5b6634283f2ec",
+    "text": "Aus, der Standard, darf eine ausgehende Anfrage eine private, Loopback-, Link-Local- oder reservierte Adresse erreichen, und der Produktmodus bindet die Verbindung an die geprüfte Adresse. Eingeschaltet lehnt der Produktmodus diese Adressen ab, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Eine wörtliche öffentliche IP-Adresse wird im Produktmodus nur angewählt, wenn diese Adresse in `security.outboundAllowedHosts` steht. Der Entwicklungsmodus wählt eine private Adresse an, gleich was hier steht, und eine Adresse, die die Liste erlaubt, ohne Bindung."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Den Hinweis beim Verlassen für die Hosts überspringen, die dieser Dienst kontaktieren darf"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ein einzelnes Sternchen, der Standard dieser Liste, nennt jeden Host, sodass das Einschalten ohne Einengen der Liste jeder externen Website vertraut. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "Interne Hosts, von denen Sperrinformationen abgerufen werden dürfen"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine wörtliche öffentliche IP-Adresse wird weiterhin abgelehnt, sofern sie nicht hier aufgeführt ist. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt jede Adresse ungebunden an, gleich was hier steht, und `security.outboundAllowedHosts` gilt weiterhin."
+    "en": "b0dff70f1852b20b",
+    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und gebunden, und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine hier aufgeführte wörtliche öffentliche IP-Adresse wird angewählt und gebunden. Eine nur in `security.outboundAllowedHosts` genannte wird im Produktmodus angewählt und gebunden, und eine in keiner der beiden Listen genannte wird abgelehnt. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt eine Adresse, die die Ausgangsliste erlaubt, ungebunden an, gleich was hier steht."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

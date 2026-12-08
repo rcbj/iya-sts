@@ -141,11 +141,11 @@ async function run(t) {
     set('global.mode', 'development');
     set('security.outboundAllowedHosts', 'elsewhere.example');
     before = seen.length;
-    r = await push(plainUri);
+    r = await push('http://not-listed.example/push');
     t.check(!r.ok && r.code === 'STS-GNAP-0606' &&
             /security\.outboundAllowedHosts/.test(r.why),
-            'B1. a host the list leaves out is refused, in development too',
-            r.why);
+            'B1. a domain the list leaves out is refused, in development ' +
+            'too', r.why);
     t.equal(seen.length, before, 'B2. and nothing reached the listener');
     config.clearOverride('security.outboundAllowedHosts');
 

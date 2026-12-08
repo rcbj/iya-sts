@@ -376,23 +376,23 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` 是預設值，允許任何主機名稱。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。空值阻止每一台主機，包括 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機。列出其他主機的清單仍讓這三台保持可連線。產品模式下不連線公用 IP 位址。除非開啟 `security.blockPrivateAddresses`，否則會連線私人位址。產品模式下從不連線雲端中繼資料位址。"
+    "en": "3023594c33ace5d0",
+    "text": "`*` 允許任何主機名稱，並且是開發模式的預設值。產品模式預設為空。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。公用 IP 位址或網域名稱只有出現在此清單中才會被連線。`*` 項目並不表示公用 IP 位址；請寫上位址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。除非開啟 `security.blockPrivateAddresses`，否則私人位址無需列出也會被連線。產品模式下從不連線雲端中繼資料位址。"
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "封鎖私人位址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址在產品模式下無論開關如何都會被拒絕；請改用主機名稱。無論此項如何設定，開發模式都會連線每個位址。"
+    "en": "dae5b6634283f2ec",
+    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址只有寫入 `security.outboundAllowedHosts` 時才會在產品模式下被連線。開發模式無論此項如何設定都會連線私人位址，並連線清單允許的位址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "對本服務可連線的主機略過離開提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。單個星號是該清單的預設值，表示每一台主機，因此在不縮小清單的情況下開啟此項會信任每一個外部網站。關閉（預設）時，每個外部網站都會先詢問。"
   },
   "security.maskSensitiveValues|label": {
@@ -4792,8 +4792,8 @@
     "text": "可從中取得撤銷資訊的內部主機"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
+    "en": "b0dff70f1852b20b",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線並固定，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。列在此處的字面公用 IP 位址會被連線並固定。僅在 `security.outboundAllowedHosts` 中指名的位址在產品模式下會被連線並固定，兩個清單都未指名的位址會被拒絕。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線出站清單允許的位址。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
