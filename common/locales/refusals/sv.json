@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "sessionen som den tjänsteleverantören var inloggad på har redan avslutats, och tog med sig dess utloggningslista",
   "logout.row.walletCredentialDisowned": "det plånboksintyget har redan frånsagts eller gått ut",
   "logout.row.walletSignInCollected": "den plånboksinloggningen har redan hämtats eller gått ut, så det finns inget kvar att avsluta",
-  "logout.signInAgain": "Logga in igen och kom sedan tillbaka för att avsluta dina andra sessioner.",
-  "logout.signInAgainFirst": "Logga in igen på /authn/login och kom sedan tillbaka för att avsluta dina andra sessioner.",
   "logout.unreachable": "Tjänsten kunde inte nås, så ingen loggades ut. Kontrollera anslutningen och försök igen.",
   "passkey.alreadyEnrolled": "Den autentiseraren är redan registrerad. Använd en ANNAN — en säkerhetskopia på samma enhet går förlorad tillsammans med originalet.",
   "passkey.assertionAnswered": "det här inloggningssteget har redan besvarats",

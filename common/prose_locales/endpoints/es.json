@@ -171,6 +171,26 @@
     "en": "6bde2975aeb9128a",
     "text": "Responder a una aprobación GNAP"
   },
+  "endpoints.route./gnap-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Crear un identificador de transacción"
+  },
+  "endpoints.route./gnap-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Leer un identificador de transacción"
+  },
+  "endpoints.route./gnap-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Revocar un identificador de transacción"
+  },
+  "endpoints.route./gnap-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Consumir un identificador de transacción"
+  },
+  "endpoints.route./gnap-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Consumir un identificador de transacción de navegación"
+  },
   "endpoints.route./.well-known/gnap-as-rs.name": {
     "en": "0fd056c79efdd3a0",
     "text": "Descubrimiento del servidor de recursos"
@@ -739,6 +759,26 @@
     "en": "31b5367e2efd2049",
     "text": "El resultado de un informe"
   },
+  "endpoints.route./report-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Crear un identificador de transacción"
+  },
+  "endpoints.route./report-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Leer un identificador de transacción"
+  },
+  "endpoints.route./report-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Revocar un identificador de transacción"
+  },
+  "endpoints.route./report-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Consumir un identificador de transacción"
+  },
+  "endpoints.route./report-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Consumir un identificador de transacción de navegación"
+  },
   "endpoints.route./portal/signals/receive.name": {
     "en": "657c84b412c86001",
     "text": "El endpoint de recepción de Shared Signals del portal"
@@ -750,6 +790,26 @@
   "endpoints.route./admin-api.name": {
     "en": "eb75193bc8755faa",
     "text": "Índice de la API de administración"
+  },
+  "endpoints.route./admin-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Crear un identificador de transacción"
+  },
+  "endpoints.route./admin-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Leer un identificador de transacción"
+  },
+  "endpoints.route./admin-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Revocar un identificador de transacción"
+  },
+  "endpoints.route./admin-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Consumir un identificador de transacción"
+  },
+  "endpoints.route./admin-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Consumir un identificador de transacción de navegación"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",
@@ -2222,6 +2282,26 @@
   "endpoints.route./authn-api/mfa/:id/start-over.name": {
     "en": "34d6f89aeabf8c05",
     "text": "Reiniciar un inicio de sesión desde un paso"
+  },
+  "endpoints.route./authn-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Crear un identificador de transacción"
+  },
+  "endpoints.route./authn-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Leer un identificador de transacción"
+  },
+  "endpoints.route./authn-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Revocar un identificador de transacción"
+  },
+  "endpoints.route./authn-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Consumir un identificador de transacción"
+  },
+  "endpoints.route./authn-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Consumir un identificador de transacción de navegación"
   },
   "endpoints.route./authn/fingerprint.js.name": {
     "en": "e79a24977ac0a595",

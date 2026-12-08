@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "la session sur laquelle ce fournisseur de services était connecté a déjà pris fin, emportant avec elle sa liste de déconnexion",
   "logout.row.walletCredentialDisowned": "cette attestation de portefeuille a déjà été désavouée ou a expiré",
   "logout.row.walletSignInCollected": "cette connexion par portefeuille a déjà été récupérée ou a expiré : il ne reste donc rien à terminer",
-  "logout.signInAgain": "Reconnectez-vous, puis revenez mettre fin à vos autres sessions.",
-  "logout.signInAgainFirst": "Reconnectez-vous sur /authn/login, puis revenez mettre fin à vos autres sessions.",
   "logout.unreachable": "Le service n’a pas pu être joint : personne n’a donc été déconnecté. Vérifiez la connexion et réessayez.",
   "passkey.alreadyEnrolled": "Cet authentificateur est déjà enregistré. Utilisez-en un AUTRE — une sauvegarde sur le même appareil est perdue avec l’original.",
   "passkey.assertionAnswered": "cette étape de connexion a déjà reçu une réponse",

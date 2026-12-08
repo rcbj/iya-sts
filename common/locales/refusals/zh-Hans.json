@@ -355,8 +355,6 @@
   "logout.row.spSessionEnded": "该服务提供方登录时所在的会话已经结束，其退出登录列表也随之消失",
   "logout.row.walletCredentialDisowned": "该钱包凭据已被否认或已过期",
   "logout.row.walletSignInCollected": "该钱包登录已被领取或已过期，因此没有可结束的内容",
-  "logout.signInAgain": "请重新登录，然后回到此处结束您的其他会话。",
-  "logout.signInAgainFirst": "请在 /authn/login 重新登录，然后回到此处结束您的其他会话。",
   "logout.unreachable": "无法连接到服务，因此没有任何内容被退出登录。请检查连接后重试。",
   "passkey.alreadyEnrolled": "该身份验证器已注册。请使用另一个不同的身份验证器——同一设备上的备份会与原件一同丢失。",
   "passkey.assertionAnswered": "此登录步骤已被回答",
