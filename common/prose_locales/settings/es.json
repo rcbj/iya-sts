@@ -14704,16 +14704,24 @@
     "text": "Transacciones activas conservadas"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Cuántas filas de transacción activas acepta conservar el registro. Una fila activa es una todavía emitida y aún no caducada, o consumida y aún no registrada como desconocida. Pasado ese número se rechaza un identificador nuevo. Un identificador emitido no se borra nunca para hacer sitio."
+    "en": "3fff63e999332b1c",
+    "text": "Cuántas filas de transacción activas puede tener cada reino. Una fila activa es una todavía emitida y no caducada, o canjeada y aún pendiente. Una fila completada, fallida o desconocida no está activa. Superado el límite, un nuevo identificador en ese reino se rechaza con 503 y Retry-After, y los demás reinos no se ven afectados. Un identificador emitido nunca se elimina para hacer sitio."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Lápidas de transacción conservadas"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Cuántas lápidas de transacción acepta conservar el registro. Pasado ese número se rechaza un identificador nuevo. Una lápida es lo que impide que un identificador ya usado se acepte de nuevo después de que desaparece su cuerpo."
+    "en": "4ef5170d8e3162a5",
+    "text": "Cuántas lápidas de transacción conserva el registro. El barrido diario de lápidas elimina las más antiguas que superen ese número. Una lápida es lo que permite rechazar un identificador usado como repetición después de que su cuerpo desaparece. Sin ella, el mismo identificador se rechaza como desconocido. En ningún caso se vuelve a aceptar."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Cuándo un canje sin resolver pasa a desconocido (segundos)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Cuánto tiempo puede permanecer pendiente una transacción canjeada antes de que el trabajo de retiro registre su resultado como desconocido. Un canje queda pendiente cuando su proceso se detuvo antes de terminar la respuesta, o cuando no se pudo escribir el resultado. El identificador sigue usado."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

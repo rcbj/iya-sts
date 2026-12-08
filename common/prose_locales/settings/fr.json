@@ -14704,16 +14704,24 @@
     "text": "Transactions actives conservées"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Combien de lignes de transaction actives le registre accepte de détenir. Une ligne active est une ligne encore émise et pas encore expirée, ou consommée et pas encore enregistrée comme inconnue. Au-delà, un nouvel identifiant est refusé. Un identifiant émis n’est jamais supprimé pour faire de la place."
+    "en": "3fff63e999332b1c",
+    "text": "Le nombre de lignes de transaction actives que chaque domaine peut détenir. Une ligne active est encore émise et non expirée, ou échangée et toujours en attente. Une ligne terminée, échouée ou inconnue n’est pas active. Au-delà, un nouvel identifiant dans ce domaine est refusé avec 503 et Retry-After, et les autres domaines ne sont pas touchés. Un identifiant émis n’est jamais supprimé pour faire de la place."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Pierres tombales de transaction conservées"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Combien de pierres tombales de transaction le registre accepte de détenir. Au-delà, un nouvel identifiant est refusé. Une pierre tombale est ce qui empêche un identifiant déjà utilisé d’être accepté de nouveau après la disparition de son corps."
+    "en": "4ef5170d8e3162a5",
+    "text": "Le nombre de pierres tombales de transaction que le registre conserve. Le balayage quotidien des pierres tombales supprime les plus anciennes au-delà. Une pierre tombale permet de refuser un identifiant utilisé comme rejeu une fois son corps supprimé. Sans elle, le même identifiant est refusé comme inconnu. Il n’est jamais accepté de nouveau dans un cas comme dans l’autre."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Quand un échange non réglé devient inconnu (secondes)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Combien de temps une transaction échangée peut rester en attente avant que la tâche de retrait n’enregistre son résultat comme inconnu. Un échange reste en attente quand son processus s’est arrêté avant la fin de la réponse, ou quand le résultat n’a pas pu être écrit. L’identifiant reste utilisé."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

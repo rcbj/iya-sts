@@ -332,6 +332,10 @@ function everyHandlerBound(t) {
   // A gate before any operation, as the shape check is (#2167): it answers
   // only the per-subject budget's 429, which every operation's model holds.
   delete served.reportOverActBudget;
+  // The transaction gate (#2447): before the operation, it answers only the
+  // registry's refusals, through the door's own shape, and only for an
+  // operation the model marks with @transactionProtection.
+  delete served.reportRedeem;
   const unserved = Object.keys(served).filter(function (name) {
     return !new RegExp('function ' + name + '\\([^)]*res: ReportAnswering<')
       .test(report);

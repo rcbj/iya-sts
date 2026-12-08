@@ -14704,16 +14704,24 @@
     "text": "Levande transaktioner som sparas"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Hur många levande transaktionsrader registret vill hålla. En levande rad är en som fortfarande är utfärdad och inte har gått ut, eller inlöst och ännu inte antecknad som okänd. Över det nekas en ny identifierare. En utfärdad identifierare raderas aldrig för att ge plats."
+    "en": "3fff63e999332b1c",
+    "text": "Hur många aktiva transaktionsrader varje realm får ha. En aktiv rad är utfärdad och inte utgången, eller inlöst och fortfarande väntande. En slutförd, misslyckad eller okänd rad är inte aktiv. Därutöver avvisas en ny identifierare i den realmen med 503 och Retry-After, och andra realmer påverkas inte. En utfärdad identifierare tas aldrig bort för att göra plats."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Transaktionsgravstenar som sparas"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Hur många transaktionsgravstenar registret vill hålla. Över det nekas en ny identifierare. En gravsten är det som hindrar att en redan använd identifierare godtas igen efter att dess kropp är borta."
+    "en": "4ef5170d8e3162a5",
+    "text": "Hur många transaktionsgravstenar registret behåller. Den dagliga gravstensrensningen tar bort de äldsta utöver det. En gravsten gör att en använd identifierare kan avvisas som en upprepning efter att dess innehåll är borta. Utan den avvisas samma identifierare som okänd. Den godtas aldrig igen i något av fallen."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "När en oavgjord inlösen blir okänd (sekunder)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Hur länge en inlöst transaktion får förbli väntande innan avvecklingsjobbet registrerar dess utfall som okänt. En inlösen förblir väntande när dess process stoppade innan svaret var klart, eller när utfallet inte kunde skrivas. Identifieraren förblir använd."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

@@ -14704,16 +14704,24 @@
     "text": "保留的活动事务数"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "登记处愿意保留多少活动事务行。活动行是仍已签发且尚未过期的行，或已核销且尚未记为未知的行。超过后，新的标识会被拒绝。已签发的标识从不会为了腾出位置而被删除。"
+    "en": "3fff63e999332b1c",
+    "text": "每个领域可以保留多少条活动事务行。活动行是仍已签发且未过期的行，或已兑换且仍待处理的行。已完成、失败或未知的行不是活动行。超过此数后，该领域中的新标识符会以 503 和 Retry-After 被拒绝，其他领域不受影响。已签发的标识符绝不会为腾出空间而被删除。"
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "保留的事务墓碑数"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "登记处愿意保留多少事务墓碑。超过后，新的标识会被拒绝。墓碑用来阻止一个已使用的标识在其内容消失之后再次被接受。"
+    "en": "4ef5170d8e3162a5",
+    "text": "注册表保留多少条事务墓碑。每日墓碑清理会删除超出此数的最旧墓碑。墓碑使已使用的标识符在其内容被清除后仍能作为重放被拒绝。没有墓碑时，同一标识符会作为未知被拒绝。无论哪种情况都不会再次被接受。"
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "未结算的兑换何时变为未知（秒）"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "已兑换的事务在停用作业将其结果记录为未知之前，可以保持待处理多长时间。当其进程在响应完成前停止，或结果无法写入时，兑换会保持待处理。标识符仍为已使用。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

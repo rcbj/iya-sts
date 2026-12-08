@@ -288,6 +288,54 @@ GRANT EXECUTE ON FUNCTION sts_audit_retain(text, bigint)
   TO :"sts_app_role";
 GRANT EXECUTE ON FUNCTION sts_audit_purge_realm(text) TO :"sts_app_role";
 
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447, #2482).
+--
+-- 1.2.0 redeems a transaction identifier in one conditional UPDATE on
+-- `sts_transactions`, which a 1.1.x store does not have. Until #2482 this
+-- file left it out, and a 1.2.0 process whose role may not create tables
+-- refused to open the store (STS-STORE-0029). The statements are
+-- postgres/schema.sql's, and tests/postgres_schema.js holds the two to each
+-- other. Each is IF NOT EXISTS, so a store that already has the table (one
+-- a 1.2.0 process or a later schema.sql built) changes nothing. The two
+-- last indexes are what a create counts a realm's live rows through and
+-- what the tombstone sweep walks (#2482).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       text   NOT NULL,
+  status_hash   text   NOT NULL,
+  type          text   NOT NULL,
+  realm         text   NOT NULL,
+  client_id     text   NOT NULL,
+  subject       text   NOT NULL,
+  session_id    text   NOT NULL DEFAULT '',
+  operation     text   NOT NULL,
+  resource      text   NOT NULL DEFAULT '',
+  redemption    text   NOT NULL,
+  outcome       text   NOT NULL DEFAULT '',
+  redemption_id text   NOT NULL DEFAULT '',
+  created_at    bigint NOT NULL,
+  expires_at    bigint NOT NULL,
+  redeemed_at   bigint NOT NULL DEFAULT 0,
+  finished_at   bigint NOT NULL DEFAULT 0,
+  revoked_at    bigint NOT NULL DEFAULT 0,
+  tombstoned_at bigint NOT NULL DEFAULT 0,
+  origin        text   NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+);
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
+
+-- The default privileges postgres/schema.sql set give a table this role
+-- creates the four verbs; they are granted outright as well, in case this
+-- file is run by a role those defaults do not name.
+GRANT SELECT, INSERT, UPDATE, DELETE ON sts_transactions
+  TO :"sts_app_role";
+
 INSERT INTO sts_schema (version) VALUES (33) ON CONFLICT (version) DO NOTHING;
 
-\echo 'upgrade-1.1.0: done. sts_audit is in place (schema version 33) and the application role may only add to it and read it. schema.sql was not run. The 1.2.0 image can start.'
+\echo 'upgrade-1.1.0: done. sts_audit and sts_transactions are in place (schema version 33) and the application role may only add to it and read it. schema.sql was not run. The 1.2.0 image can start.'
