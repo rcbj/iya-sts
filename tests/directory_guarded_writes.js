@@ -32,7 +32,10 @@
 //      path (the other process's row applied here BEFORE this process's
 //      flush), a write without a guard still winning last (1.1), and an
 //      unguarded write in the same flush as an overtaken guard on the same
-//      attribute keeping its own value while the guard does not hold.
+//      attribute keeping its own value while the guard does not hold; and
+//      the portal's `seen` write (`PersonEditor.replaceValues()`, #2484)
+//      racing two other processes: one of three holds, the editor 409s
+//      STS-LDAP-0303 when it is not the one.
 //   D. A PERSON PROJECTED INTO A VISITING CELL: a guarded write to them is
 //      refused and its attributes go back to what was projected, because
 //      the change goes home as `projection-write`, which carries no compare;
@@ -564,6 +567,100 @@ async function sectionC(check, db, drivers) {
         'it asked for no guard, so it is last-writer-wins',
         storedPhone(db) + ' / ' + livePhone());
 
+  // C11: THE PORTAL'S `seen` WRITE (#2484, `PersonEditor.replaceValues()`)
+  // across processes. This process's editor, over a directory slot that
+  // writes the same in-memory entry this persistence holds, races two other
+  // store clients each round from one drawn page: exactly one of the three
+  // holds, the editor answers 409 STS-LDAP-0303 when it is not the one, and
+  // this process ends with the stored value.
+  const editor = require('../ldap/person_editor');
+  const realSlot = editor.setDirectory({
+    locate: function () {
+      const held = dirs.get(REALM).get(KEY);
+      return held ? { dn: KEY, attributes: held.attributes,
+                      naming: ['uid'] } : null;
+    },
+    write: function (dn, name, values) {
+      const held = dirs.get(REALM).get(KEY);
+      const attributes = Object.assign({}, held.attributes);
+      attributes[name] = values.slice();
+      dirs.get(REALM).set(KEY, Object.assign({}, held,
+                                             { attributes: attributes }));
+      persistence.directoryChanged(KEY);
+      return true;
+    },
+    guard: function (dn, compared, written) {
+      return persistence.guardDirectoryWrite(KEY, compared, written);
+    }
+  });
+  check(realSlot === true, 'C11 precondition: the editor took the slot');
+  const EDIT_ROUNDS = 20;
+  let editorOne = 0;
+  let editorWins = 0;
+  let editorRefusedRight = 0;
+  for (let round = 0; round < EDIT_ROUNDS; round++) {
+    const seedValue = '+1 555 0' + (100 + round);
+    const editBase = await seedEverywhere(seedValue);
+    const token = editor.PersonEditor.valuesToken([seedValue]);
+    let open = null;
+    const gate = new Promise(function (resolve) {
+      open = resolve;
+    });
+    const mineValue = '+1 555 1' + (100 + round);
+    const racing = [gate.then(function () {
+      return realms.run(REALM, function () {
+        return editor.replaceValues(KEY, 'telephoneNumber', [mineValue],
+                                    token, { actor: 'dgw', via: 'test' });
+      });
+    }).then(function (answer) {
+      return { value: mineValue, held: !!(answer && answer.ok),
+               refusedRight: !!(answer && !answer.ok && answer.conflict &&
+                 require('../common/error_codes').codeOf(answer) ===
+                   'STS-LDAP-0303'),
+               here: true };
+    })];
+    [0, 1].forEach(function (d) {
+      const value = '+1 555 2' + (100 + round) + d;
+      racing.push(gate.then(function () {
+        return round % 2 ? tick(0) : null;
+      }).then(function () {
+        return save(drivers[d], upsertOf(value, editBase, true));
+      }).then(function (answer) {
+        announce();
+        return { value: value, held: heldBy(answer), here: false };
+      }));
+    });
+    open();
+    const answers = await settledWithin(Promise.all(racing), 15000);
+    if (answers === 'wedged') {
+      check(false, 'C11 round ' + round + ' settled', 'wedged');
+      break;
+    }
+    await persistence.syncNow();
+    await persistence.flush();
+    const holders = answers.filter(function (one) {
+      return one.held;
+    });
+    if (holders.length === 1 && storedPhone(db) === holders[0].value &&
+        livePhone() === holders[0].value) {
+      editorOne += 1;
+      if (holders[0].here) {
+        editorWins += 1;
+      } else if (answers[0].refusedRight) {
+        editorRefusedRight += 1;
+      }
+    }
+  }
+  editor.setDirectory(null);
+  check(editorOne === EDIT_ROUNDS,
+        'C11 THE PORTAL\'S seen WRITE AGAINST TWO OTHER PROCESSES: exactly ' +
+        'one of the three holds every round, and the store and this process ' +
+        'hold its value', editorOne + ' of ' + EDIT_ROUNDS);
+  check(editorWins > 0 && editorWins + editorRefusedRight === EDIT_ROUNDS,
+        'C12 and the editor answered 200 when it held and 409 ' +
+        'STS-LDAP-0303 with conflict: true when another process did',
+        editorWins + ' won, ' + editorRefusedRight + ' refused');
+
   // C8: a guard where the store cannot be asked is decided here at once.
   const none = await persistence.guardDirectoryWrite('', ['cn']);
   check(none && none.held === true,
@@ -712,7 +809,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child process threw', result.threw);
   }
-  t.check(result.seen.length >= 26,
+  t.check(result.seen.length >= 29,
           'every section ran — a section that stopped being reached would ' +
           'take its assertions with it and still say "passed"',
           String(result.seen.length) + ' assertion(s) recorded');

@@ -2351,9 +2351,10 @@ its info line wait for `held`), the Kerberos key derivation and re-stamp
 attributes), the keytab mark and an administrator's "drop previous
 versions" of a person's, a service principal's or the krbtgt's keys
 (compared the key attributes, the service ones by the entry's DN; a drop
-overtaken elsewhere is refused `STS-ADMIN-0999`). **#2492's `seen` token is
-meant to use it** as `directory.guard(person.dn, [attribute])` right after
-its `write()`, refusing `STS-LDAP-0303` when `held` is false.
+overtaken elsewhere is refused `STS-ADMIN-0999`), and **the portal's `seen`
+token** (#2484, `PersonEditor.replaceValues()`): `directory.guard(person.dn,
+[attribute])` right after its `write()`, answering `STS-LDAP-0303` 409 when
+`held` is false, the audit row after the answer.
 
 **A guarded write to a person PROJECTED into a visiting cell is refused**
 (`persistence_tiered.js`, `directoryMerge.refuseGuarded()`): the entry is

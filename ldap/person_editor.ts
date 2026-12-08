@@ -1267,13 +1267,19 @@ class PersonEditor {
   // written. That turns a lost update (two tabs, an administrator and the
   // person) into a refusal the person can act on.
   //
-  // **WHAT IT DOES NOT HOLD**: two request workers each hold their own copy
-  // of an entry until replication reaches the other (`ldap/CLAUDE.md`, the
-  // worker directory), and the store keeps the last row written. Two writes
-  // of one person's attribute on two processes in the same instant can
-  // still both pass their own compare. That is every directory write's
-  // property here, not this door's, and the compare closes the window that
-  // matters for a person: the minutes between drawing a page and saving it.
+  // **AND ACROSS PROCESSES THE STORE DECIDES IT (#2503).** Two request
+  // workers or nodes each hold their own copy of an entry until replication
+  // reaches the other, so two writes of one person's attribute in the same
+  // instant could each pass their own compare. With `seen` given, the write
+  // is GUARDED in the same turn (`directory.guard()`, `persistence/
+  // CLAUDE.md`'s *A guarded directory write*): the flush that carries it
+  // asks the store, under the row lock it merges with, whether the
+  // attribute is still what this process based the write on. If another
+  // process changed it first the write does not hold, the stored values are
+  // back here, and the answer is the same `STS-LDAP-0303` 409. So the
+  // answer, and the audit row, wait for the commit: a promise. Without
+  // `seen` nothing is compared and the write is last-writer-wins, answered
+  // at once, as in 1.1.
   // -------------------------------------------------------------------------
   /**
    * The token of a list of values, as `replaceValues()` compares it: the
@@ -1304,10 +1310,11 @@ class PersonEditor {
    * @param context - `actor` and `via`, for the audit row
    * @returns `{ ok: true, dn, attribute, mode: 'replace', values, changed,
    * message }`, or `{ ok: false, errors }` marked with its error code
-   * (`conflict: true` on `STS-LDAP-0303`)
+   * (`conflict: true` on `STS-LDAP-0303`); a PROMISE of it when a write
+   * made with `seen` is decided by the store (#2503)
    */
   replaceValues(key: string, name: string, values: unknown[],
-                seen: string | null, context?: EditContext) {
+                seen: string | null, context?: EditContext): any {
     const { log, audit } = this.deps;
     const ctx = context || {};
     const asked = String(name || '').trim();
@@ -1436,12 +1443,48 @@ class PersonEditor {
                           'The directory did not store the change to ' +
                           row.name + ' on ' + person.dn + '.');
     }
+    // GUARDED IN THIS TURN when the caller compared (#2503): see the header.
+    const guarded = seen !== null && seen !== undefined &&
+                    typeof directory.guard === 'function'
+      ? directory.guard(person.dn, [lower]) : null;
+    if (guarded) {
+      log.debug("Leaving PersonEditor.replaceValues(). Decided by the " +
+                "store.");
+      return guarded.then(function (verdict) {
+        if (verdict && verdict.held) {
+          return self.replaced(person.dn, row.name, before, after, detail,
+                               ctx);
+        }
+        audit({ category: 'admin', action: 'admin.user.attribute',
+                actor: String(ctx.actor || ''), target: person.dn,
+                outcome: 'failure', errorCode: 'STS-LDAP-0303',
+                summary: 'could not replace ' + row.name + ' on ' +
+                         person.dn + ': another process changed it first',
+                detail: detail });
+        return self.refused('STS-LDAP-0303', row.name + ' changed after ' +
+                            'it was shown, so nothing was written. Look at ' +
+                            'it again and make the change once more.',
+                            { conflict: true });
+      });
+    }
+    log.debug("Leaving PersonEditor.replaceValues(). Written.");
+    return this.replaced(person.dn, row.name, before, after, detail, ctx);
+  }
+
+  // A replace that was written (and, guarded, held): audited and answered.
+  private replaced(dn: string, attribute: string, before: string[],
+                   after: string[], detail: Record<string, unknown>,
+                   ctx: EditContext) {
+    const { log, audit } = this.deps;
+    log.debug("Entering PersonEditor.replaced().");
+    const person = { dn: dn };
+    const row = { name: attribute };
     audit({ category: 'admin', action: 'admin.user.attribute',
             actor: String(ctx.actor || ''), target: person.dn,
             outcome: 'success',
             summary: 'replace ' + row.name + ' on ' + person.dn,
             detail: detail });
-    log.debug("Leaving PersonEditor.replaceValues(). " + before.length +
+    log.debug("Leaving PersonEditor.replaced(). " + before.length +
               " -> " + after.length + " value(s).");
     return { ok: true, dn: person.dn, attribute: row.name, mode: 'replace',
              values: after, changed: true,

@@ -4440,10 +4440,12 @@ request worker or node changed a compared attribute first; the stored
 values are already back in this process's memory, and the door refuses or
 drops its write. An entry that cannot be located answers `held: false`.
 `persistence/CLAUDE.md`, *A guarded directory write*, has the mechanism and
-its limits. **#2492's `seen` token in `replaceValues()` is its intended
-next caller**: `write()`, then `guard(person.dn, [attribute])` in the same
-turn, then refuse `STS-LDAP-0303` on `held: false`, with the audit row after
-the answer.
+its limits. **`replaceValues()`'s `seen` token (#2484) uses it**:
+`write()`, then `guard(person.dn, [attribute])` in the same turn, then
+`STS-LDAP-0303` with `conflict: true` on `held: false`, with the audit row
+after the answer. So a write with `seen` answers a PROMISE, which
+`portal/account_overview.ts`'s `setDirectoryAttribute()` awaits; a write
+without it is answered at once, last-writer-wins, as in 1.1.
 
 ## `person_editor.ts`: WHAT AN ADMINISTRATOR MAY CHANGE ON A PERSON (#228, 2026-09-26)
 
