@@ -14712,8 +14712,8 @@
     "text": "交易識別碼的強制執行"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。依領域設定。"
+    "en": "d112844fe3d8e3cb",
+    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。新安裝的預設值為 on；從 1.1.x 升級的儲存區保持 warn，直到管理員變更。依領域設定。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

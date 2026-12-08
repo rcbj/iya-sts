@@ -1990,7 +1990,7 @@ var config = {
     maxLive: 100000,               // Live transactions kept
     maxTombstones: 5000000,        // Transaction tombstones kept
     pendingRetireS: 900,           // When an unsettled redemption becomes unknown (seconds)
-    enforce: "warn",               // Transaction identifier enforcement
+    enforce: "on",                 // Transaction identifier enforcement
     createsPerSubject: 60,         // Transaction identifiers created per person per window
     createWindowS: 60              // Transaction create window (seconds)
   },

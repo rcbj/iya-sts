@@ -14712,8 +14712,8 @@
     "text": "Tillämpning av transaktionsidentifierare"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "Vad en markerad åtgärd gör när dess anrop saknar Iya-Transaction-ID. on: den avvisas med 400. warn: den körs och granskningsloggen registrerar transaction.missing. off: ingen identifierare efterfrågas eller löses in. Under on och warn löses en skickad identifierare in en gång och en andra användning avvisas. Den här tjänstens egna sidor skickar alltid en. Per realm."
+    "en": "d112844fe3d8e3cb",
+    "text": "Vad en markerad åtgärd gör när dess anrop saknar Iya-Transaction-ID. on: den avvisas med 400. warn: den körs och granskningsloggen registrerar transaction.missing. off: ingen identifierare efterfrågas eller löses in. Under on och warn löses en skickad identifierare in en gång och en andra användning avvisas. Den här tjänstens egna sidor skickar alltid en. on är standard för en ny installation; ett lager som uppgraderats från 1.1.x behåller warn tills en administratör ändrar det. Per realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

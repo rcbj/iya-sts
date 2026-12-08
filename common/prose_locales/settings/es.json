@@ -14712,8 +14712,8 @@
     "text": "Aplicación del identificador de transacción"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "Qué hace una operación marcada cuando su llamada no lleva Iya-Transaction-ID. on: se rechaza con 400. warn: se ejecuta y el registro de auditoría anota transaction.missing. off: no se pide ni se canjea ningún identificador. Con on y warn, un identificador enviado se canjea una vez y un segundo uso se rechaza. Las propias páginas de este servicio siempre envían uno. Por reino."
+    "en": "d112844fe3d8e3cb",
+    "text": "Qué hace una operación marcada cuando su llamada no lleva Iya-Transaction-ID. on: se rechaza con 400. warn: se ejecuta y el registro de auditoría anota transaction.missing. off: no se pide ni se canjea ningún identificador. Con on y warn, un identificador enviado se canjea una vez y un segundo uso se rechaza. Las propias páginas de este servicio siempre envían uno. on es el valor predeterminado de una instalación nueva; un almacén actualizado desde 1.1.x conserva warn hasta que un administrador lo cambie. Por reino."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

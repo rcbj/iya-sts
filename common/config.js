@@ -24812,25 +24812,33 @@ const SETTINGS = [
                  'be written. The identifier stays used.' },
   // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
   // an operator can turn one realm to `on` while another still has scripts
-  // written before 1.2.0 marked their operations. `warn` is the default in
-  // both modes and for both a new and an upgraded store, because the
-  // marks landed on operations that scripts, the protocol suite and
-  // every integration already call without an identifier: `on` by default
-  // would turn each of those calls into a 400 on the day of the upgrade,
-  // which backwards compatibility forbids. Under `warn` an identifier that
-  // IS sent is held to every rule, so the service's own pages — which
-  // always send one — get the whole protection either way.
+  // written before 1.2.0 marked their operations. `on` is the default of a
+  // NEW install, in both modes (rcbj, 2026-12-08): a fresh store has no
+  // script written against an unmarked operation, and this service's own
+  // pages — the console, the portal, the reports application, the sign-in
+  // and sign-out screens and GNAP's interaction pages — always send an
+  // identifier. An UPGRADED store keeps `warn`: postgres/upgrade-1.1.0.sql
+  // and mariadb/upgrade-1.1.0.sql write it as the default realm's stored
+  // value where nothing is stored (the #1589 and #2479 mechanism), because
+  // the marks landed on operations that 1.1.x scripts and integrations
+  // already call without an identifier, and `on` would turn each of those
+  // calls into a 400 on the day of the upgrade, which backwards
+  // compatibility forbids. Under `warn` an identifier that IS sent is held
+  // to every rule, so the service's own pages get the whole protection
+  // either way.
   { key: 'transactions.enforce', group: 'Transactions',
     label: 'Transaction identifier enforcement',
     env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
-    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    enumValues: ['on', 'warn', 'off'], dflt: 'on', runtime: true,
     description: 'What a marked operation does when its call carries no ' +
                  'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
                  'runs and the audit log records transaction.missing. off: ' +
                  'no identifier is asked for or redeemed. Under on and ' +
                  'warn an identifier that is sent is redeemed once and a ' +
                  'second use is refused. This service\'s own pages always ' +
-                 'send one. Per realm.' },
+                 'send one. on is the default of a new install; a store ' +
+                 'upgraded from 1.1.x keeps warn until an administrator ' +
+                 'changes it. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,
