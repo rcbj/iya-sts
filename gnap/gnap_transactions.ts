@@ -9,18 +9,17 @@
 // GNAP'S INTERACTION DOORS ON THE TRANSACTION REGISTRY (#2447).
 //
 // Create, status and revoke are operations of this API. None of them is
-// itself protected. The two probes are the only GNAP interaction operations
-// that redeem an identifier, and they do it only after the CSRF binding in
-// `gnap_interact.ts`. The operation ids are this document's own
+// itself protected. The two probes, and since #2491 entering a user code
+// and answering an approval, redeem an identifier, and only after the CSRF
+// binding in `gnap_interact.ts`. The operation ids are this document's own
 // (`postGnapTransactions` and the four beside it): the row stores the
 // operation id and not the document.
 //
-// This API has no bearer gate. An interaction page does not present an
-// access token, and the registry binds a session only through the `jti`
-// of one. The caller passed here is empty on purpose: create then
-// answers 403 STS-TXN-0004 before it stores a row, and a probe answers
-// 401 STS-TXN-0022. No cookie session id is stored as the session, and
-// no `jti` is invented from `Authorization`.
+// This API has no bearer gate. An interaction page presents the sign-on
+// session cookie of the resource owner and no access token, so the caller
+// is that session (#2491): `AuthnTransactions.cookieCaller()`, its id as
+// `sid`, read only after `GnapInteract.bound()` accepted the CSRF token of
+// that same session. No `jti` is invented from `Authorization`.
 //
 // `common/transactions` is required inside a handler, not at load. A
 // registry decision goes through `answerTransaction`, which holds the
@@ -63,18 +62,20 @@ class GnapTransactions {
   }
 
   /**
-   * The caller the registry binds. Always empty: this API does not
-   * present an access token, and an empty subject is refused before a
-   * row is stored.
+   * The caller the registry binds: the sign-on session behind the
+   * browser's cookie, or the empty caller when there is none.
    *
+   * @param req - the request
    * @returns the registry's caller
    */
-  static callerOf(): Json {
+  static callerOf(req: Json): Json {
     helpers.log.debug("Entering GnapTransactions.callerOf().");
+    // Lazily: the sign-in door is a library this one shares the cookie's
+    // caller with; neither registers a route at load.
+    const door = require('../authn/authn_transactions');
+    const caller = door.AuthnTransactions.cookieCaller(req);
     helpers.log.debug("Leaving GnapTransactions.callerOf().");
-    return {
-      sub: '', realm: '', clientId: '', scopes: [], jti: ''
-    };
+    return caller;
   }
 
   /**
@@ -187,7 +188,7 @@ class GnapTransactions {
     try {
       decision = await tx.create({
         document: 'gnap', req: req,
-        caller: GnapTransactions.callerOf(), body: body,
+        caller: GnapTransactions.callerOf(req), body: body,
         requiredScopes: []
       });
     } catch (err) {
@@ -206,18 +207,20 @@ class GnapTransactions {
    * The state of one identifier, by the status handle.
    *
    * @param interact - the interaction API
+   * @param req - the request
    * @param res - the response
    * @param body - the checked body
    * @returns nothing
    */
-  static async status(interact: Json, res: Json, body: Json): Promise<void> {
+  static async status(interact: Json, req: Json, res: Json,
+                      body: Json): Promise<void> {
     const log = interact.deps.log;
     log.debug("Entering GnapTransactions.status().");
     const tx = require('../common/transactions');
     let decision: Json = null;
     try {
       decision = await tx.statusOf({
-        caller: GnapTransactions.callerOf(), body: body
+        caller: GnapTransactions.callerOf(req), body: body
       });
     } catch (err) {
       log.debug("Caught in GnapTransactions.status(): " +
@@ -235,18 +238,20 @@ class GnapTransactions {
    * Revokes one issued identifier of this caller.
    *
    * @param interact - the interaction API
+   * @param req - the request
    * @param res - the response
    * @param body - the checked body
    * @returns nothing
    */
-  static async revoke(interact: Json, res: Json, body: Json): Promise<void> {
+  static async revoke(interact: Json, req: Json, res: Json,
+                      body: Json): Promise<void> {
     const log = interact.deps.log;
     log.debug("Entering GnapTransactions.revoke().");
     const tx = require('../common/transactions');
     let decision: Json = null;
     try {
       decision = await tx.revoke({
-        caller: GnapTransactions.callerOf(), body: body
+        caller: GnapTransactions.callerOf(req), body: body
       });
     } catch (err) {
       log.debug("Caught in GnapTransactions.revoke(): " +

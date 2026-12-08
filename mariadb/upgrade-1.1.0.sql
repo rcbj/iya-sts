@@ -6,7 +6,7 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 33. Two steps, each
+-- Release 1.1.x is schema version 32; 1.2.0 is 33. Three steps, each
 -- idempotent, postgres/upgrade-1.1.0.sql's, argued there in full:
 --
 --   * THE APPEND-ONLY AUDIT LOG (#1616): `sts_audit`, its index, the two SQL
@@ -18,6 +18,8 @@
 --     two to each other. The account is named as schema.sql names it:
 --     @sts_app_user (default sts_app) and @sts_app_host (default %), set
 --     with --init-command as there;
+--   * THE OUTBOUND HOST LIST (#2474, #2481): `*` where 1.1.x stored
+--     nothing or an empty list, which meant any public host there;
 --   * ONE DATA STEP: 1.2.0
 -- makes oauth2.undeclaredClientScopes default to `openid` (#1589, ASVS
 -- 5.0.0 10.4.11), and every client a 1.1.x store holds that declares no
@@ -101,6 +103,44 @@ EXECUTE IMMEDIATE IF(
   @sts_upgrade_floor_tables = 2,
   'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''keys.peerRsaMinBits''), ''(default)'') AS peer_rsa_min_bits',
   'SELECT ''sts_appconfig or sts_changes is not in this database; keys.peerRsaMinBits was not written'' AS peer_rsa_min_bits');
+
+-- ---------------------------------------------------------------------------
+-- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481): postgres/upgrade-1.1.0.sql
+-- argues it. 1.1.x's empty security.outboundAllowedHosts meant any public
+-- host, and 1.2.0's empty product default dials none, so the default
+-- realm's row becomes {"raw": "*"} where nothing is stored or what is
+-- stored names nothing, and a realm's own empty value becomes `*`. A list
+-- that names hosts is left alone. A change-log row follows each write that
+-- changed something (ROW_COUNT(): 1 inserted, 2 updated, 0 unchanged).
+-- ---------------------------------------------------------------------------
+SET @sts_upgrade_outbound_tables := (
+  SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('sts_appconfig', 'sts_realms', 'sts_changes')
+);
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
+  'INSERT INTO sts_appconfig (`key`, value) VALUES (''security.outboundAllowedHosts'', JSON_OBJECT(''raw'', ''*'')) ON DUPLICATE KEY UPDATE value = IF(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = '''', VALUES(value), value)',
+  'DO 0');
+SET @sts_upgrade_outbound_written := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_written > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3,
+  'UPDATE sts_realms AS r SET r.overrides = JSON_SET(r.overrides, ''$."security.outboundAllowedHosts"'', ''*'') WHERE r.id <> ''default'' AND JSON_CONTAINS_PATH(COALESCE(r.overrides, ''{}''), ''one'', ''$."security.outboundAllowedHosts"'') AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.overrides, ''$."security.outboundAllowedHosts"'')), ''''), '' '', ''''), '','', ''''), ''['', ''''), '']'', ''''), ''"'', ''''), CHAR(9), '''') = ''''',
+  'DO 0');
+SET @sts_upgrade_outbound_realms := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_outbound_tables = 3 AND @sts_upgrade_outbound_realms > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''realms'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_outbound_tables = 3,
+  'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''security.outboundAllowedHosts''), ''(default)'') AS outbound_allowed_hosts',
+  'SELECT ''sts_appconfig, sts_realms or sts_changes is not in this database; security.outboundAllowedHosts was not written'' AS outbound_allowed_hosts');
 
 -- ---------------------------------------------------------------------------
 -- THE AUDIT LOG, APPEND-ONLY (#1616, ASVS 5.0.0 16.4.2; schema version 33).

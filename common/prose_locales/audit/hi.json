@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "लेन-देन रजिस्ट्री से पूछा नहीं जा सका"
   },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "एक चिह्नित संक्रिया बिना लेन-देन पहचानकर्ता के चली"
+  },
   "audit.actions.transaction.unknown.label": {
     "en": "32410ca15f21b118",
     "text": "एक ऐसा लेन-देन पहचानकर्ता प्रस्तुत किया गया जो रजिस्ट्री में नहीं है"

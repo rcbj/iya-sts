@@ -184,8 +184,7 @@ A person's Kerberos keys for the RFC 8009 enctypes
 (aes128-cts-hmac-sha256-128 and aes256-cts-hmac-sha384-192) are derived with
 PBKDF2 at `krb5.s2kIterations` iterations: 600,000 in product (OWASP's figure
 for PBKDF2-HMAC-SHA256, which aes128-cts-hmac-sha256-128 uses; the SHA-384
-enctype uses the same count, more work than OWASP's PBKDF2-HMAC-SHA512 figure
-of 210,000), and RFC 8009's 32,768 in development. The derivation runs on
+enctype uses the same count), and RFC 8009's 32,768 in development. The derivation runs on
 libuv's thread pool, never on the event loop.
 
 The KDC sends a count other than the default in PA-ETYPE-INFO2's `s2kparams`
@@ -220,12 +219,6 @@ clients would be refused. Until every member reports at least 1.2.0, keys are
 derived at the default count. Upgrade every node, and do not add an older
 node to an upgraded cluster: one that joins after keys have moved cannot be
 held back.
-
-The product count later moved from 210,000 to 600,000. Both builds report
-1.2.0, so that version gate does not tell them apart. A node still using
-210,000 derives a verified password back to 210,000. Set
-`KRB5_S2K_ITERATIONS=600000` on every node, or finish upgrading every node,
-before a password is verified.
 
 The RFC 3962 enctypes (AES with HMAC-SHA1-96, product only with
 `krb5.allowSha1Enctypes`) keep RFC 3962's 4,096. The clients they are kept

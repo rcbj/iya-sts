@@ -87,7 +87,6 @@ var config = {
     fileRoots: "/etc/ssl,/etc/pki,/usr/share/ca-certificates,/usr/local/share/ca-certificates,/run/secrets,/var/run/secrets,/etc/sts", // Directories a named file may be read from; restart to apply
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
     passwordContextWords: "",                                                                                                          // Words a password may not contain
-    outboundAllowedHosts: "*",                                                                                                         // Hosts this service may dial
     blockPrivateAddresses: false,                                                                                                      // Block private addresses
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
@@ -1990,6 +1989,7 @@ var config = {
     maxLive: 100000,               // Live transactions kept
     maxTombstones: 5000000,        // Transaction tombstones kept
     pendingRetireS: 900,           // When an unsettled redemption becomes unknown (seconds)
+    enforce: "warn",               // Transaction identifier enforcement
     createsPerSubject: 60,         // Transaction identifiers created per person per window
     createWindowS: 60              // Transaction create window (seconds)
   },

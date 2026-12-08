@@ -1796,24 +1796,30 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
+  // Derived: product starts empty and development starts at `*`. A literal
+  // in env/defaults.js would freeze one of those and hide the other
+  // (#2474). `*` names host names only; a public IP is an exact entry.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '*',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
+    dflt: strongerInProduct('', '*'), derived: true,
     runtime: true,
-    description: '`*` is the default and allows any host name. An exact ' +
-                 'name, or a leading dot for a whole domain such as ' +
-                 '.example.com, names the hosts. Empty blocks every host, ' +
-                 'including the hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl`. A list that names ' +
-                 'other hosts still leaves those three diallable. A public ' +
-                 'IP address is not dialled in product mode. Private ' +
-                 'addresses are dialled unless ' +
-                 '`security.blockPrivateAddresses` is on. A cloud metadata ' +
-                 'address is never dialled in product mode.' },
+    description: '`*` allows any host name and is the development ' +
+                 'default. Product defaults to empty. An exact name, or a ' +
+                 'leading dot for a whole domain such as .example.com, ' +
+                 'names the hosts. A public IP address or a domain name is ' +
+                 'dialled only when it is on this list. A `*` entry does ' +
+                 'not name a public IP address; write the address itself. ' +
+                 'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
+                 'and `risk.breachApiUrl` stay diallable when they are ' +
+                 'not. A private address is dialled without being listed, ' +
+                 'unless `security.blockPrivateAddresses` is on. A cloud ' +
+                 'metadata address is never dialled in product mode.' },
 
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
-  // for. A literal public IP and a cloud metadata address are refused in
+  // for. A public IP is dialled in product only when that address is on
+  // security.outboundAllowedHosts. A cloud metadata address is refused in
   // product either way (`federation/federation_http.ts`).
   { key: 'security.blockPrivateAddresses', group: 'Web security',
     label: 'Block private addresses',
@@ -1826,9 +1832,10 @@ const SETTINGS = [
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
                  'and `risk.breachApiUrl`. A cloud metadata address is ' +
                  'refused either way. A literal public IP address is ' +
-                 'refused in product mode either way; name the host ' +
-                 'instead. Development mode dials every address whatever ' +
-                 'this says.' },
+                 'dialled in product mode only when that address is in ' +
+                 '`security.outboundAllowedHosts`. Development mode dials ' +
+                 'a private address whatever this says, and dials an ' +
+                 'address the list allows, unpinned.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1846,9 +1853,10 @@ const SETTINGS = [
                  'and Cancel. On, a link to a host named in Hosts this ' +
                  'service may dial opens without the notice, and that list ' +
                  'is written into those pages for the browser to read. A ' +
-                 'single asterisk, which is that list\'s default, names ' +
-                 'every host, so turning this on without narrowing the ' +
-                 'list trusts every outside site. Off, the default, every ' +
+                 'single asterisk names every host, so turning this on ' +
+                 'while the list is a single asterisk trusts every outside ' +
+                 'site. That asterisk is the development default; product ' +
+                 'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
@@ -10023,13 +10031,15 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
-  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH UNPINNED (#2403, ASVS
-  // 5.0.0 1.3.6). A certificate names its CRL and OCSP addresses, so in
-  // product they are vetted and pinned like every other outbound request.
-  // A private address is dialled unless security.blockPrivateAddresses is
-  // on. An enterprise CA publishing its CRL on an internal host is the case
-  // this list exists for: a listed host is dialled and not pinned, which is
-  // what a deployment that must not pin its own resolver asks for.
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH (#2403, ASVS
+  // 5.0.0 1.3.6, #2480). A certificate names its CRL and OCSP
+  // addresses, so in product they are vetted and pinned like
+  // every other outbound request. A private address is dialled
+  // unless security.blockPrivateAddresses is on. An enterprise CA
+  // publishing its CRL on an internal host is the case this list
+  // exists for: a listed host is dialled even when that switch is
+  // on and even when the outbound list omits it, the connection
+  // is pinned, and a cloud metadata address is still refused.
   { key: 'pki.revocationInternalHosts', group: 'PKI',
     label: 'Internal hosts revocation may be fetched from',
     env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
@@ -10040,15 +10050,16 @@ const SETTINGS = [
                  'address, and the connection is pinned to the address that ' +
                  'was checked, unless `security.blockPrivateAddresses` is ' +
                  'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway, and are still refused ' +
-                 'when one is, or resolves to, a cloud metadata address: ' +
-                 'comma separated, an exact name or a leading dot for a ' +
-                 'whole domain, such as .pki.example.internal. A literal ' +
-                 'public IP address is still refused unless it is listed ' +
-                 'here. ' +
-                 'Empty, the default, lists none. Development mode dials ' +
-                 'every address unpinned whatever this says, and ' +
-                 '`security.outboundAllowedHosts` still applies.' },
+                 'listed here are dialled anyway and pinned, and are still ' +
+                 'refused when one is, or resolves to, a cloud metadata ' +
+                 'address: comma separated, an exact name or a leading dot ' +
+                 'for a whole domain, such as .pki.example.internal. A ' +
+                 'literal public IP address listed here is dialled and ' +
+                 'pinned. One named only in `security.outboundAllowedHosts` ' +
+                 'is dialled and pinned in product, and one named in neither ' +
+                 'is refused. Empty, the default, lists none. Development ' +
+                 'mode dials an address the outbound list allows, unpinned, ' +
+                 'whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -16938,13 +16949,11 @@ const SETTINGS = [
                  'another count (krb5.s2kIterations) is always advertised ' +
                  'with its count, or a client would derive another key.' },
 
-  // ASVS 5.0.0 11.4.2 and 11.4.4. Product derived a person's RFC 8009
-  // Kerberos keys at 210,000 PBKDF2 iterations, OWASP's figure for
-  // PBKDF2-HMAC-SHA512, because enctype 20's SHA-384 shares that
-  // compression function. Enctype 19 is PBKDF2-HMAC-SHA256, and the figure
-  // this service states for that construction (`security.pbes2MinIterations`)
-  // is 600,000, so the product default is 600,000 for both enctypes. That
-  // is more work than the SHA-512 figure for enctype 20. Scaled from the
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Enctype 19 is PBKDF2-HMAC-SHA256, and
+  // the figure this service states for that construction
+  // (`security.pbes2MinIterations`) is OWASP's 600,000, so the product
+  // default is 600,000 for both RFC 8009 enctypes. For enctype 20
+  // (SHA-384) that is more work than OWASP's PBKDF2-HMAC-SHA512 figure. Scaled from the
   // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
   // enctype 20, once per password set or first verify, on libuv's pool
   // (Web Crypto), and the same once per kinit on the client for the enctype
@@ -24893,6 +24902,27 @@ const SETTINGS = [
                  'redemption stays pending when its process stopped ' +
                  'before the response finished, or the outcome could not ' +
                  'be written. The identifier stays used.' },
+  // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
+  // an operator can turn one realm to `on` while another still has scripts
+  // written before 1.2.0 marked their operations. `warn` is the default in
+  // both modes and for both a new and an upgraded store, because the
+  // marks landed on operations that scripts, the protocol suite and
+  // every integration already call without an identifier: `on` by default
+  // would turn each of those calls into a 400 on the day of the upgrade,
+  // which backwards compatibility forbids. Under `warn` an identifier that
+  // IS sent is held to every rule, so the service's own pages — which
+  // always send one — get the whole protection either way.
+  { key: 'transactions.enforce', group: 'Transactions',
+    label: 'Transaction identifier enforcement',
+    env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
+    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    description: 'What a marked operation does when its call carries no ' +
+                 'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
+                 'runs and the audit log records transaction.missing. off: ' +
+                 'no identifier is asked for or redeemed. Under on and ' +
+                 'warn an identifier that is sent is redeemed once and a ' +
+                 'second use is refused. This service\'s own pages always ' +
+                 'send one. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,

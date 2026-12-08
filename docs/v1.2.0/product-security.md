@@ -128,11 +128,13 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
 * **Outbound requests.** A request a partner, client or caller can influence
   reaches a private, loopback, link-local or reserved address, and product
   mode pins the connection, unless `security.blockPrivateAddresses` is on.
-  A literal public IP address and a cloud metadata address are not dialled.
-  `security.outboundAllowedHosts` is `*` by default, which allows any host
-  name; emptying it blocks every host. Set it to named hosts to limit the
-  calls further. Development dials every host the list names and leaves the
-  connection unpinned. See
+  A public IP address or a domain name is dialled only when
+  `security.outboundAllowedHosts` names it. A `*` entry allows any host name
+  and does not name a public IP address. Product defaults the list to empty;
+  development defaults it to `*`. The hosts of `devices.androidStatusUrl`,
+  `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not
+  listed. A cloud metadata address is not dialled in product. Development
+  dials an address the list allows and leaves the connection unpinned. See
   [Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
 * **Dependencies.** Every outbound call has a timeout, and a request a person
   or client is waiting on does not retry. Delivery that must happen is queued
@@ -311,8 +313,9 @@ outside site asks by default; to let the hosts this service already trusts
 for outbound requests open without the notice, turn on
 `security.leavingNoticeTrustsOutboundHosts`, which uses the
 `security.outboundAllowedHosts` list and writes that list into those pages.
-A `*` entry, which is that list's default, trusts every host, so turn the
-switch on only after the list names the hosts you mean.
+A `*` entry trusts every host name. That asterisk is the development
+default; product defaults the list to empty. Turn the switch on only after
+the list names the hosts you mean.
 On the sign-in screen, its steps and the consent screen, the outside links
 that are the page's own ask the same way: a client's privacy policy and
 terms of service (`policy_uri`, `tos_uri`) and the realm logo's link
