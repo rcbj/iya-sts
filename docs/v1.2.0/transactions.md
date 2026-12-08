@@ -232,6 +232,14 @@ identifier the registry holds no row for: mistyped, guessed, or purged
 long ago. `transaction.unavailable` is kept for the registry itself being
 unreachable, so an alarm on it means an outage.
 
+When an operation that redeemed an identifier fails, the operation records
+its own row under its own error code, and the registry records
+`transaction.failed` for the identifier. That second row carries no error
+code, so a count by code counts the failure once. The operation's code is
+in its `detail.operationErrorCode`, and the status it answered in
+`detail.status`. Its outcome is `refused` when the operation answered 4xx,
+and `error` otherwise.
+
 ## The admin console
 
 `POST /admin-api/transactions`, `POST /admin-api/transactions/status`,
