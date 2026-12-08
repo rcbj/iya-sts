@@ -116,7 +116,10 @@ function run(t) {
   const header = spec.transactionHeader('postTransactionsProbe');
   t.equal(header && header.name, 'Iya-Transaction-ID',
     '2a. the api probe declares Iya-Transaction-ID');
-  t.equal(header && header.required, true, '2b. and the header is required');
+  // Optional in the document: under the default `warn` a 1.1.0 client
+  // that sends no header keeps working (#2491).
+  t.equal(header && header.required, false,
+    '2b. and the header is optional in the document');
   t.equal(spec.transactionHeader('postTransactionsProbeNavigation') &&
     spec.transactionHeader('postTransactionsProbeNavigation').name,
     'Iya-Transaction-ID',

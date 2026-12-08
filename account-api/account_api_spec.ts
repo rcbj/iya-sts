@@ -202,12 +202,15 @@ class AccountApiSpec {
     }
     log.debug("Leaving AccountApiSpec.transactionHeader().");
     return {
-      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'One use, for this operation, this caller and this sign-on ' +
-        'session. A second presentation is refused.'
+        'Required only when transactions.enforce is on. Under warn, the ' +
+        'default, a call without it runs and the audit log records ' +
+        'transaction.missing; under off it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
     };
   }
 
