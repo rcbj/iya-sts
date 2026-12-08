@@ -1059,6 +1059,23 @@ class WebAnswers {
                banner: ok ? kit.note(kit.esc(message))
                           : kit.warn(kit.esc(message), 'That was refused') };
     }
+    // A VERIFICATION STARTED: the Verifier request tab drawn again with the
+    // hand-off panel for it (`state.verifierStart`) — the QR code, the
+    // openid4vp:// URI with a Copy button, the same-device wallet link —
+    // where the strip showed only the answer's sentence. A refusal is the
+    // strip's, in the server's words.
+    if (page === '/admin/vc' && action === 'start' && ok &&
+        answer.requestUri) {
+      const out = WebAnswers.copy(json);
+      out.state = Object.assign({}, out.state || {}, {
+        verifierStart: { state: answer.state || '',
+                         requestUri: answer.requestUri,
+                         walletUrl: answer.walletUrl || '',
+                         expiresAt: answer.expiresAt || '',
+                         format: answer.format || '',
+                         mode: answer.mode || '' } });
+      return { json: out, banner: kit.note(kit.esc(answer.message || '')) };
+    }
     if (page === '/admin/oidfed' && ok && answer.resolution) {
       const out = WebAnswers.copy(json);
       out.resolution = answer.resolution;

@@ -24,6 +24,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('../admin-ui/web_kit');
+import WebQr = require('../common/web_qr');
 
 type Json = any;
 
@@ -40,9 +41,12 @@ class VcVerifierConfigPage {
    *
    * @param ctx - the render context (`WebKit.context()`)
    * @param json - the answer of the page's management API operation
+   * @param started - optional; the verification the Start form just began
+   *   (`state.verifierStart`, `WebAnswers.redraw()`), drawn as the hand-off
+   *   panel under the form
    * @returns the body as HTML
    */
-  static body(ctx, json) {
+  static body(ctx, json, started = null) {
     // THE WORDS ARE THE CATALOG'S (#539): `consoleVcVerifierConfig`, whose
     // English is exactly what this page drew before. Prose that names a path
     // as a link is split at the link, because a message carries no element
@@ -92,7 +96,8 @@ class VcVerifierConfigPage {
       kit.esc(JSON.stringify(query, null, 2)) + '</textarea>') +
 
       kit.frame('<h2>' + t.html('consoleVcVerifierConfig.hStart') + '</h2>' +
-      VcVerifierConfigPage.startSection(json, t)) +
+      VcVerifierConfigPage.startSection(json, t) +
+      VcVerifierConfigPage.handoffSection(started, t)) +
       kit.frame('<h2>' + t.html('consoleVcVerifierConfig.hOpen') + '</h2>' +
       VcVerifierConfigPage.openSection(json.recentVerifications, t)) +
 
@@ -160,14 +165,77 @@ class VcVerifierConfigPage {
       '</button></form></div>';
   }
 
+  // THE VERIFICATION JUST STARTED, HANDED TO A WALLET: the answer of `POST
+  // /admin-api/verifications/start` carried `state`, `requestUri` (the
+  // openid4vp:// URI a cross-device QR code carries) and `walletUrl`, and
+  // until this panel the console showed them only inside one sentence. The
+  // QR code is drawn in the browser by `common/web_qr.ts`, the portal's
+  // encoder; the URI sits in a read-only field with the console's Copy
+  // button, which selects the field when the browser refuses to copy; the
+  // wallet URL is a link for a wallet on this device. Every value is the
+  // answer's and is escaped; nothing here runs a script of its own.
+  /**
+   * Draws the hand-off panel for the verification the Start form began.
+   *
+   * @param started - `state.verifierStart` (`WebAnswers.redraw()`), or
+   *   nothing, when the panel is not drawn
+   * @param t - the page's translator (#539)
+   * @returns the panel as HTML, or '' when nothing was started
+   */
+  static handoffSection(started, t) {
+    if (!started || !started.requestUri) {
+      return '';
+    }
+    const uri = String(started.requestUri);
+    let qr = '';
+    try {
+      qr = WebQr.svg(uri, { id: 'vp-handoff-qr', pixels: 240,
+        label: t.text('consoleVcVerifierConfig.handoffQrLabel') });
+    } catch (e) {
+      // A URI TOO LONG FOR ANY QR CODE: the field and the link below still
+      // carry it, so the panel says so instead of drawing nothing.
+      qr = '<p class="err">' +
+        t.html('consoleVcVerifierConfig.handoffNoQr') + '</p>';
+    }
+    // The wallet URL is a link only under a scheme a wallet answers on
+    // (https, openid4vp://, haip-vp://, ...), never one a browser runs.
+    const given = started.walletUrl ? String(started.walletUrl) : '';
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(given);
+    const wallet = scheme &&
+      !/^(javascript|data|vbscript|file|blob)$/i.test(scheme[1]) ? given : '';
+    return '<div class="vp-handoff" id="vp-handoff">' +
+      '<h3>' + t.html('consoleVcVerifierConfig.handoffHeading') + '</h3>' +
+      kit.note(t.html('consoleVcVerifierConfig.handoffNote')) +
+      '<div class="qr">' + qr + '</div>' +
+      '<div class="formrow"><label for="vp-handoff-uri">' +
+      t.html('consoleVcVerifierConfig.handoffUriLabel') + '</label> ' +
+      '<input type="text" id="vp-handoff-uri" readonly size="60" ' +
+      'value="' + kit.esc(uri) + '">' +
+      kit.copyButton(uri, t, { id: 'vp-handoff-copy',
+                               select: 'vp-handoff-uri' }) +
+      '</div>' +
+      (wallet
+        ? '<p><a id="vp-handoff-wallet" href="' + kit.esc(wallet) + '">' +
+          t.html('consoleVcVerifierConfig.handoffWalletLink') + '</a></p>'
+        : '') +
+      '<p>' + t.html('consoleVcVerifierConfig.handoffState') +
+      ' <code id="vp-handoff-state">' + kit.esc(started.state || '') +
+      '</code></p>' +
+      kit.note(t.html('consoleVcVerifierConfig.handoffOutcome')) +
+      '</div>';
+  }
+
   // START A VERIFICATION (#587): one form with a menu per thing a start may
   // name (the demonstration's `/oid4vp/start` links named the same, until
   // #594). It posts to
   // this tab, which the runtime resolves to `POST
   // /admin-api/verifications/start` through that operation's `mirrors`; its
-  // answer's `message` — the state, the wallet URL and the openid4vp:// URI
-  // — is what the strip then shows. Every menu but the format's opens on
-  // "the Verifier's default", an EMPTY value the start reads as absent, so
+  // answer's `message` is what the strip then shows, and the tab is drawn
+  // again with the hand-off panel under the form (`handoffSection()`),
+  // whose QR code, URI and Copy button a person can act on. Every menu but
+  // the format's
+  // opens on "the Verifier's default", an EMPTY value the start reads as
+  // absent, so
   // pressing Start with nothing chosen asks for the defaults.
   /**
    * Draws the Start a verification form, its menus read off the view's

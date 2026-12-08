@@ -2671,6 +2671,10 @@
     "en": "a65b3fe92c594971",
     "text": "No se pudo consultar el registro de transacciones"
   },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "Se presentó un identificador de transacción que el registro no tiene"
+  },
   "audit.actions.transaction.expired.label": {
     "en": "24305b365fe7cdaf",
     "text": "Unos identificadores de transacción emitidos superaron su duración"

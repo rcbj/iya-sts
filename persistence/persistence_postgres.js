@@ -11793,10 +11793,15 @@ function create(options) {
       log.debug("Leaving purgeTransactionTombstones().");
       return transactions.purgeTransactionTombstones(retentionMs);
     },
-    countTransactions: function () {
-      log.debug("Entering countTransactions().");
-      log.debug("Leaving countTransactions().");
-      return transactions.countTransactions();
+    countLiveTransactions: function (realm, limit) {
+      log.debug("Entering countLiveTransactions().");
+      log.debug("Leaving countLiveTransactions().");
+      return transactions.countLiveTransactions(realm, limit);
+    },
+    trimTransactionTombstones: function (keep) {
+      log.debug("Entering trimTransactionTombstones().");
+      log.debug("Leaving trimTransactionTombstones().");
+      return transactions.trimTransactionTombstones(keep);
     },
     retirePendingTransactions: function (olderThanMs) {
       log.debug("Entering retirePendingTransactions().");

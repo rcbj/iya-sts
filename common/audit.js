@@ -2269,6 +2269,11 @@ const ACTIONS = [
            'operation' },
   { action: 'transaction.unavailable', category: 'transaction',
     label: 'The transaction registry could not be asked' },
+  // #2482: an identifier the registry holds no row for. It was audited as
+  // `transaction.unavailable` until then, which an outage alarm reads.
+  { action: 'transaction.unknown', category: 'transaction',
+    label: 'A transaction identifier the registry does not hold was ' +
+           'presented' },
   { action: 'transaction.expired', category: 'transaction',
     label: 'Issued transaction identifiers passed their lifetime' },
   { action: 'transaction.retired', category: 'transaction',
