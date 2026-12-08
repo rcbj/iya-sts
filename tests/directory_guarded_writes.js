@@ -44,12 +44,13 @@
 //      to what was projected, and nothing is written unguarded.
 //   E. THE VISITING CELL AND THE HOME CELL, RACED (rcbj 2026-12-08): the
 //      home is this process's `persistence.js` (section C's store life) and
-//      `common/cell_sessions.ts`'s own home operation; the visiting cell is
-//      a tiered driver whose hook is `cell_sessions.ts`'s own visitor, the
-//      channel replaced by a direct call. Each round the visitor and two
-//      other processes of the home cell write one compared attribute from
-//      one read: exactly one holds, both kinds win some rounds, and a
-//      visitor that lost is handed home's value.
+//      a `CellSessions` built over its directory, its operations installed
+//      on an in-process channel; the visiting cell is a tiered driver whose
+//      hook is a second `CellSessions`, whose channel calls the first.
+//      Each round the visitor and two other processes of the home cell
+//      write one compared attribute from one read: exactly one holds, both
+//      kinds win some rounds, and a visitor that lost is handed home's
+//      value.
 //
 // WHY IN PROCESS (tests/CLAUDE.md's first question): a race between
 // processes on one row, decided inside a transaction, cannot be arranged
@@ -852,9 +853,9 @@ async function sectionE(check, db, drivers, home) {
   log.debug("Entering sectionE().");
   const realms = require('../common/realms');
   const persistence = require('../persistence/persistence');
-  const sessions = require('../common/cell_sessions');
+  const CellSessions = require('../common/cell_sessions').CellSessions;
   const dirs = home.dirs;
-  sessions.setHomeDirectory({
+  const homeDirectory = {
     entryByUuid: function (uuid) {
       const held = dirs.get(realms.currentId()) || new Map();
       let found = null;
@@ -875,15 +876,36 @@ async function sectionE(check, db, drivers, home) {
       return persistence.guardDirectoryWrite(String(dn).toLowerCase(),
                                              compared, written);
     }
-  });
-  let calls = 0;
-  sessions.setChannelCall(function (cell, op, body) {
-    calls += 1;
-    if (cell !== 'home' || op !== 'projection-write-guarded') {
-      return Promise.reject(new Error('no operation "' + op + '"'));
+  };
+  // THE HOME CELL'S OPERATIONS, registered by its own `install()` on a
+  // channel that is a table in this process; the visiting cell's channel
+  // calls into that table as the inter-cell listener would, the body
+  // round-tripped through JSON as the wire does.
+  const homeOps = new Map();
+  const homeCell = new CellSessions({
+    channel: function () {
+      return { registerOp: function (name, handler) {
+        homeOps.set(name, handler);
+      } };
+    },
+    directory: function () {
+      return homeDirectory;
     }
-    return sessions.answerProjectionWriteGuarded(
-      JSON.parse(JSON.stringify(body)), 'visit');
+  });
+  homeCell.install();
+  let calls = 0;
+  const visitingCell = new CellSessions({
+    channel: function () {
+      return { call: function (cell, op, body) {
+        calls += 1;
+        const handler = cell === 'home' ? homeOps.get(op) : null;
+        if (!handler) {
+          return Promise.reject(new Error('no operation "' + op + '"'));
+        }
+        return Promise.resolve(handler(JSON.parse(JSON.stringify(body)),
+                                       { peer: 'visit' }));
+      } };
+    }
   });
   const d = visitingDriver();
   d.setCellHooks({
@@ -891,7 +913,8 @@ async function sectionE(check, db, drivers, home) {
       throw new Error('an unguarded projection-write was sent');
     },
     projectionGuardedWrite: function (realm, key, row, base, guard) {
-      return sessions.onProjectionGuardedWrite(realm, key, row, base, guard);
+      return visitingCell.onProjectionGuardedWrite(realm, key, row, base,
+                                                   guard);
     }
   });
   let exactlyOne = 0;
@@ -979,8 +1002,6 @@ async function sectionE(check, db, drivers, home) {
         'its own', loserSeesHome + '/' + visitorLosses);
   check(calls >= ROUNDS_C,
         'E4 every round asked home over the (replaced) channel', '' + calls);
-  sessions.setChannelCall(null);
-  sessions.setHomeDirectory(null);
   log.debug("Leaving sectionE().");
 }
 

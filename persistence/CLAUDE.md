@@ -2400,8 +2400,10 @@ two others (one of three, 40 rounds), the applier path, an unguarded write
 winning last alone and beside an overtaken guard, the projected person at
 the visiting driver (section D: sent with its guard, home's answer, every way
 home cannot decide), and a visiting cell racing two processes of the home
-cell through `cell_sessions.ts`'s own operation (section E: one of three
-holds, 40 rounds, a loser handed home's value).
+cell through `cell_sessions.ts`'s own operation (section E: two
+`CellSessions` built with their channel and directory as constructor
+dependencies, #50, the home's operations installed on an in-process channel;
+one of three holds, 40 rounds, a loser handed home's value).
 `tests/directory_portable.js` C22g races four guarded writers over two pools
 against a real MariaDB (`STS_TEST_MARIADB_URL`), and
 `tests/kerberos_person_keys.js` the refused drop.

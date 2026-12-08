@@ -107,26 +107,56 @@ const exports_ = realms.map({ persist: 'cells.exports' });
 // `${realm}|${uuid}` -> { at, state }: home's last answer, in this process.
 const confirmed = new Map<string, { at: number; state: string }>();
 
-// A TEST'S CHANNEL (#2503): `setChannelCall()` replaces the inter-cell call
-// for the guarded projection write, so a test drives a visiting cell and a
-// home cell in one process. Null is the channel.
-let channelCaller: ((cell: string, op: string, body: any) => any) | null =
-  null;
-// And its directory: `{ entryByUuid, writePerson, guardDirectoryWrite }`
-// in place of `ldap/ldap_server.js` at the home cell. Null is the directory.
-let homeDirectoryOverride: any = null;
+// WHAT A `CellSessions` IS BUILT WITH (#50, #2503). Each is a function, so
+// the default reaches its module lazily, at the call: `cell_channel.ts`
+// and `ldap/ldap_server.js` are built long after this module, and requiring
+// the directory here would drag its routes forward.
+interface CellSessionsDeps {
+  // The inter-cell channel: `call(cell, op, body)` and
+  // `registerOp(name, handler)`.
+  channel: () => any;
+  // The directory a person homed here is read and written through:
+  // `entryByUuid()`, `writePerson()`, `guardDirectoryWrite()`, and the rest
+  // this module asks of `ldap/ldap_server.js`.
+  directory: () => any;
+}
 
 /**
  * Sessions held away from their person's home: export, the projection,
  * writes sent home, and home's authority over both.
  */
 class CellSessions {
+  private deps: CellSessionsDeps;
+
   /**
    * Builds the module's state. Registers nothing until `install()`.
+   *
+   * @param deps - the channel and the directory; `defaultDeps()` where
+   *   omitted
    */
-  constructor() {
+  constructor(deps?: Partial<CellSessionsDeps>) {
     log.debug("Entering CellSessions.constructor().");
+    this.deps = Object.assign(CellSessions.defaultDeps(), deps || {});
     log.debug("Leaving CellSessions.constructor().");
+  }
+
+  /**
+   * The production dependencies: the inter-cell channel and the embedded
+   * directory, each required at the call.
+   *
+   * @returns the dependency object
+   */
+  static defaultDeps(): CellSessionsDeps {
+    log.debug("Entering CellSessions.defaultDeps().");
+    log.debug("Leaving CellSessions.defaultDeps().");
+    return {
+      channel: function (): any {
+        return require('./cell_channel');
+      },
+      directory: function (): any {
+        return require('../ldap/ldap_server');
+      }
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -245,7 +275,7 @@ class CellSessions {
    */
   projectionOf(username: string): any {
     log.debug("Entering CellSessions.projectionOf().");
-    const ldap = require('../ldap/ldap_server');
+    const ldap = this.deps.directory();
     const entry = ldap.existingUserEntry(username);
     if (!entry || String(entry.origin || '').indexOf(PROJECTION_ORIGIN) === 0) {
       log.debug("Leaving CellSessions.projectionOf(). Not homed here.");
@@ -391,7 +421,7 @@ class CellSessions {
       }),
       exportedFrom: cells.id()
     });
-    await require('./cell_channel').call(to, 'adopt-session', {
+    await this.deps.channel().call(to, 'adopt-session', {
       realm: realmId, session: carried,
       projection: Object.assign({}, projection,
                                 { expiresAt: Date.now() + lifetime })
@@ -580,8 +610,9 @@ class CellSessions {
       return { state: 'missing' };
     }
     let state = 'missing';
+    const directory = this.deps.directory;
     realms.run(realm, function () {
-      const entry = require('../ldap/ldap_server')
+      const entry = directory()
         .entryByUuid(String(body.uuid || ''));
       if (!entry || String(entry.origin || '')
             .indexOf(PROJECTION_ORIGIN) === 0) {
@@ -617,8 +648,9 @@ class CellSessions {
                       refused.join(', '));
     }
     let written = false;
+    const directory = this.deps.directory;
     realms.run(realm, function () {
-      const ldap = require('../ldap/ldap_server');
+      const ldap = directory();
       const entry = ldap.entryByUuid(String(body.uuid));
       if (!entry || String(entry.origin || '')
             .indexOf(PROJECTION_ORIGIN) === 0) {
@@ -708,8 +740,9 @@ class CellSessions {
       held: false, written: false, conflicts: CellSessions.namesOf(clauses),
       yielded: [], current: {}, error: 'no such person homed here'
     });
+    const directory = this.deps.directory;
     realms.run(realm, function () {
-      const ldap = CellSessions.homeDirectory();
+      const ldap = directory();
       const entry = ldap.entryByUuid(String(body.uuid));
       if (!entry || String(entry.origin || '')
             .indexOf(PROJECTION_ORIGIN) === 0) {
@@ -894,50 +927,32 @@ class CellSessions {
       read[name] = was[name] === undefined ? null : was[name];
     });
     const uuid = CellSessions.uuidOf(now) || CellSessions.uuidOf(was);
+    const channel = this.deps.channel;
     if (!home || !uuid || !clauses.length) {
       log.debug("Leaving CellSessions.projectionGuardedWrite(). No home.");
       return Promise.resolve({ held: false,
                                error: 'no home cell or entryUUID' });
     }
     log.debug("Leaving CellSessions.projectionGuardedWrite(). Sent home.");
-    return CellSessions.channelCall(home, 'projection-write-guarded',
-      { realm: realmId, uuid: uuid, set: set, guard: clauses, read: read })
-      .then(function (answer: any) {
-        if (!answer || typeof answer.held !== 'boolean' ||
-            !Array.isArray(answer.yielded)) {
-          return { held: false, error: 'cell "' + home + '" answered ' +
-                   'without a decision' };
-        }
-        return { held: answer.held,
-                 conflicts: [].concat(answer.conflicts || []),
-                 yielded: answer.yielded, current: answer.current || {} };
-      }, function (err: any) {
-        log.debug("Caught in CellSessions.projectionGuardedWrite(): " +
-                  ((err && err.message) || err));
-        return { held: false, error: 'cell "' + home + '": ' +
-                 String((err && err.message) || err) };
-      });
-  }
-
-  // The directory a guarded projection write is decided against at home:
-  // `ldap/ldap_server.js`, or a test's (`setHomeDirectory()`).
-  private static homeDirectory(): any {
-    log.debug("Entering CellSessions.homeDirectory().");
-    log.debug("Leaving CellSessions.homeDirectory().");
-    return homeDirectoryOverride || require('../ldap/ldap_server');
-  }
-
-  // The channel's `call()`, through one seam a test can replace
-  // (`setChannelCall()`), so two cells can be driven in one process.
-  private static channelCall(cell: string, op: string,
-                             body: any): Promise<any> {
-    log.debug("Entering CellSessions.channelCall(). " + op);
-    log.debug("Leaving CellSessions.channelCall().");
-    return channelCaller
-      ? Promise.resolve().then(function () {
-        return channelCaller!(cell, op, body);
-      })
-      : require('./cell_channel').call(cell, op, body);
+    return Promise.resolve().then(function () {
+      return channel().call(home, 'projection-write-guarded',
+        { realm: realmId, uuid: uuid, set: set, guard: clauses,
+          read: read });
+    }).then(function (answer: any) {
+      if (!answer || typeof answer.held !== 'boolean' ||
+          !Array.isArray(answer.yielded)) {
+        return { held: false, error: 'cell "' + home + '" answered ' +
+                 'without a decision' };
+      }
+      return { held: answer.held,
+               conflicts: [].concat(answer.conflicts || []),
+               yielded: answer.yielded, current: answer.current || {} };
+    }, function (err: any) {
+      log.debug("Caught in CellSessions.projectionGuardedWrite(): " +
+                ((err && err.message) || err));
+      return { held: false, error: 'cell "' + home + '": ' +
+               String((err && err.message) || err) };
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -970,8 +985,8 @@ class CellSessions {
       log.debug("Leaving CellSessions.projectionWrite(). Nothing to send.");
       return;
     }
-    require('./cell_channel').call(home, 'projection-write',
-                                   { realm: realmId, uuid: uuid, set: set })
+    this.deps.channel().call(home, 'projection-write',
+                             { realm: realmId, uuid: uuid, set: set })
       .catch(function (err: any) {
         log.warn(errorCodes.tag('STS-CELL-0050') + 'cells: a change to a ' +
                  'person homed in cell "' + home + '" could not be sent ' +
@@ -1119,7 +1134,7 @@ class CellSessions {
       return { ok: true, why: '' };
     }
     try {
-      const answer = await require('./cell_channel').call(
+      const answer = await this.deps.channel().call(
         String(held.home), 'subject-state',
         { realm: realmId, uuid: held.uuid });
       const state = String((answer && answer.state) || 'missing');
@@ -1190,7 +1205,7 @@ class CellSessions {
   install(): void {
     log.debug("Entering CellSessions.install().");
     const self = this;
-    const channel = require('./cell_channel');
+    const channel = this.deps.channel();
     channel.registerOp('adopt-session', function (b: any, c: any) {
       return self.opAdoptSession(b, c);
     });
@@ -1249,20 +1264,6 @@ class CellSessions {
   }
 
   /**
-   * The home cell's operation, for a test that drives two cells in one
-   * process without the channel.
-   *
-   * @param body - the operation's body
-   * @param peer - the calling cell
-   * @returns a promise of the answer
-   */
-  answerProjectionWriteGuarded(body: any, peer: string): Promise<any> {
-    log.debug("Entering CellSessions.answerProjectionWriteGuarded().");
-    log.debug("Leaving CellSessions.answerProjectionWriteGuarded().");
-    return this.opProjectionWriteGuarded(body, { peer: peer });
-  }
-
-  /**
    * The tiered driver's hook: a person homed here was written.
    *
    * @param realmId - the realm
@@ -1293,19 +1294,6 @@ export = {
   onProjectionGuardedWrite: (r: string, k: string, e: any, b: any,
                              g: any): Promise<any> =>
     sessions.onProjectionGuardedWrite(r, k, e, b, g),
-  answerProjectionWriteGuarded: (b: any, p: string): Promise<any> =>
-    sessions.answerProjectionWriteGuarded(b, p),
-  setChannelCall: (fn: ((cell: string, op: string, body: any) => any) |
-                   null): void => {
-    log.debug("Entering setChannelCall().");
-    channelCaller = fn;
-    log.debug("Leaving setChannelCall().");
-  },
-  setHomeDirectory: (directory: any): void => {
-    log.debug("Entering setHomeDirectory().");
-    homeDirectoryOverride = directory || null;
-    log.debug("Leaving setHomeDirectory().");
-  },
   onPersonWritten: (r: string, k: string, e: any): void =>
     sessions.onPersonWritten(r, k, e),
   middleware: () => sessions.middleware(),
