@@ -142,9 +142,12 @@ async function run(t) {
       captured = options;
       throw new Error('captured by the test');
     };
+    config.setOverride('security.outboundAllowedHosts',
+                       'crl.public.example');
     const pub = await inProduct(function () {
       return revocation.fetchBytes('http://crl.public.example/ca.crl');
     });
+    config.clearOverride('security.outboundAllowedHosts');
     http.request = realRequest;
     t.equal(/captured by the test/.test(pub.why || ''), true,
             '4: a public address is dialled in product');

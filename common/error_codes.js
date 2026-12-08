@@ -2480,6 +2480,21 @@ const CODES = [
       'the next rotation repairs the store. Otherwise the password held is ' +
       'kept (#2412).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0187',
+    summary: 'A request reached the write scope\'s bound on the keys held ' +
+      'with a before-image, or on the keys a request owns. That request ' +
+      'was taken off the undo path: its rows are isolated one by one as ' +
+      'before #2454, a value the store drops still refuses it, and ' +
+      'nothing it wrote is put back. Counted on the persistence status ' +
+      '(#2483).',
+    spec: 'none — an error in the log; the request is answered as ' +
+      'without the undo' },
+  { code: 'STS-STORE-0188',
+    summary: 'A refused request had keys in a save another flush had ' +
+      'already sent. They were left as that save will store them rather ' +
+      'than put back, so memory, the shadow and the store agree; the ' +
+      'request is still refused (#2483).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-STORE-0189',
     summary: 'A guarded directory write did not hold: a door compared an ' +
       'entry\'s attributes before writing it (a seen token, a password ' +
@@ -4545,6 +4560,15 @@ const CODES = [
       'before any key was derived.',
     spec: 'invalid_client for a client assertion, invalid_grant for the ' +
       'grant, invalid_request for a token exchange (HTTP 400 or 401)' },
+  { code: 'STS-KEYS-0274',
+    summary: 'A JWS was refused because its RSA key is weak: under ' +
+      'keys.peerRsaMinBits (3072 by default in product) and not ' +
+      'grandfathered, under RFC 7518\'s 2048 bits, or with an exponent or ' +
+      'modulus that makes a forgery (an even or tiny e, ROCA). Asked on ' +
+      'both JOSE paths: the shared verifier and verifyJws()\'s jsonwebtoken ' +
+      'path, before the signature (#2479).',
+    spec: 'RFC 7518 section 3.3; the caller\'s own refusal (invalid_client, ' +
+      'invalid_request_object, a refused sign-in)' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -16664,7 +16688,8 @@ const CODES = [
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-KRB-0149',
     summary: 'A PA-OTP-REQUEST\'s code was refused by the authenticator ' +
-      'verifier: wrong, or no authenticator app enrolled.',
+      'verifier: wrong, or no one-time code held (the second refused ' +
+      'before the PIN is derived, #2488).',
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-KRB-0150',
     summary: 'A PA-OTP-REQUEST\'s code had already been used, at the KDC or ' +
@@ -17259,6 +17284,11 @@ const CODES = [
       'the wanted count is warned that a keytab they may have exported ' +
       'will stop working.',
     spec: 'none (the job fails and runs again)' },
+  { code: 'STS-KRB-0267',
+    summary: 'A PA-OTP-REQUEST\'s otp-value cannot be a one-time code: ' +
+      'not six to ten digits, nor a YubiKey OTP. Refused before the PIN ' +
+      'is derived, so a malformed request costs no PBKDF2 (#2488).',
+    spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -18244,6 +18274,12 @@ const CODES = [
       'publishes the configured offer only, and a write is refused ' +
       '(#1328).',
     spec: 'none — logged; the door answers HTTP 400 {ok:false, errors}' },
+  { code: 'STS-LDAP-0303',
+    summary: 'A replace of every value of a person\'s attribute was ' +
+      'refused because the attribute no longer held the values the ' +
+      'caller was shown (its seen token did not match). Nothing was ' +
+      'written (#2484).',
+    spec: 'HTTP 409 JSON on POST /account-api/directory-attribute' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -32029,9 +32065,16 @@ const CODES = [
     spec: 'HTTP 403 JSON' },
   { code: 'STS-PORTAL-0641',
     summary: 'Overview refused a change to uid, dn or cn, to a secret or ' +
-      'binary value, to mail, or to a name that page does not edit ' +
-      '(#2452).',
+      'binary value, to mail, to an attribute an access policy, identity ' +
+      'assurance or the attribute policy relies on (#2484), or to a name ' +
+      'that page does not edit (#2452).',
     spec: 'HTTP 400 JSON' },
+  { code: 'STS-PORTAL-0642',
+    summary: 'Overview could not read the realm\'s stored policies or the ' +
+      'person\'s identity-assurance records, which say what it must not ' +
+      'offer to change, so it offered no attribute for that request ' +
+      '(#2484).',
+    spec: 'none — logged; Overview draws every attribute read-only' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },
@@ -33852,15 +33895,17 @@ const CODES = [
       'try again.',
     spec: 'HTTP 503 from POST /account-api/transactions' },
   { code: 'STS-TXN-0002',
-    summary: 'A transaction identifier was not created: the registry ' +
-      'already holds transactions.maxLive live rows. A live row is one ' +
-      'still issued, or redeemed and not yet unknown. Nothing was stored.',
-    spec: 'HTTP 503 from POST /account-api/transactions' },
+    summary: 'A transaction identifier was not created: the caller\'s ' +
+      'realm already holds transactions.maxLive live rows. A live row is ' +
+      'one still issued and unexpired, or redeemed and still pending; a ' +
+      'settled row is not live (#2482). Nothing was stored.',
+    spec: 'HTTP 503 with Retry-After from POST /account-api/transactions' },
   { code: 'STS-TXN-0003',
     summary: 'A transaction identifier was not created: the registry ' +
-      'already holds transactions.maxTombstones tombstones. Nothing was ' +
-      'stored. The tombstone sweep is what makes room.',
-    spec: 'HTTP 503 from POST /account-api/transactions' },
+      'already held transactions.maxTombstones tombstones. Retired by ' +
+      '#2482: a create no longer counts tombstones, and the tombstone ' +
+      'sweep keeps the newest transactions.maxTombstones instead.',
+    spec: '', retired: true },
   { code: 'STS-TXN-0004',
     summary: 'A transaction identifier was not created: the named ' +
       'operation is not protected, the type does not match its ' +
@@ -33957,7 +34002,20 @@ const CODES = [
   { code: 'STS-TXN-0025',
     summary: 'Retiring pending redemptions threw. Those rows stay ' +
       'pending. The next call tries again.',
-    spec: 'Log line' }
+    spec: 'Log line' },
+  { code: 'STS-TXN-0026',
+    summary: 'A redeemed transaction\'s connection closed before its ' +
+      'response finished, so its outcome is not known: the row was ' +
+      'settled UNKNOWN rather than left pending. The identifier stays ' +
+      'redeemed; the status handle answers UNKNOWN (#2482).',
+    spec: 'Audit row' },
+  { code: 'STS-TXN-0027',
+    summary: 'A marked operation ran without a transaction identifier ' +
+      'because its realm\'s transactions.enforce is warn. Nothing was ' +
+      'refused; the audit row names the operation so the caller sending ' +
+      'no Iya-Transaction-ID can be found before the realm is set to on ' +
+      '(#2491).',
+    spec: 'Audit row' }
   // ===== END ===============================================================
 ];
 

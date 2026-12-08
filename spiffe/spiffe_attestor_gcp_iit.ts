@@ -335,8 +335,12 @@ class GcpIitAttestor {
     let failure = 'no certificate verifies it';
     for (let i = 0; i < candidates.length && !claims; i++) {
       try {
+        // Google's own RS256 keys are 2048 bits and nobody can choose
+        // another, a WebAuthn platform key's case: held to RFC 7518's 2048,
+        // not keys.peerRsaMinBits (#2479, `crypto.js`'s rfcRsaFloor).
         claims = stsCrypto.verifyJws(token, candidates[i], {
-          algorithms: ['RS256'], clockTolerance: LEEWAY_SECONDS });
+          algorithms: ['RS256'], clockTolerance: LEEWAY_SECONDS,
+          rfcRsaFloor: true });
       } catch (e) {
         log.debug("Caught in GcpIitAttestor.attest(): " +
                   ((e && e.message) || e));

@@ -68,5 +68,13 @@
   "accepted": "godkänd",
   "refused": "avvisad",
   "byValue": "som värde",
-  "byReference": "som referens"
+  "byReference": "som referens",
+  "handoffHeading": "Lämna över till en plånbok",
+  "handoffNote": "Skanna QR-koden med en plånbok på en annan enhet, eller kopiera <code>openid4vp://</code>-URI:n till en plånbok. Plånboken hämtar den signerade begäran och besvarar denna verifiering.",
+  "handoffQrLabel": "QR-kod för begäran-URI:n openid4vp://",
+  "handoffNoQr": "Denna URI är för lång för en QR-kod; kopiera den i stället, eller börja om med Begäran satt till reference, som ger en kort URI.",
+  "handoffUriLabel": "Begäran-URI",
+  "handoffWalletLink": "Öppna i en plånbok på den här enheten",
+  "handoffState": "State:",
+  "handoffOutcome": "Resultatet visas nedan under Öppna verifieringar när plånboken svarar; uppdatera sidan för att se det."
 }

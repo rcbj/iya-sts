@@ -376,23 +376,23 @@
     "text": "Hôtes que ce service peut contacter"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` est la valeur par défaut et autorise tout nom d’hôte. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Vide bloque chaque hôte, y compris les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une liste qui nomme d’autres hôtes laisse ces trois-là joignables. Une adresse IP publique n’est pas contactée en mode produit. Les adresses privées sont contactées sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
+    "en": "3023594c33ace5d0",
+    "text": "`*` autorise tout nom d’hôte et est la valeur par défaut en développement. Le produit commence vide. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Une adresse IP publique ou un nom de domaine n’est contacté que lorsqu’il figure sur cette liste. Une entrée `*` ne nomme pas d’adresse IP publique ; écrivez l’adresse elle-même. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse privée est contactée sans y figurer, sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Bloquer les adresses privées"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale est refusée en mode produit dans les deux cas ; nommez l’hôte à la place. Le mode développement contacte toute adresse, quoi que dise ce paramètre."
+    "en": "dae5b6634283f2ec",
+    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale n’est contactée en mode produit que lorsque cette adresse figure dans `security.outboundAllowedHosts`. Le mode développement contacte une adresse privée quoi que dise ce paramètre, et une adresse que la liste autorise, sans épingle."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.maskSensitiveValues|label": {
@@ -2018,6 +2018,22 @@
   "keys.postQuantumSigning|description": {
     "en": "0a6b412c599e2c7d",
     "text": "Indique si ce domaine signe, publie et vérifie les algorithmes JWS post-quantiques et composites (ML-DSA, SLH-DSA et les ML-DSA composites). **Activé par défaut.** Désactivé : aucune clé de signature post-quantique ne figure dans `/oauth2/jwks` ni dans le document DID (clés en attente, épinglées et de groupe de signataires comprises) ; aucun algorithme post-quantique ne figure dans une liste `*_alg_values_supported` ou `*_alg_values` des documents de découverte, du serveur d’autorisation, d’OpenID Federation, d’OpenID4VCI et d’OpenID4VP ; un JWS signé avec l’un d’eux est refusé partout où ce domaine en vérifie un ; un client ne peut pas en enregistrer un ; et une signature qui en exigerait encore un — pour un client enregistré pendant que ce paramètre était activé, ou une signature de message HTTP — est refusée plutôt que faite avec une clé que personne ne peut récupérer. Il existe pour les clients et les suites de tests dont les bibliothèques JOSE ne savent pas lire une clé AKP ou ne connaissent pas ces algorithmes, la suite de conformité OpenID parmi elles. **Inchangés :** COSE (clés d’accès), les signatures XML, TLS, les algorithmes de certificat, les clés de chiffrement ML-KEM (`keys.encryptionKemAlgs`), la clé alternative ML-DSA qu’un certificat `hybrid-groups` porte dans `x5c` (les clés ML-DSA nues sont retirées, les certificats ne sont pas réémis). Un `oidfed.signingAlg` nommant ML-DSA signe avec la valeur par défaut du domaine à la place."
+  },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "Plus petite clé RSA qu'une nouvelle clé de partenaire peut avoir (bits)"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "La plus petite clé RSA que ce domaine accepte d'un tiers : un JWS (une assertion client, une preuve DPoP, un objet de requête, l'ID Token d'un partenaire), une signature de message HTTP, un certificat sur lequel il s'appuie (un certificat client TLS ou PKINIT, une carte à puce, une ancre de magasin de confiance), et le plus petit groupe Diffie-Hellman RFC 3526 que PKINIT propose. Une clé déjà enregistrée lors du premier démarrage de 1.2.0 est maintenue à 2048 tant que keys.peerRsaHonourGrandfathered est activé. Le mode produit vaut 3072 par défaut (NIST SP 800-57 : environ 128 bits de sécurité), le mode développement 2048, le plancher de RFC 7518 et RFC 8230 ; rien sous 2048 n'est accepté en mode produit. Une installation mise à niveau depuis 1.1.x conserve 2048 (le script de mise à niveau l'enregistre) jusqu'à ce qu'un opérateur l'augmente. Les passkeys WebAuthn (COSE) ne sont pas concernées : RFC 8230 les maintient à 2048, et les clés d'attestation Windows Hello et TPM sont en RSA-2048. Les signatures XML ont leur propre plancher, saml.xmlSignatureMinRsaBits."
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "Continuer d'accepter les clés RSA de partenaires enregistrées avant le plancher"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "Indique si une clé RSA de partenaire d'au moins 2048 bits, déjà enregistrée lors du premier démarrage de 1.2.0 dans ce domaine (un JWK sur une application, un certificat sur un partenaire ou une personne), continue d'être vérifiée sous keys.peerRsaMinBits. Tant que l'enregistrement du domaine n'est pas fait, toute clé de ce type est honorée. La valeur par défaut suit saml.xmlSignatureRsaHonourGrandfathered, qui régissait ce comportement avant qu'il ait un nom propre."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -4792,8 +4808,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
+    "en": "b0dff70f1852b20b",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et épinglés, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale listée ici est appelée et épinglée. Une adresse nommée seulement dans `security.outboundAllowedHosts` est appelée et épinglée en mode produit, et une adresse nommée dans aucune des deux listes est refusée. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle une adresse que la liste sortante autorise, sans l’épingler, quoi que dise ce paramètre."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14400,16 @@
     "text": "Mettre à jour les attributs LDAP de base"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "Activé, la valeur par défaut, Vue d’ensemble laisse une personne modifier les attributs que son compte doit détenir, sauf uid, dn et cn, que l’annuaire fixe à sa manière. Désactivé, elle ne peut pas modifier ces attributs requis depuis Vue d’ensemble. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les attributs que le compte doit détenir et ne laisse pas la personne les modifier. Activé, la personne peut les modifier, sauf uid, dn et cn, que l'annuaire fixe à sa façon, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Mettre à jour les attributs LDAP étendus"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "Activé, la valeur par défaut, Vue d’ensemble laisse une personne modifier chaque attribut que cette page montre à son sujet, sauf les requis et sauf uid, dn et cn. Désactivé, elle ne peut pas modifier ces attributs depuis Vue d’ensemble. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé que la définition laisse déjà modifier reste modifiable dans les deux cas."
+    "en": "e618d0f91868df13",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les autres attributs qu'elle liste et ne laisse pas la personne les modifier. Activé, la personne peut modifier les coordonnées et les autres attributs texte que cette page montre, sauf les attributs requis, uid, dn et cn, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs : parmi eux employeeType, departmentNumber, ou, o, employeeNumber, title, manager et les données de naissance. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé n'est modifiable que là où sa définition le dit, quoi que dise ce réglage."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
@@ -14688,16 +14704,32 @@
     "text": "Transactions actives conservées"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Combien de lignes de transaction actives le registre accepte de détenir. Une ligne active est une ligne encore émise et pas encore expirée, ou consommée et pas encore enregistrée comme inconnue. Au-delà, un nouvel identifiant est refusé. Un identifiant émis n’est jamais supprimé pour faire de la place."
+    "en": "3fff63e999332b1c",
+    "text": "Le nombre de lignes de transaction actives que chaque domaine peut détenir. Une ligne active est encore émise et non expirée, ou échangée et toujours en attente. Une ligne terminée, échouée ou inconnue n’est pas active. Au-delà, un nouvel identifiant dans ce domaine est refusé avec 503 et Retry-After, et les autres domaines ne sont pas touchés. Un identifiant émis n’est jamais supprimé pour faire de la place."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Pierres tombales de transaction conservées"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Combien de pierres tombales de transaction le registre accepte de détenir. Au-delà, un nouvel identifiant est refusé. Une pierre tombale est ce qui empêche un identifiant déjà utilisé d’être accepté de nouveau après la disparition de son corps."
+    "en": "4ef5170d8e3162a5",
+    "text": "Le nombre de pierres tombales de transaction que le registre conserve. Le balayage quotidien des pierres tombales supprime les plus anciennes au-delà. Une pierre tombale permet de refuser un identifiant utilisé comme rejeu une fois son corps supprimé. Sans elle, le même identifiant est refusé comme inconnu. Il n’est jamais accepté de nouveau dans un cas comme dans l’autre."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Quand un échange non réglé devient inconnu (secondes)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Combien de temps une transaction échangée peut rester en attente avant que la tâche de retrait n’enregistre son résultat comme inconnu. Un échange reste en attente quand son processus s’est arrêté avant la fin de la réponse, ou quand le résultat n’a pas pu être écrit. L’identifiant reste utilisé."
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Application de l’identifiant de transaction"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. Par domaine."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

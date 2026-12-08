@@ -71,10 +71,12 @@
 // the connection is pinned to the address that was checked. A private,
 // loopback, link-local or reserved address is dialled unless
 // `security.blockPrivateAddresses` is on (`mode.dialsInternalAddresses()`).
-// A literal public IP is not dialled (`mode.blocksPublicIpEndpoints()`).
-// A cloud metadata address is not dialled. The hosts of
-// `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` stay
-// diallable. It keeps every other rule here — the kill
+// A public IP address or a domain name is dialled only when
+// `security.outboundAllowedHosts` names it (`outboundListPermits()`). A
+// `*` entry names host names and does not name a public IP. A cloud
+// metadata address is not dialled. The hosts of `devices.androidStatusUrl`,
+// `risk.mdsUrl` and `risk.breachApiUrl` stay diallable, an empty list
+// included. It keeps every other rule here — the kill
 // switch, https with the certificate verified (#171), no redirect, the
 // body cap, a timeout — and it reads its URL off a record by an attribute
 // name from its OWN list, `SENDABLE`, never from `DIALLABLE`.
@@ -362,9 +364,11 @@ const OUTBOUND_TRANSPORT = {
  * transport policy, a body cap and a timeout, follows no redirect and, in
  * product mode, pins the connection to the address that was checked. A
  * private address is dialled unless `security.blockPrivateAddresses` is on.
- * A literal public IP address is not dialled. A cloud metadata address is
- * not dialled. The hosts of this service's own risk downloads stay
- * diallable.
+ * A public IP address or a domain name is dialled only when
+ * `security.outboundAllowedHosts` names it. A `*` entry names host names
+ * and does not name a public IP. A cloud metadata address is not dialled
+ * in product. The hosts of this service's own risk downloads stay
+ * diallable, an empty list included.
  */
 class FederationHttp {
 
@@ -669,6 +673,145 @@ class FederationHttp {
     return metadata;
   }
 
+  // -------------------------------------------------------------------------
+  // ONE SPELLING OF A HOST, FOR COMPARISON (#2481). An IPv6 address has many
+  // spellings — `2001:DB8:0:0::1`, `[2001:db8::1]`, `2001:db8::0:1` — and
+  // the URL a request is built from always arrives in ONE of them, the
+  // WHATWG URL parser's compressed lower-case form, without the brackets
+  // (`new URL()`'s hostname, unbracketed here). An entry an operator wrote
+  // in another spelling never matched it, so the list refused an address
+  // it names. Each entry and each host is put into that form before they
+  // are compared: an IPv6 address through the same parser, an IPv4-mapped
+  // one (`::ffff:808:808`) as the IPv4 address inside it, which is what it
+  // reaches; a trailing dot is dropped from a name. Anything that does not
+  // parse is left as written, lower case, so it can only match itself.
+  // -------------------------------------------------------------------------
+  /**
+   * The spelling a host or list entry is compared in: lower case, no
+   * trailing dot, an IPv6 address compressed as the WHATWG URL parser
+   * writes it (no brackets), and an IPv4-mapped address as its IPv4.
+   *
+   * @param raw - a host, a bracketed IPv6 address or a list entry
+   * @returns the comparable spelling
+   */
+  static canonicalHost(raw: unknown): string {
+    helpers.log.debug("Entering FederationHttp.canonicalHost().");
+    let text = String(raw || '').trim().toLowerCase();
+    const bracketed = /^\[(.*)\]$/.exec(text);
+    if (bracketed) {
+      text = bracketed[1];
+    }
+    if (text.indexOf(':') < 0 || text.charAt(0) === '.') {
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). Not IPv6.");
+      return text.replace(/\.$/, '');
+    }
+    try {
+      const parsed = new URL('http://[' + text + ']/').hostname
+        .replace(/^\[|\]$/g, '');
+      const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(parsed);
+      if (mapped) {
+        const high = parseInt(mapped[1], 16);
+        const low = parseInt(mapped[2], 16);
+        helpers.log.debug("Leaving FederationHttp.canonicalHost(). " +
+                          "IPv4-mapped.");
+        return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+      }
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). IPv6.");
+      return parsed;
+    } catch (e) {
+      helpers.log.debug("Caught in FederationHttp.canonicalHost(): " +
+                        ((e && e.message) || e));
+      // Not an address the parser takes: compared as written, so it
+      // matches only itself.
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). As " +
+                        "written.");
+      return text;
+    }
+  }
+
+  /**
+   * The entries of `security.outboundAllowedHosts` in the ambient realm,
+   * each in `canonicalHost()`'s spelling.
+   *
+   * @returns the entries; `*` kept as `*`, a leading dot kept
+   */
+  allowedHostEntries(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.allowedHostEntries().");
+    const out = ([] as string[]).concat(
+      this.deps.config.value('security.outboundAllowedHosts') || [])
+      .join(',').split(',').map(function (one: string): string {
+        const trimmed = one.trim();
+        return trimmed === '*' ? '*' : FederationHttp.canonicalHost(trimmed);
+      }).filter(Boolean);
+    log.debug("Leaving FederationHttp.allowedHostEntries(). " + out.length);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE RISK-DOWNLOAD HOSTS, PARSED ONCE PER VALUE (#2481). `vetHost()` asks
+  // `ownedRiskHost()` on every outbound request, and it parsed three URLs
+  // each time. The parse is now kept, KEYED BY THE THREE RAW VALUES rather
+  // than invalidated by an event: a realm reads its own values (or the
+  // process's), so a key of the values is right in every realm at once,
+  // and a settings change is a new key the moment the change is readable —
+  // there is no window in which a stale parse answers, and no observer to
+  // forget. The map is this instance's only, in this process's one thread,
+  // so nothing else writes it; it is BOUNDED (`RISK_HOSTS_HELD` value
+  // sets, the oldest dropped first), because every realm with its own URLs
+  // is one more key and a value written over and over leaves old keys
+  // behind.
+  // -------------------------------------------------------------------------
+  private readonly riskHostsByValue = new Map<string, string[]>();
+  private static readonly RISK_HOSTS_HELD = 64;
+
+  /**
+   * The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and
+   * `risk.breachApiUrl` as the ambient realm reads them, in
+   * `canonicalHost()`'s spelling; an empty or unparsable URL names none.
+   *
+   * @returns the hosts
+   */
+  riskDownloadHosts(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.riskDownloadHosts().");
+    const keys = ['devices.androidStatusUrl', 'risk.mdsUrl',
+      'risk.breachApiUrl'];
+    const raws = keys.map((key) => {
+      return String(this.deps.config.value(key) || '').trim();
+    });
+    const cacheKey = raws.join('\n');
+    const held = this.riskHostsByValue.get(cacheKey);
+    if (held) {
+      log.debug("Leaving FederationHttp.riskDownloadHosts(). Held.");
+      return held;
+    }
+    const hosts: string[] = [];
+    raws.forEach(function (raw) {
+      if (!raw) {
+        return;
+      }
+      try {
+        const one = FederationHttp.canonicalHost(new URL(raw).hostname);
+        if (one) {
+          hosts.push(one);
+        }
+      } catch (e) {
+        log.debug("Caught in FederationHttp.riskDownloadHosts(): " +
+                  ((e && e.message) || e));
+        // An URL that does not parse names no host, as before.
+      }
+    });
+    this.riskHostsByValue.set(cacheKey, hosts);
+    while (this.riskHostsByValue.size > FederationHttp.RISK_HOSTS_HELD) {
+      this.riskHostsByValue.delete(
+        this.riskHostsByValue.keys().next().value);
+    }
+    log.debug("Leaving FederationHttp.riskDownloadHosts(). Parsed " +
+              hosts.length + ".");
+    return hosts;
+  }
+
   /**
    * Tells whether a host is one this service pulls risk data from.
    *
@@ -683,64 +826,117 @@ class FederationHttp {
   ownedRiskHost(host: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering FederationHttp.ownedRiskHost().");
-    const named = String(host || '').replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '').toLowerCase();
-    const keys = ['devices.androidStatusUrl', 'risk.mdsUrl',
-      'risk.breachApiUrl'];
-    let owned = false;
-    for (let i = 0; i < keys.length && !owned; i++) {
-      const raw = String(this.deps.config.value(keys[i]) || '').trim();
-      if (!raw) {
-        continue;
-      }
-      try {
-        const one = String(new URL(raw).hostname || '')
-          .replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-        owned = !!one && one === named;
-      } catch (e) {
-        log.debug("Caught in FederationHttp.ownedRiskHost(): " +
-                  ((e && e.message) || e));
-      }
-    }
+    const named = FederationHttp.canonicalHost(host);
+    const owned = !!named && this.riskDownloadHosts().indexOf(named) >= 0;
     log.debug("Leaving FederationHttp.ownedRiskHost(). " + owned);
     return owned;
+  }
+
+  /**
+   * Says whether `security.outboundAllowedHosts` permits a host (#2474).
+   *
+   * A private, loopback, link-local or reserved address is permitted
+   * without being listed. A public IP address is permitted only by an
+   * exact entry: `*` and a leading dot do not name one. A domain name is
+   * permitted by `*`, an exact entry or a leading-dot suffix. The hosts of
+   * `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` are
+   * permitted when they are not listed, an empty list included. A cloud
+   * metadata host is not special here; `vetHost()` refuses one in product
+   * before it asks. An IPv6 host and entry are compared in
+   * `canonicalHost()`'s spelling.
+   *
+   * @param hostname - the host name or IP literal
+   * @returns `{ ok, kind, why }`. `kind` says why (#2481): `risk-download`,
+   *   `private` or `listed` when permitted, `public-ip` or `unlisted` when
+   *   not; `why` is the refusal's sentence, or ''
+   */
+  outboundListPermits(hostname: unknown):
+      { ok: boolean, kind: string, why: string } {
+    const { log } = this.deps;
+    const netModule = this.deps.net || net;
+    log.debug("Entering FederationHttp.outboundListPermits().");
+    const host = FederationHttp.canonicalHost(hostname);
+    if (this.ownedRiskHost(host)) {
+      log.debug("Leaving FederationHttp.outboundListPermits(). A risk " +
+                "download host.");
+      return { ok: true, kind: 'risk-download', why: '' };
+    }
+    const address = netModule.isIP(host) !== 0;
+    if (address && this.internalAddressProblem(host) !== '') {
+      log.debug("Leaving FederationHttp.outboundListPermits(). Private.");
+      return { ok: true, kind: 'private', why: '' };
+    }
+    const allowed = this.allowedHostEntries();
+    if (address) {
+      const exact = allowed.some(function (one) {
+        return one !== '*' && one === host;
+      });
+      if (exact) {
+        log.debug("Leaving FederationHttp.outboundListPermits(). A listed " +
+                  "public IP.");
+        return { ok: true, kind: 'listed', why: '' };
+      }
+      log.debug("Leaving FederationHttp.outboundListPermits(). Public IP.");
+      return { ok: false, kind: 'public-ip',
+               why: '"' + host + '" is a public IP address and is not in ' +
+                    'security.outboundAllowedHosts. A * entry does not ' +
+                    'name a public IP address; write the address itself.' };
+    }
+    const onList = allowed.some(function (one) {
+      if (one === '*') {
+        return true;
+      }
+      return one.charAt(0) === '.' ? host.endsWith(one) : host === one;
+    });
+    if (onList) {
+      log.debug("Leaving FederationHttp.outboundListPermits(). Listed.");
+      return { ok: true, kind: 'listed', why: '' };
+    }
+    log.debug("Leaving FederationHttp.outboundListPermits(). Not listed.");
+    return { ok: false, kind: 'unlisted',
+             why: '"' + host + '" is not in security.outboundAllowedHosts.' };
   }
 
   // -------------------------------------------------------------------------
   // RESOLVE ONCE, AND SAY WHICH ADDRESS THE CONNECTION MAY USE.
   //
-  // `security.outboundAllowedHosts` is asked FIRST AND IN BOTH MODES
-  // (#1526, #1550; #1577). An empty list blocks every host, a risk
-  // download included. `*` (the fresh default) allows any host name.
-  // A non-empty list that leaves a host out still lets a risk-download
-  // host through: those URLs are operator settings, and the download has
-  // to be able to run. `federation.outbound` is the caller's check,
-  // before this, and is not skipped.
+  // `security.outboundAllowedHosts` is asked IN BOTH MODES (#1526, #1550,
+  // #1577, #2474). A public IP address or a domain name is refused unless
+  // the list names it. `*` allows any host name and does not name a public
+  // IP. Product defaults the list to empty; development defaults it to
+  // `*`. A private, loopback, link-local or reserved address is dialled
+  // without being listed. The three risk-download hosts stay diallable
+  // when they are not listed, an empty list included. `federation.outbound`
+  // is the caller's check, before this, and is not skipped.
   //
-  // Development (private addresses allowed, and a public IP not blocked)
-  // then returns unpinned, including metadata. Product pins every address
-  // it dials. A cloud metadata name or address is refused. A risk-download
-  // host is then pinned, even when it is private or a public IP. Otherwise
-  // a private address is refused only when `security.blockPrivateAddresses`
-  // is on, and a literal public IP is refused. A host name that resolves
-  // to a public address is dialled and pinned.
+  // In product a cloud metadata name or address is refused BEFORE the list,
+  // so an empty default does not change that refusal into a list miss, and
+  // a risk URL that points at one is still refused. Development (private
+  // addresses allowed, and this predicate false) then returns unpinned,
+  // including a metadata name the list allowed. Product pins every address
+  // it dials. A risk-download host is pinned even when it is private or a
+  // public IP. A private address is refused only when
+  // `security.blockPrivateAddresses` is on. A listed public IP is pinned.
+  // A host name the list allowed that resolves to a public address is
+  // dialled and pinned.
   //
   // A mode stub that implements only `dialsInternalAddresses()` false is
   // the old product path: an internal address is refused, a public IP
-  // literal is pinned, and a missing `blocksPublicIpEndpoints` is false
-  // rather than inferred from the other predicate. Never rejects.
+  // literal the list allowed is pinned, and a missing
+  // `blocksPublicIpEndpoints` is false rather than inferred from the other
+  // predicate. Never rejects.
   // -------------------------------------------------------------------------
   /**
    * Resolves a host once and says which address the connection may use.
    *
-   * An empty `security.outboundAllowedHosts` refuses every host, in either
-   * mode, including a risk-download host. `*` allows any host name. A
-   * non-empty list that leaves a host out refuses it, unless it is a host
-   * this service's own risk downloads use. In development nothing further
-   * is checked or pinned. In product a private address is dialled and
-   * pinned unless `security.blockPrivateAddresses` is on, a
-   * literal public IP is refused, and a cloud metadata address is refused.
-   * Never rejects.
+   * A public IP address or a domain name is refused unless
+   * `security.outboundAllowedHosts` names it, in either mode. `*` names
+   * host names only. A private address needs no entry. The three
+   * risk-download hosts stay diallable when they are absent, an empty list
+   * included. In development nothing further is checked or pinned. In
+   * product a private address is dialled and pinned unless
+   * `security.blockPrivateAddresses` is on, a listed public IP is pinned,
+   * and a cloud metadata address is refused. Never rejects.
    *
    * @param hostname - the host name or IP literal
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
@@ -758,27 +954,26 @@ class FederationHttp {
     const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
       'function' && !!modeModule.blocksPublicIpEndpoints();
     const owned = self.ownedRiskHost(host);
-    // THE HOSTS THIS SERVICE MAY DIAL (#1526, ASVS 5.0.0 13.2.4), in either
-    // mode. Empty blocks every host, a risk-download host included. `*`
-    // names every host; the address rules below still apply. A non-empty
-    // list that does not name this host still lets a risk download through.
-    const allowed: string[] = [].concat(
-      this.deps.config.value('security.outboundAllowedHosts') || [])
-      .join(',').split(',').map(function (one: string) {
-        return one.trim().toLowerCase();
-      }).filter(Boolean);
-    const named = host.toLowerCase();
-    const onList = allowed.some(function (one) {
-      if (one === '*') {
-        return true;
-      }
-      return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
-    });
-    if (!allowed.length || (!owned && !onList)) {
-      log.debug("Leaving FederationHttp.vetHost(). Not on the list.");
+    // BEFORE THE LIST, IN PRODUCT ONLY. An empty product default would
+    // otherwise refuse a metadata name as a list miss. Development still
+    // returns unpinned below, including a metadata name `*` allows.
+    if (blockPublic && self.metadataHost(host)) {
+      log.debug("Leaving FederationHttp.vetHost(). Metadata.");
       return Promise.resolve({ ok: false, address: '', family: 0,
-        kind: 'internal',
-        why: '"' + host + '" is not in security.outboundAllowedHosts.' });
+        kind: 'metadata',
+        why: '"' + host + '" is a cloud metadata address. This service ' +
+             'is running as a product (global.mode=product), so an ' +
+             'outbound request may not reach it.' });
+    }
+    const permit = self.outboundListPermits(host);
+    if (!permit.ok) {
+      log.debug("Leaving FederationHttp.vetHost(). Not permitted.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+        // The refusal's kind from the permit's own (#2481), never read off
+        // its sentence: a public IP keeps `public-ip`, and a host the list
+        // does not name keeps `internal`, the kind callers coded it with.
+        kind: permit.kind === 'public-ip' ? 'public-ip' : 'internal',
+        why: permit.why });
     }
     if (allowPrivate && !blockPublic) {
       log.debug("Leaving FederationHttp.vetHost(). Not pinned.");
@@ -843,29 +1038,16 @@ class FederationHttp {
                    why: internalWhy(bad) };
         }
       }
-      if (blockPublic && netModule.isIP(host) &&
-          self.internalAddressProblem(host) === '' &&
-          !self.metadataHost(host)) {
-        log.debug("Leaving judge(). Public IP.");
-        return { ok: false, address: '', family: 0, kind: 'public-ip',
-                 why: '"' + host + '" is a public IP address. This ' +
-                      'service is running as a product ' +
-                      '(global.mode=product), so an outbound request may ' +
-                      'not reach a public IP endpoint. Name the host ' +
-                      'instead.' };
-      }
+      // AN UNLISTED PUBLIC IP NEVER REACHES HERE: `permit`, asked once
+      // above, refused it, and the list is not asked a second time (#2481) —
+      // a second reading, after the lookup, could only disagree with the
+      // first if the setting changed in between, and the request is judged
+      // by the value it started under. An exact entry, which is what let a
+      // public IP through, is pinned below like every other address.
       log.debug("Leaving judge(). ok.");
       return { ok: true, address: addresses[0].address,
                family: addresses[0].family };
     };
-    if (!legacy && self.metadataHost(host)) {
-      log.debug("Leaving FederationHttp.vetHost(). Metadata.");
-      return Promise.resolve({ ok: false, address: '', family: 0,
-        kind: 'metadata',
-        why: '"' + host + '" is a cloud metadata address. This service ' +
-             'is running as a product (global.mode=product), so an ' +
-             'outbound request may not reach it.' });
-    }
     const use = legacy ? judgeLegacy : judge;
     const literal = netModule.isIP(host);
     if (literal) {
@@ -2071,11 +2253,13 @@ class FederationHttp {
   //      empty list refuses every agent, which is stricter than SPIRE, whose
   //      empty list allows any name;
   //   2. the kill switch;
-  //   3. `vetHost()`: the host list first (empty blocks the name; a single
-  //      asterisk, the default, allows any host name), then in product the
-  //      connection is pinned, a literal public IP and a cloud metadata
-  //      address are refused, and a private address is refused only when
-  //      `security.blockPrivateAddresses` is on, as the RFC 9728 import does;
+  //   3. `vetHost()`: a public IP or a domain name the list leaves out is
+  //      refused (an empty list still dials a private address; `*` names
+  //      host names and is the development default; product defaults the
+  //      list to empty), then in product the connection is pinned, a cloud
+  //      metadata address is refused, a listed public IP is pinned, and a
+  //      private address is refused only when
+  //      `security.blockPrivateAddresses` is on;
   //   4. no redirect, 64 bytes of body (SPIRE reads 64), a 10-second timeout
   //      (SPIRE's);
   //   5. nothing is sent but the request line and a User-Agent, and what
@@ -2092,9 +2276,9 @@ class FederationHttp {
    * attesting agent named, after the caller matched the host name against the
    * allowed patterns.
    *
-   * Kill switch, then vetHost(): the host list first, then in product the
-   * connection pinned, a literal public IP and a cloud metadata address
-   * refused, and a private address refused only when
+   * Kill switch, then vetHost(): an unlisted public IP or domain name is
+   * refused, then in product the connection is pinned, a cloud metadata
+   * address is refused, and a private address is refused only when
    * security.blockPrivateAddresses is on. No redirect, 64 bytes of body and
    * a 10-second timeout. Never rejects.
    *
@@ -2578,6 +2762,14 @@ export = {
    * Forwards to `FederationHttp.internalAddressProblem()`.
    */
   internalAddressProblem: slot.forward('internalAddressProblem'),
+  /**
+   * Forwards to `FederationHttp.outboundListPermits()`.
+   */
+  outboundListPermits: slot.forward('outboundListPermits'),
+  /**
+   * Forwards to `FederationHttp.ownedRiskHost()`.
+   */
+  ownedRiskHost: slot.forward('ownedRiskHost'),
   /**
    * Forwards to `FederationHttp.vetHost()`.
    */

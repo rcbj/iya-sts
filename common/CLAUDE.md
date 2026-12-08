@@ -481,22 +481,42 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
    accepted in development so a client holding one can be exercised. The
    raw proofs have no floor. **Since #2461 a new peer RSA key is held to
-   3072 bits in product** (ASVS 5.0.0 11.2.3: NIST SP 800-57's about-128
-   size; 2048 is about 112): `peerRsaFloorBits()` at the JOSE doors
-   (`verifyBytes`, `verifyCoseSignature`, `httpsigCheckKey`) and in
-   `certificateKeyStrengthProblem()`. A recorded key of at least 2048 bits
-   keeps verifying while `saml.xmlSignatureRsaHonourGrandfathered` is on;
-   a key under 2048 is never waived there. **This realm's own signatures
-   are not peers** (#2465): `verifyOwnXml` passes `serviceKey` into
-   `xmlRsaFloorProblem`, and `verifyOwnJws` / `verifyOwnCompactJws` pass
-   it into `verifyBytes`, so a key this realm minted is held to 2048
-   rather than 3072. The size is `defaultRsaBits()` — 2048 in
-   development — and a test that starts there and then sets product mode
-   still holds that key. A key under 2048 is still refused. A partner's
-   XML signature, a WS-Security signature, a query-string signature and
-   every other JWS stay at the peer floor. PKINIT in product drops RFC
-   3526 group 14 at call time (`pkinitAcceptedGroups()`); development
-   still offers it. Groups 15 to 18 and P-256, P-384 and P-521 stay.
+   `keys.peerRsaMinBits`** (#2479; per realm, 3072 in product, 2048 in
+   development, never below 2048; ASVS 5.0.0 11.2.3, NIST SP 800-57's
+   about-128 size): `peerRsaFloorBits()` at the JOSE doors (`verifyBytes`,
+   `httpsigCheckKey`, and `verifyJws()`'s jsonwebtoken path, asked before
+   the library sees the key; both refusals `STS-KEYS-0274`) and in
+   `certificateKeyStrengthProblem()`. Callers verifying this realm's own
+   tokens pass `rfcRsaFloor` (`verifyOwnJws()`, `oidc_rp.ts`, a JWT-SVID of
+   the realm's own trust domain), and so does the GCP IIT attestor, whose
+   Google keys are 2048 and nobody's choice. It is read
+   from the setting, not from `mode.isProduct()`, because an upgraded 1.1.x
+   store is given 2048 by `upgrade-1.1.0.sql` (the #1589 precedent) and an
+   operator must be able to keep a partner whose key cannot be
+   grandfathered (a `jwks_uri`, an outside CA). **Three kinds of key are
+   held to `PEER_RSA_RFC_BITS` (2048) instead, by the internal option
+   `rfcRsaFloor`**, never read from a request: COSE
+   (`verifyCoseSignature()`, RFC 8230; Windows Hello and TPM keys are
+   RSA-2048), the `webauthn-attestation` purpose in `certificate_trust.ts`,
+   and this service's OWN keys (`helpers.verifyOwnJws()`,
+   `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()`, a
+   certificate `certificate_trust.ts` finds among the key sets, and a JWK
+   federation's `verifyForeignJwt()` finds there — a partner that is this
+   process's own OpenID Provider in another realm; both ask
+   `helpers.holdsSigningKey()`, and only after the peer floor refused) —
+   a key an earlier release made at 2048 must not stop verifying its own
+   tokens. A JWS that `verifyJws()` hands to jsonwebtoken (RS256 and the
+   other library algorithms) meets jsonwebtoken's own 2048 floor, not this
+   one. A recorded key of at least 2048 bits keeps verifying while
+   `keys.peerRsaHonourGrandfathered` is on (its default follows
+   `saml.xmlSignatureRsaHonourGrandfathered`), and **while the realm's
+   record is not yet made every key of at least 2048 bits is honoured**
+   (`recordPending()`; a registration is never helped); a key under 2048 is
+   never waived there. PKINIT drops each RFC 3526 group below the floor at
+   call time (`pkinitAcceptedGroups()`), and a client offering one is
+   answered `KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED` with TD-DH-PARAMETERS
+   listing what it may retry with (`tests/kerberos_pkinit.js`).
+   Groups 15 to 18 and P-256, P-384 and P-521 stay.
    **XMLDSig has had a floor since 2026-12-01** (the same requirement):
    `saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development, per
    realm), asked by `xmlRsaFloorProblem()` where each XML verifier
@@ -18581,18 +18601,56 @@ touch the map: the map is this process's, and a worker must not accept
 an identifier the front process could accept as well.
 
 The table is `sts_transactions`, one writer for the service
-(`persistence/CLAUDE.md`, the GLOBAL tier). The three sweeps are cluster
-jobs — `transactions.expire`, `transactions.purge-body` and
-`transactions.purge-tombstone` — and they are in `tiers.js`'s
-`GLOBAL_JOBS`. Off a database they no-op; a read still treats an expired
-row as expired. A pending redemption is not repaired by a sweep.
-`retirePending()` is exported and has no HTTP route in this slice.
+(`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
+jobs — `transactions.expire`, `transactions.purge-body`,
+`transactions.retire-pending` and `transactions.purge-tombstone` — and
+they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
+still treats an expired row as expired.
+
+**What #2482 changed, and why.** A 1.1.x store gets the table from the
+1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
+granted on it without creating it). **The live cap is a realm's**:
+`transactions.maxLive` keeps its name and is one value applied to each
+realm, and a create counts only its own realm's ISSUED-unexpired and
+REDEEMED-PENDING rows through `sts_transactions_live` (realm, redemption,
+outcome, expires_at), stopping at the cap. It used to be two
+`SUM(CASE …)` over the whole table, tombstones and the day's settled rows
+included, so one busy realm or one day of traffic refused every create.
+Count-then-insert is not atomic, so a realm can hold the cap plus the
+creates in flight — a capacity bound, not the single-use property; the
+per-subject budget is the abuse bound. The map keeps `liveByRealm`, the
+same candidates, pruned as it counts. **Tombstones never refuse**: the
+daily sweep keeps the newest `transactions.maxTombstones`
+(`sts_transactions_tombstoned`), and an identifier whose tombstone went is
+refused as unknown rather than as a replay. **A response that closes
+before it finishes settles UNKNOWN** (`STS-TXN-0026`, audited as
+`transaction.retired`); a single `settled` flag keeps `close` after
+`finish` from settling twice, and the PENDING-only update is the guard
+across processes. What still stays PENDING — a process that died, a settle
+that could not be written — is moved to UNKNOWN by
+`transactions.retire-pending` after `transactions.pendingRetireS`. **An
+identifier with no row is `transaction.unknown`**, so
+`transaction.unavailable` means the registry could not be asked and
+nothing else. `tests/transaction_registry_sql.js` races sixteen redeems of
+one identifier on the real statements when `STS_TEST_POSTGRES_URL` or
+`STS_TEST_MARIADB_URL` names a server.
 
 The HTTP doors are the account API (`account-api/CLAUDE.md`), the
 management API (`mgmt-api/CLAUDE.md`), the report API
 (`report/CLAUDE.md`), the authentication API (`authn/CLAUDE.md`) and
 the GNAP interaction API (`gnap/CLAUDE.md`).
-Each document's probes are the only operations that document marks.
+Each document marks its sensitive operations as well as its probes
+(#2491), with `@transactionProtection` in `models/api/*.tsp`.
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`; default
+`warn`) decides what a marked call WITHOUT an identifier does: `warn` runs
+it and audits `transaction.missing` (`STS-TXN-0027`), `on` refuses 400,
+`off` asks nothing. A sent identifier is held to every rule in every mode
+but `off`. An unreadable value is `on`. The default is `warn` because the
+marks landed on operations scripts and the protocol suite already call
+bare, and `on` would break each on upgrade (backwards compatibility).
+**A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
+GNAP's interaction): `sessionOf()` takes it as the session without the
+`jti` lookup, and `chargeCreate()` counts the budget per `sid`.
 The helpers are `portal/CLAUDE.md`, `admin-ui/CLAUDE.md`,
 `report/CLAUDE.md`, `authn/CLAUDE.md`, `logout/CLAUDE.md` and
 `gnap/CLAUDE.md`. Sign-out adds no door: it reads the authentication

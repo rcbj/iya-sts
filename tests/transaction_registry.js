@@ -9,15 +9,25 @@
 // instance's store has no redeemTransaction, so the map is the registry
 // and the suite's database is not touched. A worker with that same store
 // fails closed and does not consult the map.
+//
+// #2482 adds: the live cap is a realm's and counts only live rows (13), a
+// connection that closes before its response finishes settles UNKNOWN and
+// one that finishes first settles once (14), an unknown identifier is
+// audited as `transaction.unknown` (15), the tombstone sweep keeps the
+// newest `transactions.maxTombstones` (16), and the retire job is
+// registered (17). The same registry against real SQL, with concurrent
+// redeems, is tests/transaction_registry_sql.js.
 
 const log = require('bunyan').createLogger({
   name: 'transaction_registry',
   level: process.env.LOG_LEVEL || 'info' });
 
-const crypto = require('crypto');
+const crypto = require('../common/crypto');
 const Transactions = require('../common/transactions').Transactions;
 
 const PROBE = 'postTransactionsProbe';
+// Every audit row any registry in this file recorded, newest last.
+const AUDITED = [];
 
 function memoryDeps(overrides, closed) {
   log.debug("Entering memoryDeps().");
@@ -50,7 +60,8 @@ function memoryDeps(overrides, closed) {
     },
     audit: function () {
       return {
-        record: function () {
+        record: function (event) {
+          AUDITED.push(event);
           return undefined;
         }
       };
@@ -72,18 +83,11 @@ function memoryDeps(overrides, closed) {
         }
       };
     },
-    // hash() asks crypto.js for sha256Base64Url. Node's crypto, which
-    // draw() uses for randomBytes, has no such method, so the stub adds it.
+    // The registry's own crypto.js, which has both randomBytes (draw())
+    // and sha256Base64Url (hash()). #2465 stubbed the second over Node's
+    // crypto, which this file no longer requires (#2482).
     crypto: function () {
-      return {
-        randomBytes: function (n) {
-          return crypto.randomBytes(n);
-        },
-        sha256Base64Url: function (bytes) {
-          return crypto.createHash('sha256')
-            .update(Buffer.from(bytes || [])).digest('base64url');
-        }
-      };
+      return crypto;
     },
     realms: function () {
       return {
@@ -118,11 +122,11 @@ function memoryDeps(overrides, closed) {
   };
 }
 
-function caller(sub, jti) {
+function caller(sub, jti, realm) {
   log.debug("Entering caller().");
   log.debug("Leaving caller().");
   return {
-    sub: sub, realm: 'default', clientId: 'sts-user-portal',
+    sub: sub, realm: realm || 'default', clientId: 'sts-user-portal',
     scopes: ['account:manage'],
     jti: jti === undefined ? ('jti-' + sub) : jti
   };
@@ -155,7 +159,20 @@ function response() {
       return res;
     },
     finish: function () {
+      res.writableFinished = true;
       const fn = listeners.finish;
+      if (fn) {
+        fn();
+      }
+      // Node emits `close` after `finish` on a response as well.
+      const after = listeners.close;
+      if (after) {
+        after();
+      }
+    },
+    // A connection that went away before the response finished.
+    close: function () {
+      const fn = listeners.close;
       if (fn) {
         fn();
       }
@@ -193,11 +210,11 @@ function flush() {
   });
 }
 
-function createInput(sub) {
+function createInput(sub, realm) {
   log.debug("Entering createInput().");
   log.debug("Leaving createInput().");
   return {
-    document: 'account', caller: caller(sub),
+    document: 'account', caller: caller(sub, undefined, realm),
     body: { operation: PROBE, type: 'api' },
     req: request()
   };
@@ -280,8 +297,9 @@ async function run(t) {
       authnNav.bind.indexOf('operation') >= 0),
     '0e7. authn declares its navigation probe, bound the same way',
     JSON.stringify(authnNav));
-  t.equal(reg.declaration('authn', 'signInWithPassword'), null,
-    '0e8. a sign-in act is not protected');
+  const signIn = reg.declaration('authn', 'signInWithPassword');
+  t.check(!!(signIn && signIn.type === 'api'),
+    '0e8. a sign-in act is marked (#2491)', JSON.stringify(signIn));
   t.equal(reg.declaration('console', 'getConsoleOperations'), null,
     '0e9. the console document declares nothing');
   const gnapProbe = reg.declaration('gnap', 'postGnapTransactionsProbe');
@@ -290,8 +308,10 @@ async function run(t) {
       gnapProbe.bind.indexOf('operation') >= 0),
     '0e10. gnap declares its api probe, bound to the session and the ' +
       'operation', JSON.stringify(gnapProbe));
-  t.equal(reg.declaration('gnap', 'enterUserCode'), null,
-    '0e11. spending a user code is not protected');
+  const userCode = reg.declaration('gnap', 'enterUserCode');
+  t.check(!!(userCode && userCode.type === 'api'),
+    '0e11. spending a user code is marked (#2491)',
+    JSON.stringify(userCode));
   t.equal(reg.declaration('gnap', 'postGnapTransactions'), null,
     '0e12. gnap create is not protected');
   t.check(!!(api && api.bind && api.bind.indexOf('session') >= 0),
@@ -538,7 +558,405 @@ async function run(t) {
   t.equal(await redeem(reg, opSub, forOp.body.transactionId,
     response(), capture()), true,
     '12l. the operation it was created for still redeems it');
+  await checkTheRealmCap(t);
+  await checkTheClose(t);
+  await checkTheUnknownAction(t);
+  await checkTheTombstoneTrim(t);
+  checkTheJobs(t);
+  await checkTheCookieSession(t);
+  await checkTheEnforcement(t);
+  await checkTheCookieRace(t);
+  await checkTheMarkedOperation(t);
   log.debug("Leaving run().");
+}
+
+// 13. THE LIVE CAP IS A REALM'S, AND A SETTLED ROW IS NOT LIVE (#2482).
+async function checkTheRealmCap(t) {
+  log.debug("Entering checkTheRealmCap().");
+  const reg = new Transactions(memoryDeps({ 'transactions.maxLive': 2 }));
+  const a1 = await reg.create(createInput('urn:uuid:cap-a1', 'acme'));
+  const a2 = await reg.create(createInput('urn:uuid:cap-a2', 'acme'));
+  const a3 = await reg.create(createInput('urn:uuid:cap-a3', 'acme'));
+  t.check(a1.ok && a2.ok, '13a. two creates fill a realm cap of 2');
+  t.equal(a3.status, 503, '13b. the third in that realm is 503');
+  t.equal(a3.code, 'STS-TXN-0002', '13c. coded STS-TXN-0002');
+  t.check(Number(a3.retryAfterS) > 0, '13d. with a Retry-After',
+    String(a3.retryAfterS));
+  const other = await reg.create(createInput('urn:uuid:cap-b1', 'beta'));
+  t.equal(other.ok, true,
+    '13e. another realm is not affected by the full one');
+  // Redeem one and let it finish: a COMPLETED row is not live.
+  const res = response();
+  const won = await reg.enforce({
+    document: 'account', operationId: PROBE, method: 'POST',
+    req: request(a1.body.transactionId), res: res,
+    caller: caller('urn:uuid:cap-a1', undefined, 'acme'),
+    refuse: refuseOf(capture())
+  });
+  t.equal(won, true, '13f. one of the realm\'s identifiers redeems');
+  const pendingFull = await reg.create(createInput('urn:uuid:cap-a4', 'acme'));
+  t.equal(pendingFull.code, 'STS-TXN-0002',
+    '13g. while it is pending it is still live');
+  res.finish();
+  await flush();
+  const room = await reg.create(createInput('urn:uuid:cap-a5', 'acme'));
+  t.equal(room.ok, true,
+    '13h. once it settled COMPLETED the realm has room again, with no ' +
+    'sweep run');
+  // An expired issued row is not live either, before any sweep.
+  const realNow = Date.now;
+  let late = null;
+  try {
+    Date.now = function () {
+      return realNow() + 700000;
+    };
+    late = await reg.create(createInput('urn:uuid:cap-a6', 'acme'));
+  } finally {
+    Date.now = realNow;
+  }
+  t.equal(late && late.ok, true,
+    '13i. issued rows past their lifetime are not live, swept or not');
+  log.debug("Leaving checkTheRealmCap().");
+}
+
+// 14. A CONNECTION THAT CLOSES FIRST SETTLES UNKNOWN; A FINISH SETTLES ONCE.
+async function checkTheClose(t) {
+  log.debug("Entering checkTheClose().");
+  const reg = new Transactions(memoryDeps());
+  const sub = 'urn:uuid:txn-abort';
+  const made = await reg.create(createInput(sub));
+  const res = response();
+  t.equal(await redeem(reg, sub, made.body.transactionId, res, capture()),
+    true, '14a. the redeem wins');
+  const before = AUDITED.length;
+  res.close();
+  await flush();
+  const view = await reg.statusOf({
+    caller: caller(sub), body: { statusHandle: made.body.statusHandle }
+  });
+  t.equal(view.body && view.body.outcome, 'UNKNOWN',
+    '14b. a connection closed before the response finished settles ' +
+    'UNKNOWN, not PENDING');
+  t.equal(view.body && view.body.redemption, 'REDEEMED',
+    '14c. and the identifier stays used');
+  const rows = AUDITED.slice(before);
+  t.check(rows.some(function (row) {
+    return row.action === 'transaction.retired' &&
+      row.errorCode === 'STS-TXN-0026';
+  }), '14d. audited as transaction.retired, STS-TXN-0026',
+  JSON.stringify(rows));
+  res.statusCode = 200;
+  res.finish();
+  await flush();
+  const still = await reg.statusOf({
+    caller: caller(sub), body: { statusHandle: made.body.statusHandle }
+  });
+  t.equal(still.body && still.body.outcome, 'UNKNOWN',
+    '14e. a later finish does not rewrite the outcome');
+  const sub2 = 'urn:uuid:txn-finish-close';
+  const made2 = await reg.create(createInput(sub2));
+  const res2 = response();
+  await redeem(reg, sub2, made2.body.transactionId, res2, capture());
+  const mark = AUDITED.length;
+  res2.statusCode = 204;
+  res2.finish();
+  await flush();
+  const view2 = await reg.statusOf({
+    caller: caller(sub2), body: { statusHandle: made2.body.statusHandle }
+  });
+  t.equal(view2.body && view2.body.outcome, 'COMPLETED',
+    '14f. a finish followed by its close settles COMPLETED');
+  t.equal(AUDITED.slice(mark).filter(function (row) {
+    return /^transaction\.(completed|failed|retired)$/.test(row.action);
+  }).length, 1, '14g. and settles once');
+  log.debug("Leaving checkTheClose().");
+}
+
+// 15. AN UNKNOWN IDENTIFIER IS ITS OWN AUDIT ACTION, NOT AN OUTAGE.
+async function checkTheUnknownAction(t) {
+  log.debug("Entering checkTheUnknownAction().");
+  const reg = new Transactions(memoryDeps());
+  const before = AUDITED.length;
+  const box = capture();
+  const id = crypto.randomBytes(32).toString('base64url');
+  t.equal(await redeem(reg, 'urn:uuid:txn-nobody', id, response(), box),
+    false, '15a. an identifier nobody issued does not redeem');
+  t.equal(box.code, 'STS-TXN-0008', '15b. coded STS-TXN-0008');
+  const rows = AUDITED.slice(before);
+  t.check(rows.some(function (row) {
+    return row.action === 'transaction.unknown' &&
+      row.errorCode === 'STS-TXN-0008';
+  }), '15c. audited as transaction.unknown', JSON.stringify(rows));
+  t.check(!rows.some(function (row) {
+    return row.action === 'transaction.unavailable';
+  }), '15d. and not as transaction.unavailable', JSON.stringify(rows));
+  log.debug("Leaving checkTheUnknownAction().");
+}
+
+// 16. THE TOMBSTONE SWEEP KEEPS THE NEWEST maxTombstones.
+async function checkTheTombstoneTrim(t) {
+  log.debug("Entering checkTheTombstoneTrim().");
+  const reg = new Transactions(memoryDeps({
+    'transactions.bodyRetentionS': 0, 'transactions.maxTombstones': 2
+  }));
+  const ids = [];
+  for (let i = 0; i < 4; i++) {
+    const sub = 'urn:uuid:txn-stone-' + i;
+    const made = await reg.create(createInput(sub));
+    const res = response();
+    await redeem(reg, sub, made.body.transactionId, res, capture());
+    res.finish();
+    ids.push({ sub: sub, id: made.body.transactionId });
+  }
+  await flush();
+  t.equal(await reg.purgeBodiesNow(), 4, '16a. four bodies become tombstones');
+  // Distinct and recent: inside the retention, so only the cap deletes.
+  let i = 0;
+  const base = Date.now() - 10000;
+  reg.rows.forEach(function (row) {
+    row.tombstonedAt = base + 1000 * (i++);
+  });
+  t.equal(await reg.purgeTombstonesNow(), 2,
+    '16b. the sweep deletes the two oldest beyond a cap of 2');
+  const create = await reg.create(createInput('urn:uuid:txn-stone-new'));
+  t.equal(create.ok, true,
+    '16c. a full tombstone count never refuses a create');
+  const old = capture();
+  await redeem(reg, ids[0].sub, ids[0].id, response(), old);
+  t.equal(old.code, 'STS-TXN-0008',
+    '16d. a trimmed identifier is refused as unknown');
+  const kept = capture();
+  await redeem(reg, ids[3].sub, ids[3].id, response(), kept);
+  t.equal(kept.code, 'STS-TXN-0010',
+    '16e. a kept one is still refused as a replay');
+  log.debug("Leaving checkTheTombstoneTrim().");
+}
+
+// 17. THE RETIRE JOB IS REGISTERED WITH THE OTHER THREE.
+function checkTheJobs(t) {
+  log.debug("Entering checkTheJobs().");
+  const specs = {};
+  const deps = memoryDeps();
+  deps.scheduler = function () {
+    return {
+      job: function (id) {
+        return specs[id] || null;
+      },
+      register: function (spec) {
+        specs[spec.id] = spec;
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  t.equal(reg.registerJobs(), true, '17a. the jobs register');
+  t.equal(Object.keys(specs).sort().join(','),
+    'transactions.expire,transactions.purge-body,' +
+    'transactions.purge-tombstone,transactions.retire-pending',
+    '17b. retire-pending is one of four');
+  t.equal(specs['transactions.retire-pending'].everyMs(), 300000,
+    '17c. it runs every five minutes');
+  const tiers = require('../persistence/tiers');
+  const global = tiers.GLOBAL_JOBS || [];
+  t.check(global.indexOf('transactions.retire-pending') >= 0,
+    '17d. and is a GLOBAL-tier job, like the other three');
+  log.debug("Leaving checkTheJobs().");
+}
+
+// THE CALLER OF A COOKIE SURFACE (#2491): what the sign-in, sign-out and
+// GNAP doors pass — the browser's session as `sid`, no token.
+function cookieCaller(sub, sid) {
+  log.debug("Entering cookieCaller().");
+  log.debug("Leaving cookieCaller().");
+  return { sub: sub, realm: 'default', clientId: '', scopes: [], jti: '',
+           sid: sid };
+}
+
+function cookieInput(sub, sid, header, res, box, operationId) {
+  log.debug("Entering cookieInput().");
+  log.debug("Leaving cookieInput().");
+  return {
+    document: 'authn', operationId: operationId || 'postAuthnTransactionsProbe',
+    method: 'POST', req: request(header), res: res,
+    caller: cookieCaller(sub, sid), refuse: refuseOf(box)
+  };
+}
+
+// 18. A COOKIE SURFACE'S IDENTIFIER IS BOUND TO THE COOKIE'S SESSION.
+async function checkTheCookieSession(t) {
+  log.debug("Entering checkTheCookieSession().");
+  const charged = [];
+  const deps = memoryDeps();
+  deps.websecurity = function () {
+    return {
+      subjectActShared: function (kind, req, subject) {
+        charged.push(subject);
+        return { ok: true };
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  const sub = 'urn:iya:sts:arrival';
+  const made = await reg.create({
+    document: 'authn', caller: cookieCaller(sub, 'sid-browser-a'),
+    body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+    req: request()
+  });
+  t.equal(made.ok, true, '18a. a cookie caller with a session may create');
+  const row = issuedRow(reg, sub);
+  t.equal(row && row.sessionId, 'sid-browser-a',
+    '18b. the row is bound to the cookie\'s session, not a jti\'s');
+  t.equal(charged[0], 'default|sid:sid-browser-a',
+    '18c. the create budget is the session\'s, not the shared subject\'s');
+  const other = capture();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-b',
+    made.body.transactionId, response(), other)), false,
+    '18d. another browser with the same subject cannot redeem it');
+  t.equal(other.code, 'STS-TXN-0012', '18e. that is a context refusal');
+  const res = response();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-a',
+    made.body.transactionId, res, capture())), true,
+    '18f. the browser that created it redeems it');
+  res.finish();
+  await flush();
+  const again = capture();
+  t.equal(await reg.enforce(cookieInput(sub, 'sid-browser-a',
+    made.body.transactionId, response(), again)), false,
+    '18g. and only once');
+  t.equal(again.code, 'STS-TXN-0010', '18h. the second is a replay');
+  const none = await reg.create({
+    document: 'authn', caller: cookieCaller('', ''),
+    body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+    req: request()
+  });
+  t.equal(none.status, 403,
+    '18i. a browser with no session is refused before a row is stored');
+  log.debug("Leaving checkTheCookieSession().");
+}
+
+// 19. transactions.enforce: on refuses a missing identifier, warn runs the
+// operation and audits it, off asks nothing; a sent identifier is held to
+// every rule under warn.
+async function checkTheEnforcement(t) {
+  log.debug("Entering checkTheEnforcement().");
+  const sub = 'urn:uuid:txn-enforce';
+  const on = new Transactions(memoryDeps({ 'transactions.enforce': 'on' }));
+  const refused = capture();
+  t.equal(await on.enforce(enforceInput(sub, '', response(), refused)),
+    false, '19a. on: a marked call without an identifier is refused');
+  t.equal(refused.code, 'STS-TXN-0007', '19b. coded STS-TXN-0007');
+  const warn = new Transactions(memoryDeps({
+    'transactions.enforce': 'warn' }));
+  const before = AUDITED.length;
+  t.equal(await warn.enforce(enforceInput(sub, '', response(), capture())),
+    true, '19c. warn: it runs');
+  const rows = AUDITED.slice(before);
+  t.equal(rows.length === 1 && rows[0].action, 'transaction.missing',
+    '19d. and is audited transaction.missing', JSON.stringify(rows));
+  t.equal(rows[0] && rows[0].errorCode, 'STS-TXN-0027',
+    '19e. coded STS-TXN-0027');
+  t.equal(rows[0] && rows[0].detail && rows[0].detail.operation, PROBE,
+    '19f. the row names the operation');
+  const made = await warn.create(createInput(sub));
+  const res = response();
+  t.equal(await warn.enforce(enforceInput(sub, made.body.transactionId, res,
+    capture())), true, '19g. warn: a sent identifier is redeemed');
+  res.finish();
+  await flush();
+  const replay = capture();
+  t.equal(await warn.enforce(enforceInput(sub, made.body.transactionId,
+    response(), replay)), false, '19h. warn: its replay is refused');
+  t.equal(replay.code, 'STS-TXN-0010', '19i. as a replay');
+  const bad = capture();
+  t.equal(await warn.enforce(enforceInput(sub, 'not-an-identifier',
+    response(), bad)), false, '19j. warn: a malformed one is refused');
+  const off = new Transactions(memoryDeps({ 'transactions.enforce': 'off' }));
+  const offBefore = AUDITED.length;
+  t.equal(await off.enforce(enforceInput(sub, '', response(), capture())),
+    true, '19k. off: it runs');
+  t.equal(AUDITED.length, offBefore, '19l. and nothing is audited');
+  const odd = new Transactions(memoryDeps({
+    'transactions.enforce': 'sometimes' }));
+  t.equal(await odd.enforce(enforceInput(sub, '', response(), capture())),
+    false, '19m. a value nobody chose is on');
+  log.debug("Leaving checkTheEnforcement().");
+}
+
+// 20. A DOUBLE SUBMIT FROM ONE BROWSER: sixteen barrier-started presentations
+// of one cookie-bound identifier, twenty rounds, one winner each.
+async function checkTheCookieRace(t) {
+  log.debug("Entering checkTheCookieRace().");
+  const reg = new Transactions(memoryDeps({ 'transactions.enforce': 'warn' }));
+  let rounds = 0;
+  for (let round = 0; round < 20; round++) {
+    const sid = 'sid-race-' + round;
+    const sub = 'urn:uuid:txn-cookie-race-' + round;
+    const made = await reg.create({
+      document: 'authn', caller: cookieCaller(sub, sid),
+      body: { operation: 'postAuthnTransactionsProbe', type: 'api' },
+      req: request()
+    });
+    let release = null;
+    const barrier = new Promise(function (resolve) {
+      release = resolve;
+    });
+    const boxes = [];
+    const racers = [];
+    for (let i = 0; i < 16; i++) {
+      const box = capture();
+      boxes.push(box);
+      racers.push(barrier.then(function () {
+        return reg.enforce(cookieInput(sub, sid, made.body.transactionId,
+          response(), box));
+      }));
+    }
+    release();
+    const won = await Promise.all(racers);
+    const winners = won.filter(Boolean).length;
+    const replays = boxes.filter(function (box) {
+      return box.code === 'STS-TXN-0010';
+    }).length;
+    if (winners === 1 && replays === 15) {
+      rounds++;
+    }
+  }
+  t.equal(rounds, 20,
+    '20. every round of a sixteen-way double submit has one winner');
+  log.debug("Leaving checkTheCookieRace().");
+}
+
+// 21. A REAL MARKED OPERATION, NOT A PROBE: the account API's password
+// change is declared, and redeems like the probe does.
+async function checkTheMarkedOperation(t) {
+  log.debug("Entering checkTheMarkedOperation().");
+  const reg = new Transactions(memoryDeps({ 'transactions.enforce': 'on' }));
+  t.check(!!reg.declaration('account', 'changePassword'),
+    '21a. changePassword is marked');
+  t.check(!!reg.declaration('authn', 'signOut'), '21b. signOut is marked');
+  t.check(!!reg.declaration('gnap', 'answerApproval'),
+    '21c. answerApproval is marked');
+  t.check(!reg.declaration('account', 'getMe'), '21d. getMe is not');
+  const sub = 'urn:uuid:txn-marked';
+  const made = await reg.create({
+    document: 'account', caller: caller(sub),
+    body: { operation: 'changePassword', type: 'api' }, req: request()
+  });
+  t.equal(made.ok, true, '21e. an identifier for changePassword is issued');
+  const probe = capture();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId,
+    response(), probe)), false,
+    '21f. it does not redeem the probe');
+  const res = response();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId, res,
+    capture(), 'POST', undefined, 'changePassword')), true,
+    '21g. it redeems changePassword');
+  res.finish();
+  await flush();
+  const replay = capture();
+  t.equal(await reg.enforce(enforceInput(sub, made.body.transactionId,
+    response(), replay, 'POST', undefined, 'changePassword')), false,
+    '21h. a second changePassword with it is refused');
+  t.equal(replay.code, 'STS-TXN-0010', '21i. as a replay');
+  log.debug("Leaving checkTheMarkedOperation().");
 }
 
 module.exports = {

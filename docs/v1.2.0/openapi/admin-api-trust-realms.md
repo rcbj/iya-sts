@@ -343,6 +343,7 @@ Scope: `admin:write`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required only when transactions.enforce is on. Under warn, the default, a call without it runs and the audit log records transaction.missing; under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 

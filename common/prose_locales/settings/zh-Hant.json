@@ -376,23 +376,23 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` 是預設值，允許任何主機名稱。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。空值阻止每一台主機，包括 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機。列出其他主機的清單仍讓這三台保持可連線。產品模式下不連線公用 IP 位址。除非開啟 `security.blockPrivateAddresses`，否則會連線私人位址。產品模式下從不連線雲端中繼資料位址。"
+    "en": "3023594c33ace5d0",
+    "text": "`*` 允許任何主機名稱，並且是開發模式的預設值。產品模式預設為空。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。公用 IP 位址或網域名稱只有出現在此清單中才會被連線。`*` 項目並不表示公用 IP 位址；請寫上位址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。除非開啟 `security.blockPrivateAddresses`，否則私人位址無需列出也會被連線。產品模式下從不連線雲端中繼資料位址。"
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "封鎖私人位址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址在產品模式下無論開關如何都會被拒絕；請改用主機名稱。無論此項如何設定，開發模式都會連線每個位址。"
+    "en": "dae5b6634283f2ec",
+    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址只有寫入 `security.outboundAllowedHosts` 時才會在產品模式下被連線。開發模式無論此項如何設定都會連線私人位址，並連線清單允許的位址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "對本服務可連線的主機略過離開提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。單個星號是該清單的預設值，表示每一台主機，因此在不縮小清單的情況下開啟此項會信任每一個外部網站。關閉（預設）時，每個外部網站都會先詢問。"
   },
   "security.maskSensitiveValues|label": {
@@ -2018,6 +2018,22 @@
   "keys.postQuantumSigning|description": {
     "en": "0a6b412c599e2c7d",
     "text": "此領域是否簽署、發布並驗證後量子與複合 JWS 演算法（ML-DSA、SLH-DSA 以及複合 ML-DSA 演算法）。**預設為開啟。**關閉時：`/oauth2/jwks` 與 DID 文件中沒有任何後量子簽章金鑰（包括待命、釘選與簽署者群組金鑰）；探索文件、授權伺服器、OpenID Federation、OpenID4VCI 與 OpenID4VP 文件的任何 `*_alg_values_supported` 或 `*_alg_values` 清單中都沒有後量子演算法；以其中之一簽署的 JWS 在此領域驗證 JWS 的任何地方都會被拒絕；用戶端不能註冊其中之一；而仍需要其中之一的簽章——此設定開啟期間註冊的用戶端，或 HTTP 訊息簽章——會被拒絕，而不是用一把無人能取得的金鑰簽署。它是為 JOSE 程式庫無法解析 AKP 金鑰或不認識這些演算法的用戶端與測試套件而設，OpenID 一致性測試套件即為其一。**不受影響：**COSE（通行金鑰）、XML 簽章、TLS、憑證演算法、ML-KEM 加密金鑰（`keys.encryptionKemAlgs`）、`hybrid-groups` 憑證在 `x5c` 中攜帶的 ML-DSA 替代金鑰（單獨的 ML-DSA 金鑰會被移除，憑證不會重新簽發）。指名 ML-DSA 的 `oidfed.signingAlg` 改用此領域的預設演算法簽章。"
+  },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "新的對方金鑰允許的最小 RSA 金鑰（位元）"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "此領域從他方接受的最小 RSA 金鑰：JWS（用戶端斷言、DPoP 證明、請求物件、合作方的 ID Token）、HTTP 訊息簽章、其所依賴的憑證（TLS 或 PKINIT 用戶端憑證、智慧卡、信任庫錨點），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 群組。1.2.0 首次執行時已註冊的金鑰，在 keys.peerRsaHonourGrandfathered 開啟期間按 2048 保留。產品模式預設 3072（NIST SP 800-57：約 128 位元安全強度），開發模式為 2048，即 RFC 7518 與 RFC 8230 的下限；產品模式不接受低於 2048 的金鑰。從 1.1.x 升級的安裝保留 2048（升級指令碼會儲存該值），直到維運人員調高。WebAuthn 通行金鑰（COSE）不在此列：RFC 8230 將其保持在 2048，Windows Hello 與 TPM 的證明金鑰為 RSA-2048。XML 簽章有自己的下限 saml.xmlSignatureMinRsaBits。"
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "繼續接受在下限之前註冊的對方 RSA 金鑰"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "在此領域中 1.2.0 首次執行時已註冊的、至少 2048 位元的對方 RSA 金鑰（應用程式上的 JWK、合作方或人員上的憑證）是否在 keys.peerRsaMinBits 下繼續通過驗證。在領域的記錄產生之前，所有此類金鑰都會被接受。預設值跟隨 saml.xmlSignatureRsaHonourGrandfathered，在此設定有自己的名稱之前由它控制。"
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -4792,8 +4808,8 @@
     "text": "可從中取得撤銷資訊的內部主機"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。字面公用 IP 位址仍會被拒絕，除非列在此處。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線每個位址，且 `security.outboundAllowedHosts` 仍然適用。"
+    "en": "b0dff70f1852b20b",
+    "text": "在產品模式下，當憑證所指的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機是私人、回送、鏈路本地或保留位址時會連線，並把連線固定到已檢查的位址，除非開啟 `security.blockPrivateAddresses`，此時拒絕這樣的主機（STS-PKI-0326）。此處列出的主機仍會被連線並固定，但若某主機是雲端中繼資料位址或解析為雲端中繼資料位址，仍會被拒絕：以逗號分隔，填寫確切名稱，或以點開頭表示整個網域，例如 .pki.example.internal。列在此處的字面公用 IP 位址會被連線並固定。僅在 `security.outboundAllowedHosts` 中指名的位址在產品模式下會被連線並固定，兩個清單都未指名的位址會被拒絕。預設值為空，即不列出任何主機。無論此項如何設定，開發模式都會不固定地連線出站清單允許的位址。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14400,16 @@
     "text": "更新核心 LDAP 屬性"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "開啟（預設）時，總覽允許此人變更其帳戶必須持有的屬性，但 uid、dn 和 cn 除外，目錄以自己的方式設定它們。關閉時，他們不能從總覽變更這些必要屬性。密碼、二進位值和 mail 留在各自的頁面上。必要的值仍然不能被清空。"
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "關閉（預設）時，概覽顯示帳戶必須持有的屬性，但不允許本人變更。開啟時，本人可以變更這些屬性，但 uid、dn 和 cn 除外（目錄以自己的方式設定它們），存取原則、身分保證或屬性原則所依賴的屬性也除外。密碼、二進位值和 mail 仍在各自的頁面上。必要的值仍不能清空。"
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "更新擴充 LDAP 屬性"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "開啟（預設）時，總覽允許此人變更該頁面顯示的關於其本人的每個屬性，必要屬性和 uid、dn、cn 除外。關閉時，他們不能從總覽變更這些屬性。密碼、二進位值和 mail 留在各自的頁面上。定義已經允許其編輯的自訂屬性無論開關如何都保持可編輯。"
+    "en": "e618d0f91868df13",
+    "text": "關閉（預設）時，概覽顯示它列出的其他屬性，但不允許本人變更。開啟時，本人可以變更該頁面顯示的聯絡資訊和其他文字屬性，但必要屬性、uid、dn 和 cn 除外，存取原則、身分保證或屬性原則所依賴的屬性也除外：其中包括 employeeType、departmentNumber、ou、o、employeeNumber、title、manager 以及出生資訊。密碼、二進位值和 mail 仍在各自的頁面上。自訂屬性只有在其定義允許時才可編輯，無論此處如何設定。"
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
@@ -14688,16 +14704,32 @@
     "text": "保留的活動交易數"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "登記處願意保留多少活動交易列。活動列是仍已簽發且尚未過期的列，或已核銷且尚未記為未知的列。超過後，新的識別碼會被拒絕。已簽發的識別碼從不會為了騰出位置而被刪除。"
+    "en": "3fff63e999332b1c",
+    "text": "每個領域可以保留多少筆作用中的交易列。作用中的列是仍已簽發且未過期的列，或已兌換且仍待處理的列。已完成、失敗或未知的列不是作用中的列。超過此數後，該領域中的新識別碼會以 503 和 Retry-After 被拒絕，其他領域不受影響。已簽發的識別碼絕不會為騰出空間而被刪除。"
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "保留的交易墓碑數"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "登記處願意保留多少交易墓碑。超過後，新的識別碼會被拒絕。墓碑用來阻止一個已使用的識別碼在其內容消失之後再次被接受。"
+    "en": "4ef5170d8e3162a5",
+    "text": "登錄保留多少筆交易墓碑。每日墓碑清理會刪除超出此數的最舊墓碑。墓碑使已使用的識別碼在其內容被清除後仍能作為重送被拒絕。沒有墓碑時，同一識別碼會作為未知被拒絕。無論哪種情況都不會再次被接受。"
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "未結算的兌換何時變為未知（秒）"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "已兌換的交易在停用作業將其結果記錄為未知之前，可以保持待處理多長時間。當其處理程序在回應完成前停止，或結果無法寫入時，兌換會保持待處理。識別碼仍為已使用。"
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "交易識別碼的強制執行"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。依領域設定。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

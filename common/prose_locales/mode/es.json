@@ -404,8 +404,8 @@
     "text": "Una clave RSA de menos de 2048 bits (RFC 7518 sección 3.3, RFC 8230 sección 5 para COSE) y una clave HMAC más corta que la salida de su hash (RFC 7518 sección 3.2) — un client_secret corto con client_secret_jwt — siguen verificándose, de modo que puede ejercitarse un cliente que tenga una. MÁS DÉBIL QUE LA ESPECIFICACIÓN: ambos son obligatorios (MUST)."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "8b12ac348a51bb5b",
-    "text": "Ambas se rechazan en la comprobación de firma, en el verificador compartido, en verifyJws() y (RSA) para una clave WebAuthn. Un client_secret generado tiene 48 bytes aleatorios de forma predeterminada (oauth2.registeredSecretBytes), lo bastante para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA inferior a 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyos key_ops no incluyen \"verify\", y un segmento que no es base64url canónico."
+    "en": "8f5a025a69b5ee60",
+    "text": "Ambos se rechazan en la comprobación de la firma, en el verificador compartido, en verifyJws() y (RSA) para una clave de WebAuthn. También se rechaza una nueva clave RSA de un tercero por debajo de keys.peerRsaMinBits (3072 por defecto, NIST SP 800-57); una clave de WebAuthn y las claves propias de este servicio se mantienen en 2048, y una clave de al menos 2048 bits ya registrada sigue verificando mientras keys.peerRsaHonourGrandfathered esté activado. Un client_secret emitido tiene por defecto 48 bytes aleatorios (oauth2.registeredSecretBytes), longitud suficiente para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA menor que 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella de ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyo key_ops no incluye \"verify\", y un segmento que no es base64url canónico."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",

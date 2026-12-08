@@ -9082,7 +9082,7 @@ class FederationSp {
         continue;
       }
       try {
-        const payload = stsCrypto.verifyJws(String(token), pem, Object.assign({
+        const verifyOptions = Object.assign({
           // THE ALGORITHM FAMILY COMES FROM THE KEY, NOT FROM THE TOKEN. This
           // is `client_auth.js`'s rule and it is the classic JWT forgery:
           // without it, a token nominating HS256 would be verified using the
@@ -9093,7 +9093,27 @@ class FederationSp {
           // setting naming HS256 must not be able to put the family rule back.
           algorithms: this.familyAlgorithms(candidates[i].kty),
           clockTolerance: config.value('oauth2.clockSkewS')
-        }, opts));
+        }, opts);
+        let payload: any;
+        try {
+          payload = stsCrypto.verifyJws(String(token), pem, verifyOptions);
+        } catch (floorError) {
+          // A PARTNER THAT IS THIS PROCESS (#2479): realm to realm, this
+          // service's own OpenID Provider. keys.peerRsaMinBits refused the
+          // key (STS-KEYS-0274), and a key this process holds is held to
+          // 2048 instead (`rfcRsaFloor`, as `helpers.verifyOwnJws()` and the
+          // trust door's held certificate are). Asked only after that
+          // refusal, so a partner's own key never pays the scan, and a key
+          // this process does not hold is refused as it was.
+          if (errorCodes.codeOf(floorError) !== 'STS-KEYS-0274' ||
+              !helpers.holdsSigningKey(pem)) {
+            throw floorError;
+          }
+          log.debug("Caught in FederationSp.verifyForeignJwt(): " +
+                    'a key this process holds; held to 2048.');
+          payload = stsCrypto.verifyJws(String(token), pem,
+            Object.assign({}, verifyOptions, { rfcRsaFloor: true }));
+        }
         log.debug("Leaving FederationSp.verifyForeignJwt(). Verified.");
         return { ok: true, payload: payload, kid: candidates[i].kid || '',
                  jwk: candidates[i] };

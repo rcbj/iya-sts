@@ -844,6 +844,116 @@ class AuthnApi {
     log.debug("Leaving AuthnApi.index().");
   }
 
+  // ---------------------------------------------------------------------------
+  // A MARKED SIGN-IN, SIGN-OUT OR CONSENT ACT REDEEMS ITS IDENTIFIER FIRST
+  // (#2491), here rather than in each of a dozen handlers. When the call
+  // carries an identifier, the CSRF binding and the body are checked BEFORE
+  // the registry is asked, as the probes always were, so a page of another
+  // origin or a malformed body cannot consume it; the handler then checks
+  // both again, which costs a comparison and changes nothing. The caller
+  // is the browser's sign-on session (`AuthnTransactions.cookieCaller()`).
+  // The transaction doors themselves are never marked; they redeem inside
+  // `transactions()`.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether the model marks this operation, so its handler waits for the
+   * identifier's redeem.
+   *
+   * @param op - the operation
+   * @returns whether it is marked
+   */
+  marked(op: Operation): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.marked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.marked(). Not an act.");
+      return false;
+    }
+    let decl: Json = null;
+    try {
+      decl = require('../common/transactions')
+        .declaration('authn', String(op.operationId));
+    } catch (e) {
+      // The registry not loading is treated as marked, so the redeem step
+      // answers 503 rather than an act running unasked.
+      log.debug("Caught in AuthnApi.marked(): " + ((e && e.message) || e));
+      decl = {};
+    }
+    log.debug("Leaving AuthnApi.marked(). " + !!decl);
+    return !!decl;
+  }
+
+  /**
+   * Redeems the identifier of a marked operation. True where the handler
+   * may run; otherwise the refusal was sent.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param op - the operation
+   * @returns whether the handler may run
+   */
+  async redeemIfMarked(req: Json, res: Json, op: Operation): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.redeemIfMarked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not an act.");
+      return true;
+    }
+    let tx: Json = null;
+    let door: Json = null;
+    try {
+      tx = require('../common/transactions');
+      door = require('./authn_transactions');
+    } catch (e) {
+      // Without the registry no marked act runs: fail closed, as the other
+      // APIs do.
+      log.debug("Caught in AuthnApi.redeemIfMarked(): " +
+                ((e && e.message) || e));
+      tx = null;
+    }
+    if (tx && !tx.declaration('authn', String(op.operationId))) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not marked.");
+      return true;
+    }
+    // Only a call that carries an identifier is checked here first: one
+    // without has nothing to consume, and the registry either lets it run
+    // (`warn`, `off`) or refuses it (`on`) before the handler's own checks.
+    const carried = String((req.headers &&
+      req.headers['iya-transaction-id']) || '') !== '';
+    if (carried && !this.bound(req, res)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not bound.");
+      return false;
+    }
+    if (carried && op.body && !this.bodyOf(req, res, op)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). The body.");
+      return false;
+    }
+    if (!tx || !door) {
+      this.deps.errorCodes.mark(res, 'STS-TXN-0014');
+      this.deps.authn.answerJson(res, 503, {
+        ok: false,
+        errors: ['The transaction registry could not be reached.'],
+        error: 'transaction_unavailable',
+        error_description: 'The transaction registry could not be reached.'
+      });
+      log.debug("Leaving AuthnApi.redeemIfMarked(). No registry.");
+      return false;
+    }
+    const api = this;
+    const allowed = await tx.enforce({
+      document: 'authn', operationId: String(op.operationId),
+      method: req.method, req: req, res: res,
+      caller: door.AuthnTransactions.callerOf(req),
+      refuse: function (response: Json, status: number, code: string,
+                        errors: Json, extra: Json): void {
+        door.AuthnTransactions.refuse(api, response, status, code, errors,
+          extra);
+      }
+    });
+    log.debug("Leaving AuthnApi.redeemIfMarked(). " + allowed);
+    return !!allowed;
+  }
+
   /**
    * The transaction doors (#2447): create, status, revoke and the two
    * probes. The CSRF binding is checked first, then a body the operation
@@ -899,15 +1009,15 @@ class AuthnApi {
     if (creating) {
       await door.AuthnTransactions.create(this, req, res, body);
     } else if (reading) {
-      await door.AuthnTransactions.status(this, res, body);
+      await door.AuthnTransactions.status(this, req, res, body);
     } else if (revoking) {
-      await door.AuthnTransactions.revoke(this, res, body);
+      await door.AuthnTransactions.revoke(this, req, res, body);
     } else {
       const api = this;
       const allowed = await tx.enforce({
         document: 'authn', operationId: id, method: req.method,
         req: req, res: res,
-        caller: door.AuthnTransactions.callerOf(),
+        caller: door.AuthnTransactions.callerOf(req),
         refuse: function (response: Json, status: number, code: string,
                           errors: Json, extra: Json): void {
           door.AuthnTransactions.refuse(api, response, status, code,
@@ -1912,12 +2022,15 @@ class AuthnApi {
     }
     helpers.log.debug("Leaving AuthnApi.transactionHeader().");
     return {
-      name: 'Iya-Transaction-ID', in: 'header', required: true,
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
       schema: { type: 'string', minLength: 43, maxLength: 43,
                 pattern: '^[A-Za-z0-9_-]{43}$' },
       description: 'The transaction identifier this operation redeems. ' +
-        'One use, for this operation, this caller and this sign-on ' +
-        'session. A second presentation is refused.'
+        'Required only when transactions.enforce is on. Under warn, the ' +
+        'default, a call without it runs and the audit log records ' +
+        'transaction.missing; under off it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
     };
   }
 
@@ -2123,8 +2236,17 @@ class AuthnApi {
           log.debug('Leaving ' + op.method + ' ' + op.path + '. Its shape.');
           return;
         }
-        Promise.resolve((self as Json)[op.handler](req, res, op))
-          .catch(function (e: Json) {
+        // An operation the model does not mark runs at once, as it always
+        // did; a marked one waits for its identifier (#2491).
+        const ran = self.marked(op)
+          ? self.redeemIfMarked(req, res, op).then(function (go: boolean) {
+            if (!go) {
+              return undefined;
+            }
+            return (self as Json)[op.handler](req, res, op);
+          })
+          : Promise.resolve((self as Json)[op.handler](req, res, op));
+        ran.catch(function (e: Json) {
             log.debug("Caught in AuthnApi route: " +
                       ((e && e.message) || e));
             self.failed(res, e, op);

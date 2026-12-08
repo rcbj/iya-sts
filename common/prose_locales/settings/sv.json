@@ -376,23 +376,23 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "4ffe67cc09c73d03",
-    "text": "`*` är standardvärdet och tillåter alla värdnamn. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. Tomt blockerar varje värd, inklusive värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En lista som namnger andra värdar lämnar dessa tre anropbara. En publik IP-adress anropas inte i produktläge. Privata adresser anropas om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
+    "en": "3023594c33ace5d0",
+    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. En publik IP-adress eller ett domännamn anropas bara när det står på listan. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan, om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
   },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Blockera privata adresser"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0e144cdd309d55b7",
-    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress avvisas i produktläge i båda fallen; ange värdnamnet i stället. Utvecklingsläget anropar varje adress oavsett vad detta anger."
+    "en": "dae5b6634283f2ec",
+    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "467add0a4ba23023",
+    "en": "48b8568f7be81d2a",
     "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk, som är den listans standardvärde, namnger varje värd, så att slå på detta utan att begränsa listan litar på varje extern webbplats. Av, standard, frågar varje extern webbplats först."
   },
   "security.maskSensitiveValues|label": {
@@ -2018,6 +2018,22 @@
   "keys.postQuantumSigning|description": {
     "en": "0a6b412c599e2c7d",
     "text": "Om den här sfären signerar, publicerar och verifierar de postkvantsäkra och sammansatta JWS-algoritmerna (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna). **På som standard.** Av: ingen postkvantsäker signeringsnyckel finns i `/oauth2/jwks` eller i DID-dokumentet (vänte-, fästa och signerargruppsnycklar inräknade); ingen postkvantsäker algoritm finns i någon `*_alg_values_supported`- eller `*_alg_values`-lista i discovery-, auktoriseringsserver-, OpenID Federation-, OpenID4VCI- och OpenID4VP-dokumenten; en JWS signerad med en sådan vägras överallt där sfären verifierar en; en klient får inte registrera en; och en signatur som fortfarande skulle kräva en — för en klient som registrerades medan detta var på, eller en HTTP-meddelandesignatur — vägras i stället för att göras med en nyckel som ingen kan hämta. Den finns för klienter och testsviter vars JOSE-bibliotek inte kan tolka en AKP-nyckel eller inte känner till dessa algoritmer, bland dem OpenID-konformitetssviten. **Oförändrat:** COSE (passkeys), XML-signaturer, TLS, certifikatalgoritmer, ML-KEM-krypteringsnycklarna (`keys.encryptionKemAlgs`), den alternativa ML-DSA-nyckel som ett `hybrid-groups`-certifikat bär i `x5c` (de fristående ML-DSA-nycklarna tas bort, certifikaten utfärdas inte på nytt). En `oidfed.signingAlg` som namnger ML-DSA signerar med sfärens standard i stället."
+  },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "Minsta RSA-nyckel en ny partnernyckel får ha (bitar)"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "Den minsta RSA-nyckel denna realm tar emot från någon annan: en JWS (en klientassertion, ett DPoP-bevis, ett request object, en partners ID Token), en HTTP-meddelandesignatur, ett certifikat den förlitar sig på (ett TLS- eller PKINIT-klientcertifikat, ett smartkort, ett förtroendeankare) och den minsta Diffie-Hellman-gruppen enligt RFC 3526 som PKINIT erbjuder. En nyckel som redan var registrerad när 1.2.0 körde första gången godtas vid 2048 så länge keys.peerRsaHonourGrandfathered är på. Produktläget har 3072 som standard (NIST SP 800-57: ungefär 128 bitars säkerhet), utvecklingsläget 2048, golvet i RFC 7518 och RFC 8230; inget under 2048 tas emot i produktläget. En installation uppgraderad från 1.1.x behåller 2048 (uppgraderingsskriptet sparar det) tills en operatör höjer det. WebAuthn-passkeys (COSE) omfattas inte: RFC 8230 håller dem vid 2048, och attesteringsnycklar för Windows Hello och TPM är RSA-2048. XML-signaturer har ett eget golv, saml.xmlSignatureMinRsaBits."
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "Fortsätt ta emot partners RSA-nycklar registrerade före golvet"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "Om en partners RSA-nyckel på minst 2048 bitar som redan var registrerad när 1.2.0 körde första gången i denna realm (en JWK på en applikation, ett certifikat på en partner eller en person) fortsätter att verifiera under keys.peerRsaMinBits. Tills realmens register är gjort godtas varje sådan nyckel. Standardvärdet följer saml.xmlSignatureRsaHonourGrandfathered, som styrde detta innan det fick ett eget namn."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -4792,8 +4808,8 @@
     "text": "Interna värdar som återkallelse får hämtas från"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "24b83b72243f23e0",
-    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå, och avvisas fortfarande när en är, eller slås upp till, en molnmetadataadress: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
+    "en": "b0dff70f1852b20b",
+    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå och låses, och avvisas fortfarande när en är, eller slås upp till, en molnmetadataadress: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress som listas här anropas och låses. En som bara namnges i `security.outboundAllowedHosts` anropas och låses i produktläge, och en som inte namnges i någon av listorna avvisas. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar en adress som utgående-listan tillåter, olåst, oavsett vad detta anger."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -14384,16 +14400,16 @@
     "text": "Uppdatera centrala LDAP-attribut"
   },
   "portalPages.overview.updateCore|description": {
-    "en": "d754d4891240317a",
-    "text": "På, standardvärdet, låter Översikt en person ändra de attribut som kontot måste ha, utom uid, dn och cn, som katalogen sätter på sitt eget sätt. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Av, standardvärdet, visar Översikt de attribut som kontot måste ha och låter inte personen ändra dem. På får personen ändra dem, utom uid, dn och cn, som katalogen sätter på sitt eget sätt, och utom ett attribut som en åtkomstpolicy, identitetssäkring eller attributpolicyn förlitar sig på. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett obligatoriskt värde kan fortfarande inte tömmas."
   },
   "portalPages.overview.updateExtended|label": {
     "en": "cd25a077a418a9ae",
     "text": "Uppdatera utökade LDAP-attribut"
   },
   "portalPages.overview.updateExtended|description": {
-    "en": "bc420343a904557e",
-    "text": "På, standardvärdet, låter Översikt en person ändra varje attribut som den sidan visar om dem, utom de obligatoriska och utom uid, dn och cn. Av kan de inte ändra de attributen från Översikt. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut som definitionen redan låter dem ändra förblir ändringsbart oavsett."
+    "en": "e618d0f91868df13",
+    "text": "Av, standardvärdet, visar Översikt de övriga attribut den listar och låter inte personen ändra dem. På får personen ändra kontaktuppgifterna och de andra textattribut som sidan visar, utom de obligatoriska, uid, dn och cn, och utom ett attribut som en åtkomstpolicy, identitetssäkring eller attributpolicyn förlitar sig på: bland dem employeeType, departmentNumber, ou, o, employeeNumber, title, manager och födelseuppgifterna. Ett lösenord, ett binärt värde och mail stannar på sina egna sidor. Ett eget attribut kan bara ändras där dess definition säger det, vad detta än säger."
   },
   "portalPages.applications|label": {
     "en": "9eb8b9fcbebc5816",
@@ -14688,16 +14704,32 @@
     "text": "Levande transaktioner som sparas"
   },
   "transactions.maxLive|description": {
-    "en": "5b0b3ee7f5ea8dd0",
-    "text": "Hur många levande transaktionsrader registret vill hålla. En levande rad är en som fortfarande är utfärdad och inte har gått ut, eller inlöst och ännu inte antecknad som okänd. Över det nekas en ny identifierare. En utfärdad identifierare raderas aldrig för att ge plats."
+    "en": "3fff63e999332b1c",
+    "text": "Hur många aktiva transaktionsrader varje realm får ha. En aktiv rad är utfärdad och inte utgången, eller inlöst och fortfarande väntande. En slutförd, misslyckad eller okänd rad är inte aktiv. Därutöver avvisas en ny identifierare i den realmen med 503 och Retry-After, och andra realmer påverkas inte. En utfärdad identifierare tas aldrig bort för att göra plats."
   },
   "transactions.maxTombstones|label": {
     "en": "9b037b91acdbfc90",
     "text": "Transaktionsgravstenar som sparas"
   },
   "transactions.maxTombstones|description": {
-    "en": "a597b1f6c1e69a79",
-    "text": "Hur många transaktionsgravstenar registret vill hålla. Över det nekas en ny identifierare. En gravsten är det som hindrar att en redan använd identifierare godtas igen efter att dess kropp är borta."
+    "en": "4ef5170d8e3162a5",
+    "text": "Hur många transaktionsgravstenar registret behåller. Den dagliga gravstensrensningen tar bort de äldsta utöver det. En gravsten gör att en använd identifierare kan avvisas som en upprepning efter att dess innehåll är borta. Utan den avvisas samma identifierare som okänd. Den godtas aldrig igen i något av fallen."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "När en oavgjord inlösen blir okänd (sekunder)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Hur länge en inlöst transaktion får förbli väntande innan avvecklingsjobbet registrerar dess utfall som okänt. En inlösen förblir väntande när dess process stoppade innan svaret var klart, eller när utfallet inte kunde skrivas. Identifieraren förblir använd."
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Tillämpning av transaktionsidentifierare"
+  },
+  "transactions.enforce|description": {
+    "en": "8d14e5119d2349d5",
+    "text": "Vad en markerad åtgärd gör när dess anrop saknar Iya-Transaction-ID. on: den avvisas med 400. warn: den körs och granskningsloggen registrerar transaction.missing. off: ingen identifierare efterfrågas eller löses in. Under on och warn löses en skickad identifierare in en gång och en andra användning avvisas. Den här tjänstens egna sidor skickar alltid en. Per realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",

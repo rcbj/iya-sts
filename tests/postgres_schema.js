@@ -687,9 +687,12 @@ function checkTheScopeUpgrade(t) {
     .map(function (one) { return one.split(/\s+/).pop(); });
   t.equal(created.join(','),
           'sts_audit,sts_audit_at,sts_audit_floor_age_ms,sts_audit_retain,' +
-          'sts_audit_purge_realm',
+          'sts_audit_purge_realm,sts_transactions,sts_transactions_expiry,' +
+          'sts_transactions_finished,sts_transactions_pending,' +
+          'sts_transactions_live,sts_transactions_tombstoned',
           'upgrade-1.1.0.sql creates the audit table, its index, the age ' +
-          'floor (#2403) and its two functions, and nothing else');
+          'floor (#2403) and its two functions, and the transaction ' +
+          'registry and its five indexes (#2482), and nothing else');
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
           /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
           'and alters or drops nothing, and records schema version 33');
@@ -702,7 +705,68 @@ function checkTheScopeUpgrade(t) {
   t.check(/INSERT INTO sts_changes \(origin, kind\)\s+SELECT 'upgrade-1\.1\.0', 'appconfig' WHERE EXISTS \(SELECT 1 FROM written\)/
             .test(code),
           'the write records a change-log row, and only when it wrote');
+  // #2479: an upgraded store keeps the 2048-bit peer RSA floor it had.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'keys\.peerRsaMinBits', '\{"raw": "2048"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'keys.peerRsaMinBits gets {"raw": "2048"} only where no row is ' +
+          'stored (#2479)');
+  const floorAt = text.indexOf("key: 'keys.peerRsaMinBits'");
+  t.check(floorAt >= 0 && /strongerInProduct\(3072, 2048\)/.test(
+            text.slice(floorAt, floorAt + 600)),
+          'keys.peerRsaMinBits defaults to 3072 in product and 2048 in ' +
+          'development');
+  // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
+  // empty product default dials none, so an upgraded store is given `*`
+  // where nothing or nothing but separators is stored — never over a list
+  // that names hosts — and a realm's own empty value likewise. A new store
+  // is built by schema.sql, which writes no such row. The four change-log
+  // rows are the scope step, the peer floor, the outbound list and a
+  // realm's empty list.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+VALUES \('security\.outboundAllowedHosts', '\{"raw": "\*"\}'::jsonb\)\s+ON CONFLICT \(key\) DO UPDATE SET value = EXCLUDED\.value\s+WHERE translate\(COALESCE\(sts_appconfig\.value->>'raw', ''\),\s+E' ,\[\]"\\t', ''\) = ''/
+            .test(code),
+          'the default realm gets {"raw": "*"} where nothing, or an empty ' +
+          'list, is stored, and a list naming hosts is kept');
+  t.check(/UPDATE sts_realms AS r\s+SET overrides = r\.overrides \|\|\s+'\{"security\.outboundAllowedHosts": "\*"\}'::jsonb\s+WHERE r\.id <> 'default'\s+AND jsonb_exists\(/
+            .test(code) &&
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
+          'a realm storing an empty list gets *, and each write a ' +
+          'change-log row only when it wrote (#1589, #2481 twice, #2479)');
+  const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
+                                'utf8');
+  t.check(!/security\.outboundAllowedHosts/.test(fresh),
+          'a new store (schema.sql) stores no outbound list, so product ' +
+          'keeps its empty default');
   log.debug("Leaving checkTheScopeUpgrade().");
+}
+
+// THE TRANSACTION REGISTRY ON AN UPGRADED STORE (#2482). A 1.1.x store has
+// no `sts_transactions`, and until #2482 upgrade-1.1.0.sql did not build it,
+// so a least-privileged 1.2.0 role could not open the store. Every statement
+// schema.sql runs for the table is in the upgrade, the same text.
+function checkTheTransactionUpgrade(t, sql) {
+  log.debug("Entering checkTheTransactionUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
+  const ours = function (text) {
+    return scriptStatements(text).filter(function (statement) {
+      return /\bsts_transactions\b/.test(statement);
+    });
+  };
+  const fromSchema = ours(sql);
+  const fromUpgrade = ours(upgrade);
+  t.check(fromSchema.length === 6,
+          'schema.sql builds sts_transactions and five indexes',
+          fromSchema.join('\n'));
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'upgrade-1.1.0.sql builds sts_transactions with schema.sql\'s ' +
+          'statements, in the same order');
+  t.check(/GRANT SELECT, INSERT, UPDATE, DELETE ON sts_transactions\s+TO :"sts_app_role"/
+            .test(upgrade),
+          'and grants the application role its four verbs on it');
+  t.check(upgrade.indexOf('CREATE TABLE IF NOT EXISTS sts_transactions') <
+            upgrade.indexOf('INSERT INTO sts_schema (version) VALUES (33)'),
+          'before it records the version');
+  log.debug("Leaving checkTheTransactionUpgrade().");
 }
 
 // THE APPEND-ONLY AUDIT LOG (#1616, schema version 33; ASVS 5.0.0 16.4.2).
@@ -1011,6 +1075,7 @@ function run(t) {
   checkTheSessionIndex(t, sql);
   checkTheReleaseUpgrade(t, sql);
   checkTheScopeUpgrade(t);
+  checkTheTransactionUpgrade(t, sql);
   checkTheAuditLog(t, sql);
   checkTheUidTrigramIndex(t, sql);
   checkThePrivilegeIsNarrow(t, sql);

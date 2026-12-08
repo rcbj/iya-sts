@@ -632,7 +632,10 @@ class SoftwareStatement {
         claims = await stsCrypto.verifyJwsAsync(statement, attempts[i].key, {
           algorithms: [alg],
           issuer: iss,
-          clockTolerance: self.skewSeconds()
+          clockTolerance: self.skewSeconds(),
+          // A statement this realm issued is signed by its own key, held to
+          // 2048; a publisher's key takes keys.peerRsaMinBits (#2479).
+          rfcRsaFloor: issuerKind === 'realm'
         });
         usedKey = attempts[i];
       } catch (e) {

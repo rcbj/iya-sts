@@ -577,6 +577,13 @@ op `getPartners`(`parameters/0/schema`: SignInId,
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/pending/{id}/password",
   "post",
   #{
@@ -1060,6 +1067,13 @@ op `passkeyOptions`(`parameters/0/schema`: SignInId,
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/pending/{id}/passkey",
   "post",
   #{
@@ -1194,6 +1208,13 @@ op `getPasswordChange`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/password-change/{id}",
   "post",
   #{
@@ -1410,6 +1431,13 @@ op `getStep`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/totp",
   "post",
   #{
@@ -1487,6 +1515,13 @@ op `checkCode`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/backup-code",
   "post",
   #{
@@ -1564,6 +1599,13 @@ op `spendRecoveryCode`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/password",
   "post",
   #{
@@ -1732,6 +1774,13 @@ op `passkeyStepOptions`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/webauthn",
   "post",
   #{
@@ -1886,6 +1935,13 @@ op `beginAppEnrolment`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/setup/confirm",
   "post",
   #{
@@ -2362,6 +2418,13 @@ op `answerPostLoginPiv`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
 
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/roles",
   "post",
   #{
@@ -2595,6 +2658,13 @@ op `sendEmailedFactor`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/email/code",
   "post",
   #{
@@ -3469,6 +3539,13 @@ op `getSignOut`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/logout",
   "post",
   #{
@@ -3600,6 +3677,13 @@ op `getSignOutAccounts`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/logout/accounts",
   "post",
   #{
@@ -4148,6 +4232,13 @@ op `getConsent`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/consent/{id}",
   "post",
   #{
@@ -4234,11 +4325,11 @@ op `answerConsent`(`parameters/0/schema`: SignInId,
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
 
-// TRANSACTION REPLAY PROTECTION (#2447). The doors exist. A sign-in screen
-// does not present an access token, so creating an identifier with no
-// resolvable jti is refused before anything is stored. Only the two probes
-// redeem one, and only after the CSRF binding. The operation ids are this
-// document's own.
+// TRANSACTION REPLAY PROTECTION (#2447). The doors. A sign-in screen
+// presents no access token; an identifier is bound to the browser's
+// sign-on session, and is created and redeemed only after the CSRF binding
+// (#2491). The acts marked @transactionProtection above redeem one. The
+// operation ids are this document's own.
 
 @endpoint("/authn-api/transactions",
   "post",
@@ -4246,7 +4337,7 @@ op `answerConsent`(`parameters/0/schema`: SignInId,
     `operationId`:"postAuthnTransactions",
     `tags`:#["Sign-in"],
     `summary`:"Creates a transaction identifier",
-    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the sign-on session of the access token that created it, and it can be redeemed only for the operation named here. This API's sign-in screens do not present an access token, so a call with none is refused and nothing is stored. Nothing here is redeemed.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the browser's sign-on session, read from its `sts_session` cookie, and it can be redeemed only for the operation named here. Nothing here is redeemed.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"X-CSRF-Token",
@@ -4401,7 +4492,7 @@ op `postAuthnTransactionsRevoke`(`parameters/0/schema`: string,
     `operationId`:"postAuthnTransactionsProbe",
     `tags`:#["Sign-in"],
     `summary`:"Redeems a transaction identifier",
-    `description`:"A probe, and the only sign-in operation of the api kind that redeems an identifier. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"X-CSRF-Token",
@@ -4446,7 +4537,7 @@ op `postAuthnTransactionsProbe`(`parameters/0/schema`: string,
     `operationId`:"postAuthnTransactionsProbeNavigation",
     `tags`:#["Sign-in"],
     `summary`:"Redeems a transaction identifier bound to the sign-on session",
-    `description`:"A probe, and the only sign-in operation of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"X-CSRF-Token",

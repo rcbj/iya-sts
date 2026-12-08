@@ -1479,7 +1479,11 @@ its header the argument:
   A transient store failure is still 503 with `Retry-After`, LDAP 52
   (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
 
-**A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454).** The image is
+**A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454)** — one save,
+not the request: a request that awaits between writes may be split across
+saves, a crash or a worker's death leaves an earlier save's rows stored, a
+transient failure is retried (503), and the audit ring and outbound side
+effects are never undone; #1590 is the transaction. The image is
 taken before the request's first write of a key (`remember`), and only while
 a record is active. A permanent data error on a key that record still owns
 writes none of that record's rows in the save and applies the image:
@@ -1550,6 +1554,66 @@ the poison), 5c-v (an unserialisable value put back), 5c-vi (the barrier's
 500), the request-scoped NUL beside the writer-0 NUL, `tests/unstorable_text.js`
 (writer 0 unchanged, and `theOperation`), `tests/operation_atomicity.js` and
 `tests/answer_after_commit.js` B5.
+
+**WHAT THE SCOPE HOLDS, AND WHEN IT LETS GO (#2483).** #2454 shipped with
+every map unbounded and three of them freed only by a commit that, in some
+processes, never came: in development mode on a database the minted journal
+is discarded at every flush, unwritten, and every session, code and token key
+a request wrote stayed in `frames`, `owners` and `writers` with the value it
+replaced, for the life of the process; so did every realm and settings write
+(nothing released a whole save), every application sighting committed as a
+counter, and `directoryAfter`'s frozen copy of every DN ever written. Now:
+
+* **A write with no request keeps nothing** unless a frame is held for the
+  key, where it steals the owner (0) as before; and `writers` /
+  `directoryWriters` hold a stamp only for a request.
+* **A discarded key is released** wherever it leaves the minted journal
+  unwritten: `flush()`'s not-persisting and no-KEK branches, a removed realm,
+  a row ended elsewhere (`STS-STORE-0054`), `reset()` — `forgetJournal()`.
+* **A commit releases by POSITION** (`releaseKey(kind, id, takenAt)`): the
+  frames taken before the save read the key, and the owner if it was set
+  before then. A later write of the key keeps its frame and owner, so its own
+  refusal can still put it back — the whole stack used to go. Minted rows
+  carry `takenAt`; the directory flush and the counter-only path pass their
+  take; a realm or settings save that succeeded releases its whole kind
+  (`releaseKind()`, one walk per save a person makes). A store that keeps no
+  realm registry or no settings releases at the write. A committed DN that is
+  not dirty again also drops its writer stamp and its after-image.
+* **The backstop**: `MAX_FRAMES` (100,000 keys with an image) and
+  `MAX_OWNERS` (200,000). A request that would pass one is DEGRADED, never
+  silently: its frames and owner stamps go, `currentId()` and `writerOf()`
+  read 0 for it, so its rows take the #1590 one-by-one path, and its record
+  of keys stays, so a value the store drops still refuses it. Logged
+  `STS-STORE-0187` once a minute with the count; `minted.scope` on the
+  persistence status reports `frames`, `owners`, `writers`, `degraded`,
+  `overflows`, `skipped` and the two bounds.
+
+**A ROLLBACK DOES NOT RESTORE A KEY ANOTHER SAVE HAS SENT (#2483).** A
+directory failure rolling back a request whose minted key is in a minted save
+already sealed or sent would put memory back while the store commits the
+newer value and the shadow advances to it, and nothing would ever bring the
+three together again. `rollback(id, { kind, own })` asks each other kind's
+`setBusy()` predicate — minted `heldIds()`, the directory's `sentDirectory`
+(every row of the save out, deletes too), a realm or settings save out —
+skips such a key (`STS-STORE-0188`, counted as `skipped`) and leaves its frame
+for that save to release; the failing save's own keys (`own`) are always put
+back. The request is still refused.
+
+**A READ-MODIFY-WRITE IS ONLY PARTLY UNDONE, AND CANNOT BE MORE.** A counter
+or a list appended to is put back to the image the refused request took only
+while it still owns the key. Once a later request or a job has written the
+key, that write read the refused request's result: the refused frame is
+spliced out and its image handed to the next frame, so a later refusal
+restores the value before both, but a later write that stands keeps whatever
+it read. Nothing short of a transaction around the request (#1590) can do
+better, and the user documentation says so.
+
+**A directory undo keeps the derived indexes.** `restoreLocal()` calls
+`touchDirectory()` (the group reverse index, the subtree clocks, the
+service-account, handle and certificate indexes, the console gate's names),
+and `applyDirectoryUndo()` holds `restoring` around it, as the change-log
+applier does, so the undo is not journalled as a new write.
+`tests/write_scope_bounds.js` holds all of #2483.
 
 **The per-operation compensations** (an earlier step undone when a later one
 fails) are the operations' own, beside the restore above: SCIM's create, the

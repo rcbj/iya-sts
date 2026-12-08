@@ -157,15 +157,24 @@ function checkTheScopeUpgrade(t) {
   const code = upgrade.split('\n').filter(function (line) {
     return !/^\s*--/.test(line);
   }).join('\n');
+  // The scope step's two writes, then the peer RSA floor's (#2479), each
+  // read up to its own `;` so a following step's SET does not count.
   const steps = code.split('EXECUTE IMMEDIATE').filter(function (one) {
-    return /'INSERT /.test(one);
+    const statement = one.split(';')[0];
+    return /'INSERT /.test(statement) &&
+      /@sts_upgrade_(scope|floor)_/.test(statement);
+  });
+  // A statement's own text, up to its `;`: the SET that names the outbound
+  // step's variables follows the scope step's last statement in one chunk.
+  const outbound = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /@sts_upgrade_outbound_/.test(one.split(';')[0]);
   });
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
           /INSERT IGNORE INTO sts_schema \(version\) VALUES \(33\)/
             .test(code),
           'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
           'schema version 33');
-  t.check(steps.length === 2 &&
+  t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&
           /INSERT IGNORE INTO sts_appconfig/.test(steps[0]) &&
@@ -177,9 +186,73 @@ function checkTheScopeUpgrade(t) {
           'G2. legacy is written only with an application and no stored ' +
           'row, and a change-log row only when it wrote',
           steps.join('\n---\n'));
+  t.check(/@sts_upgrade_version > 0 AND @sts_upgrade_floor_tables = 2/
+            .test(steps[2] || '') &&
+          /INSERT IGNORE INTO sts_appconfig/.test(steps[2] || '') &&
+          /''keys\.peerRsaMinBits'', JSON_OBJECT\(''raw'', ''2048''\)/
+            .test(steps[2] || '') &&
+          /@sts_upgrade_floor_written > 0/.test(steps[3] || '') &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(steps[3] || ''),
+          'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
+          'stored, with a change-log row when it wrote (#2479)',
+          steps.slice(2).join('\n---\n'));
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
+  // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
+  // empty product default dials none, so an upgraded store is given `*`
+  // where nothing or nothing but separators is stored — never over a list
+  // that names hosts — and a realm's own empty value likewise.
+  const blank = /REPLACE\(REPLACE\(REPLACE\(REPLACE\(REPLACE\(REPLACE\(COALESCE\(JSON_UNQUOTE\(JSON_EXTRACT\(/;
+  t.check(outbound.length === 5 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 3/
+            .test(outbound[0]) &&
+          /''security\.outboundAllowedHosts'', JSON_OBJECT\(''raw'', ''\*''\)\) ON DUPLICATE KEY UPDATE value = IF\(/
+            .test(outbound[0]) && blank.test(outbound[0]) &&
+          /VALUES\(value\), value\)/.test(outbound[0]) &&
+          /@sts_upgrade_outbound_written > 0/.test(outbound[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(outbound[1]) &&
+          /UPDATE sts_realms AS r SET r\.overrides = JSON_SET\(r\.overrides, ''\$\."security\.outboundAllowedHosts"'', ''\*''\) WHERE r\.id <> ''default'' AND JSON_CONTAINS_PATH/
+            .test(outbound[2]) && blank.test(outbound[2]) &&
+          /@sts_upgrade_outbound_realms > 0/.test(outbound[3]) &&
+          /''upgrade-1\.1\.0'', ''realms''/.test(outbound[3]),
+          'G4. security.outboundAllowedHosts becomes * only where nothing ' +
+          'or an empty list is stored, a realm\'s own empty value too, each ' +
+          'write followed by a change-log row only when it changed something',
+          outbound.join('\n---\n'));
   log.debug("Leaving checkTheScopeUpgrade().");
+}
+
+// THE TRANSACTION REGISTRY ON AN UPGRADED STORE (#2482): the upgrade used
+// to grant on `sts_transactions` without creating it, and stopped at the
+// grant. Every statement schema.sql runs for the table is in the upgrade,
+// the same text, before the grant.
+function checkTheTransactionUpgrade(t, sql) {
+  log.debug("Entering checkTheTransactionUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'mariadb', 'upgrade-1.1.0.sql'), 'utf8');
+  const ours = function (text) {
+    const body = text.split('\n').filter(function (line) {
+      return !/^\s*--/.test(line);
+    }).join('\n');
+    return body.split(';').map(function (one) {
+      return one.replace(/\s+/g, ' ').trim();
+    }).filter(function (one) {
+      return /^CREATE (TABLE|INDEX)/.test(one) &&
+        /\bsts_transactions\b/.test(one);
+    });
+  };
+  const fromSchema = ours(sql);
+  const fromUpgrade = ours(upgrade);
+  t.check(fromSchema.length === 6,
+          'I1. schema.sql builds sts_transactions and five indexes',
+          fromSchema.join('\n'));
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'I2. upgrade-1.1.0.sql builds sts_transactions with schema.sql\'s ' +
+          'statements, in the same order');
+  t.check(upgrade.indexOf('CREATE TABLE IF NOT EXISTS sts_transactions') <
+            upgrade.indexOf('.`sts_transactions` TO'),
+          'I3. and creates the table before it grants on it');
+  log.debug("Leaving checkTheTransactionUpgrade().");
 }
 
 // THE APPEND-ONLY AUDIT LOG ON MARIADB (#1616): a grant per table where
@@ -341,6 +414,7 @@ async function run(t) {
   t.log.info('=== G. the release 1.1.0 upgrade (#1589) ===');
   checkTheScopeUpgrade(t);
   t.log.info('=== H. the append-only audit log (#1616) ===');
+  checkTheTransactionUpgrade(t, sql);
   checkTheAuditLog(t, sql);
   await floorAsTheApplication(t, sql);
   log.debug("Leaving run().");

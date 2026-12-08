@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6381** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6388** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,11 +53,11 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 118
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 127
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 129
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 90
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 239
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
@@ -70,8 +70,8 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 266
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 186
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 187
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 18
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
@@ -99,7 +99,7 @@ is an ordinary outcome.
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
 * [Admin console (`STS-ADMIN`)](#sts-admin) — 327
 * [Management API (`STS-API`)](#sts-api) — 98
-* [User portal (`STS-PORTAL`)](#sts-portal) — 126
+* [User portal (`STS-PORTAL`)](#sts-portal) — 127
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
@@ -108,7 +108,7 @@ is an ordinary outcome.
 * [Reporting (`STS-REPORT`)](#sts-report) — 62
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 23
 * [Data retention (`STS-RETAIN`)](#sts-retain) — 9
-* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 22
+* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 24
 
 ## STS-HTTP
 
@@ -496,6 +496,8 @@ Raised from: persistence/.
 | `STS-STORE-0184` | The database login's new password was not sent to the database: this process has no database whose password it can change, or no verifier could be made for it (#2412). | none — the rotation fails and pushes the held password back |
 | `STS-STORE-0185` | The database refused, or did not answer, the role's change of its own password (ALTER ROLE / SET PASSWORD). The rotation checks with a login whether it happened (#2412). | none — the rotation verifies, then pushes the held password back |
 | `STS-STORE-0186` | The database refuses the password its secret store holds. Where the previous value beside it (<field>Previous) is accepted, new connections use that: a rotation of the database login was interrupted between its push and the change at the database, and the next rotation repairs the store. Otherwise the password held is kept (#2412). | none — a warning in the log |
+| `STS-STORE-0187` | A request reached the write scope's bound on the keys held with a before-image, or on the keys a request owns. That request was taken off the undo path: its rows are isolated one by one as before #2454, a value the store drops still refuses it, and nothing it wrote is put back. Counted on the persistence status (#2483). | none — an error in the log; the request is answered as without the undo |
+| `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
 | `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
 | `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
 
@@ -923,6 +925,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0271` | A JWS or JWE protected header carries a crit header parameter that names an extension this service does not understand, or is malformed: not a non-empty array of names, naming a registered header parameter, or naming one the header does not carry (RFC 7515 section 4.1.11, RFC 7516 section 4.1.13). Refused before the signature is checked or any key is used. | the verification or decryption fails as an invalid token would |
 | `STS-KEYS-0272` | A JWS was presented for verification with a key of the wrong kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or one for another algorithm for a post-quantum algorithm, or an asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing was verified. | the verification fails as an invalid token would |
 | `STS-KEYS-0273` | An RFC 7523 assertion (a client assertion, a JWT bearer grant or a token-exchange subject or actor token) was encrypted with a PBES2 algorithm by a client that did not register request_object_encryption_alg as that algorithm. It was refused before any key was derived. | invalid_client for a client assertion, invalid_grant for the grant, invalid_request for a token exchange (HTTP 400 or 401) |
+| `STS-KEYS-0274` | A JWS was refused because its RSA key is weak: under keys.peerRsaMinBits (3072 by default in product) and not grandfathered, under RFC 7518's 2048 bits, or with an exponent or modulus that makes a forgery (an even or tiny e, ROCA). Asked on both JOSE paths: the shared verifier and verifyJws()'s jsonwebtoken path, before the signature (#2479). | RFC 7518 section 3.3; the caller's own refusal (invalid_client, invalid_request_object, a refused sign-in) |
 
 ## STS-PKI
 
@@ -3495,7 +3498,7 @@ Raised from: kerberos/.
 | `STS-KRB-0146` | A PA-OTP-REQUEST did not decode, its encData was not under the armor key or did not open, or it answered no PA-OTP-CHALLENGE this KDC issued (or its timestamp was outside the tolerance). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24), KDC_ERR_ETYPE_NOSUPP (14), KRB_AP_ERR_SKEW (37) |
 | `STS-KRB-0147` | A PA-OTP-REQUEST carried no otp-pin, and this KDC requires the password as the PIN. | RFC 6560 section 3.4: KDC_ERR_PIN_REQUIRED (97) |
 | `STS-KRB-0148` | A PA-OTP-REQUEST's otp-pin was not the person's password (it does not derive the Kerberos key the KDC holds; an app password never does). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
-| `STS-KRB-0149` | A PA-OTP-REQUEST's code was refused by the authenticator verifier: wrong, or no authenticator app enrolled. | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
+| `STS-KRB-0149` | A PA-OTP-REQUEST's code was refused by the authenticator verifier: wrong, or no one-time code held (the second refused before the PIN is derived, #2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0150` | A PA-OTP-REQUEST's code had already been used, at the KDC or at the sign-in screen (one step counter for both). | RFC 6238 section 5.2: KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0151` | A PA-OTP-REQUEST's code could not be proved unspent because the step store could not be asked. | KDC_ERR_PREAUTH_FAILED (24) |
 | `STS-KRB-0152` | A PA-OTP-REQUEST carried no otp-value (a hashed OTP or one used as key material), which this KDC did not ask for. | RFC 6560 section 3.6: KDC_ERR_PREAUTH_FAILED (24) |
@@ -3613,6 +3616,7 @@ Raised from: kerberos/.
 | `STS-KRB-0264` | A pure ML-KEM PKINIT request carried a clientDHNonce. The KEM reply has no field for it, so the request is refused KDC_ERR_PREAUTH_FAILED rather than answered as Diffie-Hellman (draft-ietf-kitten-pkinit-pqc, editor's copy). | KDC_ERR_PREAUTH_FAILED (24); draft-ietf-kitten-pkinit-pqc |
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 | `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
+| `STS-KRB-0267` | A PA-OTP-REQUEST's otp-value cannot be a one-time code: not six to ten digits, nor a YubiKey OTP. Refused before the PIN is derived, so a malformed request costs no PBKDF2 (#2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
 
 ## STS-LDAP
 
@@ -3808,6 +3812,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0300` | A person's stsLocalizedClaims could not be read (it is not JSON, or not an object, or a cell is not a language of one of the eight claims). Issuance treats the unreadable document as absent and skips a bad cell; the value is not logged (#1328). | none — logged |
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
+| `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
 
 ## STS-ATTR
 
@@ -6773,7 +6778,8 @@ Raised from: portal/.
 | `STS-PORTAL-0638` | A person set a new password from a reset link and their other sessions could not be ended; the password is set (#2123, ASVS 5.0.0 7.4.3). | — |
 | `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment, a new link or the provider callback that would finish one (#2486). A credential already held can still be removed (#2446). | — |
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
-| `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, or to a name that page does not edit (#2452). | HTTP 400 JSON |
+| `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, to an attribute an access policy, identity assurance or the attribute policy relies on (#2484), or to a name that page does not edit (#2452). | HTTP 400 JSON |
+| `STS-PORTAL-0642` | Overview could not read the realm's stored policies or the person's identity-assurance records, which say what it must not offer to change, so it offered no attribute for that request (#2484). | none — logged; Overview draws every attribute read-only |
 
 ## STS-ACCOUNT
 
@@ -7226,8 +7232,8 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | Code | What failed | Client sees |
 |---|---|---|
 | `STS-TXN-0001` | A transaction identifier could not be created: the registry could not be read or written. Nothing was stored. The caller may try again. | HTTP 503 from POST /account-api/transactions |
-| `STS-TXN-0002` | A transaction identifier was not created: the registry already holds transactions.maxLive live rows. A live row is one still issued, or redeemed and not yet unknown. Nothing was stored. | HTTP 503 from POST /account-api/transactions |
-| `STS-TXN-0003` | A transaction identifier was not created: the registry already holds transactions.maxTombstones tombstones. Nothing was stored. The tombstone sweep is what makes room. | HTTP 503 from POST /account-api/transactions |
+| `STS-TXN-0002` | A transaction identifier was not created: the caller's realm already holds transactions.maxLive live rows. A live row is one still issued and unexpired, or redeemed and still pending; a settled row is not live (#2482). Nothing was stored. | HTTP 503 with Retry-After from POST /account-api/transactions |
+| `STS-TXN-0003` *(retired)* | A transaction identifier was not created: the registry already held transactions.maxTombstones tombstones. Retired by #2482: a create no longer counts tombstones, and the tombstone sweep keeps the newest transactions.maxTombstones instead. | — |
 | `STS-TXN-0004` | A transaction identifier was not created: the named operation is not protected, the type does not match its declaration, the token lacks that operation's scope, the caller has no subject, a navigation transaction has no sign-on session, or a binding field is wider than its column. Nothing was stored. | HTTP 403 from POST /account-api/transactions |
 | `STS-TXN-0005` | A transaction identifier was not created: this subject has already created transactions.createsPerSubject identifiers in the current transactions.createWindowS window. Nothing was stored. | HTTP 429 from POST /account-api/transactions |
 | `STS-TXN-0006` | A transaction identifier could not be stored: the hash of the drawn identifier or of its status handle was already a row, three times. Nothing new was stored. | HTTP 503 from POST /account-api/transactions |
@@ -7247,6 +7253,8 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0022` | A transaction operation was asked without an authenticated caller. Nothing was stored and nothing was redeemed. | HTTP 401 |
 | `STS-TXN-0023` | An Iya-Transaction-ID was not 43 characters of the unpadded base64url alphabet. The operation did not run and no identifier was consumed. | HTTP 400 |
 | `STS-TXN-0025` | Retiring pending redemptions threw. Those rows stay pending. The next call tries again. | Log line |
+| `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
+| `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 
 ## Adding a code
 

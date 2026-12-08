@@ -667,6 +667,8 @@
   "audit.actions.transaction.replay.label": "A transaction identifier was presented again after it was used",
   "audit.actions.transaction.context.label": "A transaction identifier was presented for a different operation",
   "audit.actions.transaction.unavailable.label": "The transaction registry could not be asked",
+  "audit.actions.transaction.missing.label": "A marked operation ran without a transaction identifier",
+  "audit.actions.transaction.unknown.label": "A transaction identifier the registry does not hold was presented",
   "audit.actions.transaction.expired.label": "Issued transaction identifiers passed their lifetime",
   "audit.actions.transaction.retired.label": "Pending transaction redemptions were retired"
 }

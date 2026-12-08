@@ -160,9 +160,42 @@ every page in that section the same way. Your account has no section
 switch. Overview's offer key is `overview`. A direct visit of a hidden page
 keeps the shell and draws none of the page. Hiding the page or the section
 does not turn the protocol off. `portalPages.overview.updateCore` and
-`updateExtended` are on by default, so Overview lets the person edit the
-directory attributes that page shows, required ones and the rest, except
-`uid`, `dn` and `cn`, through `POST /account-api/directory-attribute`.
+`updateExtended` are OFF by default since #2484; on, Overview lets the
+person edit the directory attributes that page shows, required ones and
+the rest, through `POST /account-api/directory-attribute`.
+
+**WHAT OVERVIEW NEVER OFFERS, SWITCHES ON OR NOT (#2484).** #2452 shipped
+both switches on and `editKind()` locking only `uid`, `dn`, `cn`, mail, a
+secret and a binary value, so every person in every upgraded realm could
+rewrite `employeeType` — the seeded XACML policy's role attribute — and
+the rest of what decisions are made of; the PIP (`xacml/xacml_pip.ts`)
+answers ANY attribute on the subject's entry. `account_overview.ts` now
+locks three sources, and its header argues each: `AUTHORITY_ATTRIBUTES`
+(the organisation, employment, relationship, identifier and civil-status
+attributes, and `preferredLanguage`, which has its own card); every
+`AttributeId` a policy stored in the realm names, mapped by the PIP's own
+`directoryAttributeFor()` (`policyAttributes()`); and the attributes behind
+the claims an identity-assurance record covers for THIS person
+(`verifiedAttributes()`). A custom attribute is editable only where its
+definition says `portalEditable`; the switches no longer reach one. A source
+that throws locks every attribute for that request (`STS-PORTAL-0642`).
+**Do not widen this by turning the lock into a denylist of today's
+policies alone**: a policy saved tomorrow names an attribute the person
+may already have rewritten, which is why the fixed list stays.
+
+**THE WRITE IS ONE COMPARED REPLACE (#2484)**: each editable row carries
+`seen` (`person_editor.valuesToken()` of the values drawn), the form sends
+it back, and `personEditor.replaceValues()` locates, compares, checks and
+writes the attribute in one synchronous turn — a stale token is 409,
+`STS-LDAP-0303`, and nothing is written. **`seen` is OPTIONAL in the
+model** (back-compat with 1.1, where the operation had no such member): a
+body without it is written last-write-wins with no comparison, logged at
+debug. Do not make it required; the `openapi-breaking` check refuses that
+as a break. The portal always sends it. Two request workers can still both
+pass in the same instant (each holds its own copy of the entry until
+replication), which is every directory write's property here;
+`tests/portal_overview_attributes.js` G holds one process to one winner per
+round.
 
 **THE COLUMN BEHAVES AS THE CONSOLE'S SIDEBAR SINCE #1229** (rcbj: "update
 the menu in the User Portal (/portal) to behave the same way as the Admin
@@ -982,9 +1015,10 @@ session that received it and to the one operation it was created for. A
 token from another sign-on session cannot redeem it, and neither can
 another operation. Until that index is loaded, and for
 every operation whose `transaction` is null, the call is unchanged. A
-switch discards the map with the form table. The two probes are the only
-marked operations, and no page calls them, so a portal request does not
-ask for an identifier. `common/web_transactions.ts` reads the refusal's
+switch discards the map with the form table. Since #2491 the sensitive
+account writes are marked (`account-api/CLAUDE.md`), so those forms ask
+for an identifier, and a lost answer is asked about through its status
+handle. `common/web_transactions.ts` reads the refusal's
 `error` and does not translate the sentence.
 
 ## THE PORTAL IS AN OAUTH CLIENT OF THIS SERVICE — A PUBLIC ONE SINCE #568

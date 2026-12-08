@@ -68,5 +68,13 @@
   "accepted": "已接受",
   "refused": "已拒绝",
   "byValue": "按值",
-  "byReference": "按引用"
+  "byReference": "按引用",
+  "handoffHeading": "交给钱包",
+  "handoffNote": "用另一台设备上的钱包扫描二维码，或将 <code>openid4vp://</code> URI 复制到钱包中。钱包会获取已签名的请求并答复此验证。",
+  "handoffQrLabel": "openid4vp:// 请求 URI 的二维码",
+  "handoffNoQr": "此 URI 太长，无法生成二维码；请改为复制它，或将“请求”设为 reference 后重新开始，这样会得到较短的 URI。",
+  "handoffUriLabel": "请求 URI",
+  "handoffWalletLink": "在此设备上的钱包中打开",
+  "handoffState": "State：",
+  "handoffOutcome": "钱包答复后，结果会显示在下方的“未完成的验证”中；刷新页面即可看到。"
 }

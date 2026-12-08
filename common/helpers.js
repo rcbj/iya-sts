@@ -6094,11 +6094,12 @@ function verifyOwnJws(token, opts) {
   const candidates = candidatesForKid(byAlg.length ? byAlg
                                         : ownRsaCertificates('jose'),
                                       header.kid);
-  const options = ownVerifyOptions(header, opts);
-  // This realm's key is held to RFC 2048, not the product peer floor.
-  // The flag reaches verifyBytes only for an algorithm jsonwebtoken
-  // does not check. RS256 stays on jsonwebtoken's own 2048 floor.
-  options.serviceKey = true;
+  // Every candidate is this realm's own key, so an RSA one is held to
+  // 2048 rather than keys.peerRsaMinBits (#2479, `crypto.js` by
+  // `peerRsaFloorBits()`). RS256 goes through jsonwebtoken, whose own
+  // floor is 2048; the flag reaches the shared verifier for the rest.
+  const options = Object.assign(ownVerifyOptions(header, opts),
+                                { rfcRsaFloor: true });
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -6141,8 +6142,9 @@ function verifyOwnCompactJws(token, opts) {
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
+      // This realm's own key: 2048, not the peer floor (#2479).
       const out = stsCrypto.verifyCompactJws(token, candidates[i].certPem,
-        Object.assign({}, opts, { serviceKey: true }));
+        Object.assign({}, opts, { rfcRsaFloor: true }));
       log.debug("Leaving verifyOwnCompactJws().");
       return out;
     } catch (e) {
@@ -6178,8 +6180,9 @@ function verifyOwnXml(xml, opts) {
   const candidates = ownXmlSigningCertificates();
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
+    // This realm's own key: 2048, not the XML floor (#2479).
     const answer = stsCrypto.verifyXmlSignature(xml, Object.assign({}, opts,
-      { certPem: candidates[i].certPem, serviceKey: true }));
+      { certPem: candidates[i].certPem, rfcRsaFloor: true }));
     if (answer && answer.ok) {
       log.debug("Leaving verifyOwnXml(). The " + candidates[i].role +
                 " key verified it.");
@@ -6191,6 +6194,62 @@ function verifyOwnXml(xml, opts) {
   }
   log.debug("Leaving verifyOwnXml(). None verified it.");
   return first;
+}
+
+// ---------------------------------------------------------------------------
+// IS THIS PUBLIC KEY ONE OF THIS PROCESS'S OWN SIGNING KEYS, IN ANY REALM?
+// (#2479). keys.peerRsaMinBits is for a key a PARTNER chose; a key this
+// process holds is held to 2048 instead (`rfcRsaFloor`, `crypto.js`). Two
+// callers ask it, each only after the peer floor already refused a key: the
+// trust door for a certificate (`certificate_trust.ts`), and federation's
+// `verifyForeignJwt()` for a JWK fetched from a partner that is this same
+// process's own OpenID Provider in another realm (a development realm minted
+// its key at 2048 and a product realm verifies it). Reads only the key sets
+// already made — `stsKeysFor()` would make one — and compares SPKI digests,
+// so it is synchronous and reads no shared store: it needs no lock.
+// ---------------------------------------------------------------------------
+/**
+ * Answers whether a public key is a signing key this process already holds,
+ * in any realm.
+ *
+ * @param publicKey - a public KeyObject, a PEM key or a PEM certificate
+ * @returns true when one of the held signing certificates carries that key
+ */
+function holdsSigningKey(publicKey) {
+  log.debug("Entering holdsSigningKey().");
+  let fingerprint = '';
+  try {
+    fingerprint = stsCrypto.publicKeySpkiThumbprint(
+      stsCrypto.publicKeyOf(publicKey));
+  } catch (e) {
+    log.debug("Caught in holdsSigningKey(): " + ((e && e.message) || e));
+  }
+  const held = fingerprint ? stsKeysFor.existing() : null;
+  if (!held) {
+    log.debug("Leaving holdsSigningKey(). None.");
+    return false;
+  }
+  let match = false;
+  held.forEach(function (keys) {
+    if (match || !keys) {
+      return;
+    }
+    const xml = keys.xmlKey || {};
+    [keys.certPem, keys.selfSignedCertPem, xml.certPem,
+     xml.selfSignedCertPem].forEach(function (pem) {
+      if (match || typeof pem !== 'string' || !pem) {
+        return;
+      }
+      try {
+        match = stsCrypto.publicKeySpkiThumbprint(
+          stsCrypto.publicKeyOf(pem)) === fingerprint;
+      } catch (e) {
+        log.debug("Caught in holdsSigningKey(): " + ((e && e.message) || e));
+      }
+    });
+  });
+  log.debug("Leaving holdsSigningKey(). " + match);
+  return match;
 }
 
 // ---------------------------------------------------------------------------
@@ -10727,6 +10786,7 @@ module.exports = {
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,
+  holdsSigningKey: holdsSigningKey,
   ownRsaDecryptionKeys: ownRsaDecryptionKeys,
   decryptOwnElement: decryptOwnElement,
   keysInHsm: keysInHsm,

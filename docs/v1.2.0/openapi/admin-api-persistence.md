@@ -278,6 +278,15 @@ Scope: `admin:read`.
 | `status (shape 1).minted.retentionMs` | number |  |  |
 | `status (shape 1).minted.rowsDeleted` | integer |  |  |
 | `status (shape 1).minted.rowsWritten` | integer |  |  |
+| `status (shape 1).minted.scope` | object |  |  |
+| `status (shape 1).minted.scope.degraded` | integer |  |  |
+| `status (shape 1).minted.scope.frames` | integer |  |  |
+| `status (shape 1).minted.scope.maxFrames` | integer |  |  |
+| `status (shape 1).minted.scope.maxOwners` | integer |  |  |
+| `status (shape 1).minted.scope.overflows` | integer |  |  |
+| `status (shape 1).minted.scope.owners` | integer |  |  |
+| `status (shape 1).minted.scope.skipped` | integer |  |  |
+| `status (shape 1).minted.scope.writers` | integer |  |  |
 | `status (shape 1).minted.sealed` | boolean |  |  |
 | `status (shape 1).minted.setting` | boolean |  |  |
 | `status (shape 1).minted.shared` | integer |  |  |
