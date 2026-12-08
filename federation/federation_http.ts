@@ -172,6 +172,8 @@ import version = require('./../common/version');
 import OutboundTls = require('./../common/outbound_tls');
 // The shared agent, deadline and connect timeout (#2220).
 import OutboundLimits = require('./../common/outbound_limits');
+// The cloud metadata names and addresses (#2480). A leaf.
+import CloudMetadata = require('./../common/cloud_metadata');
 
 const { URL } = url;
 
@@ -625,15 +627,14 @@ class FederationHttp {
     const netModule = this.deps.net || net;
     log.debug("Entering FederationHttp.internalAddressProblem(). address=" +
               address);
-    let text = String(address || '').replace(/^\[|\]$/g, '');
-    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(text);
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(text);
-    if (mappedDotted) {
-      text = mappedDotted[1];
-    } else if (mappedHex) {
-      const high = parseInt(mappedHex[1], 16);
-      const low = parseInt(mappedHex[2], 16);
-      text = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    let text = String(address || '').replace(/^\[|\]$/g, '')
+      .replace(/%.*$/, '');
+    // Mapped in any spelling, SIIT-translated and IPv4-compatible (#2480):
+    // `CloudMetadata.ipv4Inside()`. NAT64 and 6to4 are left to the ranges
+    // (`64:ff9b::/96` is internal as a whole; 6to4 is judged as IPv6).
+    const inside = CloudMetadata.ipv4Inside(text, false);
+    if (inside) {
+      text = inside;
     }
     const family = netModule.isIP(text);
     if (!family) {
@@ -650,11 +651,12 @@ class FederationHttp {
   }
 
   /**
-   * Tells whether a host is a cloud metadata name or the metadata address.
+   * Tells whether a host is a cloud metadata name or address.
    *
-   * The names are the ones audit export refuses, copied here so this module
-   * does not require it. `169.254.169.254` and an IPv4-mapped spelling of
-   * it count, and so does a suffix of a listed name.
+   * The list, its sources and every spelling it understands (bracketed, a
+   * zone id, a trailing dot, the IPv4 address inside an IPv6 one, the IPv4
+   * shorthands) are `common/cloud_metadata.ts`'s, which audit export reads
+   * too (#2480).
    *
    * @param host - the host name or address
    * @returns true for a cloud metadata host
@@ -662,27 +664,7 @@ class FederationHttp {
   metadataHost(host: unknown): boolean {
     const { log } = this.deps;
     log.debug("Entering FederationHttp.metadataHost().");
-    let name = String(host || '').replace(/^\[|\]$/g, '')
-      .replace(/%.*$/, '').replace(/\.$/, '').toLowerCase();
-    const names = ['metadata.google.internal', 'metadata.azure.com',
-      'instance-data', 'instance-data.ec2.internal'];
-    for (let i = 0; i < names.length; i++) {
-      if (name === names[i] || name.endsWith('.' + names[i])) {
-        log.debug("Leaving FederationHttp.metadataHost(). Yes.");
-        return true;
-      }
-    }
-    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(name);
-    const mappedHex =
-      /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(name);
-    if (mappedDotted) {
-      name = mappedDotted[1];
-    } else if (mappedHex) {
-      const high = parseInt(mappedHex[1], 16);
-      const low = parseInt(mappedHex[2], 16);
-      name = [high >> 8, high & 255, low >> 8, low & 255].join('.');
-    }
-    const metadata = name === '169.254.169.254';
+    const metadata = CloudMetadata.isMetadata(host);
     log.debug("Leaving FederationHttp.metadataHost(). " + metadata);
     return metadata;
   }
@@ -902,6 +884,101 @@ class FederationHttp {
           return;
         }
         resolve(use(addresses || []));
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // A HOST AN OPERATOR EXEMPTED FROM THE ADDRESS RULES, STILL KEPT OFF THE
+  // CLOUD METADATA SERVICE (#2480).
+  //
+  // `pki.revocationInternalHosts` names hosts whose revocation addresses are
+  // dialled although they are private, and until #2480 such a host skipped
+  // `vetHost()` entirely: nothing asked whether it was, or resolved to, a
+  // metadata address, and nothing pinned the connection, so a name in a
+  // listed domain could answer 169.254.170.2 at connect time. The exemption
+  // is from the PRIVATE-address rule and the host list, never from this one.
+  //
+  // So in product (wherever `vetHost()` refuses a metadata address) the host
+  // is refused when it is a metadata name or address, resolved once, refused
+  // when any address it resolves to is one, and otherwise answered PINNED to
+  // the first address, which is the address that was checked. Development
+  // answers unpinned and checks nothing, exactly as `vetHost()` does there.
+  // Never rejects.
+  // -------------------------------------------------------------------------
+  /**
+   * Vets a host an operator exempted from the private-address rule: refuses
+   * a cloud metadata name or address, by name and by what it resolves to,
+   * and pins the connection to the address checked. In development nothing
+   * is checked or pinned. Never rejects.
+   *
+   * @param hostname - the host name or IP literal
+   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
+   *   why }` with `kind` `metadata` or `unresolved`
+   */
+  vetExemptHost(hostname: unknown): Promise<VettedHost> {
+    const { log } = this.deps;
+    const self = this;
+    const netModule = this.deps.net || net;
+    const dnsModule = this.deps.dns || dns;
+    const modeModule = this.deps.mode || mode;
+    log.debug("Entering FederationHttp.vetExemptHost(). hostname=" +
+              hostname);
+    const host = String(hostname || '').replace(/^\[|\]$/g, '');
+    const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
+      'function' && !!modeModule.blocksPublicIpEndpoints();
+    if (modeModule.dialsInternalAddresses() && !blockPublic) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Not pinned.");
+      return Promise.resolve({ ok: true, address: '', family: 0 });
+    }
+    const metadataWhy = function (resolved: boolean): string {
+      log.debug("Entering metadataWhy().");
+      log.debug("Leaving metadataWhy().");
+      return '"' + host + '" ' + (resolved ? 'resolves to' : 'is') +
+        ' a cloud metadata address. This service is running as a product ' +
+        '(global.mode=product), so an outbound request may not reach it, ' +
+        'whatever list names the host.';
+    };
+    const judge = function (addresses): VettedHost {
+      log.debug("Entering judge().");
+      if (!addresses.length) {
+        log.debug("Leaving judge(). Unresolved.");
+        return { ok: false, address: '', family: 0, kind: 'unresolved',
+                 why: '"' + host + '" resolves to no address.' };
+      }
+      if (addresses.some(function (one) {
+        return self.metadataHost(one.address);
+      })) {
+        log.debug("Leaving judge(). Metadata.");
+        return { ok: false, address: '', family: 0, kind: 'metadata',
+                 why: metadataWhy(true) };
+      }
+      log.debug("Leaving judge(). ok.");
+      return { ok: true, address: addresses[0].address,
+               family: addresses[0].family };
+    };
+    if (self.metadataHost(host)) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Metadata.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+                               kind: 'metadata', why: metadataWhy(false) });
+    }
+    const literal = netModule.isIP(host);
+    if (literal) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). A literal.");
+      return Promise.resolve(judge([{ address: host, family: literal }]));
+    }
+    log.debug("Leaving FederationHttp.vetExemptHost(). Resolving.");
+    return new Promise<VettedHost>(function (resolve) {
+      dnsModule.lookup(host, { all: true }, function (error, addresses) {
+        if (error) {
+          log.debug("Caught in FederationHttp.vetExemptHost(): " +
+                    ((error && error.message) || error));
+          resolve({ ok: false, address: '', family: 0, kind: 'unresolved',
+                    why: '"' + host + '" could not be resolved: ' +
+                         error.message });
+          return;
+        }
+        resolve(judge(addresses || []));
       });
     });
   }
@@ -2505,6 +2582,10 @@ export = {
    * Forwards to `FederationHttp.vetHost()`.
    */
   vetHost: slot.forward('vetHost'),
+  /**
+   * Forwards to `FederationHttp.vetExemptHost()`.
+   */
+  vetExemptHost: slot.forward('vetExemptHost'),
   /**
    * Forwards to `FederationHttp.pinnedLookup()`.
    */

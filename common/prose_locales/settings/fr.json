@@ -204,8 +204,8 @@
     "text": "URL de base du TLS mutuel"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "L’origine https — schéma et hôte, sans chemin, le port par défaut 443 omis — où un client présente un certificat. Vide (la valeur par défaut), elle laisse les mtls_endpoint_aliases de la RFC 8705 sur l’émetteur public, ce qui est juste lorsque la négociation de cet émetteur demande un certificat et faux derrière un CDN qui termine TLS. Définie, les alias de jeton, de révocation, d’introspection, de PAR et de userinfo utilisent cette origine plus le préfixe du domaine. L’émetteur reste global.publicBaseUrl (ou le oauth2.issuer épinglé). Un écouteur personnalisé qui demande un certificat l’emporte encore. L’hôte doit différer de l’émetteur public, figurer dans tls.hostnames et être une porte qui demande un certificat. Cela n’élargit pas le cookie de connexion. Le contrôle de certificat du navigateur exige toujours certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "L’origine https — schéma et hôte, sans chemin, le port par défaut 443 omis — où un client présente un certificat. Vide (la valeur par défaut), elle laisse les mtls_endpoint_aliases de la RFC 8705 sur l’émetteur public, ce qui est juste lorsque la négociation de cet émetteur demande un certificat et faux derrière un CDN qui termine TLS. Définie, chaque alias de la RFC 8705 utilise cette origine plus le préfixe du domaine : jeton, révocation, introspection, PAR et userinfo, ainsi qu’autorisation d’appareil, CIBA et gestion des autorisations là où ils sont activés. Le réglage appartient au service, jamais à un seul domaine. L’émetteur reste global.publicBaseUrl (ou le oauth2.issuer épinglé). Un écouteur personnalisé qui demande un certificat l’emporte encore. L’hôte doit différer de l’émetteur public, figurer dans tls.hostnames et être une porte qui demande un certificat. Cela n’élargit pas le cookie de connexion. Le contrôle de certificat du navigateur exige toujours certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4808,8 +4808,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et ne sont pas épinglés : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
+    "en": "24b83b72243f23e0",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5684,8 +5684,8 @@
     "text": "Agrégation des revendications"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Indique si le portail utilisateur propose Sources de revendications connectées (`/portal/claim-sources`), l’agrégation de revendications d’OpenID Connect (#147). Activé par défaut. Cela ne désactive pas les revendications que ce domaine de confiance publie lui-même."
+    "en": "d89c1bd295eb25c3",
+    "text": "Indique si le portail utilisateur propose Sources de claims connectées (`/portal/claim-sources`), où une personne lie un Claims Provider pour l'agrégation de claims OpenID Connect (#147). Activé par défaut. Désactivé masque cette page et refuse un nouveau lien et son retour ; une personne peut toujours délier. Cela n'arrête ni les claims des liens déjà établis, ni les claims que ce realm émet lui-même."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7252,8 +7252,8 @@
     "text": "Proposer l’émission de justificatifs vérifiables"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Indique si ce domaine de confiance propose l’émission de justificatifs OpenID4VCI, y compris Ajouter à votre portefeuille sur le portail utilisateur (`/portal/wallet`). Activé par défaut, ce qui est le comportement actuel du domaine de confiance. Cela ne désactive pas l’API W3C VC (`vcApi.enabled`), la connexion par portefeuille (`oid4vp.signIn`) ni la connexion auto-émise (`oid4vp.signInSelfIssued`)."
+    "en": "a1dc33c879c3b303",
+    "text": "Indique si le portail utilisateur propose Ajouter à votre portefeuille (`/portal/wallet`), où une personne demande une offre de justificatif et retire un justificatif qui lui a été émis. Activé par défaut. Désactivé masque cette page et refuse les demandes d'offre et de retrait du portail lui-même. Cela ne désactive pas les points de terminaison OpenID4VCI, qui continuent de répondre à un portefeuille détenant une offre, ni la W3C VC API (`vcApi.enabled`), la connexion par portefeuille (`oid4vp.signIn`) ou la connexion auto-émise (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -11004,8 +11004,8 @@
     "text": "Laisser une personne nommer qui peut agir pour elle"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Indique si le portail utilisateur propose Qui peut agir pour vous (`/portal/delegate`), où une personne nomme qui peut agir pour elle (`stsMayAct`, la revendication `may_act`). Activé par défaut. Le plafond des actes enregistrés reste `delegation.maxRecords` ; ce n’est pas un commutateur pour cet audit."
+    "en": "68d18a52e524f305",
+    "text": "Indique si le portail utilisateur propose Qui peut agir pour vous (`/portal/delegate`), où une personne désigne qui peut agir pour elle (`stsMayAct`, le claim `may_act`). Activé par défaut. Désactivé masque cette page et refuse les recherches et les modifications du portail lui-même. Une partie déjà désignée le reste et continue d'être émise comme `may_act` ; l'échange de jetons et les autres mécanismes de délégation ne relèvent pas de ce réglage. Le plafond des actes enregistrés reste `delegation.maxRecords` ; ce n'est pas un interrupteur de cet audit."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

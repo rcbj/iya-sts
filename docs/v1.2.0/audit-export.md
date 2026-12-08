@@ -82,9 +82,10 @@ A webhook or Splunk URL uses `https`. In development mode
 Product mode uses `https`. A loopback, link-local or private address,
 including RFC 6598 `100.64.0.0/10`, is refused in product mode unless
 `auditExport.allowPrivateDestinations` is on. Cloud metadata addresses
-(`169.254.169.254`, `metadata.google.internal`, `metadata.azure.com`,
-`instance-data`, `instance-data.ec2.internal`, and their subdomains) stay
-refused when that setting is on. A name that does not resolve yet can
+(the list in
+[Cloud metadata addresses](communications.md#limit-the-hosts-this-service-dials),
+in every spelling, and the names below them) stay refused when that setting
+is on. A name that does not resolve yet can
 still be saved. Delivery waits until it does. TLS verification is on.
 Name a private CA in `auditExport.caFile`. `auditExport.skipTlsVerification`
 is development mode only.

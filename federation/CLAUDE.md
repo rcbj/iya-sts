@@ -875,8 +875,20 @@ a certificate names (#1550), in either mode, and since #2403 its fetches pass
 through `vetHost()` as well — vetted, and pinned through `pinnedLookup()` — so
 product dials a private address there too and pins it, unless
 `security.blockPrivateAddresses` is on, except a host the operator names in
-`pki.revocationInternalHosts`, which is dialled and not pinned. A literal
-public IP and a cloud metadata address are refused unless the host is listed. Everything else above holds for `deliverForm()` too:
+`pki.revocationInternalHosts`, which is dialled although private. A literal
+public IP is refused unless the host is listed. **A listed host is exempt
+from the private-address rule and never from the metadata one (#2480)**:
+`vetExemptHost()` refuses it in product when it is, or resolves to, a cloud
+metadata address, and pins the connection to the address it checked — until
+#2480 it skipped `vetHost()` entirely, unchecked and unpinned.
+
+**The cloud metadata list is `common/cloud_metadata.ts` (#2480;
+`common/CLAUDE.md` argues it).** Since #2449 product dials link-local
+addresses by default, so that list is all that stands between a caller's
+URL and 169.254.170.2, the ECS task credentials `deploy/aws` runs with.
+`judge()` asks it of every RESOLVED address before the connection is pinned
+to the first, which is what defeats a name that answers differently at
+connect time. Everything else above holds for `deliverForm()` too:
 the kill switch, the transport policy, no redirect,
 the cap, a timeout (the caller's, `oauth2.backchannelLogoutTimeoutMs`). **Its
 URL comes off a record by an attribute name from its OWN list, `SENDABLE`**

@@ -1490,17 +1490,31 @@ const SETTINGS = [
   // browser handoff. Empty is today's self-alias, except behind an edge
   // list, which stops advertising mutual TLS rather than pointing it at
   // a name that cannot see a viewer certificate.
+  //
+  // `perProcess` SINCE #2478 (2026-12-07): the base names a door on this
+  // PROCESS's listener — a host in `tls.hostnames`, on the listener
+  // certificate, compared between nodes by `cluster.AGREEMENT_SETTINGS` —
+  // so a realm may not carry it. A realm override written before then is
+  // NOT honoured: `realms.js`'s `restorableOverrides()` leaves it in the
+  // store and logs STS-CORE-0008, and `realmFor()` reads past it. Honouring
+  // it would keep a realm administrator's choice of where every mutual-TLS
+  // client of that realm is sent, which is the thing this change takes
+  // away; 1.2.0 is unreleased, so only a develop build can hold one.
   { key: 'global.mtlsBaseUrl', group: 'Global',
     label: 'Mutual TLS base URL',
     env: 'STS_MTLS_BASE_URL', type: 'string', dflt: '', runtime: true,
+    perProcess: true,
     description: 'The https origin — scheme and host, no path, the ' +
                  'default port 443 omitted — where a client presents a ' +
                  'certificate. Empty (the default) leaves RFC 8705\'s ' +
                  'mtls_endpoint_aliases on the public issuer, which is ' +
                  'right when that issuer\'s handshake asks for a ' +
                  'certificate and wrong behind a CDN that terminates TLS. ' +
-                 'Set, the token, revocation, introspection, PAR and ' +
-                 'userinfo aliases use this origin plus the realm prefix. ' +
+                 'Set, every RFC 8705 alias uses this origin plus the ' +
+                 'realm prefix: token, revocation, introspection, PAR and ' +
+                 'userinfo, and device authorization, CIBA and grant ' +
+                 'management where they are on. It is the service\'s, ' +
+                 'never one realm\'s. ' +
                  'The issuer stays global.publicBaseUrl (or the pinned ' +
                  'oauth2.issuer). A custom listener that asks for a ' +
                  'certificate still wins. The host must differ from the ' +
@@ -10026,10 +10040,12 @@ const SETTINGS = [
                  'address, and the connection is pinned to the address that ' +
                  'was checked, unless `security.blockPrivateAddresses` is ' +
                  'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway and not pinned: comma ' +
-                 'separated, an exact name or a leading dot for a whole ' +
-                 'domain, such as .pki.example.internal. A literal public ' +
-                 'IP address is still refused unless it is listed here. ' +
+                 'listed here are dialled anyway, and are still refused ' +
+                 'when one is, or resolves to, a cloud metadata address: ' +
+                 'comma separated, an exact name or a leading dot for a ' +
+                 'whole domain, such as .pki.example.internal. A literal ' +
+                 'public IP address is still refused unless it is listed ' +
+                 'here. ' +
                  'Empty, the default, lists none. Development mode dials ' +
                  'every address unpinned whatever this says, and ' +
                  '`security.outboundAllowedHosts` still applies.' },
@@ -11593,8 +11609,11 @@ const SETTINGS = [
     env: 'STS_OAUTH2_CLAIMS_AGGREGATION', type: 'bool', dflt: true,
     runtime: true,
     description: 'Whether the user portal offers Connected claim sources ' +
-                 '(`/portal/claim-sources`), OpenID Connect claims ' +
-                 'aggregation (#147). On by default. It does not turn off ' +
+                 '(`/portal/claim-sources`), where a person links a ' +
+                 'Claims Provider for OpenID Connect claims aggregation ' +
+                 '(#147). On by default. Off hides that page and refuses a ' +
+                 'new link and its callback; a person may still unlink. It ' +
+                 'does not stop the claims from links already made, nor ' +
                  'the claims this realm releases itself.' },
   // THE `did` CLAIM (#693, phase 2): a person's preferred, proved DID
   // released to a client they consented to. Off by default, and
@@ -14727,17 +14746,21 @@ const SETTINGS = [
                  'are compared as A-labels and addresses as addresses.' },
 
   // --- OID4VCI -------------------------------------------------------------
-  // #2446: whether the portal offers Add to your wallet. Not vcApi.enabled
-  // (the W3C VC API), and not wallet sign-in or self-issued sign-in.
+  // #2446: whether the portal offers Add to your wallet. Its one reader is
+  // portal/portal_offers.ts's walletOn(): the page, and the portal's own
+  // offer and remove operations. The OpenID4VCI endpoints never read it
+  // (#2486), so the description says only what it does.
   { key: 'oid4vci.enabled', group: 'OID4VCI',
     label: 'Offer verifiable credential issuance',
     env: 'OID4VCI_ENABLED', type: 'bool', dflt: true, runtime: true,
-    description: 'Whether this realm offers OpenID4VCI credential ' +
-                 'issuance, including Add to your wallet on the user ' +
-                 'portal (`/portal/wallet`). On by default, which is how ' +
-                 'the realm behaves today. It does not turn off the W3C ' +
-                 'VC API (`vcApi.enabled`), wallet sign-in ' +
-                 '(`oid4vp.signIn`) or self-issued sign-in ' +
+    description: 'Whether the user portal offers Add to your wallet ' +
+                 '(`/portal/wallet`), where a person asks for a credential ' +
+                 'offer and removes a credential issued to them. On by ' +
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own offer and remove requests. It does not turn off the ' +
+                 'OpenID4VCI endpoints, which go on answering a wallet ' +
+                 'holding an offer, nor the W3C VC API (`vcApi.enabled`), ' +
+                 'wallet sign-in (`oid4vp.signIn`) or self-issued sign-in ' +
                  '(`oid4vp.signInSelfIssued`).' },
   // A WALLET IS INVOKED BY ITS SCHEME, NOT BY AN ADDRESS (2026-10-12, rcbj:
   // "the goal is to actually have this button be usable"). Until then the
@@ -20892,9 +20915,13 @@ const SETTINGS = [
     description: 'Whether the user portal offers Who may act for you ' +
                  '(`/portal/delegate`), where a person names who may act ' +
                  'for them (`stsMayAct`, the `may_act` claim). On by ' +
-                 'default. The cap on recorded acts stays ' +
-                 '`delegation.maxRecords`; this is not a switch for that ' +
-                 'audit.' },
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own search and change requests. A party already named ' +
+                 'stays named and goes on being released as `may_act`, ' +
+                 'and the token exchange and the other delegation ' +
+                 'mechanisms are not this switch. The cap on recorded acts ' +
+                 'stays `delegation.maxRecords`; this is not a switch for ' +
+                 'that audit.' },
   { key: 'delegation.maxRecords', group: 'Delegation',
     label: 'Maximum delegation acts held',
     env: 'DELEGATION_MAX_RECORDS', type: 'int', dflt: 2000, runtime: true,
@@ -26413,7 +26440,8 @@ function mtlsBaseUrlProblem(raw, beside) {
     return 'Pin global.publicBaseUrl or oauth2.issuer before ' +
            'global.mtlsBaseUrl. The direct name is not a second issuer.';
   }
-  if (parsed.hostname.toLowerCase() === pinHost) {
+  if (parsed.hostname.toLowerCase() === pinHost ||
+      (issuer && originHostOf(issuer) === parsed.hostname.toLowerCase())) {
     log.debug("Leaving mtlsBaseUrlProblem(). Same host as the issuer.");
     return 'global.mtlsBaseUrl must name a different host from the ' +
            'pinned public issuer.';
@@ -26461,6 +26489,71 @@ function mtlsDoorAsks() {
   return found;
 }
 addWriteRule(mtlsBaseUrlWriteRule);
+
+/**
+ * The companion of `mtlsBaseUrlWriteRule()` (#2478). While
+ * `global.mtlsBaseUrl` is set, a write of `global.publicBaseUrl` or
+ * `oauth2.issuer` that leaves no pinned public host, or pins the direct
+ * name's own host, is refused: the first would leave every redirect the
+ * direct name sends with no `Location` (it is built from the pin and never
+ * from the request), and the second would make the direct name the issuer
+ * it must not be. The mutual-TLS rule holds the same pair from the other
+ * side; together a write in either order cannot reach the state neither
+ * allows. A `reset` is not a write and is not asked: clearing the base
+ * first is how an operator unpins both.
+ *
+ * @param key - the setting being written
+ * @param parsed - its value, parsed
+ * @param inRealm - true for a realm override; the rule is the same
+ * @param beside - a companion setting as this write leaves it
+ * @returns `{ problem, code }`, or null
+ */
+function publicPinWriteRule(key, parsed, inRealm, beside) {
+  log.debug("Entering publicPinWriteRule(). " + key);
+  if (key !== 'global.publicBaseUrl' && key !== 'oauth2.issuer') {
+    log.debug("Leaving publicPinWriteRule().");
+    return null;
+  }
+  const read = typeof beside === 'function' ? beside : function (name) {
+    return value(name);
+  };
+  const direct = String(read('global.mtlsBaseUrl') || '').trim();
+  if (!direct) {
+    log.debug("Leaving publicPinWriteRule(). No mutual-TLS base.");
+    return null;
+  }
+  const written = String(parsed === undefined || parsed === null ? ''
+                                                                  : parsed)
+    .trim();
+  const pub = key === 'global.publicBaseUrl' ? written
+    : String(read('global.publicBaseUrl') || '').trim();
+  const issuer = key === 'oauth2.issuer' ? written
+    : String(read('oauth2.issuer') || '').trim();
+  const pinHost = pub ? originHostOf(pub) : originHostOf(issuer);
+  if (!pinHost) {
+    log.debug("Leaving publicPinWriteRule(). It would unpin.");
+    return { problem: key + ' cannot leave the public issuer unpinned ' +
+             'while global.mtlsBaseUrl is set: every redirect the direct ' +
+             'name sends is built from that pin. Clear ' +
+             'global.mtlsBaseUrl first.', code: 'STS-TLS-0100' };
+  }
+  // Either pin on the direct host is refused, not only the one in force:
+  // a pinned `oauth2.issuer` is the issuer whatever the public base says
+  // (`jwt_access_token.ts`'s `issuerFor()`), so an issuer on the direct
+  // host behind a public base is the second issuer all the same.
+  const directHost = originHostOf(direct);
+  if (pinHost === directHost ||
+      (pub && originHostOf(pub) === directHost) ||
+      (issuer && originHostOf(issuer) === directHost)) {
+    log.debug("Leaving publicPinWriteRule(). The direct name's host.");
+    return { problem: key + ' cannot name global.mtlsBaseUrl\'s host: ' +
+             'the direct name is not a second issuer.',
+             code: 'STS-TLS-0100' };
+  }
+  log.debug("Leaving publicPinWriteRule().");
+  return null;
+}
+addWriteRule(publicPinWriteRule);
 
 // ---------------------------------------------------------------------------
 // THE OTHER VALUES OF ONE WRITE (#1114). `set-many` checks every posted

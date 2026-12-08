@@ -1282,26 +1282,37 @@ class AuthzenSurface {
     // included: section 9.2.3 has a PEP refuse a document whose
     // `policy_decision_point` is not the one it built the URL from.
     const base = String(helpers.baseUrlOf(req, 'authzen') || '');
-    // Only the mutual-TLS door moves (#1342). Bearer and mtls+bearer stay
-    // on the public base: a bearer caller cannot present a certificate
-    // through a CDN, and pointing it at the direct name would.
+    // EVERY DECISION ENDPOINT MOVES TO THE DIRECT NAME WHEN ITS CALLER MUST
+    // PRESENT A CERTIFICATE (#1342, #2478). A CDN that ends TLS on the
+    // public name never forwards the viewer's certificate, so under `mtls`
+    // (the default) and `mtls+bearer` — which binds the token to the
+    // certificate and so needs one on the connection as well — a PEP that
+    // followed a public URL would be refused at every one of them. The
+    // single, batch and three search endpoints are one door
+    // (`authenticate()` asks the same question at each), so they move
+    // together; moving one and not the others was #2478's defect. A
+    // `bearer` caller presents no certificate and needs no door that asks
+    // for one, so it stays on the public name the CDN serves.
+    // `policy_decision_point` is the identifier, not an endpoint, and stays
+    // the public base: section 9.2.3 has a PEP compare it with the URL it
+    // fetched the document from.
     const asked = String(
       self.deps.config.value('authzen.callerAuthentication') || '');
     const direct = String(self.deps.config.value('global.mtlsBaseUrl') || '')
       .trim().replace(/\/+$/, '');
-    const evalBase = ((asked === '' || asked === 'mtls') && direct) ?
+    const evalBase = (asked !== 'bearer' && direct) ?
       direct + realms.currentPrefix() : base;
     const out: any = {
       policy_decision_point: base,
       access_evaluation_endpoint: evalBase + EVALUATION_PATH
     };
     if (self.batchEnabled()) {
-      out.access_evaluations_endpoint = base + EVALUATIONS_PATH;
+      out.access_evaluations_endpoint = evalBase + EVALUATIONS_PATH;
     }
     if (self.searchEnabled()) {
-      out.search_subject_endpoint = base + SEARCH_PATH + 'subject';
-      out.search_resource_endpoint = base + SEARCH_PATH + 'resource';
-      out.search_action_endpoint = base + SEARCH_PATH + 'action';
+      out.search_subject_endpoint = evalBase + SEARCH_PATH + 'subject';
+      out.search_resource_endpoint = evalBase + SEARCH_PATH + 'resource';
+      out.search_action_endpoint = evalBase + SEARCH_PATH + 'action';
     }
     // The Obligations Profile's member (its section 6), while it is on.
     if (self.deps.config.value('authzen.obligationsProfile') !== false) {

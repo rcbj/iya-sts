@@ -15653,12 +15653,15 @@ class Authn {
    * What `GET /authn-api/pending` adds when the mutual-TLS base is set and
    * `certSignIn.handoff` is on (#1342): a navigation token and the form
    * action on the direct name. Either condition alone adds nothing. The
-   * token is not a view member.
+   * token is not a view member. It is bound to this browser's arrival
+   * session (#2478), so the transfer it starts can be accepted only here;
+   * a browser holding no session is offered none.
    *
+   * @param req - the shell's request, whose `sts_session` the token binds
    * @returns `{ view }` and, when offered, `navigationToken` and
    *   `signInAction`
    */
-  certificateNavigation(): any {
+  certificateNavigation(req): any {
     const { log } = this.deps;
     log.debug("Entering Authn.certificateNavigation().");
     const base = String(config.value('global.mtlsBaseUrl') || '')
@@ -15670,7 +15673,9 @@ class Authn {
       log.debug("Leaving Authn.certificateNavigation(). No control.");
       return { view: view };
     }
-    const token = String(handoff.issueNavigationToken() || '');
+    const arrival = this.cookieSession(req, SESSION_COOKIE);
+    const token = String(handoff.issueNavigationToken(
+      String((arrival && arrival.id) || '')) || '');
     if (!token) {
       log.debug("Leaving Authn.certificateNavigation(). No token.");
       return { view: view };
