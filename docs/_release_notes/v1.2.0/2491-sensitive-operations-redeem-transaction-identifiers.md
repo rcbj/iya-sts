@@ -44,3 +44,11 @@ this change only each API's two probes redeemed an identifier.
   The OpenAPI documents declare the header as optional, because upgraded
   installs and `warn` exist. Its description says it is required when
   `transactions.enforce` is `on`, the default of a new install.
+- **A refusal is never a 500.** A marked operation called without
+  `Iya-Transaction-ID` under `on` is refused `400` `transaction_required`
+  on every API. Before, an operation whose own `400` answer has a fixed
+  shape (`POST /admin-api/users/delete`, for one) and every `/report-api`
+  operation answered `500 server_error` instead, because the refusal did
+  not fit that shape. A refusal for an identifier now always takes the
+  operation's error shape, and on `/report-api` it is
+  `{ "error", "error_description" }`, as that API's other refusals are.

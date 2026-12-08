@@ -1890,6 +1890,13 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.sendRefusal(). " + code);
     const res = input.res;
+    // THE REFUSAL IS THE REGISTRY'S, NOT THE OPERATION'S (#2491): the
+    // response check holds it to the operation's `default` refusal model
+    // rather than to whatever the operation declares at this status.
+    // Per response, so nothing is shared between requests.
+    if (res && res.locals && typeof res.locals === 'object') {
+      res.locals.transactionRefusal = true;
+    }
     if (typeof input.refuse === 'function') {
       // error-code: none — the code is the registry's, passed in as code
       input.refuse(res, status, code, [sentence], { error: error });

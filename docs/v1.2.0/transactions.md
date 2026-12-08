@@ -83,6 +83,13 @@ A value stored for the default realm takes precedence over
 `STS_TRANSACTIONS_ENFORCE`, so on an upgraded store change it there
 rather than in the environment.
 
+A refusal for an identifier has the shape of the API's other refusals,
+whatever its status: `{ "ok": false, "errors": [...], "error": "..." }`
+on the management, account and sign-in APIs, and
+`{ "error": "...", "error_description": "..." }` on the reports API. Read
+`error` to tell them apart (`transaction_required`, `transaction_replay`,
+`transaction_expired` and so on).
+
 The OpenAPI documents declare `Iya-Transaction-ID` as optional
 (`required: false`), because `warn` and `off` exist and an upgraded store
 runs `warn`. Its description says it is required when

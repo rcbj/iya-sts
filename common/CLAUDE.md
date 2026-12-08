@@ -18634,6 +18634,13 @@ bare, and `tests/protocol/transaction_protection.js` sets `on` itself.
 An in-process file whose child starts with a clean environment and drives
 a marked operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in that
 child's environment, #751's *old default, set explicitly*.
+**A registry refusal is held to the operation's `default` model**
+(`response_models.ts`): `Transactions.sendRefusal()` sets
+`res.locals.transactionRefusal`, because an operation's own closed model
+at 400 (`deleteUser`'s `UserDeleted`) has no `error` and the answer was a
+500. `/report-api`'s refusals are its own `{ error, error_description }`
+(`ReportTransactions.errorBody()`). `tests/transaction_enforce_refusals.js`
+calls every marked operation of the five documents bare under `on`.
 **A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
 GNAP's interaction): `sessionOf()` takes it as the session without the
 `jti` lookup, and `chargeCreate()` counts the budget per `sid`.

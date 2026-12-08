@@ -24850,7 +24850,8 @@ const SETTINGS = [
   // calls into a 400 on the day of the upgrade, which backwards
   // compatibility forbids. Under `warn` an identifier that IS sent is held
   // to every rule, so the service's own pages get the whole protection
-  // either way.
+  // either way. Should development keep `warn` instead (asked of rcbj),
+  // the one change is `dflt: strongerInProduct('on', 'warn')`.
   { key: 'transactions.enforce', group: 'Transactions',
     label: 'Transaction identifier enforcement',
     env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',

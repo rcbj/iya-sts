@@ -2154,6 +2154,8 @@ class AdminApi {
       log.debug("Caught in AdminApi.redeemTransaction(): " +
                 ((err && err.message) || err));
       errorCodes.mark(res, 'STS-TXN-0014');
+      // The registry's refusal, held to the `default` model (#2491).
+      res.locals.transactionRefusal = true;
       this.sendJson(res, 503, { ok: false, error: 'transaction_unavailable',
         errors: ['The transaction registry could not be reached. Try ' +
                  'the same identifier again.'] });
