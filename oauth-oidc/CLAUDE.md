@@ -1120,6 +1120,21 @@ so must `admin-ui/admin.ts`.
    `oauth-oidc` listener does. It joins the cluster agreement settings
    beside `global.publicBaseUrl`.
 
+   **IT IS THE SERVICE'S, NEVER ONE REALM'S (#2478).** The row is
+   `perProcess`, so a realm override is refused at write (`STS-CORE-0015`)
+   and `admin-ui/admin_scope.ts` names it beside `global.publicBaseUrl`.
+   Two realms with two direct names would need two certificates on one
+   socket and two edge routes; one base, and the realm prefix, is the
+   design. **Back-compatibility**: 1.1.0 had no such setting, so only a
+   1.2.0 development build can hold a realm override; one is LEFT in the
+   store, logged at the restore (`STS-CORE-0008`) and never read — the same
+   path every per-process row takes, rather than a migration that deletes
+   an operator's row. The companion rule `publicPinWriteRule` refuses,
+   while the base is set, a `global.publicBaseUrl` or `oauth2.issuer` write
+   that leaves nothing pinning the issuer or pins either on the direct
+   host (`STS-TLS-0100`) — process or realm: the realm form of that write
+   is the one that would put a realm's issuer on the direct name.
+
    Empty keeps today's self-alias — `mtls_endpoint_aliases` equal the
    canonical endpoints — unless `global.edgeProxies` is non-empty and the
    base is empty and no custom listener asks for a certificate. Then
@@ -1130,17 +1145,30 @@ so must `admin-ui/admin.ts`.
    `global.trustedProxies` alone does not omit. A custom listener that asks
    still wins over the base for the alias host.
 
-   The issuer stays the public origin. Five aliases rewrite onto the direct
-   base plus the realm prefix: token, revocation, introspection, PAR and
-   userinfo. Discovery fetched on the direct host (`Host` equals that host;
+   The issuer stays the public origin. The aliases are the direct base plus
+   the realm prefix plus the endpoint's OWN PATH, parsed from the endpoint
+   (`mtlsAliasOf()`), never a string replacement of a prefix — which
+   silently did nothing for a realm pinned only by `oauth2.issuer` until
+   #2478. An endpoint that is not a URL under the realm prefix is left
+   where it is and logged once (`STS-TLS-0099`). Token, revocation,
+   introspection, PAR and userinfo; and since #2478
+   `device_authorization_endpoint`, `backchannel_authentication_endpoint`
+   (OIDC document) and `grant_management_endpoint` where each is on. They
+   are added only when the base or a listener moves them; with every
+   endpoint its own alias the document keeps the members it had. Discovery fetched on the direct host (`Host` equals that host;
    `X-Forwarded-Host` is not read) answers 303 through
    `helpers.pinnedPublicUrl` of the same path, `Cache-Control: no-store`.
    `Location` is never built from `Host`. A bound token presented at the
    public name is still `STS-OAUTH-0091`. The cross-host handoff and the
-   empty edge certificate view are `tls/CLAUDE.md`. AuthZEN's
-   `access_evaluation_endpoint` uses the direct base only when caller
-   authentication is mutual TLS (empty or `mtls`) and the base is set;
-   bearer stays public, and `policy_decision_point` stays public.
+   empty edge certificate view are `tls/CLAUDE.md`. AuthZEN's five
+   decision endpoints use the direct base when caller authentication asks
+   for a certificate (empty, `mtls` or `mtls+bearer`) and the base is set;
+   bearer stays public, and `policy_decision_point` stays public
+   (`authzen/CLAUDE.md`). `helpers.pinnedPublicUrl()` reads the advertised
+   base of the listener the path's application is mapped to before the
+   main pin (#2478), so a sign-in screen on a custom listener is where the
+   direct name sends a browser back to. A client assertion should carry the
+   issuer as `aud` (`docs/v1.2.0/cdn.md`).
 
 3j. **`authorization_servers.ts` makes one process BE several authorization
    servers, and the document is the server rather than a description of one.**

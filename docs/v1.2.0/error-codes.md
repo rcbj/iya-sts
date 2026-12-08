@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6375** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6379** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 97
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 101
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -4269,6 +4269,10 @@ Raised from: tls/.
 | `STS-TLS-0095` | A navigation token or a continuation named nothing this service minted: unknown, expired or already used, and it was never a handoff id (#1342). A handoff row that is no longer issued stays STS-TLS-0074. A direct-name transfer that could not be minted is the same code. | HTTP 400; HTTP 500 when the transfer cannot be minted; the code is not in the body |
 | `STS-TLS-0096` | An address in global.edgeProxies is also pinned as an RFC 9440 trusted proxy, so a forwarded client certificate from that peer is not adopted (#1342). Logged once per process. An edge peer is never that proxy. | none (logged) |
 | `STS-TLS-0097` | POST /authn/certificate/holder or POST /authn/certificate/accept arrived with no Origin, an Origin other than the pinned public issuer, or an X-CSRF-Token that is not the arrival session's (#1342). Nothing is written. | HTTP 403; the code is not in the body |
+| `STS-TLS-0098` | A direct-name certificate transfer (certxfer) was accepted, or its holder asked, by a browser whose arrival session is not the one the navigation token was minted for, or by any browser for a transfer minted for none (#2478: the login CSRF of a bearer continuation). Nothing is claimed. Also logged when a certificate sign-in on the direct name carried no navigation token, so no transfer was minted and the browser went to the public screen. | HTTP 403; the code is not in the body; logged (info) for the unminted transfer |
+| `STS-TLS-0099` | An RFC 8705 mtls_endpoint_aliases member could not be placed on the mutual-TLS base or the custom listener that asks for a certificate: the endpoint is not a URL, or its path is not under this realm's prefix (#2478). That alias stays the endpoint itself. Logged once per process. | none (logged) |
+| `STS-TLS-0100` | A write of global.publicBaseUrl or oauth2.issuer was refused because global.mtlsBaseUrl is set and the write would leave no pinned public host, or would pin the mutual-TLS base's own host (#2478). Nothing is stored. Clear global.mtlsBaseUrl first. | — |
+| `STS-TLS-0101` | GET or POST /tls/sign-in failed after placement: the placement rejected, or answering the certificate sign-in threw (#2478). Answered 500 unless something was already sent; a navigation token claimed by the request is released. | HTTP 500 { signedIn: false, error: server_error }; the code is not in the body |
 
 ## STS-VC
 
@@ -6765,7 +6769,7 @@ Raised from: portal/.
 | `STS-PORTAL-0636` | GET /web/photo/{id} answered 404: no such photo, its person was deleted, or their account is disabled (#719). | HTTP 404 |
 | `STS-PORTAL-0637` | A password reset or an authenticator app setup was done and recorded, and its failure count could not be cleared (ASVS 5.0.0 2.3.3). | — |
 | `STS-PORTAL-0638` | A person set a new password from a reset link and their other sessions could not be ended; the password is set (#2123, ASVS 5.0.0 7.4.3). | — |
-| `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment or a new link. A credential already held can still be removed (#2446). | — |
+| `STS-PORTAL-0639` | A user-portal offer switch refused an enrolment, a new link or the provider callback that would finish one (#2486). A credential already held can still be removed (#2446). | — |
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
 | `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, or to a name that page does not edit (#2452). | HTTP 400 JSON |
 

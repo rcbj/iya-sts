@@ -20168,6 +20168,36 @@ const CODES = [
       'than the pinned public issuer, or an X-CSRF-Token that is not the ' +
       'arrival session\'s (#1342). Nothing is written.',
     spec: 'HTTP 403; the code is not in the body' },
+  { code: 'STS-TLS-0098',
+    summary: 'A direct-name certificate transfer (certxfer) was accepted, ' +
+      'or its holder asked, by a browser whose arrival session is not the ' +
+      'one the navigation token was minted for, or by any browser for a ' +
+      'transfer minted for none (#2478: the login CSRF of a bearer ' +
+      'continuation). Nothing is claimed. Also logged when a certificate ' +
+      'sign-in on the direct name carried no navigation token, so no ' +
+      'transfer was minted and the browser went to the public screen.',
+    spec: 'HTTP 403; the code is not in the body; logged (info) for the ' +
+      'unminted transfer' },
+  { code: 'STS-TLS-0099',
+    summary: 'An RFC 8705 mtls_endpoint_aliases member could not be placed ' +
+      'on the mutual-TLS base or the custom listener that asks for a ' +
+      'certificate: the endpoint is not a URL, or its path is not under ' +
+      'this realm\'s prefix (#2478). That alias stays the endpoint itself. ' +
+      'Logged once per process.',
+    spec: 'none (logged)' },
+  { code: 'STS-TLS-0100',
+    summary: 'A write of global.publicBaseUrl or oauth2.issuer was refused ' +
+      'because global.mtlsBaseUrl is set and the write would leave no ' +
+      'pinned public host, or would pin the mutual-TLS base\'s own host ' +
+      '(#2478). Nothing is stored. Clear global.mtlsBaseUrl first.',
+    spec: '' },
+  { code: 'STS-TLS-0101',
+    summary: 'GET or POST /tls/sign-in failed after placement: the ' +
+      'placement rejected, or answering the certificate sign-in threw ' +
+      '(#2478). Answered 500 unless something was already sent; a ' +
+      'navigation token claimed by the request is released.',
+    spec: 'HTTP 500 { signedIn: false, error: server_error }; the code is ' +
+      'not in the body' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -31973,8 +32003,9 @@ const CODES = [
       'ASVS 5.0.0 7.4.3).',
     spec: '' },
   { code: 'STS-PORTAL-0639',
-    summary: 'A user-portal offer switch refused an enrolment or a new ' +
-      'link. A credential already held can still be removed (#2446).',
+    summary: 'A user-portal offer switch refused an enrolment, a new ' +
+      'link or the provider callback that would finish one (#2486). A ' +
+      'credential already held can still be removed (#2446).',
     spec: '' },
   { code: 'STS-PORTAL-0640',
     summary: 'Overview refused a change to a directory attribute because ' +
