@@ -247,9 +247,9 @@ function childMain() {
     // 0. THE REDIRECT-BINDING SIGNATURE VERIFIER (common/crypto.js), THE
     //    MODE PREDICATE AND THE RELATIONSHIP'S TWO NEW REFUSALS
     // =======================================================================
-    const partnerKey = selfSigned(forge.pki.rsa.generateKeyPair(2048),
+    const partnerKey = selfSigned(forge.pki.rsa.generateKeyPair(3072),
                                   'fso partner ' + MODE);
-    const otherKey = selfSigned(forge.pki.rsa.generateKeyPair(2048),
+    const otherKey = selfSigned(forge.pki.rsa.generateKeyPair(3072),
                                 'fso somebody else ' + MODE);
     const octets = 'SAMLRequest=' + encodeURIComponent('abc+/=') +
                    '&RelayState=r1&SigAlg=' + encodeURIComponent(RSA_SHA256);

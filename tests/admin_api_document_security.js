@@ -50,8 +50,9 @@
 // THE DUPLICATION THIS FILE EXISTS TO POLICE.
 //
 // The scope an operation needs is decided in TWO places and they must agree:
-// `admin_api.js`'s middleware (`req.method === 'GET' ? 'admin:read' :
-// 'admin:write'`) and `admin_api_spec.js`'s `scopeForMethod()`. One is what
+// `admin_api.ts`'s middleware (`req.method === 'GET' || readingPost ?
+// 'admin:read' : 'admin:write'`, a readsOnly POST counting as a read, #2447)
+// and `admin_api_spec.ts`'s `scopeForMethod()`. One is what
 // the service DOES and the other is what it SAYS, and a document that promises
 // `admin:read` on an operation the gate wants `admin:write` for is the same
 // class of defect as the one above, just narrower. Neither can be derived from
@@ -173,12 +174,19 @@ async function run(t) {
     // AND A REMOTE PEP'S DECISION RECORDS (#1827), xacml:pep-audit.
     const pepFeed = row.method.toUpperCase() === 'POST' &&
                     row.path === '/admin-api/pep-audit';
+    // A POST the route table marks readsOnly (#2447) is a read. The
+    // document's path carries the API base; the gate sees the path under
+    // the mount, which is what readsOnlyAction prefixes the base onto.
+    const under = row.path.indexOf('/admin-api') === 0
+      ? (row.path.slice('/admin-api'.length) || '/') : row.path;
+    const readingPost = row.method.toUpperCase() === 'POST' &&
+      adminApi.AdminApi.readsOnlyAction(under);
     const wanted = feed ? 'device:compliance'
       : pepFeed ? 'xacml:pep-audit'
       : (consoleOp ? 'admin:console'
         : (policyWrite ? 'admin:security'
-          : (row.method.toUpperCase() === 'GET' ? 'admin:read'
-                                                : 'admin:write')));
+          : (row.method.toUpperCase() === 'GET' || readingPost
+              ? 'admin:read' : 'admin:write')));
     const security = row.operation.security;
     if (!Array.isArray(security) || !security.length) { return true; }
     const named = (security[0] || {}).oauth2 || [];
@@ -260,10 +268,11 @@ async function run(t) {
   // THE MIDDLEWARE'S OWN LINE. If the gate stops deciding the scope by the
   // method — a per-operation table, a third scope — this file's comparison
   // above is quietly asserting the wrong rule, and this is what says so.
-  t.check(/req\.method === 'GET' \? 'admin:read' : 'admin:write'/
+  t.check(/req\.method === 'GET' \|\| readingPost \? 'admin:read'\s*: 'admin:write'/
           .test(apiSource),
-          'the gate still decides the scope by the method, which is the rule ' +
-          'this file compares the document against');
+          'the gate still decides the scope by the method, and a readsOnly ' +
+          'POST is a read, which is the rule this file compares the ' +
+          'document against');
   t.check(/mdmFeed \? 'device:compliance'/.test(apiSource) &&
           /DEVICE_COMPLIANCE_PATH = '\/device-compliance'/.test(apiSource) &&
           guardedOps.some(function (row) {
