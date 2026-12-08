@@ -652,7 +652,7 @@ const GLOBAL_JOBS = [
   // reason as `ssh_user_ca.issued`, and not a minted row, because a replica
   // would let two cells both accept one identifier. One cell runs each sweep.
   'transactions.expire', 'transactions.purge-body',
-  'transactions.purge-tombstone'
+  'transactions.purge-tombstone', 'transactions.retire-pending'
 ];
 // The claim scope a global job's run is claimed under.
 const GLOBAL_RUN_SCOPE = 'scheduler.run.global';

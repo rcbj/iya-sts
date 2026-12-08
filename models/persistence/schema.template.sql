@@ -721,6 +721,13 @@ ALTER TABLE sts_changes SET (autovacuum_vacuum_scale_factor=0.02, autovacuum_vac
 
 --@index sts_transactions_pending
 
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+--@index sts_transactions_live
+
+--@index sts_transactions_tombstoned
+
 -- THE CLUSTER (2026-09-14, #46): several containers against this one store.
 -- Membership with a heartbeat, named leases with a fencing token, atomic
 -- claims, and the secrets every node must agree on (sealed before they arrive).
