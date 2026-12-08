@@ -315,7 +315,11 @@ that base is set, answers 303 to the pinned `/authn/login` with an empty
 query and an empty fragment. No session starts. A document navigation that
 presents a verified certificate starts the session on the direct host and
 answers 303 to the same screen with `certxfer` and `h` in the fragment.
-The person confirms there; nothing is redeemed on arrival. See
+The person confirms there; nothing is redeemed on arrival. The transfer
+belongs to the browser whose session the screen's navigation token was
+minted for (a browser with no session on the public name is offered no
+token), and any other browser is refused it (`STS-TLS-0098`, 403). A
+navigation with no token mints no transfer and goes back to the screen. See
 [Presenting a client certificate](cdn.md#presenting-a-client-certificate).
 
 The main port **asks** every connection for a client certificate and requires
@@ -908,7 +912,9 @@ when the session started on the direct name. The fragment never carries
 A handoff lasts five minutes and is used once. An expired, used or unknown
 one, or any one while `certSignIn.handoff` is off, is answered 400
 (`STS-TLS-0074`). One arriving without the starting browser's cookie is
-answered 403 (`STS-TLS-0075`). The person starts again from the screen.
+answered 403 (`STS-TLS-0075`); a `certxfer` transfer read or accepted by
+a browser other than the one it was minted for, 403 (`STS-TLS-0098`). The
+person starts again from the screen.
 
 ### A TLS-terminating proxy in front of certificate sign-in
 

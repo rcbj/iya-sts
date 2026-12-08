@@ -1426,9 +1426,10 @@ function ldapPolicy() {
 // host pass an empty list. A public IP or a domain name does not, and `*`
 // does not name a public IP. In product a host named in
 // `pki.revocationInternalHosts` passes too, so a certificate's address is
-// fetched and then left unpinned; development still asks the outbound
-// list, whatever that setting says. Required lazily: `federation_http.ts`
-// requires `helpers`, which reaches this module.
+// fetched and then pinned, and a cloud metadata address is still
+// refused. Development still asks the outbound list, whatever that
+// setting says. Required lazily: `federation_http.ts` requires
+// `helpers`, which reaches this module.
 function hostAllowed(text) {
   log.debug("Entering hostAllowed().");
   let host = '';
@@ -1461,14 +1462,20 @@ function hostAllowed(text) {
 // `security.blockPrivateAddresses` is on, and otherwise answers the address
 // the connection is then PINNED to. A listed public IP is dialled and pinned.
 //
-// `pki.revocationInternalHosts` is the unpinned exception: a host an operator
-// names there is dialled with no pin. In product that name is enough, so a
-// public IP listed only there is still fetched (`hostAllowed()`). One named
-// only on the outbound list is fetched and pinned. Development asks the
-// outbound list whatever this setting says. Product dials a private address
-// and pins it whether or not it is listed, unless the setting above is on,
-// when only a listed host is dialled. Required lazily: `federation_http.ts`
-// requires `helpers`, which reaches this module.
+// `pki.revocationInternalHosts` exempts a host from the
+// private-address rule and from the outbound list: in product a
+// name there is dialled without an outbound-list entry
+// (`hostAllowed()`), and the connection is pinned to the address
+// that was checked. It is never exempt from the cloud metadata
+// rule (#2480): product refuses the host when it is, or resolves
+// to, a cloud metadata address (`vetExemptHost()`). A public IP
+// named only on the outbound list is fetched and pinned. One
+// named on neither is refused. Development asks the outbound list
+// whatever this setting says, and dials unpinned. Product dials a
+// private address and pins it whether or not it is listed, unless
+// the setting above is on, when only a listed host is dialled.
+// Required lazily: `federation_http.ts` requires `helpers`, which
+// reaches this module.
 // ---------------------------------------------------------------------------
 // A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
 // top-level domain, so it is refused at the write (the rule below) and
@@ -1529,15 +1536,18 @@ function internalHostListed(host) {
  */
 function vetRevocationHost(host) {
   log.debug("Entering vetRevocationHost(). host=" + host);
-  if (internalHostListed(host)) {
-    log.debug("Leaving vetRevocationHost(). Named in " +
-              "pki.revocationInternalHosts.");
-    return Promise.resolve({ ok: true, address: '', family: 0 });
-  }
-  log.debug("Leaving vetRevocationHost(). Asking vetHost().");
+  // A listed host is exempt from the private-address rule, never from the
+  // cloud metadata one (#2480): `vetExemptHost()` refuses a metadata name,
+  // or a name that resolves to a metadata address, and in product pins the
+  // connection to the address it checked.
+  const listed = internalHostListed(host);
+  log.debug("Leaving vetRevocationHost(). " + (listed
+    ? "Named in pki.revocationInternalHosts; asking vetExemptHost()."
+    : "Asking vetHost()."));
   return Promise.resolve()
     .then(function () {
-      return require('../federation/federation_http').vetHost(host);
+      const outbound = require('../federation/federation_http');
+      return listed ? outbound.vetExemptHost(host) : outbound.vetHost(host);
     })
     .then(function (vetted) {
       noteRefusedHost(host, vetted);
@@ -1585,7 +1595,7 @@ function noteRefusedHost(host, vetted) {
 }
 
 // A `lookup` answering the vetted address, or undefined when nothing was
-// pinned (development, or a host in pki.revocationInternalHosts).
+// pinned (development).
 function pinnedLookupFor(vetted) {
   log.debug("Entering pinnedLookupFor().");
   log.debug("Leaving pinnedLookupFor().");

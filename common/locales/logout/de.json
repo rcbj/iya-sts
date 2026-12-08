@@ -3,8 +3,6 @@
   "heading": "Abmelden",
   "startAgain": "Neu beginnen",
   "startAgainEnd": ".",
-  "reauthenticate.lead": "Das Beenden Ihrer anderen Sitzungen erfordert eine kurz zurückliegende Anmeldung. Melden Sie sich erneut an, und Sie kehren auf diese Seite zurück, wo Sie sie wieder ankreuzen können.",
-  "reauthenticate.signIn": "Erneut anmelden",
   "inventory.holding": "Alles, was dieser Dienst für <code>{username}</code> noch vorhält, über jede Protokollfamilie hinweg, die er spricht.",
   "inventory.globalButton": "Globale Abmeldung — alles unten beenden",
   "inventory.globalNote": "Der Standard. Ein POST an <code>/logout</code> ohne Auswahl tut genau das. Verifizierbare Berechtigungsnachweise und die DIDs, an die sie gebunden sind, bleiben gültig.",

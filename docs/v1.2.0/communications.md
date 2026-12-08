@@ -115,7 +115,7 @@ unpinned. Product pins the connection to the address that was checked.
 | A host name the list leaves out | Refused | Refused |
 | A private, loopback, link-local or reserved address | Dialled, unpinned, even when the list is empty | Dialled and pinned, unless `security.blockPrivateAddresses` is on |
 | A literal public IP address | Dialled, unpinned, only when that address is an entry. `*` does not name it | Dialled and pinned only when that address is an entry. Otherwise refused |
-| A cloud metadata address (`169.254.169.254`, `metadata.google.internal`, `metadata.azure.com`, `instance-data`, `instance-data.ec2.internal`) | Dialled while the list matches | Refused, even when the list names it, and a risk URL that points at one is refused too |
+| A [cloud metadata address](#cloud-metadata-addresses) | Dialled while the list matches | Refused, even when the list names it. Private addresses being allowed does not change this, and a risk URL that points at one is refused too |
 
 `*` is that exact token for a host name. A name is allowed when one entry is
 `*`, when it equals an entry, or when it ends with an entry that starts with a
@@ -165,11 +165,45 @@ asked.
 
 **Revocation hosts an operator names.** In product a private revocation
 address is dialled and pinned unless `security.blockPrivateAddresses` is on.
-A host in `pki.revocationInternalHosts` is dialled and left unpinned, and is
-still dialled when that switch is on. A public IP listed there is dialled and
-not pinned. One named only in `security.outboundAllowedHosts` is dialled and
-pinned. One named in neither is refused. `pki.revocationInternalHosts` is a
-separate list. See [PKI](pki.md).
+A host in `pki.revocationInternalHosts` is still dialled when that switch is
+on, and the connection is pinned to the address that was checked. It is not
+exempt from the cloud metadata rule: in product a listed host that is, or
+resolves to, a cloud metadata address is refused. A public IP listed there
+is dialled and pinned. One named only in `security.outboundAllowedHosts` is
+dialled and pinned. One named in neither is refused. `pki.revocationInternalHosts`
+is a separate list. See [PKI](pki.md).
+
+**Cloud metadata addresses.** In product these are refused whatever either
+list says, by name, by literal address and by the address a name resolves
+to. The connection then goes to the address that was checked, so a name
+cannot answer one of these at connect time after answering something else
+when it was checked.
+
+| Address or name | What answers there |
+|---|---|
+| `169.254.169.254` | The instance metadata service of Amazon EC2, Google Compute Engine, Azure, Oracle Cloud Infrastructure, OpenStack, DigitalOcean and others |
+| `169.254.170.2` | Amazon ECS task metadata and task-role credentials |
+| `169.254.170.23`, `fd00:ec2::23` | The Amazon EKS Pod Identity agent |
+| `fd00:ec2::254` | Amazon EC2 instance metadata over IPv6 |
+| `fd20:ce::254` | Google Compute Engine metadata on IPv6-only instances |
+| `100.100.100.200` | Alibaba Cloud ECS instance metadata |
+| `192.0.0.192` | Oracle Cloud Infrastructure Compute Classic metadata |
+| `168.63.129.16` | The Azure WireServer |
+| `metadata.google.internal`, `metadata.azure.com`, `instance-data`, `instance-data.ec2.internal`, `metadata.tencentyun.com`, and any name below them | The providers' metadata names |
+
+Every spelling of an address counts: in brackets, with a zone id or a
+trailing dot, an IPv4 address inside an IPv6 one (`::ffff:169.254.170.2`,
+`::a9fe:aa02`, `64:ff9b::a9fe:a9fe`), and the IPv4 shorthands a URL accepts
+(`0xa9feaa02`). The Amazon VPC DNS resolver (`169.254.169.253`) and Amazon
+Time Sync (`169.254.169.123`) are not metadata and are not on the list.
+
+**On a cloud, turn `security.blockPrivateAddresses` on.** Since 1.2.0 product
+dials link-local and private addresses by default. The list above is then the
+only thing between a URL a caller supplies and the provider's credentials
+endpoints, and a provider may add one. With the switch on, every link-local
+and private address is refused as well, and only the hosts in
+`pki.revocationInternalHosts` and the three risk-download hosts are dialled
+inside your network.
 
 **GNAP.** A push to plain `http` on a loopback address is delivered in
 product unless `security.blockPrivateAddresses` is on. An empty host list

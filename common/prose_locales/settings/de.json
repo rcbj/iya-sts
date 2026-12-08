@@ -204,8 +204,8 @@
     "text": "Basis-URL für gegenseitiges TLS"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "Der https-Ursprung — Schema und Host, kein Pfad, der Standardport 443 weggelassen — an dem ein Client ein Zertifikat vorlegt. Leer (der Standard) lässt die mtls_endpoint_aliases nach RFC 8705 auf dem öffentlichen Aussteller, was stimmt, wenn der Handshake dieses Ausstellers ein Zertifikat verlangt, und falsch ist hinter einem CDN, das TLS beendet. Gesetzt verwenden die Aliasse für Token, Widerruf, Introspektion, PAR und userinfo diesen Ursprung plus das Realm-Präfix. Der Aussteller bleibt global.publicBaseUrl (oder der festgehaltene oauth2.issuer). Ein eigener Listener, der ein Zertifikat verlangt, gewinnt weiterhin. Der Host muss sich vom öffentlichen Aussteller unterscheiden, in tls.hostnames stehen und eine Tür sein, die ein Zertifikat verlangt. Es weitet das Anmelde-Cookie nicht. Die Zertifikatsteuerung des Browsers verlangt weiterhin certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "Der https-Ursprung — Schema und Host, kein Pfad, der Standardport 443 weggelassen — an dem ein Client ein Zertifikat vorlegt. Leer (der Standard) lässt die mtls_endpoint_aliases nach RFC 8705 auf dem öffentlichen Aussteller, was stimmt, wenn der Handshake dieses Ausstellers ein Zertifikat verlangt, und falsch ist hinter einem CDN, das TLS beendet. Gesetzt verwendet jeder Alias nach RFC 8705 diesen Ursprung plus das Realm-Präfix: Token, Widerruf, Introspektion, PAR und userinfo, und Geräteautorisierung, CIBA und Grant Management, wo sie eingeschaltet sind. Die Einstellung gehört dem Dienst, nie einem einzelnen Realm. Der Aussteller bleibt global.publicBaseUrl (oder der festgehaltene oauth2.issuer). Ein eigener Listener, der ein Zertifikat verlangt, gewinnt weiterhin. Der Host muss sich vom öffentlichen Aussteller unterscheiden, in tls.hostnames stehen und eine Tür sein, die ein Zertifikat verlangt. Es weitet das Anmelde-Cookie nicht. Die Zertifikatsteuerung des Browsers verlangt weiterhin certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
@@ -4792,8 +4792,8 @@
     "text": "Interne Hosts, von denen Sperrinformationen abgerufen werden dürfen"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "d198969a54f9f682",
-    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und nicht gebunden: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine wörtliche öffentliche IP-Adresse wird weiterhin abgelehnt, sofern sie nicht hier aufgeführt ist. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt jede Adresse ungebunden an, gleich was hier steht, und `security.outboundAllowedHosts` gilt weiterhin."
+    "en": "b0dff70f1852b20b",
+    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und gebunden, und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine hier aufgeführte wörtliche öffentliche IP-Adresse wird angewählt und gebunden. Eine nur in `security.outboundAllowedHosts` genannte wird im Produktmodus angewählt und gebunden, und eine in keiner der beiden Listen genannte wird abgelehnt. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt eine Adresse, die die Ausgangsliste erlaubt, ungebunden an, gleich was hier steht."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5668,8 +5668,8 @@
     "text": "Anspruchsaggregation"
   },
   "oauth2.claimsAggregation|description": {
-    "en": "0c41e8524a5a0193",
-    "text": "Ob das Benutzerportal Verbundene Anspruchsquellen (`/portal/claim-sources`) anbietet, die Anspruchsaggregation von OpenID Connect (#147). Standardmäßig an. Sie schaltet die Ansprüche nicht ab, die dieser Vertrauensbereich selbst herausgibt."
+    "en": "d89c1bd295eb25c3",
+    "text": "Ob das Benutzerportal „Verbundene Claim-Quellen“ anbietet (`/portal/claim-sources`), wo eine Person einen Claims Provider für die Claims-Aggregation von OpenID Connect verknüpft (#147). Standardmäßig an. Aus blendet diese Seite aus und lehnt eine neue Verknüpfung und ihren Rückruf ab; eine Person kann weiterhin eine Verknüpfung lösen. Es stoppt weder die Claims aus bereits bestehenden Verknüpfungen noch die Claims, die dieser Realm selbst herausgibt."
   },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
@@ -7236,8 +7236,8 @@
     "text": "Ausstellung verifizierbarer Nachweise anbieten"
   },
   "oid4vci.enabled|description": {
-    "en": "25fb8fb1ecf96705",
-    "text": "Ob dieser Vertrauensbereich die Ausstellung von OpenID4VCI-Nachweisen anbietet, einschließlich Zu Ihrer Wallet hinzufügen im Benutzerportal (`/portal/wallet`). Standardmäßig an, und so verhält sich der Vertrauensbereich heute. Er schaltet weder die W3C-VC-API (`vcApi.enabled`) noch die Wallet-Anmeldung (`oid4vp.signIn`) oder die selbst ausgestellte Anmeldung (`oid4vp.signInSelfIssued`) ab."
+    "en": "a1dc33c879c3b303",
+    "text": "Ob das Benutzerportal „Zu Ihrer Wallet hinzufügen“ anbietet (`/portal/wallet`), wo eine Person ein Credential-Angebot anfordert und ein ihr ausgestelltes Credential entfernt. Standardmäßig an. Aus blendet diese Seite aus und lehnt die eigenen Angebots- und Entfernungsanfragen des Portals ab. Die OpenID4VCI-Endpunkte bleiben an und antworten weiter einer Wallet, die ein Angebot hält; ebenso die W3C VC API (`vcApi.enabled`), die Wallet-Anmeldung (`oid4vp.signIn`) und die selbst ausgestellte Anmeldung (`oid4vp.signInSelfIssued`)."
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -10988,8 +10988,8 @@
     "text": "Eine Person benennen lassen, wer für sie handeln darf"
   },
   "delegation.enabled|description": {
-    "en": "c4649a383c46f103",
-    "text": "Ob das Benutzerportal Wer darf für Sie handeln (`/portal/delegate`) anbietet, wo eine Person benennt, wer für sie handeln darf (`stsMayAct`, der Anspruch `may_act`). Standardmäßig an. Die Obergrenze aufgezeichneter Vorgänge bleibt `delegation.maxRecords`; dies ist kein Schalter für dieses Audit."
+    "en": "68d18a52e524f305",
+    "text": "Ob das Benutzerportal „Wer für Sie handeln darf“ anbietet (`/portal/delegate`), wo eine Person benennt, wer für sie handeln darf (`stsMayAct`, der Claim `may_act`). Standardmäßig an. Aus blendet diese Seite aus und lehnt die eigenen Such- und Änderungsanfragen des Portals ab. Eine bereits benannte Partei bleibt benannt und wird weiter als `may_act` herausgegeben; der Token-Austausch und die anderen Delegationsmechanismen hängen nicht an diesem Schalter. Die Obergrenze für aufgezeichnete Vorgänge bleibt `delegation.maxRecords`; dies ist kein Schalter für dieses Audit."
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",

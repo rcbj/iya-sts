@@ -247,7 +247,11 @@ const JOBS = [
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
-  { file: 'sts_mtls_direct_name.js',     browser: false, local: true },
+  // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
+  // it on the process, and while it does every realm's mtls_endpoint_aliases
+  // and AuthZEN evaluation endpoints name a host no other job dials.
+  { file: 'sts_mtls_direct_name.js',     browser: false, local: true,
+    exclusive: true },
   // LANGUAGE-TAGGED CLAIMS (#1328): claims_locales on an authorization
   // request and on UserInfo, in a realm of its own so the default realm's
   // discovery snapshots stay en-US. `local: true`: the attribute, the
