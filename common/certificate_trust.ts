@@ -1035,45 +1035,13 @@ class CertificateTrust {
   }
 
   // True when `der`'s public key is a signing key this process already holds,
-  // in any realm. Reads only the key sets already made: `stsKeysFor()` would
-  // make one. A certificate this process does not hold is a partner's. The
-  // walk is synchronous and reads no shared store, so it needs no lock; it
-  // is one parse per held certificate, and `fieldChecks()` asks it only for
-  // a certificate whose key strength already failed.
+  // in any realm: `helpers.holdsSigningKey()`, which federation's JWK check
+  // asks too, so the two answer alike. A certificate this process does not
+  // hold is a partner's. `fieldChecks()` asks it only for a certificate
+  // whose key strength already failed.
   private static heldServiceKey(der: Buffer): boolean {
     helpers.log.debug("Entering CertificateTrust.heldServiceKey().");
-    let fingerprint = '';
-    try {
-      fingerprint = String(stsCrypto.certificateFacts(der).spkiSha256 || '');
-    } catch (e) {
-      helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                        ((e && (e as Error).message) || e));
-    }
-    const held = fingerprint ? helpers.stsKeysFor.existing() : null;
-    if (!held) {
-      helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). None.");
-      return false;
-    }
-    let match = false;
-    held.forEach(function (keys: Json) {
-      if (match || !keys) {
-        return;
-      }
-      const xml = keys.xmlKey || {};
-      [keys.certPem, keys.selfSignedCertPem, xml.certPem,
-       xml.selfSignedCertPem].forEach(function (pem: Json) {
-        if (match || typeof pem !== 'string' || !pem) {
-          return;
-        }
-        try {
-          match = String(stsCrypto.certificateFacts(pem).spkiSha256 || '') ===
-            fingerprint;
-        } catch (e) {
-          helpers.log.debug("Caught in CertificateTrust.heldServiceKey(): " +
-                            ((e && (e as Error).message) || e));
-        }
-      });
-    });
+    const match = helpers.holdsSigningKey(CertificateTrust.pemOf(der));
     helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " + match);
     return match;
   }

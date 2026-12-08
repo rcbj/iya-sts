@@ -499,8 +499,11 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    (`verifyCoseSignature()`, RFC 8230; Windows Hello and TPM keys are
    RSA-2048), the `webauthn-attestation` purpose in `certificate_trust.ts`,
    and this service's OWN keys (`helpers.verifyOwnJws()`,
-   `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()`, and a
-   certificate `certificate_trust.ts` finds among the realm's key sets) —
+   `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()`, a
+   certificate `certificate_trust.ts` finds among the key sets, and a JWK
+   federation's `verifyForeignJwt()` finds there — a partner that is this
+   process's own OpenID Provider in another realm; both ask
+   `helpers.holdsSigningKey()`, and only after the peer floor refused) —
    a key an earlier release made at 2048 must not stop verifying its own
    tokens. A JWS that `verifyJws()` hands to jsonwebtoken (RS256 and the
    other library algorithms) meets jsonwebtoken's own 2048 floor, not this
