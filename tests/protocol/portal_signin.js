@@ -455,7 +455,7 @@ async function signInToThePortal(base, user, log2, options) {
     return answer;
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, extra) {
     log.debug("Entering api().");
     const url = /^https?:/.test(path) ? path : base + path;
     let answer = null;
@@ -463,6 +463,7 @@ async function signInToThePortal(base, user, log2, options) {
       const headers = { authorization: "DPoP " + token,
                         dpop: key.proof(method, url, token),
                         accept: "application/json", "User-Agent": AGENT };
+      Object.assign(headers, extra || {});
       const init = { method: method, headers: headers };
       if (body !== undefined) {
         headers["content-type"] = "application/json";
@@ -621,9 +622,27 @@ async function signInToThePortal(base, user, log2, options) {
       return { status: answer.status, json: answer.json, html: html };
     },
     // The form at `path`, sent to the operation that mirrors it.
+    // A MARKED operation (#2447, #2491) redeems an identifier created
+    // first at `/account-api/transactions`, as the portal's runtime does
+    // (`sendProtected()`): a realm on `transactions.enforce=on`, a new
+    // install's default, refuses it bare. A refused create sends the act
+    // bare, and its answer says why.
     act: async function (path, fields) {
       const row = await mirroring(base, "POST", path);
-      return api("POST", row.path, Object.assign({}, fields || {}));
+      const spec = row.transaction || null;
+      const extra = {};
+      if (spec && (spec.type === "api" || spec.type === "navigation")) {
+        const created = await api("POST",
+          String(row.path).replace(/^(.*\/account-api)\/.*$/,
+            "$1/transactions"),
+          { operation: row.operationId, type: spec.type });
+        const id = (created.status === 200 || created.status === 201) &&
+          created.json && created.json.transactionId;
+        if (id) {
+          extra["iya-transaction-id"] = String(id);
+        }
+      }
+      return api("POST", row.path, Object.assign({}, fields || {}), extra);
     }
   };
 }

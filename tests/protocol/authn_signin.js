@@ -213,17 +213,6 @@ async function screen(base, where, options) {
            cookie: cookie, setCookies: setCookies, id: id };
 }
 
-/**
- * Sends one act to the sign-in API, bound as the page binds it.
- *
- * @param {string} base - the service's base
- * @param {string} path - the operation's path under the base, its id
- *   filled (`/authn-api/pending/<id>/password`)
- * @param {object} body - the act's JSON
- * @param {object} options - `cookie`, `csrf`, `headers`; `origin` and
- *   `contentType` to send something else (a refusal test)
- * @returns {Promise<object>} the answer, as `submit()` describes it
- */
 // WHICH ACTS REDEEM A TRANSACTION IDENTIFIER (#2447, #2491), per base,
 // read once from `GET /authn-api` as `authn/web_authn.ts` reads it. The
 // page creates an identifier for each such act and sends it as
@@ -297,6 +286,17 @@ async function identifierFor(b, path, headers) {
   return id;
 }
 
+/**
+ * Sends one act to the sign-in API, bound as the page binds it.
+ *
+ * @param {string} base - the service's base
+ * @param {string} path - the operation's path under the base, its id
+ *   filled (`/authn-api/pending/<id>/password`)
+ * @param {object} body - the act's JSON
+ * @param {object} options - `cookie`, `csrf`, `headers`; `origin` and
+ *   `contentType` to send something else (a refusal test)
+ * @returns {Promise<object>} the answer, as `submit()` describes it
+ */
 async function act(base, path, body, options) {
   // The id is a bearer capability: not logged.
   log.debug("Entering act(). " +
