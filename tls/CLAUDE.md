@@ -2416,6 +2416,21 @@ requirement; what is this directory's:
   fragment `certxfer` and `h`. `POST /tls/sign-in` takes the navigation
   token. A dead token is HTTP 400 `STS-TLS-0095` (the code is not in the
   body). An edge peer is 403 `STS-TLS-0094`.
+* **THE TRANSFER IS THE ARRIVAL BROWSER'S (#2478).** Without a binding,
+  a `certxfer` link minted on the attacker's own certificate and sent to a
+  victim signed the victim in as the attacker: a login CSRF. So the
+  navigation token is minted only for a request carrying a session cookie
+  (`authn.certificateNavigation(req)`), and carries `a`, a keyed digest
+  (`keystore.keyedDigest('mtls-arrival', sid)`) of that session's id — not
+  the id. `POST /tls/sign-in` hands the digest to `beginDirectTransfer()`,
+  which stores it on the row as `arrival`; a navigation with no digest
+  mints no transfer, is logged as `STS-TLS-0098` and goes back to the
+  screen. Holder and accept compare the digest of the CALLER's session to
+  the row's in constant time and refuse a mismatch, or a row with none
+  (a row a build before #2478 minted), with 403 `STS-TLS-0098`, before any
+  claim, so a refusal burns nothing. A failure after the certificate was
+  placed is a 500 `STS-TLS-0101` and releases the token's claim, rather
+  than a promise with no rejection handler.
 * **HOLDER AND ACCEPT.** `POST /authn/certificate/holder?h=` returns
   `{ name }` and does not consume the row. `POST /authn/certificate/accept?h=`
   completes it. An Origin other than the pinned public issuer, or a CSRF
@@ -2426,7 +2441,11 @@ requirement; what is this directory's:
   `setAffinityOnAnswer` on the same response. It does not call
   `startSession()` on the arrival row. The script strips `certcont`,
   `certxfer` and `h` with `replaceState` before `pageQuery`. Nothing is
-  redeemed on arrival. `certxfer` wins over `navigationToken`.
+  redeemed on arrival. `certxfer` wins over `navigationToken`. The claim
+  is synchronous (`claimIssued`) and re-checked after every await
+  (`stillClaimed`): of N parallel accepts of one row exactly one wins and
+  the rest are `STS-TLS-0074` — `tests/mtls_direct_name.js` holds it,
+  forty barrier-started rounds of eight.
 * **AN EDGE PEER PRESENTS NO CERTIFICATE.** A request whose peer is in
   `global.edgeProxies` gets an empty client-certificate view:
   `req.socket.getPeerCertificate` answers empty. `common/app.js` installs

@@ -60,6 +60,14 @@
 // `authn.cookieDomain`. A direct-name session (`certxfer`) is adopted by a
 // new handle on the public host; the arrival row is not signed in.
 //
+// **A TRANSFER IS ITS ARRIVAL BROWSER'S (#2478).** The navigation token is
+// minted only for a browser holding a session on the public name and
+// carries a keyed digest of that session; the `certxfer` row keeps it as
+// `arrival`, and holder and accept refuse any other browser, and a row
+// with none, with 403 `STS-TLS-0098` before claiming anything. Without it a
+// transfer minted on one person's certificate and sent to another signed
+// the second in as the first: a login CSRF.
+//
 // A ROUTE MODULE (#50's R1): requiring it registers nothing; the composition
 // root calls `registerRoutes()`. `authn/authn.ts` and `tls/tls_server.js` are
 // reached at the request.
@@ -769,12 +777,14 @@ class CertificateHandoff {
    *
    * @param sid - the direct-name session id
    * @param username - the holder
+   * @param arrival - the keyed digest of the arrival session the navigation
+   *   token was minted for (#2478); without one nothing is minted
    * @returns `{ id, continuation }`, or null when it cannot be minted
    */
-  beginDirectTransfer(sid: string, username: string): Json {
+  beginDirectTransfer(sid: string, username: string, arrival: string): Json {
     const { log, store, stsCrypto: c } = this.deps;
     log.debug("Entering CertificateHandoff.beginDirectTransfer().");
-    if (!sid || !username) {
+    if (!sid || !username || !arrival) {
       log.debug("Leaving CertificateHandoff.beginDirectTransfer(). None.");
       return null;
     }
@@ -784,13 +794,63 @@ class CertificateHandoff {
     store.set(id, {
       pendingId: '', sid: String(sid), username: String(username),
       expires: now + CONTINUATION_S * 1000, state: 'issued', result: null,
-      crossHost: true, kind: 'certxfer',
+      crossHost: true, kind: 'certxfer', arrival: String(arrival),
       continuationHash: this.hashOf(continuation),
       continuationExpires: now + CONTINUATION_S * 1000
     });
     log.debug("Leaving CertificateHandoff.beginDirectTransfer(). " +
               id.slice(0, 8) + '.');
     return { id: id, continuation: continuation };
+  }
+
+  /**
+   * The keyed digest that names an arrival session on a navigation token and
+   * a transfer row (#2478), or '' without a session or a key. Keyed rather
+   * than a bare hash, so the token — readable by whoever holds it — says
+   * nothing about the session id, and under its own label so it cannot be
+   * confused with any other digest the key makes.
+   *
+   * @param sid - the arrival session's id
+   * @returns the digest, or ''
+   */
+  private arrivalDigest(sid: string): string {
+    const { log } = this.deps;
+    log.debug("Entering CertificateHandoff.arrivalDigest().");
+    if (!sid) {
+      log.debug("Leaving CertificateHandoff.arrivalDigest(). No session.");
+      return '';
+    }
+    let digest = '';
+    try {
+      digest = String(require('../common/keystore')
+        .keyedDigest('mtls-arrival', String(sid)) || '');
+    } catch (e) {
+      log.debug("Caught in CertificateHandoff.arrivalDigest(): " +
+                ((e && e.message) || e));
+      digest = '';
+    }
+    log.debug("Leaving CertificateHandoff.arrivalDigest(). " +
+              (digest ? 'Made.' : 'No key.'));
+    return digest;
+  }
+
+  /**
+   * Whether a transfer row was minted for the browser asking (#2478): the
+   * arrival digest it keeps is this request's session's. A row with none is
+   * refused, never treated as unbound-and-therefore-anyone's.
+   *
+   * @param req - the request on the public name
+   * @param row - the transfer row
+   * @returns true when this browser is the one the transfer was made for
+   */
+  private arrivalOk(req: Json, row: Json): boolean {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.arrivalOk().");
+    const kept = String((row && row.arrival) || '');
+    const mine = this.arrivalDigest(this.sessionIdOf(req));
+    const ok = !!kept && !!mine && c.constantTimeEquals(mine, kept);
+    log.debug("Leaving CertificateHandoff.arrivalOk(). " + ok);
+    return ok;
   }
 
   /**
@@ -879,6 +939,19 @@ class CertificateHandoff {
       res.status(400).type('application/json')
          .send(JSON.stringify({ ok: false }));
       log.debug("Leaving CertificateHandoff.holderName(). None.");
+      return;
+    }
+    // A transfer names its holder only to the browser it was made for
+    // (#2478): "Continue as <name>" drawn in another browser is the bait of
+    // the login CSRF the accept refuses.
+    if (row.kind === 'certxfer' && !this.arrivalOk(req, row)) {
+      log.info(codes.tag('STS-TLS-0098') + 'certificate_handoff: the ' +
+               'holder of a direct-name transfer was asked by a browser ' +
+               'it was not made for.');
+      codes.mark(res, 'STS-TLS-0098');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.holderName(). Another browser.");
       return;
     }
     res.status(200).type('application/json')
@@ -979,6 +1052,24 @@ class CertificateHandoff {
       log.debug("Leaving CertificateHandoff.acceptTransfer(). Arrival row.");
       return;
     }
+    // THE LOGIN CSRF (#2478). The continuation and `h` are bearer secrets
+    // in a URL fragment, and the CSRF token and Origin checks above prove
+    // only that the click came from this service's own page — any
+    // browser's. Without this a person handed somebody else's link and
+    // pressing "Continue" was signed in as that somebody. Checked before
+    // the claim, so a stranger's attempt does not burn the transfer its
+    // own browser is still about to accept.
+    if (!this.arrivalOk(req, row)) {
+      log.info(codes.tag('STS-TLS-0098') + 'certificate_handoff: a ' +
+               'direct-name transfer was accepted by a browser it was not ' +
+               'made for, or was minted for none.');
+      codes.mark(res, 'STS-TLS-0098');
+      res.status(403).type('application/json')
+         .send(JSON.stringify({ ok: false }));
+      log.debug("Leaving CertificateHandoff.acceptTransfer(). Another " +
+                "browser.");
+      return;
+    }
     const claimId = this.claimIssued(id, row);
     if (!claimId) {
       codes.mark(res, 'STS-TLS-0074');
@@ -1044,19 +1135,29 @@ class CertificateHandoff {
   }
 
   /**
-   * An HMAC navigation token (#1342). Expiry, realm and 256 random bits.
-   * No username, cell stamp or return URL. Empty without a key-encryption
-   * key.
+   * An HMAC navigation token (#1342). Expiry, realm, 256 random bits and
+   * (#2478) the keyed digest of the arrival session it was minted for. No
+   * username, cell stamp or return URL. Empty without a key-encryption key
+   * or without an arrival session: a token nothing binds would mint a
+   * transfer any browser could accept.
    *
+   * @param arrivalSid - the session id of the browser on the public name
    * @returns the token, or ''
    */
-  issueNavigationToken(): string {
+  issueNavigationToken(arrivalSid: string): string {
     const { log, helpers: h, stsCrypto: c, realms: realm } = this.deps;
     log.debug("Entering CertificateHandoff.issueNavigationToken().");
+    const arrival = this.arrivalDigest(String(arrivalSid || ''));
+    if (!arrival) {
+      log.debug("Leaving CertificateHandoff.issueNavigationToken(). No " +
+                "arrival session to bind.");
+      return '';
+    }
     const body = h.b64u(Buffer.from(JSON.stringify({
       exp: Math.floor(this.deps.now() / 1000) + CONTINUATION_S,
       realm: String(realm.currentId()),
-      n: c.randomToken(256)
+      n: c.randomToken(256),
+      a: arrival
     })));
     let mac = '';
     try {
@@ -1082,13 +1183,45 @@ class CertificateHandoff {
    * @returns true when it is current for this realm
    */
   navigationLive(token: string): boolean {
-    const { log, helpers: h, stsCrypto: c, realms: realm } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering CertificateHandoff.navigationLive().");
+    const live = !!this.navigationClaims(token);
+    log.debug("Leaving CertificateHandoff.navigationLive(). " + live);
+    return live;
+  }
+
+  /**
+   * The arrival digest a live navigation token carries (#2478), or '' for a
+   * token that is not live or carries none. Writes nothing.
+   *
+   * @param token - the token
+   * @returns the digest, or ''
+   */
+  navigationArrival(token: string): string {
+    const { log } = this.deps;
+    log.debug("Entering CertificateHandoff.navigationArrival().");
+    const claims = this.navigationClaims(token);
+    const arrival = claims && typeof claims.a === 'string' ? claims.a : '';
+    log.debug("Leaving CertificateHandoff.navigationArrival(). " +
+              (arrival ? 'Bound.' : 'None.'));
+    return arrival;
+  }
+
+  /**
+   * A navigation token's claims when its mac verifies and it is current for
+   * this realm, else null. Writes nothing.
+   *
+   * @param token - the token
+   * @returns the claims, or null
+   */
+  private navigationClaims(token: string): Json {
+    const { log, helpers: h, stsCrypto: c, realms: realm } = this.deps;
+    log.debug("Entering CertificateHandoff.navigationClaims().");
     const text = String(token || '');
     const dot = text.lastIndexOf('.');
     if (dot < 1) {
-      log.debug("Leaving CertificateHandoff.navigationLive(). No mac.");
-      return false;
+      log.debug("Leaving CertificateHandoff.navigationClaims(). No mac.");
+      return null;
     }
     const body = text.slice(0, dot);
     const mac = text.slice(dot + 1);
@@ -1097,27 +1230,27 @@ class CertificateHandoff {
       expect = String(require('../common/keystore')
         .keyedDigest('mtls-navigation', body) || '');
     } catch (e) {
-      log.debug("Caught in CertificateHandoff.navigationLive(): " +
+      log.debug("Caught in CertificateHandoff.navigationClaims(): " +
                 ((e && e.message) || e));
       expect = '';
     }
     if (!expect || !c.constantTimeEquals(mac, expect)) {
-      log.debug("Leaving CertificateHandoff.navigationLive(). Bad mac.");
-      return false;
+      log.debug("Leaving CertificateHandoff.navigationClaims(). Bad mac.");
+      return null;
     }
     let parsed: Json = null;
     try {
       parsed = JSON.parse(Buffer.from(h.b64uDecode(body)).toString('utf8'));
     } catch (e) {
-      log.debug("Caught in CertificateHandoff.navigationLive(): " +
+      log.debug("Caught in CertificateHandoff.navigationClaims(): " +
                 ((e && e.message) || e));
       parsed = null;
     }
     const live = !!parsed &&
       String(parsed.realm) === String(realm.currentId()) &&
       Number(parsed.exp) >= Math.floor(this.deps.now() / 1000);
-    log.debug("Leaving CertificateHandoff.navigationLive(). " + live);
-    return live;
+    log.debug("Leaving CertificateHandoff.navigationClaims(). " + live);
+    return live ? parsed : null;
   }
 
   /**
@@ -1256,6 +1389,7 @@ export = {
   beginDirectTransfer: slot.forward('beginDirectTransfer'),
   issueNavigationToken: slot.forward('issueNavigationToken'),
   navigationLive: slot.forward('navigationLive'),
+  navigationArrival: slot.forward('navigationArrival'),
   claimNavigation: slot.forward('claimNavigation'),
   completeNavigation: slot.forward('completeNavigation'),
   releaseNavigation: slot.forward('releaseNavigation')

@@ -204,8 +204,8 @@
     "text": "Bas-URL för ömsesidig TLS"
   },
   "global.mtlsBaseUrl|description": {
-    "en": "879f4459f0c1fdc6",
-    "text": "Det https-ursprung — schema och värd, ingen sökväg, standardporten 443 utelämnad — där en klient visar ett certifikat. Tomt (standard) lämnar RFC 8705:s mtls_endpoint_aliases på den offentliga utfärdaren, vilket är rätt när den utfärdarens handskakning ber om ett certifikat och fel bakom ett CDN som avslutar TLS. Satt använder aliasen för token, återkallelse, introspektion, PAR och userinfo detta ursprung plus realm-prefixet. Utfärdaren förblir global.publicBaseUrl (eller den fästa oauth2.issuer). En anpassad lyssnare som ber om ett certifikat vinner fortfarande. Värden måste skilja sig från den offentliga utfärdaren, stå i tls.hostnames och vara en dörr som ber om ett certifikat. Det vidgar inte inloggningskakan. Webbläsarens certifikatkontroll kräver fortfarande certSignIn.handoff."
+    "en": "5930437178681f92",
+    "text": "Det https-ursprung — schema och värd, ingen sökväg, standardporten 443 utelämnad — där en klient visar ett certifikat. Tomt (standard) lämnar RFC 8705:s mtls_endpoint_aliases på den offentliga utfärdaren, vilket är rätt när den utfärdarens handskakning ber om ett certifikat och fel bakom ett CDN som avslutar TLS. Satt använder varje RFC 8705-alias detta ursprung plus realm-prefixet: token, återkallelse, introspektion, PAR och userinfo, samt enhetsauktorisering, CIBA och grant management där de är påslagna. Den tillhör tjänsten, aldrig en enskild realm. Utfärdaren förblir global.publicBaseUrl (eller den fästa oauth2.issuer). En anpassad lyssnare som ber om ett certifikat vinner fortfarande. Värden måste skilja sig från den offentliga utfärdaren, stå i tls.hostnames och vara en dörr som ber om ett certifikat. Det vidgar inte inloggningskakan. Webbläsarens certifikatkontroll kräver fortfarande certSignIn.handoff."
   },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
