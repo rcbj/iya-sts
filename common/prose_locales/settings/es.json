@@ -4792,8 +4792,8 @@
     "text": "Hosts internos desde los que se puede obtener la revocación"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos y no se fijan: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal sigue rechazándose salvo que esté listada aquí. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta cualquier dirección sin fijarla diga lo que diga este ajuste, y `security.outboundAllowedHosts` sigue aplicándose."
+    "en": "24b83b72243f23e0",
+    "text": "En modo producto, un punto de distribución de CRL, un respondedor OCSP o un directorio LDAP que nombra un certificado se contacta cuando su host es una dirección privada, de bucle invertido, de enlace local o reservada, y la conexión se fija a la dirección comprobada, salvo que `security.blockPrivateAddresses` esté activado, en cuyo caso ese host se rechaza (STS-PKI-0326). Los hosts listados aquí se contactan de todos modos, y se siguen rechazando cuando uno es, o se resuelve a, una dirección de metadatos de la nube: separados por comas, un nombre exacto o un punto inicial para todo un dominio, como .pki.example.internal. Una dirección IP pública literal sigue rechazándose salvo que esté listada aquí. Vacío, el valor predeterminado, no lista ninguno. El modo de desarrollo contacta cualquier dirección sin fijarla diga lo que diga este ajuste, y `security.outboundAllowedHosts` sigue aplicándose."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

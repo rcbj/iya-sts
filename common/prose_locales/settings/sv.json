@@ -4792,8 +4792,8 @@
     "text": "Interna värdar som återkallelse får hämtas från"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå och låses inte: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
+    "en": "24b83b72243f23e0",
+    "text": "I produktläge anropas en CRL-distributionspunkt, en OCSP-svarare eller en LDAP-katalog som ett certifikat namnger när dess värd är en privat, loopback-, länklokal eller reserverad adress, och anslutningen låses till den adress som kontrollerades, om inte `security.blockPrivateAddresses` är på, då en sådan värd avvisas (STS-PKI-0326). Värdar som listas här anropas ändå, och avvisas fortfarande när en är, eller slås upp till, en molnmetadataadress: kommaseparerade, ett exakt namn eller en inledande punkt för en hel domän, till exempel .pki.example.internal. En bokstavlig publik IP-adress avvisas fortfarande om den inte listas här. Tomt, standardvärdet, listar ingen. Utvecklingsläget anropar varje adress olåst oavsett vad detta anger, och `security.outboundAllowedHosts` gäller fortfarande."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

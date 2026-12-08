@@ -4792,8 +4792,8 @@
     "text": "可从中获取吊销信息的内部主机"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接且不会固定：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。字面公共 IP 地址仍会被拒绝，除非列在此处。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接每个地址，且 `security.outboundAllowedHosts` 仍然适用。"
+    "en": "24b83b72243f23e0",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。字面公共 IP 地址仍会被拒绝，除非列在此处。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接每个地址，且 `security.outboundAllowedHosts` 仍然适用。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

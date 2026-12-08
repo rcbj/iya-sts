@@ -77,6 +77,8 @@ import audit = require('./audit');
 import config = require('./config');
 import errorCodes = require('./error_codes');
 import OutboundLimits = require('./outbound_limits');
+// The cloud metadata names and addresses (#2480). A leaf.
+import CloudMetadata = require('./cloud_metadata');
 import InstanceSlot = require('./instance_slot');
 import keystore = require('./keystore');
 import mode = require('./mode');
@@ -3242,30 +3244,18 @@ class AuditExport {
   }
 
   /**
-   * Tells whether a host is a cloud metadata name or the metadata address.
+   * Tells whether a host is a cloud metadata name or address: the one list,
+   * and every spelling of it, in `common/cloud_metadata.ts` (#2480), which
+   * `federation/federation_http.ts` reads too.
    *
    * @param host - the bare host or address
    * @returns true for metadata
    */
   static isMetadata(host: string): boolean {
     log.debug("Entering AuditExport.isMetadata().");
-    const name = AuditExport.bareHost(host);
-    const names = ['metadata.google.internal', 'metadata.azure.com',
-      'instance-data', 'instance-data.ec2.internal'];
-    for (let i = 0; i < names.length; i++) {
-      if (name === names[i] || name.endsWith('.' + names[i])) {
-        log.debug("Leaving AuditExport.isMetadata(). Yes.");
-        return true;
-      }
-    }
-    const v4 = AuditExport.ipv4Of(name);
-    if (v4 && v4[0] === 169 && v4[1] === 254 && v4[2] === 169 &&
-        v4[3] === 254) {
-      log.debug("Leaving AuditExport.isMetadata(). Address.");
-      return true;
-    }
-    log.debug("Leaving AuditExport.isMetadata(). No.");
-    return false;
+    const metadata = CloudMetadata.isMetadata(host);
+    log.debug("Leaving AuditExport.isMetadata(). " + metadata);
+    return metadata;
   }
 
   /**

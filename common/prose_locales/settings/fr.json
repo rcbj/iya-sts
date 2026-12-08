@@ -4792,8 +4792,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et ne sont pas épinglés : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
+    "en": "24b83b72243f23e0",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale est encore refusée sauf si elle est listée ici. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle toute adresse sans l’épingler, quoi que dise ce paramètre, et `security.outboundAllowedHosts` s’applique toujours."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

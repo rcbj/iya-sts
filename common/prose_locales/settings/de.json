@@ -4792,8 +4792,8 @@
     "text": "Interne Hosts, von denen Sperrinformationen abgerufen werden dürfen"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "786084cf1de6f158",
-    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und nicht gebunden: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine wörtliche öffentliche IP-Adresse wird weiterhin abgelehnt, sofern sie nicht hier aufgeführt ist. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt jede Adresse ungebunden an, gleich was hier steht, und `security.outboundAllowedHosts` gilt weiterhin."
+    "en": "24b83b72243f23e0",
+    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine wörtliche öffentliche IP-Adresse wird weiterhin abgelehnt, sofern sie nicht hier aufgeführt ist. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt jede Adresse ungebunden an, gleich was hier steht, und `security.outboundAllowedHosts` gilt weiterhin."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",

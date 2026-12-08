@@ -9970,10 +9970,12 @@ const SETTINGS = [
                  'address, and the connection is pinned to the address that ' +
                  'was checked, unless `security.blockPrivateAddresses` is ' +
                  'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway and not pinned: comma ' +
-                 'separated, an exact name or a leading dot for a whole ' +
-                 'domain, such as .pki.example.internal. A literal public ' +
-                 'IP address is still refused unless it is listed here. ' +
+                 'listed here are dialled anyway, and are still refused ' +
+                 'when one is, or resolves to, a cloud metadata address: ' +
+                 'comma separated, an exact name or a leading dot for a ' +
+                 'whole domain, such as .pki.example.internal. A literal ' +
+                 'public IP address is still refused unless it is listed ' +
+                 'here. ' +
                  'Empty, the default, lists none. Development mode dials ' +
                  'every address unpinned whatever this says, and ' +
                  '`security.outboundAllowedHosts` still applies.' },
