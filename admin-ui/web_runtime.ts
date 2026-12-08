@@ -4302,7 +4302,17 @@ class ConsoleRuntime extends SpaClient {
       button.hidden = false;
       button.addEventListener('click', function () {
         WebClipboard.copyFrom(doc, nav, self.t, button,
-                              button.getAttribute('data-copy') || '');
+                              button.getAttribute('data-copy') || '')
+          .then(function (ok: boolean): void {
+            // A REFUSED COPY SELECTS THE FIELD a button names in
+            // `data-copy-select`, so the reader can copy it by hand.
+            const id = ok ? '' : button.getAttribute('data-copy-select');
+            const field = id ? doc.getElementById(id) : null;
+            if (field && typeof field.select === 'function') {
+              field.focus();
+              field.select();
+            }
+          });
       });
     }
   }

@@ -68,5 +68,13 @@
   "accepted": "acceptée",
   "refused": "refusée",
   "byValue": "par valeur",
-  "byReference": "par référence"
+  "byReference": "par référence",
+  "handoffHeading": "La transmettre à un portefeuille",
+  "handoffNote": "Scannez le code QR avec un portefeuille sur un autre appareil, ou copiez l’URI <code>openid4vp://</code> dans un portefeuille. Le portefeuille récupère la requête signée et répond à cette vérification.",
+  "handoffQrLabel": "Code QR de l’URI de requête openid4vp://",
+  "handoffNoQr": "Cette URI est trop longue pour un code QR ; copiez-la plutôt, ou recommencez avec Requête sur reference, ce qui donne une URI courte.",
+  "handoffUriLabel": "URI de requête",
+  "handoffWalletLink": "Ouvrir dans un portefeuille sur cet appareil",
+  "handoffState": "State :",
+  "handoffOutcome": "Le résultat apparaît ci-dessous sous Vérifications ouvertes dès que le portefeuille répond ; actualisez la page pour le voir."
 }
