@@ -231,7 +231,10 @@ function childMain() {
           exampleOf(doc.json, method, target);
         const r = api.token || api.document !== 'authn'
           ? await call(port, method, target, api.token, body)
+          // `transactionId: ''`: the act goes bare, which is the point;
+          // the helper otherwise creates one as the page does.
           : await screen.act({ port: port, jar: jar, opened: opened,
+              transactionId: '',
               path: String(op.path).replace(/\{[^}]+\}|:[A-Za-z0-9_]+/g,
                                             opened.id),
               body: body || {} })
