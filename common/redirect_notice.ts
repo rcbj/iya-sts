@@ -127,7 +127,12 @@ class RedirectNotice {
     log.debug("Entering RedirectNotice.leaves().");
     const raw = String(url == null ? '' : url).trim();
     let out = false;
-    if (raw && !(raw.charAt(0) === '/' && raw.charAt(1) !== '/')) {
+    // A PATH IS `/` AND THEN NEITHER SLASH. A browser reads `/\host` as
+    // `//host`, another origin, and so does `/` followed by a tab or a
+    // newline and a slash, which it strips. Either is judged as an address.
+    const second = raw.replace(/^\/[\t\n\r]*/, '').charAt(0);
+    const path = raw.charAt(0) === '/' && second !== '/' && second !== '\\';
+    if (raw && !path) {
       try {
         const parsed = new URL(raw);
         const scheme = parsed.protocol.replace(/:$/, '').toLowerCase();

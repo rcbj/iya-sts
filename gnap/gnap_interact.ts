@@ -160,6 +160,7 @@ import GnapModel = require('./gnap_model');
 import ModelZod = require('../common/model_zod');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
+import RedirectNotice = require('../common/redirect_notice');
 
 type Json = any;
 
@@ -873,14 +874,23 @@ class GnapInteract {
     log.debug("Entering GnapInteract.afterDecision().");
     if (finished.redirect) {
       log.debug("Leaving GnapInteract.afterDecision(). The finish URI.");
+      // THE FINISH URI IS THE CLIENT'S (#2518, ASVS 5.0.0 3.7.3): where
+      // product asks before a protocol hop leaves, the page's script shows
+      // the leaving notice, and a page's own 303 becomes the notice.
       if (GnapInteract.answersJson(res)) {
-        return this.answer(res, 200, { ok: true, next: 'redirect',
-                                       location: finished.redirect });
+        const leaving = RedirectNotice.enabled() &&
+          RedirectNotice.leaves((res as any).req, finished.redirect);
+        return this.answer(res, 200, Object.assign({ ok: true,
+          next: 'redirect', location: finished.redirect },
+          leaving ? { leaving: true } : {}));
+      }
+      res.set('Cache-Control', 'no-store');
+      if (RedirectNotice.redirect(res, 303, finished.redirect)) {
+        return undefined;
       }
       // Section 11.19: 303, so a POST carrying the form is not replayed at the
       // client's callback.
-      return res.set('Cache-Control', 'no-store')
-                .redirect(303, finished.redirect);
+      return res.redirect(303, finished.redirect);
     }
     // THE LANGUAGE (#539), for the client's application: the shell's
     // locale policy default. No GET draws this page again, so it travels
@@ -1027,8 +1037,11 @@ class GnapInteract {
         return grants.forwardToOwner(req, grant, session)
           .then(function (out: any) {
             if (out && out.finished && out.finished.redirect) {
-              return res.set('Cache-Control', 'no-store')
-                        .redirect(303, out.finished.redirect);
+              res.set('Cache-Control', 'no-store');
+              if (RedirectNotice.redirect(res, 303, out.finished.redirect)) {
+                return undefined;
+              }
+              return res.redirect(303, out.finished.redirect);
             }
             if (!out || !out.queued) {
               errorCodes.mark(res, (grant.decision && grant.decision.code) ||

@@ -846,6 +846,11 @@ model GnapApiAnswer {
   @member(#{ cite: "this service's own (#578): the finish URI or the page's address", own: true })
   location?: string;
 
+  // The finish URI leaves this service and product asks first (#2518,
+  // ASVS 5.0.0 3.7.3): the page shows the leaving notice instead of going.
+  @member(#{ cite: "this service's own (#2518): ask before leaving", own: true })
+  leaving?: boolean;
+
   @member(#{ cite: "this service's own (#578): facts the browser draws", own: true })
   view?: Record<unknown>;
 
