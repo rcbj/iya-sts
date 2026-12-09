@@ -8299,6 +8299,26 @@
     "en": "e4e644fe32284ba4",
     "text": "हर प्रिंसिपल के समर्थित एन्क्रिप्शन प्रकार आरंभ पर तय हो जाते हैं। एक विश्वास क्षेत्र फिर भी इसे ले जा सकता है: क्षेत्र का प्रिंसिपल डेटाबेस उसके Kerberos के चालू होने पर बनता है और इसके बदलने पर फिर बनता है, इसलिए क्षेत्र के मान का कुछ भी आरंभ पर उपयोग नहीं हुआ"
   },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 HMAC-SHA1 के साथ (RFC 3962); product में केवल krb5.allowSha1Enctypes के साथ"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 HMAC-SHA1 के साथ (RFC 3962); product में केवल krb5.allowSha1Enctypes के साथ"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 HMAC-SHA-256 के साथ (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 HMAC-SHA-384 के साथ (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · RFC 8429 द्वारा अप्रचलित; केवल development mode में"
+  },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
     "text": "कुंजी संस्करण संख्या"

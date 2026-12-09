@@ -8299,6 +8299,26 @@
     "en": "e4e644fe32284ba4",
     "text": "تُثبَّت أنواع التشفير المدعومة لكل أصيل عند الإقلاع. ويجوز أن يحملها نطاق ثقة رغم ذلك: تُبنى قاعدة بيانات أصيل النطاق عندما يُشغَّل Kerberos الخاص به وتُعاد بناؤها عندما يتغير هذا، فلم يُستهلك شيء عن قيمة النطاق عند الإقلاع"
   },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 مع HMAC-SHA1 (RFC 3962)؛ في وضع الإنتاج فقط مع krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 مع HMAC-SHA1 (RFC 3962)؛ في وضع الإنتاج فقط مع krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 مع HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 مع HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · أوقف RFC 8429 استخدامه؛ في وضع التطوير فقط"
+  },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
     "text": "رقم إصدار المفتاح"

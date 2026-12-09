@@ -8299,6 +8299,26 @@
     "en": "e4e644fe32284ba4",
     "text": "每个主体支持的加密类型在启动时固定。但信任领域仍可携带此项：领域的主体数据库在其 Kerberos 开启时构建，并在此项更改时重建，因此启动时并未使用该领域的值"
   },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 搭配 HMAC-SHA-256（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 搭配 HMAC-SHA-384（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · 已被 RFC 8429 弃用；仅限开发模式"
+  },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
     "text": "密钥版本号"
