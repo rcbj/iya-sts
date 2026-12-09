@@ -420,7 +420,9 @@ function refusedNew(t, drawn, names) {
           'not, the chosen enum and the refusal');
   const namedAt = html.indexOf('id="passkey-profile-' + names.group + '"');
   const namedForm = html.slice(namedAt, html.indexOf('</form>', namedAt));
-  t.check(namedForm.indexOf('value="12"') < 0 &&
+  // The PIN length's own field: a list picker on the form numbers its
+  // rows, so `value="12"` alone is an order number there.
+  t.check(!/name="minPinLength"[^>]*value="12"/.test(namedForm) &&
           !/name="precedence" min="1" max="1000" value="9"/.test(namedForm),
           'E5. a typed name that matches a stored profile does not overlay ' +
           'that profile\'s form');

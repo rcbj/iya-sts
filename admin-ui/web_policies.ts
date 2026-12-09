@@ -1825,11 +1825,21 @@ class PoliciesPage {
         kit.esc(field.key) + '" value="' + kit.esc(field.value) + '"' + off +
         hint + '> <span class="sub">' +
         t.html('consolePolicies.field.attributeName') + '</span>';
+    } else if (field.type === 'list' && (field.values || []).length) {
+      // AN ORDERED LIST FROM A CLOSED SET IS PICKED, NOT TYPED (2026-12-08,
+      // rcbj: "I don't want people to have to know the algorithm
+      // identifiers"). The settings pages' ordered choice (2026-10-01,
+      // `SettingsForms.orderedChoiceControl()`): a box per value and a
+      // number for its place, so the order #531 kept a text box for is
+      // still said. `chosenListControl()` draws it and the runtime folds
+      // it back into the one value the save takes
+      // (`ConsoleRuntime.foldChosenLists()`), so the operation and its
+      // model are unchanged.
+      control = PoliciesPage.chosenListControl(field, id, off, t);
     } else if (field.type === 'list') {
-      // AN ORDERED LIST (#531): typed, comma-separated, or `none`. A list of
-      // checkboxes could not say the order, which is the point of one. A
-      // row whose empty list is the REALM'S (#940, `registrationAlgorithms`)
-      // says `realm` instead.
+      // AN ORDERED LIST (#531) WITH NO CLOSED SET: typed, comma-separated,
+      // or `none`. No kind declares one today. A row whose empty list is
+      // the REALM'S (#940, `registrationAlgorithms`) says `realm` instead.
       control = '<input type="text" id="' + kit.esc(id) + '" name="' +
         kit.esc(field.key) + '" value="' + kit.esc(field.value) + '"' + off +
         hint + '> <span class="sub">' +
@@ -1873,6 +1883,65 @@ class PoliciesPage {
           ? t.text('consolePolicies.field.defaultRealmProfile')
           : t.text('consolePolicies.field.builtIn')) +
       '</td></tr>';
+  }
+
+  /**
+   * Draws a policy's ordered list from a closed set as a table of boxes
+   * and order numbers: the chosen values first, in their order, then the
+   * rest in the set's own order. Ticking none is the row's empty word
+   * (`none`, or `realm` for a list whose empty is the realm's), which the
+   * marker field carries.
+   *
+   * @param field - the policy field (`key`, `value`, `values`, `empty`)
+   * @param id - the id the row's label points at, given to the first box
+   * @param off - ` disabled` where the field may not be changed, or ''
+   * @param t - the page's translator
+   * @returns the control as HTML
+   */
+  static chosenListControl(field: any, id: string, off: string,
+                           t: any): string {
+    const empty = String(field.empty || 'none');
+    const values: string[] = (field.values || []).map(String);
+    const text = String(field.value === undefined || field.value === null
+      ? '' : field.value).trim();
+    const chosen = (text.toLowerCase() === empty ? [] : text.split(/[\s,]+/))
+      .filter(function (one: string) {
+        return one !== '' && values.indexOf(one) >= 0;
+      })
+      .filter(function (one: string, at: number, all: string[]) {
+        return all.indexOf(one) === at;
+      });
+    const rest = values.filter(function (one: string) {
+      return chosen.indexOf(one) < 0;
+    });
+    const key = String(field.key);
+    const rows = chosen.concat(rest).map(function (value: string, n: number) {
+      return '<tr><td><input type="checkbox" name="' +
+        kit.esc(key + '.choose.' + value) + '" value="1"' +
+        (n === 0 ? ' id="' + kit.esc(id) + '"' : '') +
+        (chosen.indexOf(value) >= 0 ? ' checked' : '') + off +
+        ' aria-label="' + kit.esc(t.text('consolePolicies.field.chooseValue',
+          { value: value })) + '"></td>' +
+        '<td><input type="number" name="' +
+        kit.esc(key + '.order.' + value) + '" value="' + (n + 1) +
+        '" min="1" max="' + values.length + '" step="1" class="rank"' + off +
+        ' aria-label="' + kit.esc(t.text('consolePolicies.field.orderOf',
+          { value: value })) + '"></td>' +
+        '<td><code>' + kit.esc(value) + '</code></td></tr>';
+    }).join('');
+    return '<input type="hidden" name="' + kit.esc(key + '.chosen') +
+      // Disabled with the boxes: a disabled field posts nothing, so the
+      // runtime folds nothing and the save sees the field absent, as the
+      // disabled text box it replaced did.
+      '" value="' + kit.esc(empty) + '"' + off + '>' +
+      '<table class="cfg-ordered"><tr><th>' +
+      t.html('consolePolicies.field.choose') + '</th><th>' +
+      t.html('consolePolicies.field.order') + '</th><th>' +
+      t.html('consolePolicies.field.value') + '</th></tr>' + rows +
+      '</table><span class="sub">' + t.html('consolePolicies.field.chooseNote') +
+      ' ' + t.html(empty === 'realm' ? 'consolePolicies.field.chooseNoneRealm'
+                                     : 'consolePolicies.field.chooseNoneEmpty') +
+      '</span>';
   }
 }
 

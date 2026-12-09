@@ -4730,6 +4730,7 @@ const SETTINGS = [
     label: 'Post-quantum / hybrid decryption keys',
     path: 'keys.encryptionKemAlgs', env: 'STS_KEYS_ENCRYPTION_KEM_ALGS',
     type: 'csv', dflt: '', runtime: true, csvValues: JWE_KEM_ALGS,
+    ordered: true,
     description: 'The ML-KEM and HPKE JWE algorithms this realm holds a ' +
                  'decryption key for — one key pair per algorithm, ' +
                  'published in the realm\'s JWKS (`use: enc`, with `alg`) ' +
@@ -4961,6 +4962,7 @@ const SETTINGS = [
     path: 'keys.signingAlgorithms', env: 'STS_KEYS_SIGNING_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
     csvValues: algorithmRegistry.joseNames(),
+    ordered: true,
     description: 'The JWS algorithms this realm signs with and publishes ' +
                  'keys for. **Empty, the default, leaves every algorithm ' +
                  'the realm otherwise has.** A list must include RS256: ' +
@@ -12710,6 +12712,7 @@ const SETTINGS = [
     // familyAlgorithms().
     csvValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                 'ES256', 'ES384', 'ES512'],
+    ordered: true,
     description: 'The JWS algorithms an ID Token or a JWT access token from ' +
                  'a federation partner may be signed with. It NARROWS rather ' +
                  'than widens: the algorithm family still comes from the ' +
@@ -14192,6 +14195,7 @@ const SETTINGS = [
     // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
     // reader lower-cases).
     csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    ordered: true,
     description: 'Which server certificates the main port and LDAPS present: ' +
                  '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
                  'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
@@ -14342,6 +14346,17 @@ const SETTINGS = [
           'rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:' +
           'rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:' +
           'rsa_pkcs1_sha384:rsa_pkcs1_sha512',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (2026-12-08, rcbj: nobody
+    // should have to know an algorithm's identifier). Every value the
+    // write rule in `common/signature_policy.ts` accepts (STS-KEYS-0194),
+    // the registry's TLS spellings. The row stays a colon-separated
+    // `string`, which is what node's `sigalgs` takes and what
+    // STS_TLS_SIGALGS has always held; `SettingsForms` splits and joins
+    // an ordered `string` row on colons.
+    csvValues: algorithmRegistry.on('tls').map(function (row) {
+      return row.tls;
+    }),
+    ordered: true,
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The signature schemes the main port, LDAPS and the ' +
@@ -15990,6 +16005,7 @@ const SETTINGS = [
     env: 'OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS', type: 'csv',
     dflt: 'HPKE-10-KE,ECDH-ES', runtime: true,
     csvValues: OID4VP_RESPONSE_KEY_ALGS,
+    ordered: true,
     description: 'The ephemeral keys a direct_post.jwt or dc_api.jwt ' +
                  'request offers in `client_metadata.jwks`, in order — one ' +
                  'key per algorithm, made for the one transaction and held ' +
