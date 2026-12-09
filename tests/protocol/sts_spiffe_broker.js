@@ -347,6 +347,12 @@ async function oneRealm(o) {
   if (product && caFile) {
     overrides["spiffe.k8sKubeletCaFile"] = caFile;
   }
+  // Every outbound call checks security.outboundAllowedHosts (#2481), and
+  // a product realm's default list is empty: the realm names the fake
+  // kubelet's host, as an operator names theirs.
+  if (product) {
+    overrides["security.outboundAllowedHosts"] = HOST;
+  }
   if (!product) {
     overrides["spiffe.k8sSkipKubeletVerification"] = true;
   }
