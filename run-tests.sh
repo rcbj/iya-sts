@@ -1241,6 +1241,38 @@ STS_SERVICE_EXTRA_IPS="${STS_NETWORK_PREFIX}.11/${STS_NETWORK_BITS}"
 STS_SERVICE_EXTRA_IPS="${STS_SERVICE_EXTRA_IPS} ${STS_NETWORK_PREFIX}.12/${STS_NETWORK_BITS}"
 STS_SERVICE_EXTRA_IPS="${STS_SERVICE_EXTRA_IPS} ${STS_NETWORK_PREFIX}.13/${STS_NETWORK_BITS}"
 
+# THE HOSTS A PRODUCT MODE'S SERVICE DIALS (#2481), for
+# STS_SECURITY_OUTBOUND_ALLOWED_HOSTS in "A PRODUCT-MODE MODE" below. Each is
+# a name the service reaches something by on this stack's network:
+#   tests                   the runner: every job's own listeners
+#                           (OUTBOUND_TEST_HOST / GNAP_PUSH_HOST /
+#                           CONFORMANCE_CALLBACK_HOST), partners, SCIM
+#                           providers, audit sinks, the ICAP stand-in
+#   test-peer               the test peer (#586)
+#   sts, sts2, sts-lb, localhost
+#                           the service itself, a cluster node, the balancer
+#                           (a SCIM client into another realm, a partner
+#                           that is this service)
+#   xacml-pep, pep-cluster-1, pep-cluster-2, pep-cluster-lb
+#                           the remote PEPs' notify URLs
+#   mailpit, client-lab     the SMTP relays (MAILPIT_SMTP_HOST,
+#                           CLIENT_LAB_SMTP_HOST)
+#   companion               the demonstration companion
+#   openbao                 a secret destination on the stack's OpenBao
+#   postgres, mariadb       the attribute-source databases
+#                           (STS_TEST_ATTRIBUTE_DB_URL, _MYSQL_URL)
+#   localhost.emobix.co.uk  the OpenID conformance suite
+#   saml-shib, saml-ssp, saml-pysaml2, saml-keycloak
+#                           the SAML peers
+STS_TEST_OUTBOUND_HOSTS="tests,test-peer,sts,sts2,sts-lb,localhost"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},xacml-pep,pep-cluster-1"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},pep-cluster-2,pep-cluster-lb"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},mailpit,client-lab,companion"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},openbao,postgres,mariadb"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},localhost.emobix.co.uk"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},saml-shib,saml-ssp"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},saml-pysaml2,saml-keycloak"
+
 COMPOSE_ENV=(
   "COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT}"
   # The network and the three addresses in it, chosen above. Named here for the
@@ -2707,6 +2739,17 @@ do
   # passwords their Kerberos jobs are written against, and learn their
   # address as they always did.
   #
+  #   STS_SECURITY_OUTBOUND_ALLOWED_HOSTS
+  #                         every outbound call asks the list since #2481,
+  #                         and a fresh product store's list is empty, so the
+  #                         partners, receivers, relays, PEPs and databases
+  #                         this stack runs are named, by the names the
+  #                         service dials them by — exactly those, never `*`,
+  #                         so the jobs still exercise the list. A port is not
+  #                         part of an entry, so the runner's listeners on
+  #                         random ports are `tests`. Set it on the host to
+  #                         replace the list.
+  #
   # STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false: product asks before a
   # protocol redirect leaves (ASVS 5.0.0 3.7.3). navigation()'s jobs send
   # a browser's document headers and follow the 302, so the suite turns
@@ -2721,6 +2764,7 @@ do
       # audit export destination is enabled (ASVS 5.0.0 16.4.3). This
       # waiver is the run's, and a deployment leaves it off.
       "AUDIT_EXPORT_ALLOW_NONE=true"
+      "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
       "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
     )
   fi

@@ -430,8 +430,13 @@ class AzureImdsAttestor {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AzureImdsAttestor.selectors().");
+    // Azure Resource Manager through the outbound list's agent (#2481,
+    // `common/cloud_agent.ts`): `management.azure.com` without an entry.
+    const pipeline = {
+      agent: require('../common/cloud_agent').forProvider('azure').https
+    };
     const graph = new modules['@azure/arm-resourcegraph']
-      .ResourceGraphClient(cred);
+      .ResourceGraphClient(cred, pipeline);
     const set = new Set<string>();
     let vm = null;
     if (vmssName) {
@@ -446,7 +451,7 @@ class AzureImdsAttestor {
         throw new Error('resource not found');
       }
       const compute = new modules['@azure/arm-compute']
-        .ComputeManagementClient(cred, subscription);
+        .ComputeManagementClient(cred, subscription, pipeline);
       for await (const instance of compute.virtualMachineScaleSetVMs.list(
         info.resourceGroup, vmssName)) {
         if (!instance || !instance.vmId || instance.vmId !== vmId) continue;

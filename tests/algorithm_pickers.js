@@ -30,6 +30,28 @@
 //      order numbers, with the row's empty word on the marker;
 //   F. the console runtime folds a picked policy list into the one value
 //      the save takes, in order, and nothing ticked into the empty word.
+//
+// AND EVERY LIST OF ENCRYPTION ALGORITHMS TOO (#2546, 2026-12-08). rcbj: "There
+// are several places where encryption algorithms are set by adding a comma
+// separated list of algorithm identifiers." This file found a list of
+// algorithms BY ITS NAME, and `krb5.enctypes` and the two OpenID4VCI
+// `…EncryptionEncValues` rows are named for what they encrypt with, not for
+// "algorithms" — so they stayed text boxes, and nothing here said so. Now:
+//
+//   A. a row is a list of algorithms by its name (enctypes, enc values,
+//      ciphers and KEMs too) OR by its values (a JOSE, COSE, TLS or ML-KEM
+//      identifier among them); A3 names the three rows #2546 made pickers;
+//      A4 holds every list of algorithms that is NOT closed to the ones
+//      argued open — OpenSSL's cipher string and its group tuples, whose
+//      grammar (`HIGH:!aNULL`, `X25519:P-256 / X448`) no box can draw;
+//   G. `krb5.enctypes` draws each RFC 3961 number with its name, so nobody
+//      has to know that 20 is aes256-cts-hmac-sha384-192;
+//   D2. a save of an OpenID4VCI content encryption list through the picker
+//      stores the order numbered;
+//   H. every algorithm an application or a federation relationship names
+//      (`oauth*EncryptedResponseAlg`/`Enc`, `saml2KeyTransportAlgorithm`,
+//      `fedContentEncryptionAlgorithm`, …) is ONE value from a closed set,
+//      drawn as a choice and never as a text box.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -48,6 +70,8 @@ const SettingsForms = require('../admin-ui/web_settings');
 const PoliciesPage = require('../admin-ui/web_policies');
 const kit = require('../admin-ui/web_kit');
 const ConsoleRuntime = require('../admin-ui/web_runtime');
+const applications = require('../common/applications');
+const federation = require('../federation/federation');
 
 // The Signing keys page needs the crypto reporter `crypto_metadata` fills
 // (at 20a in a running service); `setting_homes_drawn.js` does the same.
@@ -57,14 +81,42 @@ const log = require('bunyan').createLogger({
   name: 'algorithm_pickers',
   level: process.env.LOG_LEVEL || 'info' });
 
-// A row is a list of algorithms by its name.
-const ALGORITHM_KEY = /alg|algorithm|cryptosuite|ciphersuite/i;
+// A row is a list of algorithms by its name. `enctype`, `encvalues`,
+// `cipher` and `kem` since #2546: the encryption lists are named for what
+// they encrypt with.
+const ALGORITHM_KEY =
+  /alg|algorithm|cryptosuite|ciphersuite|cipher|enctype|encvalues|kem/i;
+
+// …or by its values (#2546): a closed set holding a JOSE, COSE, TLS,
+// post-quantum or XML Encryption identifier is a list of algorithms
+// whatever its row is called.
+const ALGORITHM_VALUE = new RegExp('^(A(128|192|256)(GCM|KW|GCMKW|CBC-HS' +
+  '(256|384|512))|RSA-OAEP(-256)?|ECDH-ES(\\+A(128|192|256)KW)?|' +
+  'HPKE-|ML-KEM|ML-DSA|mldsa|ml-dsa|[RPE]S(256|384|512|256K)$|EdDSA$|' +
+  'Ed25519$|Ed448$|TLS_|ssh-|ecdsa-|rsa-|http://www\\.w3\\.org/)');
+
+// THE LISTS OF ALGORITHMS THAT STAY TYPED, AND WHY (#2546). Each is an
+// OpenSSL string whose grammar a box and an order number cannot draw:
+// `tls.ciphers` is a cipher string (keywords such as HIGH, exclusions such
+// as !aNULL, @SECLEVEL), and `tls.groups` holds tuples separated by "/",
+// whose order WITHIN a tuple means something different from the order
+// across them. Closing either would refuse values the setting takes today.
+// A listener's own copy (`listenerMain.ciphers`) follows its base.
+const OPEN_ON_PURPOSE = /^(tls|listener[A-Z]\w*)\.(ciphers|groups)$/;
+
+// An application's or a relationship's attribute that names ONE algorithm.
+const ALGORITHM_ATTRIBUTE = /(Alg|Enc|Algorithm|KeyType)$/;
 
 // The rows this change made pickers, each named so a regression says which.
 const MADE_PICKERS = ['keys.signingAlgorithms', 'federation.jwtAlgorithms',
                       'tls.certificateAlgorithms', 'tls.signatureAlgorithms',
                       'keys.encryptionKemAlgs',
                       'oid4vp.responseEncryptionKeyAlgs'];
+
+// The encryption lists #2546 made pickers.
+const MADE_PICKERS_2546 = ['oid4vci.requestEncryptionEncValues',
+                           'oid4vci.responseEncryptionEncValues',
+                           'krb5.enctypes'];
 
 function rowOf(key) {
   log.debug("Entering rowOf(). " + key);
@@ -75,15 +127,40 @@ function rowOf(key) {
   return row;
 }
 
+// Whether a row's closed set holds an algorithm's identifier (#2546).
+function holdsAlgorithms(row) {
+  log.debug("Entering holdsAlgorithms().");
+  const found = Array.isArray(row.csvValues) &&
+    row.csvValues.some(function (value) {
+      return ALGORITHM_VALUE.test(String(value));
+    });
+  log.debug("Leaving holdsAlgorithms(). " + found);
+  return found;
+}
+
 // The closed lists of algorithms: a list row with a closed set, named for
-// algorithms.
+// algorithms or holding them.
 function algorithmLists() {
   log.debug("Entering algorithmLists().");
   const rows = config.SETTINGS.filter(function (row) {
     return (row.type === 'csv' || row.type === 'string') &&
-      Array.isArray(row.csvValues) && ALGORITHM_KEY.test(row.key);
+      Array.isArray(row.csvValues) &&
+      (ALGORITHM_KEY.test(row.key) || holdsAlgorithms(row));
   });
   log.debug("Leaving algorithmLists(). " + rows.length);
+  return rows;
+}
+
+// The OPEN lists named for algorithms: a list row with no closed set, which
+// the settings page can only draw as a text box (#2546).
+function openAlgorithmLists() {
+  log.debug("Entering openAlgorithmLists().");
+  const rows = config.SETTINGS.filter(function (row) {
+    return (row.type === 'csv' || row.type === 'string') &&
+      !Array.isArray(row.csvValues) &&
+      (ALGORITHM_KEY.test(row.key) || OPEN_ON_PURPOSE.test(row.key));
+  });
+  log.debug("Leaving openAlgorithmLists(). " + rows.length);
   return rows;
 }
 
@@ -126,6 +203,24 @@ async function runBody(t) {
   t.check(missing.length === 0,
           'A2. the six rows that were text boxes are ordered, closed lists',
           missing.join(', '));
+  const listed = lists.map(function (row) { return row.key; });
+  const missed = MADE_PICKERS_2546.filter(function (key) {
+    const row = rowOf(key);
+    return !row || !row.ordered || listed.indexOf(key) < 0;
+  });
+  t.check(missed.length === 0,
+          'A3. the three encryption lists that were text boxes ' +
+          '(krb5.enctypes and the OpenID4VCI enc values) are ordered, and ' +
+          'the widened rule finds them', missed.join(', '));
+  const open = openAlgorithmLists().filter(function (row) {
+    return !OPEN_ON_PURPOSE.test(row.key);
+  }).map(function (row) { return row.key; });
+  t.check(open.length === 0 &&
+          openAlgorithmLists().some(function (row) {
+            return row.key === 'tls.ciphers';
+          }),
+          'A4. no list of algorithms is open (a text box) but the OpenSSL ' +
+          'cipher string and group tuples argued above', open.join(', '));
 
   t.log.info('=== B. each is drawn as the picker on its home page ===');
   const drawn = {};
@@ -225,6 +320,74 @@ async function runBody(t) {
     config.clearOverride(KEY);
   }
 
+  t.log.info('=== D2. a content encryption list saves in its order ===');
+  const ENC = 'oid4vci.requestEncryptionEncValues';
+  try {
+    const home = pagesOf(rowOf(ENC).group)[0];
+    const fields = { action: 'set-many', from: home };
+    fields[ENC + '.ordered'] = '1';
+    fields[ENC + '.pick.A128GCM'] = '1';
+    fields[ENC + '.rank.A128GCM'] = '2';
+    fields[ENC + '.pick.A256GCM'] = '1';
+    fields[ENC + '.rank.A256GCM'] = '1';
+    const saved = await post(fields);
+    t.check(saved.status < 300 &&
+            String(config.value(ENC)) === 'A256GCM,A128GCM',
+            'D2. ticking A256GCM (1) and A128GCM (2) on ' + home +
+            ' stores A256GCM,A128GCM',
+            saved.status + ' ' + String(config.value(ENC)) + ' ' +
+            saved.body.slice(0, 200));
+  } finally {
+    config.clearOverride(ENC);
+  }
+
+  t.log.info('=== G. an enctype is drawn with its name ===');
+  const enctypes = config.describe(rowOf('krb5.enctypes'));
+  const krb = SettingsForms.orderedChoiceControl(
+    Object.assign({}, enctypes, { text: '20,19', editable: true }),
+    'cfg-krb5-enctypes');
+  const NAMES = { 17: 'aes128-cts-hmac-sha1-96',
+                  18: 'aes256-cts-hmac-sha1-96',
+                  19: 'aes128-cts-hmac-sha256-128',
+                  20: 'aes256-cts-hmac-sha384-192', 23: 'rc4-hmac' };
+  const unnamed = Object.keys(NAMES).filter(function (n) {
+    return !new RegExp('<code>' + n + '</code></td><td class="sub">' +
+                       NAMES[n]).test(krb);
+  });
+  t.check(unnamed.length === 0 &&
+          krb.indexOf('name="krb5.enctypes.pick.20"') <
+            krb.indexOf('name="krb5.enctypes.pick.19"') &&
+          krb.indexOf('name="krb5.enctypes.pick.19"') <
+            krb.indexOf('name="krb5.enctypes.pick.18"'),
+          'G1. every RFC 3961 number is drawn beside its name, the ' +
+          'configured ones first in their order', unnamed.join(', '));
+
+  t.log.info('=== H. an application or a relationship picks ONE ===');
+  const loose = [];
+  const fieldsSeen = applications.applicationFields().filter(function (row) {
+    return ALGORITHM_ATTRIBUTE.test(row.attribute);
+  });
+  fieldsSeen.forEach(function (row) {
+    const typed = adminViews.typedField(row);
+    if (typed.type !== 'enum' || !(typed.choices || []).length) {
+      loose.push(row.attribute + ' (' + typed.type + ')');
+    }
+  });
+  t.check(fieldsSeen.length >= 15 && loose.length === 0,
+          'H1. every algorithm an application names (' + fieldsSeen.length +
+          ') is drawn as a choice from a closed set, never a text box',
+          loose.join(', '));
+  const fedSeen = federation.editableFields('set').filter(function (row) {
+    return ALGORITHM_ATTRIBUTE.test(row.name);
+  });
+  const fedLoose = fedSeen.filter(function (row) {
+    return !Array.isArray(row.enum) || !row.enum.length;
+  }).map(function (row) { return row.name; });
+  t.check(fedSeen.length >= 6 && fedLoose.length === 0,
+          'H2. every algorithm a federation relationship names (' +
+          fedSeen.length + ') is a select from a closed set',
+          fedLoose.join(', '));
+
   t.log.info('=== E. Directory → Policies draws the passkey lists ===');
   const view = adminViews.policiesView({});
   const html = PoliciesPage.body(kit.context(), view);
@@ -287,7 +450,8 @@ async function runBody(t) {
 
 module.exports = {
   name: 'algorithm_pickers',
-  describe: 'every list of algorithms — settings and policy fields — is ' +
+  describe: 'every list of algorithms — settings, encryption lists and ' +
+            'policy fields — is ' +
             'boxes and order numbers, never a typed list of identifiers',
   run: runBody
 };

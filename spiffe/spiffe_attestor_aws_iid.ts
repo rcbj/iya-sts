@@ -223,14 +223,19 @@ class AwsIidAttestor {
          region: string, roleArn: string): any {
     const { log, config } = this.deps;
     log.debug("Entering AwsIidAttestor.client(). " + ctor + "@" + region);
-    const options: any = { region: region };
+    // The connection asks the outbound list first (#2481,
+    // `common/cloud_agent.ts`): `.amazonaws.com` without an entry,
+    // `spiffe.awsIidEndpoint` only when it is listed.
+    const agents = require('../common/cloud_agent').forProvider('aws');
+    const handler = { httpAgent: agents.http, httpsAgent: agents.https };
+    const options: any = { region: region, requestHandler: handler };
     const endpoint = String(config.value('spiffe.awsIidEndpoint') || '');
     if (endpoint) options.endpoint = endpoint;
     if (roleArn) {
       options.credentials = modules['@aws-sdk/credential-providers']
         .fromTemporaryCredentials({
           params: { RoleArn: roleArn, RoleSessionName: 'spire-server' },
-          clientConfig: { region: region } });
+          clientConfig: { region: region, requestHandler: handler } });
     }
     log.debug("Leaving AwsIidAttestor.client().");
     return new modules[pkg][ctor](options);

@@ -3790,42 +3790,59 @@ class AdminApi {
           return doors.AdminTransactions.create(self, req, res,
             parseBody(req));
         } },
-      { method: 'POST', path: BASE + '/transactions/status',
-        tag: 'Transactions', operationId: 'postAdminTransactionsStatus',
-        readsOnly: true,
+      // AN ACTION RESOURCE (2026-12-08), for `/cells/:action`'s reason:
+      // `sts_admin_api_operations.js` probes every POST resource with an
+      // action nobody has heard of and requires a 400 naming the ones that
+      // exist, and four literal paths answered Express's 404. The document
+      // is unchanged: each action is still its own operation, and the gate
+      // reads `readsOnly` off the status action (`readsOnlyAction()`).
+      ApiRows.actions({ method: 'POST',
+        route: BASE + '/transactions/:action', tag: 'Transactions',
         mirrors: 'no console page — the console calls POST ' +
-                 '/admin-api/transactions/status (#2447)',
+                 '/admin-api/transactions/{action} (#2447)',
         handler: function (req, res) {
+          log.debug("Entering the management API transactions action.");
           const doors = require('./admin_transactions');
-          return doors.AdminTransactions.status(self, req, res,
-            parseBody(req));
-        } },
-      { method: 'POST', path: BASE + '/transactions/revoke',
-        tag: 'Transactions', operationId: 'postAdminTransactionsRevoke',
-        mirrors: 'no console page — the console calls POST ' +
-                 '/admin-api/transactions/revoke (#2447)',
-        handler: function (req, res) {
-          const doors = require('./admin_transactions');
-          return doors.AdminTransactions.revoke(self, req, res,
-            parseBody(req));
-        } },
-      { method: 'POST', path: BASE + '/transactions/probe',
-        tag: 'Transactions', operationId: 'postAdminTransactionsProbe',
-        mirrors: 'no console page — the console calls POST ' +
-                 '/admin-api/transactions/probe (#2447)',
-        parameters: [transactionHeader],
-        handler: function (req, res) {
-          self.sendJson(res, 200, { ok: true });
-        } },
-      { method: 'POST', path: BASE + '/transactions/probe-navigation',
-        tag: 'Transactions',
-        operationId: 'postAdminTransactionsProbeNavigation',
-        mirrors: 'no console page — the console calls POST ' +
-                 '/admin-api/transactions/probe-navigation (#2447)',
-        parameters: [transactionHeader],
-        handler: function (req, res) {
-          self.sendJson(res, 200, { ok: true });
-        } },
+          const action = String((req.params && req.params.action) || '');
+          if (action === 'status') {
+            log.debug("Leaving the management API transactions action. " +
+                      "Status.");
+            return doors.AdminTransactions.status(self, req, res,
+              parseBody(req));
+          }
+          if (action === 'revoke') {
+            log.debug("Leaving the management API transactions action. " +
+                      "Revoke.");
+            return doors.AdminTransactions.revoke(self, req, res,
+              parseBody(req));
+          }
+          if (action === 'probe' || action === 'probe-navigation') {
+            self.sendJson(res, 200, { ok: true });
+            log.debug("Leaving the management API transactions action. " +
+                      "Probe.");
+            return undefined;
+          }
+          // The sentence the suite reads — `/cells/:action`'s shape.
+          errorCodes.mark(res, 'STS-TXN-0028');
+          self.sendJson(res, 400, { ok: false, errors: [
+            'Unknown action "' + action + '". The four are: status, ' +
+            'revoke, probe, probe-navigation.'] });
+          log.debug("Leaving the management API transactions action. " +
+                    "Unknown action.");
+          return undefined;
+        },
+        actions: [
+          // `readsOnly`: the gate asks admin:read and ADMIN_READ of it,
+          // and the write budget counts it in the read bucket.
+          { action: 'status', operationId: 'postAdminTransactionsStatus',
+            readsOnly: true },
+          { action: 'revoke', operationId: 'postAdminTransactionsRevoke' },
+          { action: 'probe', operationId: 'postAdminTransactionsProbe',
+            parameters: [transactionHeader] },
+          { action: 'probe-navigation',
+            operationId: 'postAdminTransactionsProbeNavigation',
+            parameters: [transactionHeader] }
+        ] }),
 
       // THE SERVICE METADATA PAGE (#446): what `/admin/sts-metadata` is
       // drawn from. LAZILY REQUIRED, like the explorer: `sts_metadata.ts` is

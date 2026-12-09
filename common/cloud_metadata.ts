@@ -301,6 +301,70 @@ class CloudMetadata {
     log.debug("Leaving CloudMetadata.isMetadata(). " + metadata);
     return metadata;
   }
+
+  // -------------------------------------------------------------------------
+  // THE ECS TASK METADATA ENDPOINT, AND NOTHING ELSE LINK-LOCAL (#2481).
+  //
+  // Three readers ask the task metadata endpoint for this task's memory
+  // limit, its address and the Node Health page's view
+  // (`common/process_memory.ts`, `cluster/spiffe_targets.js`,
+  // `admin-ui/node_health_admin.ts`), each at the address the ECS agent puts
+  // in `ECS_CONTAINER_METADATA_URI_V4`. It is a metadata address by design,
+  // so the outbound list does not govern it; what it may be is narrowed
+  // here instead: plain http, as the agent serves it, to an IP literal (a
+  // name would be resolved again by the connection, and could answer
+  // anything), and not a link-local or cloud metadata address other than
+  // the agent's own `169.254.170.2` — so a variable naming the instance
+  // metadata service, Pod Identity's agent or any other link-local address
+  // is refused rather than read. A loopback or private address is not
+  // link-local and is read (a test's endpoint; the variable is the
+  // platform's, never a caller's).
+  // -------------------------------------------------------------------------
+  static readonly ECS_AGENT = '169.254.170.2';
+
+  /**
+   * Checks the task metadata endpoint's address.
+   *
+   * @param raw - `ECS_CONTAINER_METADATA_URI_V4`, or a URL under it
+   * @returns `{ ok, why }`; `why` is the refusal's sentence, or ''
+   */
+  static ecsTaskEndpoint(raw: unknown): { ok: boolean, why: string } {
+    log.debug("Entering CloudMetadata.ecsTaskEndpoint().");
+    let url: URL | null = null;
+    try {
+      url = new URL(String(raw || ''));
+    } catch (e) {
+      log.debug("Caught in CloudMetadata.ecsTaskEndpoint(): " +
+                ((e && e.message) || e));
+      url = null;
+    }
+    if (!url || url.protocol !== 'http:') {
+      log.debug("Leaving CloudMetadata.ecsTaskEndpoint(). Not http.");
+      return { ok: false, why: 'the task metadata address is not an http ' +
+                               'URL' };
+    }
+    const host = CloudMetadata.bare(url.hostname);
+    if (net.isIP(host) === 0) {
+      log.debug("Leaving CloudMetadata.ecsTaskEndpoint(). A name.");
+      return { ok: false, why: 'the task metadata address "' + host +
+                               '" is a name, not an IP address' };
+    }
+    const v4 = net.isIPv4(host) ? host :
+      CloudMetadata.ipv4Inside(host, true);
+    const h = v4 ? null : CloudMetadata.hextets(host);
+    const linkLocal = v4 ? /^169\.254\./.test(v4) :
+      !!h && (h[0] & 0xffc0) === 0xfe80;
+    if (v4 !== CloudMetadata.ECS_AGENT &&
+        (linkLocal || CloudMetadata.isMetadata(host))) {
+      log.debug("Leaving CloudMetadata.ecsTaskEndpoint(). Not the agent.");
+      return { ok: false, why: 'the task metadata address "' + host +
+                               '" is a link-local or cloud metadata ' +
+                               'address other than the ECS agent\'s ' +
+                               CloudMetadata.ECS_AGENT };
+    }
+    log.debug("Leaving CloudMetadata.ecsTaskEndpoint().");
+    return { ok: true, why: '' };
+  }
 }
 
 export = CloudMetadata;

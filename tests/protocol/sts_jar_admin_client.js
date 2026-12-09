@@ -571,7 +571,12 @@ async function test() {
            "; the client's host is " + HOST);
   await ok(base + "/admin-api/realms/create",
            { id: PROD, domain: PROD + ".example.net", name: "#293 product",
-             overrides: { "global.mode": "product" } },
+             // Product's empty outbound list (#2481) would refuse the
+             // client's host by name before the private-address rule
+             // `privateKeysRefused()` asserts, and before the request on a
+             // public host; the realm names it, as an operator would.
+             overrides: { "global.mode": "product",
+                          "security.outboundAllowedHosts": HOST } },
            "created the product realm");
   await ok(base + "/admin-api/realms/create",
            { id: DEV, domain: DEV + ".example.net",

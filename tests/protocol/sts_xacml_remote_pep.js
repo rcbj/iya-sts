@@ -2857,6 +2857,23 @@ async function theNudgeIsDelivered(polledMs) {
   // Issuing CA, which issued the pair section 1b wrote — in whatever mode
   // the realm is in. Plain http has no setting to turn on any more.
   await setSetting("xacml.pepNotify", true);
+  // THE PEP'S HOST ON THE REALM'S OUTBOUND LIST (#2481): every outbound
+  // call is held to `security.outboundAllowedHosts`, the nudge included, and
+  // the notify host is a DNS name (the PEP derives it from its certificate),
+  // which product's empty list refuses. The realm's own list names it, the
+  // way an operator would.
+  const registered = await pepRow();
+  let notifyHost = "";
+  try {
+    notifyHost = new URL(String(registered.row.notifyUrl || "")).hostname;
+  } catch (e) {
+    log.debug("Caught in theNudgeIsDelivered(): " +
+              ((e && e.message) || e));
+    notifyHost = "";
+  }
+  if (notifyHost) {
+    await setSetting("security.outboundAllowedHosts", notifyHost);
+  }
   const readied = await pepRow();
   check("with the nudge on, the PDP considers the PEP nudgeable over https",
         function () {
