@@ -489,7 +489,13 @@ function maxPerHolder(kind, purpose) {
 // STS-PKI-0325, and stays owed.
 // ---------------------------------------------------------------------------
 const holderIndex = realms.map({ persist: 'tls_client_certificates.held' });
-const BACKFILLED = '\u0000backfilled|';
+// THE WALK'S MARKER, a row of the same persisted map. It carries no NUL
+// (2026-12-08): it was `'\u0000backfilled|'`, a key no postgres text column
+// can hold, so the marker was dropped at every flush and, since #2454, the
+// issuance that wrote it was answered 500 (STS-STORE-0183). `#` cannot
+// begin a row's key, which is `<purpose>|<kind>|<holder>`. A store that
+// never held the old marker walks once more, which merges what it holds.
+const BACKFILLED = '#backfilled|';
 const BACKFILL_SLICE = 200;
 const backfillsRunning = {};
 const holderLockModule = require('./holder_lock');

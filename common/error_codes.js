@@ -34037,7 +34037,11 @@ const CODES = [
       'refused; the audit row names the operation so the caller sending ' +
       'no Iya-Transaction-ID can be found before the realm is set to on ' +
       '(#2491).',
-    spec: 'Audit row' }
+    spec: 'Audit row' },
+  { code: 'STS-TXN-0028',
+    summary: 'A POST under /admin-api/transactions named an action other ' +
+      'than status, revoke, probe or probe-navigation.',
+    spec: 'HTTP 400 { ok: false, errors }' }
   // ===== END ===============================================================
 ];
 
