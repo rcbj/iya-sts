@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6393** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6402** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -51,11 +51,11 @@ is an ordinary outcome.
 
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 32
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 118
+* [Service core (`STS-CORE`)](#sts-core) — 121
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 129
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 92
+* [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 314
@@ -68,20 +68,20 @@ is an ordinary outcome.
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
-* [Federation (`STS-FED`)](#sts-fed) — 229
+* [Federation (`STS-FED`)](#sts-fed) — 230
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 187
-* [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
-* [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 18
-* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
+* [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
+* [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
+* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 102
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
-* [Mail (`STS-MAIL`)](#sts-mail) — 50
+* [Mail (`STS-MAIL`)](#sts-mail) — 51
 * [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 54
@@ -295,6 +295,9 @@ Raised from: server.js, common/protocol_stack.ts, common/config.js, common/confi
 | `STS-CORE-0184` | A list of regular expressions in the environment or an appconfig file holds an entry the console would refuse (STS-CORE-0183). The service starts and uses it as configured; /admin/config and the management API refuse it on the next save (#2220). | none — a warning logged at startup; nothing is refused |
 | `STS-CORE-0185` | A page drew a script tag for a path whose bytes no route registered (`ScriptIntegrity.register()`), so the tag carries this response's nonce and no integrity value (ASVS 5.0.0 3.4.3). The script still runs; a surface that adds a script owes its registration. Logged once per path. | an error log line |
 | `STS-CORE-0186` | A shell's Content-Security-Policy was asked for without the script set its document was drawn with (`ShellDocument.policy()` or `serve()` handed no `ScriptSet`), so its `script-src` is `'none'` and the page runs no script (ASVS 5.0.0 3.4.3, #2402). A caller makes the set with `ShellDocument.scripts()` and hands the same object to the drawing and to the policy. | an error log line |
+| `STS-CORE-0187` | A malware scan was not made because the ICAP scanner named by malwareScan.url cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The upload is refused as unscanned. | none — handled as an unreachable scanner |
+| `STS-CORE-0188` | A cloud provider SDK (AWS, Google or Azure) was not allowed to open a connection under the outbound policy: its host is neither one of that provider's own service domains nor in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). The SDK call fails, and its caller reports it. Recorded once per provider and host per process. | none — the SDK call fails |
+| `STS-CORE-0189` | The ECS task metadata endpoint was not read because ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way it may: plain http to an IP address that is not link-local or a cloud metadata address other than the agent's own 169.254.170.2 (#2481). The reader behaves as if the endpoint did not answer. | none — handled as an endpoint that did not answer |
 
 ## STS-WORKER
 
@@ -598,6 +601,7 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0067` | The periodic summary of inter-cell deliveries in a realm: sent, retried and dead-lettered since the last line. | — |
 | `STS-CELL-0068` | The inter-cell delivery sweep failed; it runs again at its next slot. | — |
 | `STS-CELL-0069` | An inter-cell dead letter could not be retried. | — |
+| `STS-CELL-0070` | A peer cell was not dialled because, in product mode, its host is or resolves to a cloud metadata address, or could not be resolved here and would have been resolved again by the connection (#2481). The inter-cell call fails as an unreachable peer. | none — handled as an unreachable peer |
 | `STS-CELL-0100` | An ACME request naming its account only by key (a newAccount with no External Account Binding) or an RFC 9773 renewal-info request could not be asked of every other cell; it is refused 503 rather than answered by a cell that could not know. | RFC 8555 section 7.3.1; RFC 9773 section 4 |
 | `STS-CELL-0101` | An EST enrollment on behalf of a person homed in another cell was refused: the certificate is written onto their entry only in that cell, and the administrator's own credential is checked only in theirs. | RFC 7030 section 4.2 |
 | `STS-CELL-0120` | Two cells' short keyed tags collide, so a SAML artifact whose handle carries one is served where it arrives rather than relayed to either. | — |
@@ -3268,6 +3272,7 @@ Raised from: federation/.
 | `STS-FED-0252` | A FAPI 1.0 Advanced relationship's TLS client certificate (RFC 8705) could not be issued, sealed, written or opened — when fedFapi became 1-advanced, by the scheduler job federation.client-certificate-renew, or at a token, refresh or UserInfo request that needed it. Nothing is dialled without it: at a sign-in the sign-in is refused, at a refresh the session is ended. | HTTP 500 at a sign-in; console: the message; job: logged |
 | `STS-FED-0253` | An OpenID Connect partner's ID Token was issued before the sign-in it answers began, or in the future, beyond oauth2.clockSkewS either way (OpenID Connect Core 1.0 section 3.1.3.7 step 10; #931). Refused before any code is redeemed or UserInfo asked. | HTTP 401, the refusal page |
 | `STS-FED-0254` | security.outboundAllowedHosts is empty in a realm and security.outboundEmptyMeansAny is on, which the 1.1.x upgrade scripts set, so the empty list is read as *, any host name, as release 1.1.x read it (#2481). Logged once per realm per process. Name the hosts this service dials, or turn the marker off, to tighten it. | none — a warning; the request is dialled |
+| `STS-FED-0255` | A back-channel request to a federation partner (a token, UserInfo, JWKS or discovery address a relationship names) was not made under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | HTTP 502 or 500 page for the federated sign-in it was part of |
 
 ## STS-OIDFED
 
@@ -3840,6 +3845,7 @@ Raised from: attribute-sources/attribute_sources.ts, attribute-sources/attribute
 | `STS-ATTR-0013` | An attribute source's refresh could not be queued on the scheduler (#94). | HTTP 400 (console and API) |
 | `STS-ATTR-0014` | The directory would not store or remove an attribute source (no directory, or it is full) (#94). | HTTP 400 (console and API) |
 | `STS-ATTR-0015` | An attribute source's CA chain was refused: it is not PEM certificates, a block did not parse, a certificate is expired or not yet valid, or it is longer than 64 KiB (#94). | HTTP 400 (console and API) |
+| `STS-ATTR-0016` | An attribute source's database was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — the claims it would supply are left out |
 
 ## STS-SECDEST
 
@@ -3867,6 +3873,7 @@ Raised from: common/secret_destinations.ts, common/secrets.js (pushSecret), mgmt
 | `STS-SECDEST-0016` | A secret destination's write credential is not the shape its provider takes (a JSON object with the members it needs) (#221). | none (a push answers ok: false; HTTP 400 on the console and API) |
 | `STS-SECDEST-0017` | The database login's push to Vault (#2412) found no readable current version of the password's own secret, or found members there other than the password, its previous value and its rotation time — so it is not the password's own secret (a key-encryption key shares it). Nothing was written. | none (a push answers ok: false) |
 | `STS-SECDEST-0018` | A secret destination's Vault write token could not be renewed (auth/token/renew-self). It lapses at the end of its period, and the database password then stops rotating (#2412). | none — a warning in the log |
+| `STS-SECDEST-0019` | A push to a HashiCorp Vault or OpenBao secret destination was not made under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — the push fails and the rotation says so |
 
 ## STS-SCIMC
 
@@ -3911,6 +3918,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0033` | An outbound SCIM client act named a `cell` it cannot go to (#553): the service is not deployed as cells, the service has no such cell, or the act is on the client itself (add, change, remove, issue a certificate, test the connection) rather than on a cell's queue. Nothing was done. | HTTP 400 (/admin-api) |
 | `STS-SCIMC-0034` | In a service deployed as cells, another cell did not answer scim-client-summary or scim-client-act (#553): the console draws that cell as unreachable, never leaves it off, and an act sent to it was not done there (an act sent to every cell reports that cell's result as unreachable). | HTTP 400 (/admin-api) when the act named that cell; none otherwise |
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
+| `STS-SCIMC-0036` | An outbound SCIM client's base URI or token endpoint was not dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | none — nothing is sent |
 
 ## STS-SCIM
 
@@ -4746,6 +4754,7 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0247` | The credential expiry index was not kept in step with a write of a person's entry: its watcher was refused or threw, a certificate on the entry could not be read, or the index row could not be written. That person is not reminded of what changed until their entry is next written (#2247). | none — logged |
 | `STS-MAIL-0248` | Product mode: mail.transport is default and more than one transport's settings are configured in the realm, so default resolves to off and nothing is sent until mail.transport names one. Logged when the state changes; Monitoring → Mail names the candidates and the settings that made each one. | none — logged; a message is refused STS-MAIL-0001 |
 | `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
+| `STS-MAIL-0250` | The SMTP relay (mail.smtpHost) cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). Nothing is sent until the list names it. | none — the message is dead-lettered |
 
 ## STS-I18N
 
@@ -5567,7 +5576,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0063` | A decision was recorded against an asker the monitor's catalogue does not know, so it was not counted. | — |
 | `STS-XACML-0064` | A realm's remote PEP register could not be read (for the monitor or the other-realms hint); that part was reported as empty. | — |
 | `STS-XACML-0065` | The change-nudge dispatcher threw, which is a defect rather than an unreachable PEP; no policy change is lost. | — |
-| `STS-XACML-0066` | A change nudge was not sent because the PEP's notify URL is outside the outbound bounds (not a URL, a scheme other than https, or a host not in xacml.pepNotifyAllowedHosts). Plain http has its own code since 2026-11-14, STS-XACML-0259. | — |
+| `STS-XACML-0066` | A change nudge was not sent because the PEP's notify URL is outside the outbound bounds (not a URL, a scheme other than https, a host not in xacml.pepNotifyAllowedHosts, or, since #2481, one security.outboundAllowedHosts refuses). Plain http has its own code since 2026-11-14, STS-XACML-0259. | — |
 | `STS-XACML-0067` | A PEP's notify endpoint answered a change nudge with a redirect, which is not followed. | — |
 | `STS-XACML-0068` | A PEP's notify endpoint answered a change nudge with a non-2xx status. | — |
 | `STS-XACML-0069` | A PEP's notify endpoint did not answer a change nudge within xacml.pepNotifyTimeoutMs. | — |
@@ -7189,7 +7198,7 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0002` | An audit export act named a destination id this realm does not have (#641). | invalid_request (the act is refused) |
 | `STS-AUDIT-0003` | An audit export secret could not be sealed under the realm's data key, so the destination was not stored (#641). | invalid_request (the act is refused) |
 | `STS-AUDIT-0004` | A filesystem audit export path was refused: it is not absolute, it climbs out of its directory, or it is outside auditExport.fileRoots (#641). | invalid_request (the act is refused); none (a delivery failure) |
-| `STS-AUDIT-0005` | An audit export URL or host was refused: a scheme other than http or https, userinfo, a private or loopback address the settings do not allow, or a cloud metadata address, which is never allowed (#641). | invalid_request (the act is refused); none (a delivery failure) |
+| `STS-AUDIT-0005` | An audit export URL or host was refused: a scheme other than http or https, userinfo, a public IP address or domain name security.outboundAllowedHosts does not name (#2481), a private or loopback address the settings do not allow, or a cloud metadata address, which is never allowed (#641). | invalid_request (the act is refused); none (a delivery failure) |
 | `STS-AUDIT-0006` | A syslog audit export could not be sent: the socket would not connect, the write failed, or TLS was refused (#641). | none (the destination retries; the audited operation is unaffected) |
 | `STS-AUDIT-0007` | An HTTP audit export (webhook or Splunk HEC) failed: the connection failed, the peer answered 401 or 403, or it answered a status that is not acceptance. The cursor stays, and the destination retries (#641). | none (the destination retries; the audited operation is unaffected) |
 | `STS-AUDIT-0008` | A filesystem audit export could not append the event: the path could not be opened or the write failed (#641). | none (the destination retries; the audited operation is unaffected) |

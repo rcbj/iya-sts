@@ -650,7 +650,11 @@ class CertificateHandoff {
       log.debug("Leaving CertificateHandoff.continueCrossHost(). Not a POST.");
       return;
     }
-    const proof = String((req.body && req.body.proof) || '');
+    // THE BODY ARRIVES AS TEXT (common/app.js parses raw and text only), so
+    // it is decoded here, a form or JSON alike. `req.body.proof` was always
+    // empty on a running service, and every right proof was refused; the
+    // in-process test handed an object and could not see it.
+    const proof = String(this.deps.helpers.parseBody(req).proof || '');
     const matches = !!row.proofHash && c.constantTimeEquals(
       this.hashOf(proof), String(row.proofHash));
     if (!matches) {
@@ -928,7 +932,7 @@ class CertificateHandoff {
     }
     const id = String((req.query && req.query.h) || '');
     const row = this.live(id);
-    const continuation = String((req.body && req.body.continuation) || '');
+    const continuation = String(this.deps.helpers.parseBody(req).continuation || '');
     const fresh = !!row && row.state !== 'used' &&
       Number(row.continuationExpires) > this.deps.now() &&
       !!row.continuationHash &&
@@ -990,7 +994,7 @@ class CertificateHandoff {
     }
     const id = String((req.query && req.query.h) || '');
     const row = this.live(id);
-    const continuation = String((req.body && req.body.continuation) || '');
+    const continuation = String(this.deps.helpers.parseBody(req).continuation || '');
     const matches = !!row && !!row.continuationHash &&
       Number(row.continuationExpires) > this.deps.now() &&
       c.constantTimeEquals(this.hashOf(continuation),

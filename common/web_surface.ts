@@ -658,6 +658,13 @@ class WebSurface extends WebPage {
                               { status: String(answer.status) },
                               'Refused (' + answer.status + ').') }
       : { message: String(json.message || '') };
+    // A HOP THAT LEAVES, WHERE PRODUCT ASKS FIRST (#2518, ASVS 5.0.0
+    // 3.7.3): the server marks it `leaving`, and the page asks in the
+    // dialog its own outside links use instead of going.
+    if (json.location && json.leaving === true) {
+      WebLeaving.show(this.env, this.t, String(json.location), '');
+      return;
+    }
     if (json.location) {
       this.env.location.assign(String(json.location));
       return;

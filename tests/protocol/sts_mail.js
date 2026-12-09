@@ -395,7 +395,12 @@ async function sections() {
   // =========================================================================
   await ok(base + "/admin-api/realms/create",
            { id: REALM, domain: DOMAIN, name: "mail (#63)",
-             overrides: { "global.mode": "product" } },
+             // The relay is dialled only when security.outboundAllowedHosts
+             // names it (#2481, STS-MAIL-0250), and a product realm's
+             // default list is empty: the realm names the catcher, as an
+             // operator names their relay.
+             overrides: { "global.mode": "product",
+                          "security.outboundAllowedHosts": SMTP_HOST } },
            "created the product realm");
   let r = await call("POST", realmBase() + "/admin-api/config/set",
                      { key: "mail.transport", value: "capture" });

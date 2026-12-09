@@ -112,6 +112,7 @@ import childProcess = require('child_process');
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import CloudMetadata = require('./cloud_metadata');
 import WorkerChannel = require('./worker_channel');
 
 let logLevelProblem: any = null;
@@ -305,6 +306,17 @@ class ProcessMemory {
     const uri = process.env.ECS_CONTAINER_METADATA_URI_V4;
     if (!uri) {
       log.debug("Leaving ProcessMemory.ecsTaskLimit(). Not on ECS.");
+      return null;
+    }
+    // The agent's own address and nothing else link-local (#2481,
+    // `CloudMetadata.ecsTaskEndpoint()`): a refused one is read as no
+    // limit, as an endpoint that did not answer always was.
+    const endpoint = CloudMetadata.ecsTaskEndpoint(uri);
+    if (!endpoint.ok) {
+      log.warn(errorCodes.tag('STS-CORE-0189') + 'process_memory: ' +
+               endpoint.why + ', so the ECS task\'s memory limit was not ' +
+               'read.');
+      log.debug("Leaving ProcessMemory.ecsTaskLimit(). Refused.");
       return null;
     }
     const script =
