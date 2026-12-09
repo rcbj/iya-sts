@@ -3793,16 +3793,6 @@ nothing.
   run 45666573002; the mode was chance). `build-cards.sh` makes the first
   byte `40`-`7F` in the source before either build and checks that the
   edit took. The stock card is otherwise as published.
-* **BOTH PIVAPPLET BUILDS WRITE AN RSA ATTESTATION'S MODULUS AS A POSITIVE
-  DER INTEGER. Do not remove that edit either.** PivApplet writes the
-  modulus's k bytes with no leading `00`, so the INTEGER is negative.
-  OpenSSL and node read it anyway, which hid it until #2318 began comparing
-  the attested key and the request's key as SubjectPublicKeyInfo bytes.
-  From then on every RSA slot was refused as another key (`STS-PIV-0005`):
-  `sts_piv_card`'s 9a and `sts_piv_smime`'s 9d, in five modes of develop
-  run 48257645904. A YubiKey writes the `00`, and `build-cards.sh` adds it
-  in the source before either build. The service's byte comparison is
-  right and stays.
 * **WHAT THE PIV CLIENTS NEED, AND WHY EACH IS THERE (#2059).** These are the traps a job meets, each found by `sts_piv_card.js`:
   * **The PIV card answers a YubiKey 5 NFC's ATR.** jcardsim's default, `3B80800101`, is a PIVKey card in OpenSC 0.23's table, and OpenSC turns EC off for every PIVKey (`CI_NO_EC`), so a P-256 key had no signing mechanism at all. The stock card answers a generic ATR (`card-lib.sh`).
   * **OpenSC lists a PIV key only beside a certificate in its slot.** `bin/lab-piv-placeholder` writes one over the card's own key; the issued certificate replaces it.
