@@ -109,13 +109,14 @@ function verifySet(compact) {
   const jwk =
       jwks.keys.filter(function (k) { return k.kid === header.kid; })[0];
   assert.ok(jwk, "the SET kid " + header.kid + " is in the realm JWKS");
-  // ES384 is ssf.signingAlgorithm's default since iya-sts #2529.
-  assert.strictEqual(header.alg, "ES384", "SETs are signed with " +
+  // RS256 is still ssf.signingAlgorithm's default: iya-sts #2529 moved the
+  // other signers to ES384 and kept this one, because the CAEP
+  // Interoperability Profile 1.0 requires RS256 SETs.
+  assert.strictEqual(header.alg, "RS256", "SETs are signed with " +
                                           "ssf.signingAlgorithm's default");
-  assert.ok(nodeCrypto.verify("sha384", Buffer.from(parts[0] + "." + parts[1]),
-                              { key: nodeCrypto.createPublicKey(
+  assert.ok(nodeCrypto.verify("sha256", Buffer.from(parts[0] + "." + parts[1]),
+                              nodeCrypto.createPublicKey(
                                   { key: jwk, format: "jwk" }),
-                                dsaEncoding: "ieee-p1363" },
                               Buffer.from(parts[2], "base64url")), "the SET " +
                                   "signature verifies");
   log.debug("Leaving verifySet().");
