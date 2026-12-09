@@ -4571,6 +4571,29 @@ async function theKerberosPrincipalsRoundTrip() {
       "a person just given a password holds derived Kerberos keys in " +
       "PRODUCT mode and none in development, so the first clear should " +
       "answer cleared: " + product + ": " + JSON.stringify(firstClear));
+    // THE LAST PASSWORD'S DERIVATION MAY STILL BE IN FLIGHT. The person's
+    // password was set three times above (the create, the temporary reset,
+    // their own change), and the clear that found keys may have found an
+    // EARLIER password's: the last one's PBKDF2 then lands after the clear
+    // and puts keys back. Run 48362528549 (cluster): cleared at .190, kvno 4
+    // landed at .421, and the second clear below found it. The service's
+    // superseded check compares the password hash, not a clear, so this is
+    // the recorded race above; across nodes the change log adds its own lag.
+    // So in product the clear is asked again until one finds nothing at
+    // least two seconds after the first, which outlasts one derivation.
+    const settleFrom = Date.now();
+    let settled = !product;
+    while (!settled && Date.now() < settleFrom + 10000) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 250);
+      });
+      const again = await ok("/kerberos/principals/clear-person-keys",
+        { username: keyPerson }, "cleared a derivation that landed late",
+        true);
+      settled = again.cleared === false && Date.now() >= settleFrom + 2000;
+    }
+    assert.ok(settled, keyPerson + "'s keys kept coming back for ten " +
+      "seconds after the first clear");
     await refused("/kerberos/principals/drop-previous-person-keys",
       { username: keyPerson }, /holds no stored Kerberos key/,
       "a drop for a person with no stored keys", true);
