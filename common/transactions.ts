@@ -1583,14 +1583,34 @@ class Transactions {
       return;
     }
     if (affected > 0) {
-      const marked = this.markedCode(res);
+      // A FAILED SETTLE IS NOT A SECOND FAILURE (rcbj, 2026-12-08: an error
+      // is not counted twice). The operation that failed has recorded its
+      // own row under its own code; this row records only what became of
+      // the identifier. So it carries no `errorCode` — the operation's code
+      // goes in `detail.operationErrorCode`, where a reader of this row
+      // still finds why — and its outcome follows the operation's answer:
+      // `refused` for a 4xx, which is this service saying no, and `error`
+      // only for a 5xx, which is this service failing (`common/audit.js`).
+      // Until then every refused act with an identifier was a second row
+      // under the act's code and a second `error`.
+      const failed = outcome !== 'COMPLETED';
+      const status = Number(res && res.statusCode) || 0;
+      const marked = failed ? this.markedCode(res) : '';
+      const detail: Json = { outcome: outcome, redemptionId: redemptionId };
+      if (failed) {
+        detail.status = status;
+        if (marked) {
+          detail.operationErrorCode = marked;
+        }
+      }
       this.audit({
-        action: outcome === 'COMPLETED' ? 'transaction.completed'
-                                        : 'transaction.failed',
-        outcome: outcome === 'COMPLETED' ? 'success' : 'error',
+        action: failed ? 'transaction.failed' : 'transaction.completed',
+        outcome: !failed ? 'success' :
+          (status >= 400 && status < 500 ? 'refused' : 'error'),
         channel: 'http', target: idHash,
-        errorCode: outcome === 'FAILED' ? marked : '',
-        detail: { outcome: outcome, redemptionId: redemptionId }
+        // error-code: none — the operation's own row carries its code
+        errorCode: '',
+        detail: detail
       });
       log.debug("Leaving Transactions.settle().");
       return;

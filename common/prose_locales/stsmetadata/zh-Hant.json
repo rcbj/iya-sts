@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447)。為一項受保護的管理操作簽發一個識別碼。它繫結到建立它的權杖的登入工作階段，並繫結到那一項操作。這裡不核銷任何識別碼。admin:write。沒有主控台頁面與之對應。"
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447)。由狀態句柄指名的一個識別碼的狀態。這次查詢不核銷它。admin:read。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447)。撤銷此呼叫方的一個已簽發識別碼，由狀態句柄指名。已經使用過的識別碼仍然是已使用。admin:write。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447)。api 探測。僅一次，用於此操作和此登入工作階段。除此之外不做任何變更。admin:write。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447)。導覽探測。僅一次，用於此操作和此登入工作階段。除此之外不做任何變更。admin:write。"
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447)。status 讀取由狀態控制代碼指定的一個識別碼的狀態，但不兌換它（admin:read）。revoke 撤銷此呼叫者已簽發的一個識別碼；已使用的識別碼仍為已使用。probe 和 probe-navigation 為此操作和此登入工作階段兌換一個識別碼，不變更其他任何內容。後三者需要 admin:write。"
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

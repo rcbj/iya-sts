@@ -207,7 +207,8 @@ async function theRowsAnswerTheirSwitch() {
 // can prove in Phase 0.
 async function theAdmissionRowDecides() {
   log.debug("Entering theAdmissionRowDecides().");
-  const minted = await credentials.mint({ crlBase: "",
+  // RSA-3072: product holds a new truststore anchor to keys.peerRsaMinBits.
+  const minted = await credentials.mint({ crlBase: "", keyAlg: "rsa-3072",
     rootSubject: "CN=paranoid admission " + STAMP + ",O=iya-sts tests",
     subject: "CN=paranoid-admission-leaf-" + STAMP + ",O=iya-sts tests" });
   const add = function (pem) {

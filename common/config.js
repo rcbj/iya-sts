@@ -1891,6 +1891,29 @@ const SETTINGS = [
                  'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
+  // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
+  // link already asks (`web_leaving.ts`). A redirect a protocol requires
+  // did not. On, a browser document navigation to a registered relying
+  // party or a federation partner stops on a page that shows the address,
+  // with Continue and Cancel (`common/redirect_notice.ts`). Development
+  // stays off. A program that sends no browser navigation headers is sent
+  // on either way, and an address on this service does not ask.
+  { key: 'security.protocolLeavingNotice', group: 'Web security',
+    label: 'Ask before a protocol redirect leaves this service',
+    env: 'STS_SECURITY_PROTOCOL_LEAVING_NOTICE', type: 'bool',
+    dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On, a browser navigation that would leave for a ' +
+                 'registered relying party or a federation partner ' +
+                 'stops on a page that shows the address, with Continue ' +
+                 'and Cancel. That covers an authorization redirect, a ' +
+                 'form post, a SAML or WS-Federation reply, a federation ' +
+                 'hand-off and a post-logout redirect. Off, those hops ' +
+                 'leave at once, which is the development default. A ' +
+                 'program that does not send a browser\'s navigation ' +
+                 'headers is sent on either way, and an address on this ' +
+                 'service does not ask. Product mode defaults to on.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a
@@ -4742,6 +4765,7 @@ const SETTINGS = [
     label: 'Post-quantum / hybrid decryption keys',
     path: 'keys.encryptionKemAlgs', env: 'STS_KEYS_ENCRYPTION_KEM_ALGS',
     type: 'csv', dflt: '', runtime: true, csvValues: JWE_KEM_ALGS,
+    ordered: true,
     description: 'The ML-KEM and HPKE JWE algorithms this realm holds a ' +
                  'decryption key for — one key pair per algorithm, ' +
                  'published in the realm\'s JWKS (`use: enc`, with `alg`) ' +
@@ -4973,6 +4997,7 @@ const SETTINGS = [
     path: 'keys.signingAlgorithms', env: 'STS_KEYS_SIGNING_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
     csvValues: algorithmRegistry.joseNames(),
+    ordered: true,
     description: 'The JWS algorithms this realm signs with and publishes ' +
                  'keys for. **Empty, the default, leaves every algorithm ' +
                  'the realm otherwise has.** A list must include RS256: ' +
@@ -8140,15 +8165,21 @@ const SETTINGS = [
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
-    enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
+    // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
+    // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']),
     dflt: 'RS256', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. The post-quantum algorithms are deliberately ' +
-                 'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA ' +
+                 'and the composites are not, because some signed metadata ' +
+                 'is signed on the request thread. A value the realm may not ' +
+                 'sign with (RS256 under keys.pqcOnly, one ' +
+                 'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
+                 'default algorithm instead.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',
@@ -12722,6 +12753,7 @@ const SETTINGS = [
     // familyAlgorithms().
     csvValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                 'ES256', 'ES384', 'ES512'],
+    ordered: true,
     description: 'The JWS algorithms an ID Token or a JWT access token from ' +
                  'a federation partner may be signed with. It NARROWS rather ' +
                  'than widens: the algorithm family still comes from the ' +
@@ -14204,6 +14236,7 @@ const SETTINGS = [
     // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
     // reader lower-cases).
     csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    ordered: true,
     description: 'Which server certificates the main port and LDAPS present: ' +
                  '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
                  'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
@@ -14354,6 +14387,17 @@ const SETTINGS = [
           'rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:' +
           'rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:' +
           'rsa_pkcs1_sha384:rsa_pkcs1_sha512',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (2026-12-08, rcbj: nobody
+    // should have to know an algorithm's identifier). Every value the
+    // write rule in `common/signature_policy.ts` accepts (STS-KEYS-0194),
+    // the registry's TLS spellings. The row stays a colon-separated
+    // `string`, which is what node's `sigalgs` takes and what
+    // STS_TLS_SIGALGS has always held; `SettingsForms` splits and joins
+    // an ordered `string` row on colons.
+    csvValues: algorithmRegistry.on('tls').map(function (row) {
+      return row.tls;
+    }),
+    ordered: true,
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The signature schemes the main port, LDAPS and the ' +
@@ -16002,6 +16046,7 @@ const SETTINGS = [
     env: 'OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS', type: 'csv',
     dflt: 'HPKE-10-KE,ECDH-ES', runtime: true,
     csvValues: OID4VP_RESPONSE_KEY_ALGS,
+    ordered: true,
     description: 'The ephemeral keys a direct_post.jwt or dc_api.jwt ' +
                  'request offers in `client_metadata.jwks`, in order — one ' +
                  'key per algorithm, made for the one transaction and held ' +
@@ -26206,12 +26251,33 @@ function applyLogLevel() {
 // administrator signed in through another realm would otherwise post
 // /realm/<id>/admin-api/config/set and realmFor() would write it for the
 // whole process — the door the other realms.* keys still use, and must.
+//
+// `global.mtlsBaseUrl` has the same lock (2026-12-08). It is `perProcess`
+// since #2478, so realmFor() reads and writes it process-wide, and #2478's
+// rule is that a realm can neither carry nor be written one. A write posted
+// through a realm's prefix landed on the whole service, answered 200: the
+// realm administrator was refused by `admin_scope.ts`, a service
+// administrator in a realm's console was not. The other `perProcess` rows
+// keep today's behaviour; each would need its own argument.
+//
 // The slot is unfilled until realms.js loads; a write before that has no
 // ambient realm and is allowed. A throw from the slot refuses nothing, the
 // same way writeRuleProblem() treats a rule that throws.
+const DEFAULT_REALM_ONLY = {
+  'realms.maxCount': { code: 'STS-CORE-0162',
+    sentence: '"realms.maxCount" can be set only in the default realm, by ' +
+      'a service administrator. Open /admin/realms there, or POST ' +
+      '/admin-api/config/set with no realm prefix.' },
+  'global.mtlsBaseUrl': { code: 'STS-TLS-0102',
+    sentence: '"global.mtlsBaseUrl" is the service\'s, never one ' +
+      'realm\'s, and can be set only in the default realm, by a service ' +
+      'administrator. POST /admin-api/config/set with no realm prefix.' }
+};
+
 function maxCountOutsideDefault(key) {
   log.debug("Entering maxCountOutsideDefault().");
-  if (key !== 'realms.maxCount' || typeof realmContext !== 'function') {
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_REALM_ONLY, key) ||
+      typeof realmContext !== 'function') {
     log.debug("Leaving maxCountOutsideDefault().");
     return false;
   }
@@ -26235,9 +26301,15 @@ function maxCountRealmProblem(key) {
     return '';
   }
   log.debug("Leaving maxCountRealmProblem(). Refused.");
-  return '"realms.maxCount" can be set only in the default realm, by a ' +
-    'service administrator. Open /admin/realms there, or POST ' +
-    '/admin-api/config/set with no realm prefix.';
+  return DEFAULT_REALM_ONLY[key].sentence;
+}
+
+// The code of that refusal, by key.
+function maxCountRealmCode(key) {
+  log.debug("Entering maxCountRealmCode().");
+  log.debug("Leaving maxCountRealmCode().");
+  return DEFAULT_REALM_ONLY[key] ? DEFAULT_REALM_ONLY[key].code
+                                 : 'STS-CORE-0162';
 }
 
 // ---------------------------------------------------------------------------
@@ -26725,9 +26797,45 @@ function besideValue(other) {
   return value(other);
 }
 
+// THE FIELDS A SECTION POSTED BACK AS THEY ALREADY STOOD (2026-12-08, #2533).
+// A section's Save posts every field, and a rule between settings judged
+// each one as if it were being chosen now: once `keys.signingAlgorithms` was
+// ML-DSA-65,RS256, every Save of OAuth 2.0's global settings was refused for
+// `oauth2.httpSignatureResponseAlg`, a field nobody touched whose default,
+// ES256, the new list leaves out (the realm signs with its default instead,
+// `usableSigningAlg()`). A rule judges a CHANGE; a value left as it was is
+// not one. `set-many` names the fields it found unchanged for the length of
+// its check and its writes, and only the rules between settings spare them:
+// the type, the bounds and the mode rules still hold every field.
+let rulesSpared = null;
+
+/**
+ * Runs `fn` with the cross-setting write rules sparing `keys`.
+ *
+ * @param {string[]} keys - the settings posted back unchanged
+ * @param {() => any} fn - the check or write to run
+ * @returns {any} what `fn` returns
+ */
+function withRulesSpared(keys, fn) {
+  log.debug("Entering withRulesSpared(). " + keys.length);
+  const before = rulesSpared;
+  rulesSpared = new Set(keys);
+  try {
+    const out = fn();
+    log.debug("Leaving withRulesSpared().");
+    return out;
+  } finally {
+    rulesSpared = before;
+  }
+}
+
 // The first rule's refusal, or null. A rule that throws refuses nothing.
 function writeRuleProblem(key, parsed, inRealm) {
   log.debug("Entering writeRuleProblem(). key=" + key);
+  if (rulesSpared && rulesSpared.has(key)) {
+    log.debug("Leaving writeRuleProblem(). Posted unchanged.");
+    return null;
+  }
   for (const rule of writeRules) {
     let answer = null;
     try {
@@ -26774,7 +26882,7 @@ function checkOverrideCode(key, raw, forRealm) {
   }
   if (maxCountOutsideDefault(key)) {
     log.debug("Leaving checkOverrideCode().");
-    return 'STS-CORE-0162';
+    return maxCountRealmCode(key);
   }
   if (unstorableText(raw)) {
     log.debug("Leaving checkOverrideCode().");
@@ -27047,7 +27155,7 @@ function clearOverride(key) {
   if (realmLocked) {
     log.debug("Leaving clearOverride(). Refused.");
     return errorCodes.mark({ ok: false, errors: [realmLocked] },
-                           'STS-CORE-0162');
+                           maxCountRealmCode(key));
   }
   // The same rule as setOverride(): a reset undoes the override that was made
   // HERE. In a realm that is the realm's, and the value then falls back to
@@ -28089,6 +28197,7 @@ module.exports = {
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,
+  withRulesSpared: withRulesSpared,
   withWriteBatch: withWriteBatch,
   currentWriteBatch: currentWriteBatch
 };

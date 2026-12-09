@@ -296,9 +296,10 @@ const personKeys = {};
 async function personKey(username) {
   log.debug("Entering personKey(). " + username);
   if (!personKeys[username]) {
+    // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
     personKeys[username] = await act("pki", "issue",
       { identifier: username, target: "person", purpose: "jwt",
-        keyAlg: "rsa-2048" }, "issued an RFC 7523 key pair to " + username);
+        keyAlg: "rsa-3072" }, "issued an RFC 7523 key pair to " + username);
   }
   log.debug("Leaving personKey().");
   return personKeys[username];

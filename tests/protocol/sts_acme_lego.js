@@ -308,8 +308,10 @@ async function test() {
 
   // -------------------------------------------------------------------------
   log.info("=== 4. key rollover ===");
+  // RSA3072, not RSA2048: the new account key is a peer key, which product
+  // holds to keys.peerRsaMinBits (3072, #2479).
   const rolled = await lego(["accounts", "keyrollover", "-m", MAIL,
-                       "--key-type", "RSA2048"], { input: "y\n" });
+                       "--key-type", "RSA3072"], { input: "y\n" });
   const account2 = await accountRow();
   C.check("accounts keyrollover changes the key the server holds",
           function () {
@@ -318,7 +320,7 @@ async function test() {
     assert.notStrictEqual(account2.thumbprint, account.thumbprint);
   });
   const afterRoll = await lego(["run", "-m", MAIL, "-c", "rolled", "-d", APIHOST,
-                          "--key-type", "RSA2048", "--no-random-sleep"]
+                          "--key-type", "RSA3072", "--no-random-sleep"]
                          .concat(solver));
   C.check("the account orders under its new key", function () {
     succeeded(afterRoll, "lego run after keyrollover");

@@ -209,6 +209,7 @@
 // registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
 import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 import xmldom = require('../common/xml_parser');
 import ClosedSets = require('../common/closed_sets');
 const { DOMParser } = xmldom;
@@ -1547,11 +1548,13 @@ class Saml11Sso {
   // IN THE PERSON'S LANGUAGE (#539), the words only: `note.t` is the page's
   // translator. No language chooser: the page is drawn mid-flow and no GET
   // redraws it without issuing again — it is on screen for an instant.
-  private postProfilePage(destination, message, target, note) {
+  private postProfilePage(destination, message, target, note, hold?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering Saml11Sso.postProfilePage(). destination=" +
               destination);
     const t = note.t;
+    // Cancel sits outside the form so it does not post the response
+    // (ASVS 5.0.0 3.7.3, #2518). Absent unless the notice holds.
     const inner = '<h1>' + xmlEscape(note.title) + '</h1>' +
       '<p class="sub">' + note.sub + '</p>' +
       '<form method="post" action="' + xmlEscape(destination) + '" ' +
@@ -1565,6 +1568,7 @@ class Saml11Sso {
         t.html('handoff.common.continueToRp') +
         '</button></div>' +
       '</form>' +
+      (hold ? RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta">' +
       '<div>' + t.html('handoff.common.postingTo',
                        { destination: destination }) + '</div>' +
@@ -1574,25 +1578,37 @@ class Saml11Sso {
       (target ? t.html('handoff.saml11.targetEchoed', { target: target })
               : t.html('handoff.saml11.targetNone')) +
       '</div><div>' +
-      t.html('handoff.common.autopost',
-             { script: BASE_PATH + '/autopost.js' }) +
+      (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('handoff.common.autopost',
+                 { script: BASE_PATH + '/autopost.js' })) +
       '</div></div>';
     log.debug("Leaving Saml11Sso.postProfilePage().");
     return inner;
   }
 
-  private sendPostProfile(res, title, inner, t) {
+  private sendPostProfile(res, title, inner, t, hold?) {
     const { app, log } = this.deps;
     log.debug("Entering Saml11Sso.sendPostProfile().");
     // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
     // 3.4.3, #2402), drawn here after the body and the policy built from
     // what was drawn, never from the page, which carries the TARGET.
-    const scripts = ScriptIntegrity.scripts();
-    const tag = scripts.tag(BASE_PATH + '/autopost.js',
-                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
+    // Not drawn while the notice holds (ASVS 5.0.0 3.7.3, #2518), so no
+    // unused nonce is issued. Off, or not a browser, the form still
+    // submits itself.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag(BASE_PATH + '/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
     inner = inner + tag;
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
     res.status(200)
        .type('text/html')
        .set('Cache-Control', 'no-store')
@@ -1765,8 +1781,11 @@ class Saml11Sso {
           RESPONDER_PATH + '.');
       // 303, not 302: this may follow a POST, and a 307 would repeat that body
       // at the relying party. The same reasoning authn.js's returnToCaller()
-      // writes down at length.
-      res.set('Cache-Control', 'no-store').redirect(303, url);
+      // writes down at length. A browser document navigation stops on the
+      // notice instead (ASVS 5.0.0 3.7.3, #2518).
+      if (!RedirectNotice.redirect(res, 303, url)) {
+        res.set('Cache-Control', 'no-store').redirect(303, url);
+      }
       log.debug("Leaving Saml11Sso.deliver(). By artifact.");
       return;
     }
@@ -1786,11 +1805,14 @@ class Saml11Sso {
     const note = Object.assign({}, opts.note,
                                opts.note.words ? opts.note.words(t) : {},
                                { t: t });
+    const hold = RedirectNotice.holds(res.req,
+                                      String(opts.destination || ''));
     this.sendPostProfile(res, note.title,
                          this.postProfilePage(opts.destination,
                                               Buffer.from(response.xml, 'utf8')
                                                     .toString('base64'),
-                                              opts.target, note), t);
+                                              opts.target, note, hold), t,
+                         hold);
     log.debug("Leaving Saml11Sso.deliver(). By form POST.");
   }
 

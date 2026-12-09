@@ -392,7 +392,8 @@ function kit(name) {
     } else if (/^ES384/.test(alg)) {
       pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
     } else {
-      pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+      // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
+      pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
     }
     const jwk = Object.assign(pair.publicKey.export({ format: "jwk" }),
       { kid: kid, use: "sig", alg: alg });

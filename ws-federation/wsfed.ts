@@ -118,6 +118,7 @@ const { DOMParser } = xmldom;
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
@@ -873,9 +874,12 @@ class WsFederation {
   // translator. No language chooser: the page is drawn mid-flow, and no GET
   // redraws it without issuing a token again — it is on screen for an
   // instant.
-  private signInResponsePage(wreply, wresult, wctx, realm, tokenType, t) {
+  private signInResponsePage(wreply, wresult, wctx, realm, tokenType, t,
+                             hold?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.signInResponsePage(). wreply=" + wreply);
+    // Cancel sits outside the form so it does not post the response
+    // (ASVS 5.0.0 3.7.3, #2518). Absent unless the notice holds.
     const inner = '<h1>' + t.html('handoff.wsfed.signingIn.heading') +
       '</h1><p class="sub">' + t.html('handoff.wsfed.signingIn.sub') +
       '</p><form method="post" ' +
@@ -889,7 +893,9 @@ class WsFederation {
          '') +
         '<div class="row"><button type="submit">' +
       t.html('handoff.common.continueToRp') +
-      '</button></div></form><div class="meta"><div>wa: ' +
+      '</button></div></form>' +
+      (hold ? RedirectNotice.cancelMarkup(t) : '') +
+      '<div class="meta"><div>wa: ' +
       '<code>' + WA_SIGN_IN + '</code></div><div>' +
       t.html('handoff.wsfed.postingTo', { destination: wreply }) +
       '</div><div>' + t.html('handoff.wsfed.realm', { realm: realm }) +
@@ -898,13 +904,16 @@ class WsFederation {
       '<div>' + (wctx ? t.html('handoff.wsfed.wctxEchoed', { wctx: wctx })
                       : t.html('handoff.wsfed.wctxNone')) +
       '</div><div>' +
-      t.html('handoff.common.autopost', { script: '/wsfed/autopost.js' }) +
+      (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('handoff.common.autopost',
+                 { script: '/wsfed/autopost.js' })) +
       '</div></div>';
     log.debug("Leaving WsFederation.signInResponsePage().");
     return inner;
   }
 
-  private sendSignInResponse(res, inner, t) {
+  private sendSignInResponse(res, inner, t, hold?) {
     const { app, log } = this.deps;
     log.debug("Entering WsFederation.sendSignInResponse().");
     // The same shape of exception the WebAuthn page takes, and no wider: a
@@ -912,11 +921,21 @@ class WsFederation {
     // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
     // 3.4.3, #2402), drawn here after the page's body and the policy built
     // from what was drawn, never from the page, which carries `wctx`.
-    const scripts = ScriptIntegrity.scripts();
-    const tag = scripts.tag('/wsfed/autopost.js',
-                            ScriptIntegrity.of(AUTOPOST_SCRIPT));
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': scripts.sources() }));
+    // Not drawn while the notice holds (ASVS 5.0.0 3.7.3, #2518), so no
+    // unused nonce is issued. Off, or not a browser, the form still
+    // submits itself.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag('/wsfed/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
     res.status(200).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner + tag,
                        t));
@@ -2115,10 +2134,12 @@ class WsFederation {
     // application a locale policy names — and the person's.
     const t = PageLocale.forPage({ application: realm,
                                    username: user.username });
+    const hold = RedirectNotice.holds(res.req, String(wreply || ''));
     this.sendSignInResponse(res,
                             this.signInResponsePage(wreply, wresult,
                                                     params.wctx, realm,
-                                                    tokenType, t), t);
+                                                    tokenType, t, hold),
+                            t, hold);
     log.debug("Leaving WsFederation.sendSignInResponseFor(). " +
               user.username +
               " signed in to " + realm + ".");

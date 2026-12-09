@@ -61,6 +61,7 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 const portal = require("./portal_signin.js");
+const ownPassword = require("./own_password");
 
 let checks = 0;
 function check(what, fn) {
@@ -230,9 +231,22 @@ async function test() {
   await ok(rb + "/admin-api/users/create", { username: user,
     invent: false, attributes: { cn: "Txn " + user, sn: user,
       givenName: "Txn", mail: user + "@example.test" },
-    credential: "password", password: password }, "created " + user);
+    credential: "password", password: ownPassword.temporaryFor(password) },
+    "created " + user);
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product, so they choose it at the sign-in screen first
+  // (`own_password.js`; in development it is simply set).
+  await ownPassword.ownPassword(rb, user, password, function (one, value) {
+    return postJson(rb + "/admin-api/users/set-password",
+      { user: one, password: value });
+  });
   const session = await portal.signInToThePortal(rb, user, log,
     { password: password });
+  // ENFORCED FROM HERE (#2491): a new realm takes the stack's default,
+  // which is warn in development, and checks 2 to 5 are about `on`. Set
+  // after the sign-in, which is not what this job is about; section 6
+  // sets warn and on itself.
+  await realmSet(realm, "transactions.enforce", "on");
 
   const index = await portal.nobody(rb, "GET", "/account-api");
   const me = operation(index, "getMe");

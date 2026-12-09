@@ -157,6 +157,7 @@
 
 import certificateTrust = require('../common/certificate_trust');
 import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 import zlib = require('zlib');
 import AtprotoClient = require('./atproto_client');
 import FapiClient = require('./fapi_client');
@@ -5002,12 +5003,14 @@ class FederationSp {
     contextRecord.requestId = built.id;
     const handle = this.putContext(contextRecord);
     if (String(record.fedBinding || 'HTTP-Redirect') === 'HTTP-POST') {
+      const hold = RedirectNotice.holds(res.req,
+                                        String(record.fedSsoUrl || ''));
       res.type('html').set('Cache-Control', 'no-store').send(
         this.postBindingPage(record.fedSsoUrl,
                         { SAMLRequest: Buffer.from(built.xml, 'utf8')
                                              .toString('base64'),
                           RelayState: handle },
-                        record, contextRecord.application));
+                        record, contextRecord.application, hold));
       log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP POST.");
       return;
     }
@@ -5032,10 +5035,12 @@ class FederationSp {
     const url = record.fedSsoUrl + joiner + 'SAMLRequest=' +
       encodeURIComponent(deflated) +
       '&RelayState=' + encodeURIComponent(handle);
-    // ASVS 3.7.3: this 302 is the hop the binding requires now
-    // (saml-bindings 3.4.4.1). A click-wait page would not be that hop.
-    // The POST binding already waits for a button.
-    res.redirect(302, url);
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops
+    // until Continue. Off, or not a browser, the 302 is the binding's
+    // hop (saml-bindings 3.4.4.1). The POST binding already waits.
+    if (!this.redirectAway(res, 302, url)) {
+      res.redirect(302, url);
+    }
     log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP " +
               "Redirect.");
   }
@@ -5134,7 +5139,10 @@ class FederationSp {
   // this page waits for a click: the GET that drew it draws it again, with a
   // fresh request and context — the one on the page it replaces is simply
   // never used, and expires.
-  private postBindingPage(action, fields, record, application) {
+  // A browser document navigation to a partner gets Cancel beside the
+  // button it already waits on (ASVS 5.0.0 3.7.3, #2518). Absent unless
+  // the notice holds, so the page a suite already reads stays the same.
+  private postBindingPage(action, fields, record, application, hold?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.postBindingPage().");
     const t = PageLocale.forPage({ application: application || '' });
@@ -5168,7 +5176,24 @@ class FederationSp {
       '</p><form method="post" ' +
       'action="' + xmlEscape(action) + '">' + inputs +
       '<button type="submit">' + t.html('handoff.federation.continueToIdp') +
-      '</button></form>', t);
+      '</button></form>' +
+      (hold ? RedirectNotice.cancelMarkup(t, realms.currentPrefix() +
+        federation.PATHS.base) : ''), t);
+  }
+
+  // A 302 to a partner, held when a browser document navigation would
+  // leave (ASVS 5.0.0 3.7.3, #2518). Returns whether the caller must not
+  // also redirect. Cancel stays on the federation index.
+  private redirectAway(res, status, url): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.redirectAway().");
+    const cancel = String(realms.currentPrefix() || '') +
+      federation.PATHS.base;
+    const held = RedirectNotice.redirect(res, status, String(url || ''),
+                                         cancel);
+    log.debug("Leaving FederationSp.redirectAway(). " +
+              (held ? "Held." : "Not held."));
+    return held;
   }
 
   // ---------------------------------------------------------------------------
@@ -5385,7 +5410,9 @@ class FederationSp {
       client_id: String(record.fedClientId || ''),
       request_uri: String(requestUri)
     }).toString();
-    res.redirect(302, url);
+    if (!this.redirectAway(res, 302, url)) {
+      res.redirect(302, url);
+    }
     log.debug("Leaving FederationSp.fapiParRedirect().");
     return undefined;
   }
@@ -5849,10 +5876,13 @@ class FederationSp {
     if (!pushed.ok || !pushed.json || !pushed.json.request_uri) {
       return refused();
     }
-    res.redirect(302, String(server.authorization_endpoint) + '?' +
+    const url = String(server.authorization_endpoint) + '?' +
       new URLSearchParams({ client_id: clientId,
                             request_uri: String(pushed.json.request_uri) })
-        .toString());
+        .toString();
+    if (!this.redirectAway(res, 302, url)) {
+      res.redirect(302, url);
+    }
     log.debug("Leaving FederationSp.atprotoRedirect().");
     return undefined;
   }
@@ -6455,7 +6485,9 @@ class FederationSp {
         '&shire=' + encodeURIComponent(target) +
         (namesProvider ? '' :
          '&providerId=' + encodeURIComponent(this.ourEntityId(base, record)));
-      res.redirect(302, url);
+      if (!this.redirectAway(res, 302, url)) {
+        res.redirect(302, url);
+      }
       log.debug("Leaving the federation login endpoint. SAML 1.1 inter-site " +
                 'transfer.');
       return;
@@ -6475,7 +6507,10 @@ class FederationSp {
       // providers use to decide whether the request is fresh.
       params.set('wct', new Date().toISOString());
       const joiner = String(record.fedSsoUrl).indexOf('?') === -1 ? '?' : '&';
-      res.redirect(302, record.fedSsoUrl + joiner + params.toString());
+      const url = record.fedSsoUrl + joiner + params.toString();
+      if (!this.redirectAway(res, 302, url)) {
+        res.redirect(302, url);
+      }
       log.debug("Leaving the federation login endpoint. WS-Federation " +
                 'wsignin1.0.');
       return;
@@ -6498,11 +6533,13 @@ class FederationSp {
         const handle = this.putContext(contextRecord);
         return this.authorizationParamsAsync(base, got.record,
                                              this.heldContext(handle))
-          .then(function (params) {
+          .then((params) => {
             return rp.authorizationRequestUrl(got.record, params);
           })
-          .then(function (url) {
-            res.redirect(302, url);
+          .then((url) => {
+            if (!this.redirectAway(res, 302, url)) {
+              res.redirect(302, url);
+            }
             log.debug("Leaving the federation login endpoint. A signed " +
                       "request to an OP in the federation.");
           });
@@ -6608,7 +6645,9 @@ class FederationSp {
               : Sentence.say('refusals.federation.what.requestObjectNotSigned'),
             String((e && e.message) || e));
         }
-        res.redirect(302, url);
+        if (!this.redirectAway(res, 302, url)) {
+          res.redirect(302, url);
+        }
         log.debug("Leaving the federation login endpoint. A discovered " +
                   "OP's authorization request.");
         return undefined;
@@ -6650,7 +6689,9 @@ class FederationSp {
               ' authorization request.');
     return this.authorizationRequestUrlAsync(base, record, stored)
       .then((url) => {
-        res.redirect(302, url);
+        if (!this.redirectAway(res, 302, url)) {
+          res.redirect(302, url);
+        }
       }, (e) => {
         log.debug("Caught in the federation login endpoint: " +
                   ((e && e.message) || e));

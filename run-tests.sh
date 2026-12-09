@@ -2749,6 +2749,11 @@ do
   #                         part of an entry, so the runner's listeners on
   #                         random ports are `tests`. Set it on the host to
   #                         replace the list.
+  #
+  # STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false: product asks before a
+  # protocol redirect leaves (ASVS 5.0.0 3.7.3). navigation()'s jobs send
+  # a browser's document headers and follow the 302, so the suite turns
+  # the notice off. A conformance plan in product does the same.
   if printf '%s\n' "${MODE_ENV[@]}" | grep -qx 'STS_MODE=product';
   then
     MODE_ENV+=(
@@ -2756,6 +2761,7 @@ do
       "KRB5_KRBTGT_PASSWORD=$(freshSecret)"
       "KRB5_SERVICE_PASSWORD=$(freshSecret)"
       "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
+      "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
     )
   fi
 

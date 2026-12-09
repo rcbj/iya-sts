@@ -431,7 +431,9 @@ function soap(inner) {
 // service that verifies a present signature must accept this one too.
 const rpSigning = (function () {
   const forge = require('node-forge');
-  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  // 3072: product holds a key that signs XML to
+  // saml.xmlSignatureMinRsaBits (#2479).
+  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
   const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
   const cert = forge.pki.createCertificate();
   cert.publicKey = forge.pki.publicKeyFromPem(

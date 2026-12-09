@@ -102,6 +102,7 @@
 // cycle, and it registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
 import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 // The listeners `oauth-oidc` is on, for RFC 8705's aliases (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
 // One signer and one verifier for the whole service since 2026-08-27.
@@ -2911,8 +2912,12 @@ class OAuth2Server {
   //
   // It was RS256 unconditionally. `oauth2.signedMetadataAlgorithm` offers every
   // algorithm this realm holds a SYNCHRONOUS key for — the RSA key and the
-  // curve keys — and deliberately none of the post-quantum ones, because
-  // discovery is signed on the request thread. RS256 keeps the exact call that
+  // curve keys — and, since 2026-12-08, the three ML-DSA ones: OpenSSL signs
+  // ML-DSA in a millisecond or two (`pq_native.js`), the discovery documents
+  // are signed off the event loop and cached, and a realm in `keys.pqcOnly`
+  // had no post-quantum choice at all. SLH-DSA stays out: its hundreds of
+  // milliseconds would land on the synchronous callers (AuthZEN's metadata
+  // and access requests). RS256 keeps the exact call that
   // was here, so a service with the setting untouched signs byte-for-byte the
   // way it did; any other algorithm takes its key from
   // `helpers.signingKeyFor()`, which is the one answer to "which key signs
@@ -2984,6 +2989,23 @@ class OAuth2Server {
     return stsCrypto.signJwsOffLoop(plan.payload, plan.key, plan.options);
   }
 
+  // THE ALGORITHM A PUBLISHED DOCUMENT IS SIGNED WITH (2026-12-08): the
+  // setting, unless the realm may not sign with it, when it is the realm's
+  // default instead (`helpers.usableSigningAlg()`, the access token's rule).
+  // Until then the setting was used as read, so a realm with `keys.pqcOnly`
+  // on, where RS256 is refused everywhere but an ID Token, went on signing
+  // its three metadata documents RS256: a setting nobody had changed is not
+  // a choice to sign classically. The cache key reads it too, so a document
+  // signed before the realm switched is not served after.
+  private signedMetadataAlg(config: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.signedMetadataAlg().");
+    const alg = helpers.usableSigningAlg(
+      String(config.value('oauth2.signedMetadataAlgorithm') || 'RS256'));
+    log.debug("Leaving OAuth2Server.signedMetadataAlg(). " + alg + ".");
+    return alg;
+  }
+
   // What a published document is signed as: the algorithm, the key (the use
   // case's signer-group key in a hybrid-groups realm, #68, else the
   // per-algorithm key — `signingKeyFor()` decides both), the payload and
@@ -2994,8 +3016,7 @@ class OAuth2Server {
     const { log, STS, nowSec, signingKeyFor, certificateHeaderFor,
             publishedKidFor, config } = this.deps;
     log.debug("Entering OAuth2Server.publishedDocumentPlan().");
-    const alg = String(config.value('oauth2.signedMetadataAlgorithm') ||
-                       'RS256');
+    const alg = this.signedMetadataAlg(config);
     const signer = signingKeyFor(alg, useCase);
     if (alg === 'RS256' && signer.kid === STS.kid) {
       log.debug("Leaving OAuth2Server.publishedDocumentPlan(). RS256.");
@@ -3075,8 +3096,7 @@ class OAuth2Server {
     // would otherwise go on being served for a minute after the realm switched
     // to the RFC 9278 URI (common/jose_kid.js).
     log.debug("Leaving OAuth2Server.signedMetadataKey().");
-    return String(config.value('oauth2.signedMetadataAlgorithm') ||
-                  'RS256') + ' ' +
+    return this.signedMetadataAlg(config) + ' ' +
            config.value('oauth2.signedMetadataCertificateHeader') + ' ' +
            joseKid.formatFor() + ' ' +
            JSON.stringify(claims);
@@ -10610,10 +10630,20 @@ class OAuth2Server {
       String(held.clientId || (req.query || {}).client_id || ''),
       String((req.query || {}).ui_locales || ''),
       String((session && session.user && session.user.username) || ''));
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // this page until Continue. Off, or not a browser, the form still
+    // submits itself. The button is Continue either way. Cancel sits
+    // outside the form so it does not post the response.
+    const hold = RedirectNotice.holds(req, String(redirectUri || ''));
     // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
     // 3.4.3, #2402): the policy is built from what this set drew, never
     // from the page, which carries the client's state and redirect_uri.
-    const scripts = ScriptIntegrity.scripts();
+    // Not drawn while the notice holds, so no unused nonce is issued.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag('/oauth2/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
     const html = '<!doctype html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta ' +
       'charset="utf-8"><title>' +
@@ -10631,22 +10661,27 @@ class OAuth2Server {
       '<div><button type="submit">' + t.html('oauthPages.formPost.continue') +
       '</button></div>' +
       '</form>' +
+      (hold ? RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta"><div>' +
       t.html('oauthPages.formPost.postingTo', { uri: redirectUri }) +
       '</div>' +
       rows +
-      '<div>' + t.html('oauthPages.formPost.scriptNote') +
+      '<div>' + (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('oauthPages.formPost.scriptNote')) +
       '</div></div>' +
-      scripts.tag('/oauth2/autopost.js',
-                  ScriptIntegrity.of(AUTOPOST_SCRIPT)) + '</body></html>';
-    // ASVS 3.7.3: form_post auto-submits because the response mode
-    // says so. The error page is the one that waits for a click.
+      tag + '</body></html>';
     // The same shape of exception the WebAuthn and WS-Federation pages take,
     // and no wider: a named resource, never 'unsafe-inline'. Through the
     // builder, so the framing clauses survive any future edit to this line.
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({
-              'script-src': scripts.sources() }));
+    // While the notice holds, the page has no script.
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
     // The response is IN this page, so it must not be stored anywhere — which
     // is the whole reason the caller asked for form_post.
     res.status(200).type('text/html').set('Cache-Control', 'no-store')
@@ -11149,11 +11184,17 @@ class OAuth2Server {
     const usp = new URLSearchParams();
     Object.keys(fields).forEach(function (k) { usp.set(k, fields[k]); });
     const sep = fragment ? '#' : (redirectUri.indexOf('?') >= 0 ? '&' : '?');
-    // ASVS 3.7.3: RFC 6749 section 4.1.2 and form_post require this
-    // hop now. The error page already waits
-    // (oauth2.errorPageAutoRedirectS is 0). A click-wait
-    // interstitial here would not be the response.
-    res.redirect(302, redirectUri + sep + usp.toString());
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // the notice, and Continue is this same URL. Off, or not a browser,
+    // the 302 is the response, as RFC 6749 section 4.1.2 requires. The
+    // error page's own wait (oauth2.errorPageAutoRedirectS) is separate
+    // and is not asked about twice.
+    const target = redirectUri + sep + usp.toString();
+    if (RedirectNotice.redirect(res, 302, target)) {
+      log.debug("Leaving OAuth2Server.redirectBack(). Held.");
+      return;
+    }
+    res.redirect(302, target);
     log.debug("Leaving OAuth2Server.redirectBack().");
   }
 
@@ -11220,6 +11261,9 @@ class OAuth2Server {
         if (target.formPost) {
           self.formPostResponse(res, redirectUri,
                                 { response: target.response });
+          return;
+        }
+        if (RedirectNotice.redirect(res, 302, target.url)) {
           return;
         }
         res.redirect(302, target.url);
@@ -14279,6 +14323,12 @@ class OAuth2Server {
       // unregistered URI and then printed it as a link on its own sign-out
       // page would be splitting a hair at the reader's expense.
       const checked = returnTo;
+      // ASVS 5.0.0 3.7.3 (#2518): the return link is a navigation to the
+      // relying party. While the notice holds, the timed refresh is
+      // omitted — it would leave with no cancel — and the sentence does
+      // not say the browser will go on by itself. The frames above are
+      // the relying parties' own requests, not this navigation.
+      const holdLeave = !!(checked && RedirectNotice.holds(req, checked));
       // The front- and back-channel tables are those modules' own markup,
       // and English (#539).
       const inner = chooser + '<h1>' +
@@ -14297,18 +14347,23 @@ class OAuth2Server {
             '</h2><p><a href="' +
             xmlEscape(checked) + '">' +
             xmlEscape(checked) + '</a></p><p class="sub">' +
-            (waitS > 0
+            (waitS > 0 && !holdLeave
               ? t.html('oauthPages.signedOut.returnAuto',
                        { seconds: waitS })
-              : t.html('oauthPages.signedOut.returnLink')) + '</p>'
+              : t.html('oauthPages.signedOut.returnLink')) +
+            (holdLeave
+              ? ' ' + t.html('handoff.common.leaving.held')
+              : '') + '</p>' +
+            (holdLeave ? RedirectNotice.cancelMarkup(t) : '')
           : '');
       // SECTION 4's RETURN (#122, 2026-09-22). The specification has the
       // provider send the browser on to post_logout_redirect_uri once the
       // iframes have loaded. No markup can observe an iframe loading and this
       // page runs no script, so the return is a <meta> refresh after
       // `oauth2.frontchannelLogoutWaitS` seconds, to the address that passed
-      // the same check a redirect would. 0 keeps the link alone.
-      const refresh = checked && waitS > 0
+      // the same check a redirect would. 0 keeps the link alone. The notice
+      // above keeps the link alone as well: a refresh would not be a cancel.
+      const refresh = checked && waitS > 0 && !holdLeave
         ? '<meta http-equiv="refresh" content="' + waitS + ';url=' +
           xmlEscape(checked) + '">'
         : '';
@@ -14324,9 +14379,16 @@ class OAuth2Server {
                 " notified.");
       return;
     }
-    // ASVS 3.7.3: RP-Initiated Logout requires this 302 now. The
-    // front-channel page already waits for its own control.
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // the notice. The session has already ended; Cancel stays here and
+    // does not sign the person back in. Off, or not a browser, the 302
+    // is the return RP-Initiated Logout requires. The front-channel
+    // page above already waits for its own control.
     if (returnTo) {
+      if (RedirectNotice.redirect(res, 302, returnTo)) {
+        log.debug("Leaving OAuth2Server.logoutFinish(). Held.");
+        return;
+      }
       log.debug("Leaving OAuth2Server.logoutFinish(). Returning.");
       return res.redirect(302, returnTo);
     }

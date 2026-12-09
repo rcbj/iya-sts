@@ -232,6 +232,14 @@ identifier the registry holds no row for: mistyped, guessed, or purged
 long ago. `transaction.unavailable` is kept for the registry itself being
 unreachable, so an alarm on it means an outage.
 
+When an operation that redeemed an identifier fails, the operation records
+its own row under its own error code, and the registry records
+`transaction.failed` for the identifier. That second row carries no error
+code, so a count by code counts the failure once. The operation's code is
+in its `detail.operationErrorCode`, and the status it answered in
+`detail.status`. Its outcome is `refused` when the operation answered 4xx,
+and `error` otherwise.
+
 ## The admin console
 
 `POST /admin-api/transactions`, `POST /admin-api/transactions/status`,
@@ -239,7 +247,9 @@ unreachable, so an alarm on it means an outage.
 and `POST /admin-api/transactions/probe-navigation` are the same five
 doors on the management API. Create, revoke and the probes need
 `admin:write`. Status needs `admin:read`. The management gate refuses a
-token that lacks that scope before any identifier is created.
+token that lacks that scope before any identifier is created. Any other
+action under `POST /admin-api/transactions/` is refused `400` with the four
+named, as on every action resource of the management API.
 
 `GET /admin-api` and `GET /admin-api/console/operations` both carry
 `transaction` on every operation, set on the marked ones (see *What is

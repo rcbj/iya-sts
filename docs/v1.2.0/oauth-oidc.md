@@ -1155,8 +1155,14 @@ DPoP key, in every mode:
 * a bound ID Token presented as a token exchange `subject_token` (Native SSO
   included) needs a DPoP proof from its key.
 
-DPoP keys may be ML-DSA-44, ML-DSA-65 or ML-DSA-87 (`kty: AKP`) as well as
-RSA, EC and OKP.
+DPoP keys may be any post-quantum JWS algorithm this service supports, all
+`kty: AKP`, as well as RSA, EC and OKP: ML-DSA-44, ML-DSA-65 and ML-DSA-87
+(RFC 9964), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s, and the six composites
+of draft-ietf-jose-pq-composite-sigs-03 (ML-DSA-44-ES256, ML-DSA-65-ES256,
+ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448). Only
+the three ML-DSA names are in the JOSE registry; the other eight are draft
+names, so a proof made with one works with this service but may not work
+with other servers. `keys.postQuantumSigning` off removes all eleven.
 
 **Turning it off (`oauth2.keyBinding`, #315).** Key Binding is on by
 default. Because `bound_key` is advertised in `scopes_supported`, a relying
@@ -2481,7 +2487,7 @@ on [OAuth security](oauth-security.md#configuration).
 |---|---|---|---|---|
 | `oauth2.issuer` | `STS_OAUTH2_ISSUER` | *(empty)* | yes | Pins the `issuer` in both discovery documents and the `iss` of every token; empty names the base URL each request arrived on. |
 | `oauth2.maxAuthorizationServerProfiles` | `STS_OAUTH2_MAX_AUTHORIZATION_SERVER_PROFILES` | `200` | yes | How many path-selected authorization server profiles are recorded; a name past it is still served, with the defaults. |
-| `oauth2.signedMetadataAlgorithm` | `STS_OAUTH2_SIGNED_METADATA_ALGORITHM` | `RS256` | yes | The JWS algorithm of `signed_metadata` in the RFC 8414, OpenID Provider and OID4VCI issuer metadata. |
+| `oauth2.signedMetadataAlgorithm` | `STS_OAUTH2_SIGNED_METADATA_ALGORITHM` | `RS256` | yes | The JWS algorithm of `signed_metadata` in the RFC 8414, OpenID Provider and OID4VCI issuer metadata. ML-DSA-44, -65 and -87 are offered. Under `keys.pqcOnly` an RS256 value signs with the realm's default post-quantum algorithm. |
 | `oauth2.signedMetadataCacheS` | `STS_OAUTH2_SIGNED_METADATA_CACHE_S` | `60` | yes | How long one signature over an unchanged metadata document is reused; 0 signs per request. |
 | `oauth2.maxSignedMetadataEntries` | `STS_OAUTH2_MAX_SIGNED_METADATA_ENTRIES` | `64` | yes | How many distinct signed metadata documents are cached (the key includes the Host the request arrived on). |
 | `oauth2.signedMetadataCertificateHeader` | `STS_OAUTH2_SIGNED_METADATA_CERTIFICATE_HEADER` | `x5u` | yes | Whether `signed_metadata` names its signing certificate chain: `x5u`, `x5c`, `both` or `none`. |

@@ -274,13 +274,15 @@ async function jwtBearer(realm, clientId, who, stranger) {
   log.debug("Entering jwtBearer().");
   let pem = "";
   if (stranger) {
-    // A key nobody registered: the grant is refused.
-    pem = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 })
+    // A key nobody registered: the grant is refused. 3072, so the refusal
+    // is for the unknown key and not keys.peerRsaMinBits (#2479).
+    pem = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 })
       .privateKey.export({ type: "pkcs8", format: "pem" });
   } else {
+    // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
     const issued = await K.ok(K.rb(realm) + "/admin-api/pki/issue", {
       target: "person", purpose: "jwt", identifier: who,
-      keyAlg: "rsa-2048" }, "issued " + who + " a key pair");
+      keyAlg: "rsa-3072" }, "issued " + who + " a key pair");
     pem = String(issued.privateKeyPem || "");
     assert.ok(/PRIVATE KEY/.test(pem), "no private key in " +
               JSON.stringify(Object.keys(issued)));
