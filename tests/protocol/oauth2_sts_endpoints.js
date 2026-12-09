@@ -256,9 +256,16 @@ function halfHash(value) {
 
 // Every token this server issues must verify against the key its own metadata
 // advertises — an unverifiable "token" would make every other check hollow.
+// The key is the one the header's kid names, and the algorithm the header's,
+// held to the two a default realm signs with: RS256 (ID Tokens, OpenID Connect
+// Core's default) and ES384 (access and refresh tokens, since iya-sts #2529).
+var VERIFY_ALGS = {
+  RS256: { hash: "sha256" },
+  ES384: { hash: "sha384", dsaEncoding: "ieee-p1363" }
+};
+
 function makeVerifier(jwks) {
   log.debug("Entering makeVerifier().");
-  const key = crypto.createPublicKey({ key: jwks.keys[0], format: "jwk" });
   log.debug("Leaving makeVerifier().");
   return function (token, what) {
     const parts = String(token).split(".");
@@ -266,13 +273,19 @@ function makeVerifier(jwks) {
                        " should be a three-part JWS. Got: " +
                        String(token).slice(0, 40));
     const header = headerOf(token);
-    assert.strictEqual(header.alg, "RS256", what +
-                       " should be signed RS256, got " + header.alg + ".");
-    assert.strictEqual(header.kid, jwks.keys[0].kid,
-      what + " should name the advertised key (kid " + jwks.keys[0].kid +
-          "), got " + header.kid + ".");
-    assert.ok(crypto.verify("sha256", Buffer.from(parts[0] + "." + parts[1]),
-              key, b64uDecode(parts[2])),
+    const how = VERIFY_ALGS[header.alg];
+    assert.ok(how, what + " should be signed RS256 or ES384, got " +
+              header.alg + ".");
+    const jwk = jwks.keys.filter(function (one) {
+      return one.kid === header.kid;
+    })[0];
+    assert.ok(jwk, what + " should name an advertised key, got kid " +
+              header.kid + ".");
+    const key = crypto.createPublicKey({ key: jwk, format: "jwk" });
+    const options = how.dsaEncoding
+      ? { key: key, dsaEncoding: how.dsaEncoding } : key;
+    assert.ok(crypto.verify(how.hash, Buffer.from(parts[0] + "." + parts[1]),
+              options, b64uDecode(parts[2])),
       what + "'s signature does not verify against jwks_uri.");
     return claimsOf(token);
   };

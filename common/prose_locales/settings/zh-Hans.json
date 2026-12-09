@@ -3048,8 +3048,8 @@
     "text": "访问令牌签名算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
+    "en": "9aed9ee4d0ed0f16",
+    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名算法；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3608,8 +3608,8 @@
     "text": "signed_metadata 签名算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87；不提供 SLH-DSA 和组合算法，因为部分签名元数据在请求线程上签名。此领域不能用来签名的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。"
+    "en": "7e5622173c504403",
+    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87；不提供 SLH-DSA 和组合算法，因为部分签名元数据在请求线程上签名。此领域不能用来签名的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4472,8 +4472,8 @@
     "text": "默认 CA 密钥算法"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
+    "en": "591a85a626014340",
+    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。自 #2529 起默认值为 ec-p384（CNSA 1.0 的经典签名算法；从 1.1 升级的安装在产品模式下保留 rsa-3072）。此前默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5088,8 +5088,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。默认 RS256：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "e41696cd89127392",
+    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6732,8 +6732,8 @@
     "text": "JWT 签名算法"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。"
+    "en": "66d61368bcf46df1",
+    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7428,8 +7428,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。"
+    "en": "0c7bf351197fe7e1",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7684,8 +7684,8 @@
     "text": "已签名请求的签名算法"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。默认为 RS256，即此设置出现之前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
+    "en": "6977db14d3f8e133",
+    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。自 #2529 起默认为 ES384（CNSA 1.0）；从 1.1 升级的安装则为 RS256，即此前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7716,8 +7716,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。默认为 ES256，因为每个联合实现都能验证它；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
+    "en": "6a94318eca1d17e5",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8196,8 +8196,8 @@
     "text": "本领域生成的 DID 密钥算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。"
+    "en": "90d814aff5cc57dc",
+    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 ES256，由升级脚本写入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8628,8 +8628,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。默认值仍为 ec-p256：目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
+    "en": "17200e272b45b94f",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9684,8 +9684,8 @@
     "text": "SET 签名算法"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。"
+    "en": "b36bf13baa86a5ab",
+    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。默认为 RS256，并且有意没有在 #2529 中随其他签名器改为 ES384：CAEP Interoperability Profile 1.0 要求发送方以 RS256 签署每个 SET，而 OpenID SSF 一致性测试套件会拒绝任何其他算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

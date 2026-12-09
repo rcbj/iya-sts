@@ -350,8 +350,8 @@ Issuing CA is a use case of its own on [the PKI page](pki.md). The protected
 header carries `typ` `policy-export+json` and the whole chain in `x5c`: the
 signing certificate, the Policy Export Signing CA, the realm's Intermediate
 and the service Root. The service keeps no copy of the private key.
-`pki.policyExportAlgorithm` chooses the algorithm: RS256 by default (the
-algorithm of the realm's own JOSE signing key), or PS256, ES256, ES384,
+`pki.policyExportAlgorithm` chooses the algorithm: ES384 by default, or RS256 (the
+algorithm of the realm's own JOSE signing key), PS256, ES256,
 ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87.
 
 **What an import trusts.** **Check the signer** verifies the signature with

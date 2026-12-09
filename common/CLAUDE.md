@@ -845,6 +845,54 @@ them by default would refuse conforming clients for nothing.
 
 `tests/oidcc_conformance_defaults.js` section E holds it.
 
+## ES384 IS THE DEFAULT CLASSICAL SIGNATURE (#2529, 2026-12-08)
+
+**rcbj: ES384 "in alignment with recent NSA announcements"** — CNSA 1.0's
+classical signature is ECDSA P-384. Nine single-algorithm settings default
+to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
+(with `pki.js`'s `DEFAULT_KEY_ALG`, which must stay the same string) to
+`ec-p384`. Four decisions, each the one somebody will want to undo:
+
+* **New installs only** (rcbj). `postgres/upgrade-1.1.0.sql` and its MariaDB
+  twin store each of the ten at its 1.1.x value where no row exists, the
+  `keys.peerRsaMinBits` pattern; `tests/postgres_schema.js` and
+  `tests/mariadb_schema.js` hold the list. **`pki.keyAlgorithm` is not
+  stored**: it is read only at a build, and a stored value reads as an
+  operator's choice and switches off each use case's preference
+  (`algorithmsForUseCase()`).
+* **What a specification fixes stays.** An ID Token without a registered
+  `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
+  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
+  has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
+  has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP
+  Interoperability Profile 1.0 has a transmitter sign every SET with RS256,
+  and the OpenID SSF conformance suite refuses ES384
+  (`OIDSSFEnsureEventSignedWithRsa256`). Its upgrade pin stays, storing the
+  value that is now the default anyway; the ten-row list is unchanged.
+* **Two Issuing CAs keep an RSA PREFERENCE** (`algorithmsForUseCase()`,
+  the mechanism SPIFFE's EC one uses): **`tls`**, because OpenSSL offers a
+  server certificate only if the signature ON it is in the client's
+  `signature_algorithms`, and an RSA-only client (tlsfuzzer) got
+  handshake_failure from an RSA leaf an EC CA had signed; and **`scep`**,
+  because jscep's renewal checks its certificate against the CA and could
+  not read an EC key. Each moves with its own change, as the listener does
+  below.
+* **A leaf follows its Issuing CA when nobody names a key** — an issued key
+  pair, a portal signing key, a TLS client certificate — so a test or a job
+  that signs RS256 with one asks for `rsa-3072` by name. And an issuer's key
+  is described from the ISSUER now (`x509.issueCertificate()`): with no
+  `keyAlg` given it was described from the subject's key, which imported a
+  P-384 CA's key as P-256 when it signed a P-256 leaf.
+* **A list wins.** A realm whose `keys.signingAlgorithms` leaves ES384 out
+  signs each of these with its first usable algorithm (`usableSigningAlg()`,
+  `STS-KEYS-0178` once); FAPI 1.0 Advanced still replaces it with PS256.
+* **SAML and the TLS listener certificate are NOT in this change**: under
+  the default `per-algorithm` signer model `ecdsa-sha384` falls back to
+  rsa-sha256, and `tls.certificateAlgorithms` has no ECDSA value. Both need
+  key code of their own (the follow-up on #2529).
+
 ## A REALM'S SIGNING ALGORITHMS, NAMED ONE BY ONE (#1348, 2026-11-05)
 
 **`keys.signingAlgorithms`, EMPTY BY DEFAULT.** rcbj: the OpenID Connect

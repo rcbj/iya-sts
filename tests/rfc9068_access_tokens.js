@@ -376,9 +376,10 @@ function childMain() {
     if (r.status === 200 && r.json.access_token) {
       const head = part(r.json.access_token, 0);
       const claims = part(r.json.access_token, 1);
-      note(head.typ === 'at+jwt' && head.alg === 'RS256',
+      // ES384, oauth2.accessTokenSigningAlg's default since #2529.
+      note(head.typ === 'at+jwt' && head.alg === 'ES384',
            '3a. section 2.1: the access token\'s header is typ at+jwt, alg ' +
-           'RS256', JSON.stringify(head));
+           'ES384 (the setting\'s default)', JSON.stringify(head));
       note(['iss', 'exp', 'aud', 'sub', 'client_id', 'iat', 'jti']
              .every(function (k) { return claims[k] !== undefined; }),
            '3b. section 2.2: iss, exp, aud, sub, client_id, iat and jti are ' +

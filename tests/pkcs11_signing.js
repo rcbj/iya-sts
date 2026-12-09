@@ -1154,6 +1154,10 @@ function childMain() {
     // JWT and of the PEP proxy's Response share every step but the
     // signature. RS256 is deterministic, so a published JWT is the same
     // bytes both ways within one second (asked again across a boundary).
+    // RS256 BY NAME: oauth2.signedMetadataAlgorithm is ES384 by default since
+    // #2529, and ECDSA draws a fresh nonce per signature, so two ES384
+    // signatures over the same bytes never agree.
+    config.setOverride('oauth2.signedMetadataAlgorithm', 'RS256');
     const oauth2L = require(ROOT + '/oauth-oidc/oauth2');
     let l5 = 'not signed';
     for (let i = 0; i < 3; i++) {
@@ -1173,6 +1177,7 @@ function childMain() {
          'L5. a published JWT is the same bytes through ' +
          'signPublishedDocumentAsync() as through signPublishedDocument()',
          l5);
+    config.clearOverride('oauth2.signedMetadataAlgorithm');
     // The Response carries fresh IDs and instants, so it is compared with
     // those (and the digests and signatures over them) blanked.
     const sso2L = require(ROOT + '/saml/saml2_sso');

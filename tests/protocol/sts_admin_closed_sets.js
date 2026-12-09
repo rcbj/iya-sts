@@ -217,12 +217,21 @@ async function pepAuditToken() {
     return Buffer.from(JSON.stringify(o)).toString("base64url");
   };
   const now = Math.floor(Date.now() / 1000);
-  const head = b64({ alg: "RS256", typ: "JWT" });
+  // THE KEY'S OWN ALGORITHM: an issued key pair follows the Issuing CA,
+  // EC P-384 on a new install since #2529, RSA on an upgraded one.
+  const keyObject = crypto.createPrivateKey(key);
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  const signer = keyObject.asymmetricKeyType !== "ec"
+    ? { alg: "RS256", hash: "sha256" }
+    : (curve === "secp384r1" ? { alg: "ES384", hash: "sha384" }
+                             : { alg: "ES256", hash: "sha256" });
+  const head = b64({ alg: signer.alg, typ: "JWT" });
   const claims = b64({ iss: who, sub: who, aud: base + "/oauth2/token",
                        iat: now, exp: now + 120,
                        jti: crypto.randomBytes(16).toString("hex") });
-  const signature = crypto.sign("sha256", Buffer.from(head + "." + claims),
-                                key).toString("base64url");
+  const signature = crypto.sign(signer.hash,
+    Buffer.from(head + "." + claims),
+    { key: keyObject, dsaEncoding: "ieee-p1363" }).toString("base64url");
   const r = await call("POST", base + "/oauth2/token", {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({

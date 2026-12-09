@@ -712,8 +712,8 @@
     "text": "RFC 9700 模式為了拒絕重用的 PKCE 挑戰或 nonce 而記住多少個授權交易。超過時會遺忘最舊的，而被遺忘的交易代表一次「未進行」的重用檢查，而不是錯誤的拒絕——對此快取而言這是安全的方向，因為它防範的是客戶端程式錯誤，而不是被截獲的認證。"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87；不提供 SLH-DSA 及複合演算法，因為部分簽署的元數據是在請求線程上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。"
+    "en": "7e5622173c504403",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87；不提供 SLH-DSA 及複合演算法，因為部分簽署的元數據是在請求線程上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -936,8 +936,8 @@
     "text": "階層在接聽程式繫結之前建置，因為金鑰組只能由產生金鑰時已存在的授權單位簽發——而金鑰是在啟動時產生的。在服務執行期間關閉它，會讓已經為它們簽發證書的授權單位依然存在。"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "表單未指定時，新核證機關以哪種金鑰演算法建置：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 無法簽署，因此只能作為主體金鑰，絕不能作為核證機關的金鑰。複合 ML-DSA ID 會被接受，但不會用於 CA 證書：OpenSSL 無法讀取 TLS 監聽程式證書鏈上的複合金鑰，因此根 CA、處理程序分支與每個領域分支都會改以傳統金鑰建置（STS-PKI-0273、STS-PKI-0275）。預設為 RSA，因為此階層存在的目的是簽發葉證書，而葉證書所簽署的客戶端斷言必須由別人的 OAuth 程式庫驗證，RS256 是每個這類程式庫都具備的唯一演算法：開發模式下為 rsa-2048，產品模式下為 rsa-3072（ASVS 5.0.0 11.2.3）。清單讀取自 common/crypto_impl/key_material.js——產生金鑰的模組——因此它不認得的值會在建置時被拒絕，並在旁列出清單。"
+    "en": "591a85a626014340",
+    "text": "表單未指定時，新核證機關以哪種金鑰演算法建置：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 無法簽署，因此只能作為主體金鑰，絕不能作為核證機關的金鑰。複合 ML-DSA ID 會被接受，但不會用於 CA 證書：OpenSSL 無法讀取 TLS 監聽程式證書鏈上的複合金鑰，因此根 CA、處理程序分支與每個領域分支都會改以傳統金鑰建置（STS-PKI-0273、STS-PKI-0275）。自 #2529 起預設為 ec-p384（CNSA 1.0 的傳統簽章演算法；從 1.1 升級的安裝在產品模式下保留 rsa-3072）。先前預設為 RSA，因為此階層存在的目的是簽發葉證書，而葉證書所簽署的客戶端斷言必須由別人的 OAuth 程式庫驗證，RS256 是每個這類程式庫都具備的唯一演算法：開發模式下為 rsa-2048，產品模式下為 rsa-3072（ASVS 5.0.0 11.2.3）。清單讀取自 common/crypto_impl/key_material.js——產生金鑰的模組——因此它不認得的值會在建置時被拒絕，並在旁列出清單。"
   },
   "pki.signatureAlgorithm|description": {
     "en": "31edad9e41104ab3",
@@ -1524,8 +1524,8 @@
     "text": "「客戶端」要求之 wst:Lifetime 的上限。在 2026-09-12 之前，要求的有效期會無上限地取代預設值，因此任何呼叫端只要開口就能產生一年期的持有人權杖——這在每種模式下都是錯的，因為 WS-Trust 1.4 section 4.1 將 wst:Lifetime 定為由 STS 決定的「要求」。更長的要求在兩種模式下都會被截短，而 RSTR 自己的 wst:Lifetime 會說明實際簽發的內容。"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "此 STS 針對 TokenType urn:ietf:params:oauth:token-type:jwt 傳回之 JWT 的 alg，以此領域針對該演算法的金鑰簽署，並以標頭中的 kid 發佈在 /oauth2/jwks 中。僅限非對稱的傳統演算法：HMAC 需要此交換所沒有的密鑰，而後量子簽章是在 libuv 的線程池上計算，此同步端點無法使用。"
+    "en": "66d61368bcf46df1",
+    "text": "此 STS 針對 TokenType urn:ietf:params:oauth:token-type:jwt 傳回之 JWT 的 alg，以此領域針對該演算法的金鑰簽署，並以標頭中的 kid 發佈在 /oauth2/jwks 中。僅限非對稱的傳統演算法：HMAC 需要此交換所沒有的密鑰，而後量子簽章是在 libuv 的線程池上計算，此同步端點無法使用。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -2008,8 +2008,8 @@
     "text": "未提供 RFC 8636 KDF 的 PKINIT 客戶端，是否可改以 RFC 4556 的 octetstring2key 衍生其回覆金鑰。關閉（預設值）時，這類客戶端會以 KDC_ERR_NO_ACCEPTABLE_KDF 拒絕。警告：舊的衍生方式既不將 AS-REQ 也不將回覆綁入金鑰，因此在此方式下，要求的完整性取決於 SHA-1 paChecksum（RFC 8636 section 3）。請只為舊到無法傳送 supportedKDFs 的客戶端開啟它。"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。預設值仍為 ec-p256：目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
+    "en": "17200e272b45b94f",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
   },
   "krb5.anonymousPkinit|description": {
     "en": "a0d0e34c654808a9",
@@ -2220,8 +2220,8 @@
     "text": "此服務傳送之每個 SET 以及傳送端組態元數據的 `iss`。「留空」表示「此領域的基底 URL」，這幾乎總是正確答案，也是它成為預設值的原因——接收端會將抵達之 SET 的 `iss` 與其發現的簽發者比對，因此兩者必須是相同字串，而兩者都從要求衍生，正是讓它們保持一致的方式。若此服務位於它看不到的名稱之後，請設定此值。"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的線程池上執行，因此此服務期間仍持續回應，但接收端必須等待。"
+    "en": "b36bf13baa86a5ab",
+    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的線程池上執行，因此此服務期間仍持續回應，但接收端必須等待。預設為 RS256，並且刻意沒有在 #2529 中隨其他簽署器改為 ES384：CAEP Interoperability Profile 1.0 要求傳送端以 RS256 簽署每個 SET，而 OpenID SSF 一致性測試套件會拒絕任何其他演算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

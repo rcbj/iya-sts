@@ -3048,8 +3048,8 @@
     "text": "Signaturalgorithmus des Access-Tokens"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "Der JWS-Algorithmus, mit dem Access-Tokens (und Refresh-Tokens) signiert werden, durch den Schlüssel dieses Vertrauensbereichs dafür — jeder wird im JWKS veröffentlicht. default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver darf einen eigenen tragen (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "Der JWS-Algorithmus, mit dem Access-Tokens (und Refresh-Tokens) signiert werden, durch den Schlüssel dieses Vertrauensbereichs dafür — jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver darf einen eigenen tragen (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3608,8 +3608,8 @@
     "text": "Algorithmus, mit dem signed_metadata signiert wird"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "Der JWS-Algorithmus des Members `signed_metadata` im Dokument nach RFC 8414, in der OpenID Provider Configuration und in den Ausstellermetadaten von OID4VCI. Jeder Wert ist einer, für den dieser Vertrauensbereich einen Schlüssel hält, und jeder Schlüssel liegt in /oauth2/jwks unter seiner eigenen kid. ML-DSA-44, -65 und -87 werden angeboten; SLH-DSA und die Composites nicht, weil manche signierten Metadaten auf dem Thread der Anfrage signiert werden. Ein Wert, mit dem der Vertrauensbereich nicht signieren darf (RS256 unter keys.pqcOnly, oder einer, den keys.signingAlgorithms auslässt), signiert stattdessen mit dem Standardalgorithmus des Vertrauensbereichs."
+    "en": "7e5622173c504403",
+    "text": "Der JWS-Algorithmus des Members `signed_metadata` im Dokument nach RFC 8414, in der OpenID Provider Configuration und in den Ausstellermetadaten von OID4VCI. Jeder Wert ist einer, für den dieser Vertrauensbereich einen Schlüssel hält, und jeder Schlüssel liegt in /oauth2/jwks unter seiner eigenen kid. ML-DSA-44, -65 und -87 werden angeboten; SLH-DSA und die Composites nicht, weil manche signierten Metadaten auf dem Thread der Anfrage signiert werden. Ein Wert, mit dem der Vertrauensbereich nicht signieren darf (RS256 unter keys.pqcOnly, oder einer, den keys.signingAlgorithms auslässt), signiert stattdessen mit dem Standardalgorithmus des Vertrauensbereichs. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4472,8 +4472,8 @@
     "text": "Standard-Schlüsselalgorithmus der CA"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "Mit welchem Schlüsselalgorithmus eine neue Zertifizierungsstelle aufgebaut wird, wenn das Formular keinen nennt: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 oder ed25519, oder ML-DSA oder SLH-DSA. ML-KEM kann nicht signieren, daher ist es ein Subject-Schlüssel und nie der einer Zertifizierungsstelle. Eine zusammengesetzte ML-DSA-Kennung wird akzeptiert und für ein CA-Zertifikat nicht verwendet: OpenSSL kann einen zusammengesetzten Schlüssel in der Kette eines TLS-Listeners nicht lesen, daher werden die Root, der Prozesszweig und der Zweig jedes Vertrauensbereichs stattdessen mit einem klassischen Schlüssel aufgebaut (STS-PKI-0273, STS-PKI-0275). RSA ist der Standard, weil das BLATT, zu dessen Ausstellung diese Hierarchie existiert, eine Client-Assertion signiert, die eine fremde OAuth-Bibliothek verifizieren muss, und RS256 der eine Algorithmus ist, den jede solche Bibliothek beherrscht: rsa-2048 im Entwicklungsmodus, rsa-3072 im Produktmodus (ASVS 5.0.0 11.2.3). Die Liste wird aus common/crypto_impl/key_material.js gelesen — dem Modul, das den Schlüssel erzeugt —, sodass ein Wert, den es nicht kennt, beim Aufbau abgewiesen wird, die Liste daneben."
+    "en": "591a85a626014340",
+    "text": "Mit welchem Schlüsselalgorithmus eine neue Zertifizierungsstelle aufgebaut wird, wenn das Formular keinen nennt: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 oder ed25519, oder ML-DSA oder SLH-DSA. ML-KEM kann nicht signieren, daher ist es ein Subject-Schlüssel und nie der einer Zertifizierungsstelle. Eine zusammengesetzte ML-DSA-Kennung wird akzeptiert und für ein CA-Zertifikat nicht verwendet: OpenSSL kann einen zusammengesetzten Schlüssel in der Kette eines TLS-Listeners nicht lesen, daher werden die Root, der Prozesszweig und der Zweig jedes Vertrauensbereichs stattdessen mit einem klassischen Schlüssel aufgebaut (STS-PKI-0273, STS-PKI-0275). ec-p384 ist seit #2529 der Standard (die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält im Produktmodus rsa-3072). RSA war der Standard, weil das BLATT, zu dessen Ausstellung diese Hierarchie existiert, eine Client-Assertion signiert, die eine fremde OAuth-Bibliothek verifizieren muss, und RS256 der eine Algorithmus ist, den jede solche Bibliothek beherrscht: rsa-2048 im Entwicklungsmodus, rsa-3072 im Produktmodus (ASVS 5.0.0 11.2.3). Die Liste wird aus common/crypto_impl/key_material.js gelesen — dem Modul, das den Schlüssel erzeugt —, sodass ein Wert, den es nicht kennt, beim Aufbau abgewiesen wird, die Liste daneben."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5088,8 +5088,8 @@
     "text": "Signaturalgorithmus für den Richtlinienexport"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig RS256: der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
+    "en": "e41696cd89127392",
+    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6732,8 +6732,8 @@
     "text": "JWT-Signaturalgorithmus"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "Das alg des JWT, das dieses STS für den TokenType urn:ietf:params:oauth:token-type:jwt zurückgibt, signiert mit dem Schlüssel dieses Vertrauensbereichs für diesen Algorithmus und unter der kid im Header in /oauth2/jwks veröffentlicht. Nur asymmetrisch und klassisch: Ein HMAC bräuchte ein Geheimnis, das dieser Austausch nicht hat, und eine Post-Quantum-Signatur wird auf dem Thread-Pool von libuv berechnet, den dieser synchrone Endpunkt nicht erreicht."
+    "en": "66d61368bcf46df1",
+    "text": "Das alg des JWT, das dieses STS für den TokenType urn:ietf:params:oauth:token-type:jwt zurückgibt, signiert mit dem Schlüssel dieses Vertrauensbereichs für diesen Algorithmus und unter der kid im Header in /oauth2/jwks veröffentlicht. Nur asymmetrisch und klassisch: Ein HMAC bräuchte ein Geheimnis, das dieser Austausch nicht hat, und eine Post-Quantum-Signatur wird auf dem Thread-Pool von libuv berechnet, den dieser synchrone Endpunkt nicht erreicht. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7428,8 +7428,8 @@
     "text": "Algorithmus, mit dem Credentials signiert werden"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit COSE ES256 (-7) oder ESP256 (-9) signiert, nicht mit diesem Algorithmus."
+    "en": "0c7bf351197fe7e1",
+    "text": "Der JWS-Algorithmus, mit dem Credentials dc+sd-jwt und jwt_vc_json signiert werden — Post-Quantum-Algorithmen eingeschlossen — und der, mit dem die Statuslisten dieses Bereichs signiert werden, und der, den das Domain Linkage Credential der DID Configuration verwendet. credential_signing_alg_values_supported der Metadaten nennt ihn, /oauth2/jwks und /.well-known/did.json veröffentlichen den Schlüssel, und der Verifier dieses Dienstes prüft dagegen. ldp_vc ist bbs-2023 und ist nicht betroffen. Ein bereits ausgestelltes Credential behält den Algorithmus, mit dem es signiert wurde. oid4vc.walletCompatibility lehnt hier einen Post-Quantum- oder einen Composite-Algorithmus ab. Ein mso_mdoc wird mit COSE ES256 (-7) oder ESP256 (-9) signiert, nicht mit diesem Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7684,8 +7684,8 @@
     "text": "Signaturalgorithmus einer signierten Anfrage"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "Der JWS-Algorithmus, mit dem ein signiertes Request Object unter den Client-Identifier-Präfixen pre-registered, decentralized_identifier, verifier_attestation und openid_federation signiert wird (die Präfixe x509 verwenden oid4vp.x509SigningAlgorithm). Der Schlüssel des Bereichs dafür ist der, den die Anfrage nennt: in /oauth2/jwks, im DID-Dokument, im cnf einer selbst ausgestellten Verifier Attestation und in den jwks von openid_credential_verifier der Entity Configuration. Standardmäßig RS256, und das ist, was jede signierte Anfrage vor dieser Einstellung verwendet hat. Die Post-Quantum- und die Composite-Algorithmen werden für eine Wallet angeboten, die sie akzeptiert; oid4vc.walletCompatibility lehnt sie ab, und ebenso tut es keys.postQuantumSigning aus."
+    "en": "6977db14d3f8e133",
+    "text": "Der JWS-Algorithmus, mit dem ein signiertes Request Object unter den Client-Identifier-Präfixen pre-registered, decentralized_identifier, verifier_attestation und openid_federation signiert wird (die Präfixe x509 verwenden oid4vp.x509SigningAlgorithm). Der Schlüssel des Bereichs dafür ist der, den die Anfrage nennt: in /oauth2/jwks, im DID-Dokument, im cnf einer selbst ausgestellten Verifier Attestation und in den jwks von openid_credential_verifier der Entity Configuration. Standardmäßig ES384 seit #2529 (CNSA 1.0); RS256, was jede signierte Anfrage zuvor verwendet hat, auf einer von 1.1 aktualisierten Installation. Die Post-Quantum- und die Composite-Algorithmen werden für eine Wallet angeboten, die sie akzeptiert; oid4vc.walletCompatibility lehnt sie ab, und ebenso tut es keys.postQuantumSigning aus."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7716,8 +7716,8 @@
     "text": "Algorithmus des Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES256, weil jede Implementierung der Federation ihn prüft; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen."
+    "en": "6a94318eca1d17e5",
+    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8196,8 +8196,8 @@
     "text": "Schlüsselalgorithmus eines vom Bereich erzeugten DID-Schlüssels"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "Der Algorithmus eines Schlüssels, den der Bereich für die DID einer Person erzeugt, in den Verwahrungsmodi `realm` und `download`: ES256 (P-256), ES384 (P-384) oder EdDSA (Ed25519). Eine Wallet wählt in der Verwahrung `wallet` ihren eigenen Schlüssel. Ein bereits veröffentlichter Schlüssel behält seinen Algorithmus."
+    "en": "90d814aff5cc57dc",
+    "text": "Der Algorithmus eines Schlüssels, den der Bereich für die DID einer Person erzeugt, in den Verwahrungsmodi `realm` und `download`: ES256 (P-256), ES384 (P-384) oder EdDSA (Ed25519). Eine Wallet wählt in der Verwahrung `wallet` ihren eigenen Schlüssel. Ein bereits veröffentlichter Schlüssel behält seinen Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält ES256, vom Upgrade-Skript geschrieben."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8628,8 +8628,8 @@
     "text": "Schlüsselalgorithmus des PKINIT-KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Der Standard bleibt ec-p256: Noch kein ausgelieferter PKINIT-Client prüft eine ML-DSA-Signatur, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit."
+    "en": "17200e272b45b94f",
+    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Standardmäßig ec-p384 seit #2529 (CNSA 1.0; ec-p256 auf einer von 1.1 aktualisierten Installation), ein klassischer Schlüssel, weil noch kein ausgelieferter PKINIT-Client eine ML-DSA-Signatur prüft, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9684,8 +9684,8 @@
     "text": "Algorithmus, mit dem SETs signiert werden"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Mit welchem JWS-Algorithmus jedes Security Event Token signiert wird. Es durchläuft denselben Signierer wie jedes andere JWT hier, daher steht die ganze Tabelle zur Verfügung — RS256 und die Familien PS/ES, EdDSA und die POST-QUANTEN-Algorithmen: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) und die sechs zusammengesetzten Algorithmen aus ML-DSA und herkömmlichen. Dies ist das Dokument in diesem Dienst, das eine solche Signatur am meisten lohnt: Ein SET hält fest, dass etwas geschehen ist, und RFC 8417 Abschnitt 4.1.4 verbietet, dass es abläuft, daher wird es lange nach dem Schreiben gelesen. Beachten Sie, dass eine SLH-DSA-Signatur Sekunden dauert — sie läuft auf dem Thread-Pool von libuv, daher antwortet dieser Dienst durchgehend, der Empfänger aber wartet."
+    "en": "b36bf13baa86a5ab",
+    "text": "Mit welchem JWS-Algorithmus jedes Security Event Token signiert wird. Es durchläuft denselben Signierer wie jedes andere JWT hier, daher steht die ganze Tabelle zur Verfügung — RS256 und die Familien PS/ES, EdDSA und die POST-QUANTEN-Algorithmen: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) und die sechs zusammengesetzten Algorithmen aus ML-DSA und herkömmlichen. Dies ist das Dokument in diesem Dienst, das eine solche Signatur am meisten lohnt: Ein SET hält fest, dass etwas geschehen ist, und RFC 8417 Abschnitt 4.1.4 verbietet, dass es abläuft, daher wird es lange nach dem Schreiben gelesen. Beachten Sie, dass eine SLH-DSA-Signatur Sekunden dauert — sie läuft auf dem Thread-Pool von libuv, daher antwortet dieser Dienst durchgehend, der Empfänger aber wartet. Standardmäßig RS256, und in #2529 bewusst nicht mit den anderen Signierern auf ES384 umgestellt: Das CAEP Interoperability Profile 1.0 lässt einen Transmitter jedes SET mit RS256 signieren, und die OpenID-SSF-Konformitätssuite lehnt jeden anderen ab."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

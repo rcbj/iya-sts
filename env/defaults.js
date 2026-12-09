@@ -127,7 +127,7 @@ var config = {
     oauth21: false,                                // OAuth 2.1 mode; restart to apply
     fapi: "off",                                   // FAPI profile; restart to apply
     fapiRequireMtls: false,                        // FAPI Advanced: require mutual TLS
-    accessTokenSigningAlg: "default",              // Access token signing algorithm
+    accessTokenSigningAlg: "ES384",                // Access token signing algorithm
     accessTokenFormat: "jwt",                      // Access token format
     jarmResponseLifetimeS: 600,                    // JARM response lifetime (s)
     consentRequired: true,                         // Ask for consent
@@ -196,7 +196,7 @@ var config = {
     maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
     allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
     emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
-    signedMetadataAlgorithm: "RS256",              // Algorithm signed_metadata is signed with
+    signedMetadataAlgorithm: "ES384",              // Algorithm signed_metadata is signed with
     accessTokenCertificateHeader: "x5u",           // Access token certificate header
     idTokenCertificateHeader: "x5u",               // ID Token certificate header
     refreshTokenCertificateHeader: "x5u",          // Refresh token certificate header
@@ -754,6 +754,7 @@ var config = {
     distributionLdapPort: 0,                                                                                                               // Port published in ldap:// CRL addresses
     publishCrlToDirectory: true,                                                                                                           // Publish every CRL into the embedded directory
     autoBuild: true,                                                                                                                       // Build the certificate authority at startup; restart to apply
+    keyAlgorithm: "ec-p384",                                                                                                               // Default CA key algorithm
     signatureAlgorithm: "",                                                                                                                // Default CA signature algorithm
     alternativeKeyAlgorithm: "none",                                                                                                       // CA alternative (post-quantum) key algorithm
     sshUserCaOffered: true,                                                                                                                // Offer SSH user certificates
@@ -830,7 +831,7 @@ var config = {
     paranoidRevocationSigner: true,                                                                                                        // Paranoid: an OCSP responder or CRL signer
     paranoidFidoMds: true,                                                                                                                 // Paranoid: the FIDO Metadata Service BLOB signer
     paranoidPolicySigner: true,                                                                                                            // Paranoid: the signer of a policy export
-    policyExportAlgorithm: "RS256",                                                                                                        // Policy export signing algorithm
+    policyExportAlgorithm: "ES384",                                                                                                        // Policy export signing algorithm
     signerTrustAnchorsFile: "",                                                                                                            // Signer truststore: a PEM file of anchors and intermediates; restart to apply
     pinnedCertificateWarningDays: 30                                                                                                       // Pinned certificate expiry warning (days)
   },
@@ -1068,7 +1069,7 @@ var config = {
   wstrust: {
     tokenLifetimeMin: 60,                         // Token lifetime (minutes)
     maxTokenLifetimeMin: 1440,                    // Longest lifetime a request may ask for (minutes)
-    jwtAlgorithm: "RS256",                        // JWT signature algorithm
+    jwtAlgorithm: "ES384",                        // JWT signature algorithm
     jwtCertificateHeader: "x5u",                  // JWT certificate header
     acceptClientCertificate: true,                // Accept the TLS client certificate as the requester's credential
     acceptKerberos: true,                         // Accept a Kerberos token
@@ -1180,7 +1181,7 @@ var config = {
     responseEncryptionEncValues: "A128GCM,A256GCM",                    // Response encryption: enc values
     responseEncryptionRequired: false,                                 // Require encrypted credential responses
     credentialLifetimeS: 2592000,                                      // Issued credential lifetime (s)
-    credentialSigningAlgorithm: "RS256",                               // Algorithm credentials are signed with
+    credentialSigningAlgorithm: "ES384",                               // Algorithm credentials are signed with
     mdocDoctype: "urn:iya:sts:mdoc:identity",                          // mdoc document type
     mdocNamespace: "urn:iya:sts:mdoc",                                 // mdoc data namespace
     mdocValidityDays: 365,                                             // mdoc validity (days)
@@ -1219,7 +1220,7 @@ var config = {
     clientIdPrefix: "pre-registered",                       // Client Identifier prefix of a signed request
     x509DnsName: "",                                        // DNS name of the x509_san_dns Client Identifier
     x509SigningAlgorithm: "ES256",                          // Signing algorithm of an x509 Client Identifier request
-    requestObjectSigningAlgorithm: "RS256",                 // Signing algorithm of a signed request
+    requestObjectSigningAlgorithm: "ES384",                 // Signing algorithm of a signed request
     verifierAttestation: "",                                // Verifier Attestation JWT
     claims: "given_name,family_name",                       // Requested claims
     presentationRequestTtlS: 600,                           // Presentation request lifetime (s)
@@ -1255,7 +1256,7 @@ var config = {
 
   // --- OpenID Federation -----------------------------------------------
   oidfed: {
-    signingAlg: "ES256",                           // Federation Entity Key algorithm
+    signingAlg: "ES384",                           // Federation Entity Key algorithm
     keyRotationDays: 180,                          // Federation Entity Key lifetime (days)
     keyOverlapDays: 14,                            // Federation Entity Key overlap (days)
     statementLifetimeS: 86400,                     // Entity Statement lifetime (s)
@@ -1290,7 +1291,7 @@ var config = {
     personPublishing: false,     // Publish a did:web for a person
     personCustody: "wallet",     // Who holds the private key of a person's DID
     personMaxPerPerson: 3,       // Published DIDs one person may hold
-    personKeyAlgorithm: "ES256"  // Key algorithm of a realm-generated DID key
+    personKeyAlgorithm: "ES384"  // Key algorithm of a realm-generated DID key
   },
 
   // --- W3C VC API ------------------------------------------------------
@@ -1342,7 +1343,7 @@ var config = {
     pkinitRequireFreshness: true,                          // PKINIT requires a freshness token
     pkinitRequirePaChecksum2: false,                       // PKINIT requires paChecksum2
     pkinitLegacyKdf: false,                                // PKINIT accepts RFC 4556's own key derivation
-    pkinitKdcKeyAlgorithm: "ec-p256",                      // PKINIT KDC key algorithm
+    pkinitKdcKeyAlgorithm: "ec-p384",                      // PKINIT KDC key algorithm
     anonymousPkinit: true,                                 // Anonymous PKINIT (FAST armor)
     spnegoLoginButton: true,                               // Offer Kerberos at the sign-in screen
     s2kparams: "omit"                                      // Send s2kparams
