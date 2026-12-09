@@ -38,7 +38,10 @@ name: Apt Images
 # in-line too; nothing waits for it.
 #
 # THE PACKAGES ARE PRIVATE, as every mirror package is (mirror-images.yml);
-# the last step fails if one is not.
+# the last step fails if one is not. A package this workflow creates is
+# PUBLIC on its first push (it takes the repository's visibility), so a new
+# line in .github/apt-images.txt owes one visit to that package's settings
+# page, and this workflow is red until then.
 
 on:
   push:

@@ -20,11 +20,14 @@ name: Mirror Images
 #     upstream on a schedule rather than whenever a test run happens to pull.
 #   * by hand, either mode.
 #
-# THE PACKAGES ARE PRIVATE. A container package GitHub creates on first push
-# is private, and linking it to this public repository does not change that
-# (iya-sts-test-corpora is the precedent). The check at the end fails the job
-# if any of them is public, since visibility can only be changed in the
-# package settings page and a mistaken click there is the one way it happens.
+# THE PACKAGES ARE PRIVATE. A package a personal token creates on first push
+# is private; ONE THIS WORKFLOW'S GITHUB_TOKEN CREATES TAKES THE REPOSITORY'S
+# VISIBILITY, which is public (2026-12-09: the fourteen apt-images.yml
+# packages were created public). So a NEW package needs one visit to its
+# settings page (Danger Zone, Change visibility, Private) after its first
+# push, and the job fails until it has had it. The check at the end fails
+# the job if any of them is public, since visibility can only be changed in
+# the package settings page; there is no API for it.
 
 on:
   workflow_dispatch:
