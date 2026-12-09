@@ -16,7 +16,7 @@
   "pipe.after": "统计关于谁说了什么。RISC 是第三部分，尚未在此提供。CAEP 带来的变化是此页面接下来原本要说的那句话：此服务现在确实会在会话开始、被出示或结束时自行生成事件。<code>caep.autoEmit</code> 可恢复旧的行为。",
   "discovery.heading": "发现",
   "discovery.where": "接收方所需的一切都在 <code>{url}</code>，它<strong>从不受保护</strong>：接收方必须先能读取端点是什么，然后才能向其中之一进行认证。颁发者是 <code>{issuer}</code>，每个 SET 都使用 <code>{alg}</code> 签名。",
-  "discovery.algorithm": "该算法是 <code>ssf.signingAlgorithm</code>，它覆盖整个表格，<strong>包括后量子算法</strong>&mdash;&mdash;三种规格的 ML-DSA、两种规格的 SLH-DSA，以及六种 ML-DSA + 传统算法的组合&mdash;&mdash;因为 SET 与这里的其他所有 JWT 使用同一个签名器签名。这是最值得以这种方式签名的文档：它记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它会在写成很久之后才被阅读。",
+  "discovery.algorithm": "该算法是 <code>ssf.signingAlgorithm</code>，它覆盖整个表格，<strong>包括后量子算法</strong>&mdash;&mdash;三种规格的 ML-DSA、两种规格的 SLH-DSA，以及七种 ML-DSA + 传统算法的组合&mdash;&mdash;因为 SET 与这里的其他所有 JWT 使用同一个签名器签名。这是最值得以这种方式签名的文档：它记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它会在写成很久之后才被阅读。",
   "streams.heading": "流",
   "streams.none": "没有流。接收方通过向 <code>{endpoint}</code> POST 一个 Stream Configuration 来创建流。这里特意没有“创建流”表单：流带有一个此服务将会主动拨打的投递端点，而该 URL 唯一可以来自的地方，是一个已经认证并提出请求的接收方&mdash;&mdash;参见 <code>ssf/ssf_http.ts</code>。",
   "streams.all": "所有流",

@@ -184,14 +184,14 @@ var SPECS = {
           'implemented here is Falcon as submitted to the NIST process.'
   },
   'I-D.jose-pq-composite-sigs': {
-    title: 'draft-ietf-jose-pq-composite-sigs-03 — PQ/T Hybrid Composite ' +
+    title: 'draft-ietf-jose-pq-composite-sigs-07 — PQ/T Hybrid Composite ' +
            'Signatures for JOSE and COSE',
     status: 'draft',
     ref: 'https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/',
-    note: 'DRAFT STANDARD — draft-ietf-jose-pq-composite-sigs-03. The ' +
-          'combiner and the domain-separation labels are taken verbatim ' +
-          'from that revision; the JOSE algorithm names have no IANA ' +
-          'assignment yet.'
+    note: 'DRAFT STANDARD — draft-ietf-jose-pq-composite-sigs-07 (a key ' +
+          'made under -03 still signs and verifies). The combiner and the ' +
+          'domain-separation labels are taken verbatim; the JOSE ' +
+          'algorithm names have no IANA assignment yet.'
   },
   'I-D.jose-pqc-kem': {
     title: 'draft-ietf-jose-pqc-kem-06 — Post-Quantum Key Encapsulation ' +
@@ -601,13 +601,23 @@ function shake256_64(msg) {
 // The traditional halves, each described by what the composite needs of it:
 // the fixed byte lengths (so a concatenated key or signature can be split
 // again) and how to sign M'.
+//
+// DRAFT -07 AND -03 (#2545, 2026-12-08). The lengths are -03's raw forms
+// (x || y, the scalar, r || s). -07 writes an ECDSA half as RFC 10073 does —
+// 0x04 || x || y, an ECPrivateKey with its NamedCurve and no publicKey, a DER
+// Ecdsa-Sig-Value — and a key made here is a -07 key. A -03 key (the bare
+// scalar) still signs r || s, and verification takes either form of either
+// value, which is what the service does too (`common/pq_jose.js`).
 var TRAD = {
   'ES256': {
     curve: p256, kind: 'ec', hash: nobleSha256,
+    oid: new Uint8Array([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03,
+                         0x01, 0x07]),
     pubLen: 64, privLen: 32, sigLen: 64
   },
   'ES384': {
     curve: p384, kind: 'ec', hash: nobleSha384,
+    oid: new Uint8Array([0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22]),
     pubLen: 96, privLen: 48, sigLen: 96
   },
   'Ed25519': {
@@ -620,14 +630,58 @@ var TRAD = {
   }
 };
 
+// -07's ECDSA private key: ECPrivateKey { 1, scalar, [0] NamedCurve }, no
+// publicKey. Every length is short-form for P-256 and P-384.
+function ecPrivateKeyDer(t, scalar) {
+  log.debug("Entering ecPrivateKeyDer().");
+  var d = asBytes(scalar);
+  var body = concatBytes(new Uint8Array([0x02, 0x01, 0x01, 0x04, d.length]),
+                         d, new Uint8Array([0xa0, t.oid.length]), t.oid);
+  log.debug("Leaving ecPrivateKeyDer().");
+  return concatBytes(new Uint8Array([0x30, body.length]), body);
+}
+
+// The scalar of an ECDSA half in either form: -03's bare scalar or -07's
+// ECPrivateKey (its curve, when named, the algorithm's).
+function ecScalarOf(t, priv) {
+  log.debug("Entering ecScalarOf().");
+  var b = asBytes(priv);
+  if (b.length === t.privLen) {
+    log.debug("Leaving ecScalarOf(). -03.");
+    return b;
+  }
+  if (b.length < 7 || b[0] !== 0x30 || b[1] !== b.length - 2 ||
+      b[2] !== 0x02 || b[3] !== 0x01 || b[4] !== 0x01 || b[5] !== 0x04 ||
+      b[6] > t.privLen || 7 + b[6] > b.length) {
+    log.debug("Leaving ecScalarOf(). Not one.");
+    throw new Error('The ECDSA half of this composite private key is ' +
+                    'neither a scalar nor an ECPrivateKey.');
+  }
+  var rest = b.slice(7 + b[6]);
+  if (rest.length > 0 && rest[0] === 0xa0 &&
+      Buffer.compare(Buffer.from(rest.slice(2, 2 + rest[1])),
+                     Buffer.from(t.oid)) !== 0) {
+    log.debug("Leaving ecScalarOf(). Wrong curve.");
+    throw new Error('The ECDSA half of this composite private key names ' +
+                    'another curve.');
+  }
+  var scalar = b.slice(7, 7 + b[6]);
+  var out = new Uint8Array(t.privLen);
+  out.set(scalar, t.privLen - scalar.length);
+  log.debug("Leaving ecScalarOf(). -07.");
+  return out;
+}
+
 function tradPublicKey(t, priv) {
   log.debug("Entering tradPublicKey().");
   if (t.kind === 'ec') {
-    // false = uncompressed, which is 0x04 || x || y. The composite carries
-    // x || y, so the prefix comes off — see the ambiguity note above.
-    var uncompressed = asBytes(t.curve.getPublicKey(asBytes(priv), false));
+    // false = uncompressed, which is 0x04 || x || y: a -07 key carries it
+    // whole, a -03 key (the bare scalar) carries x || y.
+    var uncompressed = asBytes(t.curve.getPublicKey(ecScalarOf(t, priv),
+                                                    false));
     log.debug("Leaving tradPublicKey(). EC.");
-    return uncompressed.slice(1);
+    return asBytes(priv).length === t.privLen ? uncompressed.slice(1)
+      : uncompressed;
   }
   log.debug("Leaving tradPublicKey(). EdDSA.");
   return asBytes(t.curve.getPublicKey(asBytes(priv)));
@@ -636,9 +690,10 @@ function tradPublicKey(t, priv) {
 function tradSign(t, priv, mPrime) {
   log.debug("Entering tradSign().");
   if (t.kind === 'ec') {
-    var sig = t.curve.sign(t.hash(asBytes(mPrime)), asBytes(priv));
+    var sig = t.curve.sign(t.hash(asBytes(mPrime)), ecScalarOf(t, priv));
     log.debug("Leaving tradSign(). EC.");
-    return asBytes(sig.toCompactRawBytes());
+    return asBytes(asBytes(priv).length === t.privLen
+      ? sig.toCompactRawBytes() : sig.toDERRawBytes());
   }
   log.debug("Leaving tradSign(). EdDSA.");
   return asBytes(t.curve.sign(asBytes(mPrime), asBytes(priv)));
@@ -648,10 +703,32 @@ function tradVerify(t, pub, mPrime, sig) {
   log.debug("Entering tradVerify().");
   var ok;
   if (t.kind === 'ec') {
-    // Put the 0x04 back on: noble wants a point, and what the composite
-    // carries is the body of one.
-    var point = concatBytes(new Uint8Array([0x04]), asBytes(pub));
-    ok = t.curve.verify(asBytes(sig), t.hash(asBytes(mPrime)), point);
+    // Either form of point (-03's x || y gets its 0x04 back) and either
+    // form of signature: a minimal DER value first, then r || s for one
+    // exactly `sigLen` long.
+    var pubBytes = asBytes(pub);
+    var point = pubBytes.length === t.pubLen
+      ? concatBytes(new Uint8Array([0x04]), pubBytes) : pubBytes;
+    if (point.length !== t.pubLen + 1 || point[0] !== 0x04) {
+      log.debug("Leaving tradVerify(). Not a point.");
+      return false;
+    }
+    var digest = t.hash(asBytes(mPrime));
+    var sigBytes = asBytes(sig);
+    ok = false;
+    try {
+      var parsed = t.curve.Signature.fromDER(sigBytes);
+      if (Buffer.from(parsed.toDERRawBytes()).equals(Buffer.from(sigBytes))) {
+        ok = t.curve.verify(parsed, digest, point);
+      }
+    } catch (e) {
+      log.debug("Caught in tradVerify(): " + ((e && e.message) || e));
+      ok = false;
+    }
+    if (!ok && sigBytes.length === t.sigLen) {
+      ok = t.curve.verify(t.curve.Signature.fromCompact(sigBytes), digest,
+                          point);
+    }
     log.debug("Leaving tradVerify(). EC.");
     return ok;
   }
@@ -672,6 +749,11 @@ var COMPOSITE_ALGS = {
     mldsa: 'ML-DSA-65', trad: 'ES256', ph: nobleSha512,
     label: 'COMPSIG-MLDSA65-ECDSA-P256-SHA512'
   },
+  // Draft -07's (#2545).
+  'ML-DSA-65-ES384': {
+    mldsa: 'ML-DSA-65', trad: 'ES384', ph: nobleSha512,
+    label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512'
+  },
   'ML-DSA-87-ES384': {
     mldsa: 'ML-DSA-87', trad: 'ES384', ph: nobleSha512,
     label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512'
@@ -689,6 +771,18 @@ var COMPOSITE_ALGS = {
     label: 'COMPSIG-MLDSA87-Ed448-SHAKE256'
   }
 };
+
+// EdDSA is exact in both revisions; ECDSA's public key is x || y or one
+// byte more, its signature r || s or DER of at most `sigLen + 8`.
+function tradLengthsOk(t, pubLen, sigLen) {
+  log.debug("Entering tradLengthsOk().");
+  var ok = t.kind === 'ec'
+    ? (pubLen === t.pubLen || pubLen === t.pubLen + 1) &&
+      sigLen >= 8 && sigLen <= t.sigLen + 8
+    : pubLen === t.pubLen && sigLen === t.sigLen;
+  log.debug("Leaving tradLengthsOk(). " + ok);
+  return ok;
+}
 
 function compositeMessage(cfg, msg) {
   log.debug("Entering compositeMessage().");
@@ -719,6 +813,10 @@ function compositeEntry(name, cfg) {
       var seed = bytes.randomBytes(32);
       var mlKp = mlPrim.keygen(seed);
       var tradPriv = asBytes(t.curve.utils.randomPrivateKey());
+      if (t.kind === 'ec') {
+        // -07's form (#2545).
+        tradPriv = ecPrivateKeyDer(t, tradPriv);
+      }
       var tradPub = tradPublicKey(t, tradPriv);
       log.debug("Leaving composite keygen().");
       return {
@@ -730,7 +828,8 @@ function compositeEntry(name, cfg) {
     sign: function (msg, sk) {
       log.debug("Entering composite sign().");
       var skBytes = asBytes(sk);
-      if (skBytes.length !== 32 + t.privLen) {
+      if (t.kind === 'ec' ? skBytes.length < 32 + t.privLen
+        : skBytes.length !== 32 + t.privLen) {
         log.debug("Leaving composite sign(). Bad key length.");
         throw new Error('A ' + name + ' private key is ' + (32 + t.privLen) +
             ' bytes (a 32-byte ML-DSA seed followed by a ' + t.privLen +
@@ -752,12 +851,9 @@ function compositeEntry(name, cfg) {
       var pkBytes = asBytes(pk);
       var mlSigLen = mlSizes.signature;
       var mlPubLen = mlSizes.publicKey;
-      if (sigBytes.length !== mlSigLen + t.sigLen) {
-        log.debug("Leaving composite verify(). Bad signature length.");
-        return false;
-      }
-      if (pkBytes.length !== mlPubLen + t.pubLen) {
-        log.debug("Leaving composite verify(). Bad key length.");
+      if (!tradLengthsOk(t, pkBytes.length - mlPubLen,
+                         sigBytes.length - mlSigLen)) {
+        log.debug("Leaving composite verify(). Bad length.");
         return false;
       }
       var mPrime = compositeMessage(cfg, msg);
@@ -784,8 +880,8 @@ function compositeEntry(name, cfg) {
       var mlSigLen = mlSizes.signature;
       var mlPubLen = mlSizes.publicKey;
       var out = { mldsa: false, trad: false, wellFormed: false };
-      if (sigBytes.length !== mlSigLen + t.sigLen ||
-          pkBytes.length !== mlPubLen + t.pubLen) {
+      if (!tradLengthsOk(t, pkBytes.length - mlPubLen,
+                         sigBytes.length - mlSigLen)) {
         log.debug("Leaving composite components(). Malformed.");
         return out;
       }
@@ -811,10 +907,12 @@ function compositeEntry(name, cfg) {
       log.debug("Leaving composite components().");
       return out;
     },
+    // A -07 key's sizes; an ECDSA signature's is its longest DER.
     lengths: {
-      publicKey: mlSizes.publicKey + t.pubLen,
-      secretKey: 32 + t.privLen,
-      signature: mlSizes.signature + t.sigLen,
+      publicKey: mlSizes.publicKey + t.pubLen + (t.kind === 'ec' ? 1 : 0),
+      secretKey: 32 + (t.kind === 'ec'
+        ? ecPrivateKeyDer(t, new Uint8Array(t.privLen)).length : t.privLen),
+      signature: mlSizes.signature + t.sigLen + (t.kind === 'ec' ? 8 : 0),
       seed: 32
     }
   };

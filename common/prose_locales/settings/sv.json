@@ -9656,8 +9656,8 @@
     "text": "Algoritm som SET signeras med"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sex sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar."
+    "en": "971e955182d4a273",
+    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sju sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

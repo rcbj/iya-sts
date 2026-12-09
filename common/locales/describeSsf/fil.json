@@ -18,7 +18,7 @@
   "state": "Kalagayan",
   "offered": "inaalok",
   "notOffered": "HINDI inaalok",
-  "signing": "Bawat SET ay naka-sign gamit ang <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), sa pamamagitan ng parehong signer na dinadaanan ng bawat iba pang JWT dito — kaya available ang mga post-quantum algorithm: ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang anim na composite na ML-DSA + tradisyonal. Ito ang dokumentong pinakasulit i-sign sa ganoong paraan: itinatala ng isang SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat.",
+  "signing": "Bawat SET ay naka-sign gamit ang <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), sa pamamagitan ng parehong signer na dinadaanan ng bawat iba pang JWT dito — kaya available ang mga post-quantum algorithm: ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang pitong composite na ML-DSA + tradisyonal. Ito ang dokumentong pinakasulit i-sign sa ganoong paraan: itinatala ng isang SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat.",
   "formats": "Mga format ng subject identifier (RFC 9493)",
   "format": "format",
   "members": "Mga member",

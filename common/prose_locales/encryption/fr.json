@@ -192,8 +192,8 @@
     "text": "En clair uniquement là où le processus ne détient aucune clé de chiffrement de clé durable — en mode développement, ou dans un domaine en mode produit sur un conteneur de développement — car sceller sous une clé éphémère laisserait un identifiant qui ne s’ouvre plus avec rien après un redémarrage. Avec une clé durable, les trois sont scellés : voir leurs lignes ci-dessus."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Les onze clés post-quantiques par domaine, le certificat de serveur TLS et les autorités SPIFFE"
+    "en": "a361dd5841f3a5f5",
+    "text": "Les clés post-quantiques par domaine, le certificat de serveur TLS et les autorités SPIFFE"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",

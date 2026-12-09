@@ -18,7 +18,7 @@
   "state": "Zustand",
   "offered": "angeboten",
   "notOffered": "NICHT angeboten",
-  "signing": "Jedes SET wird mit <code>{alg}</code> signiert (<code>ssf.signingAlgorithm</code>), über denselben Signierer, über den hier jedes andere JWT läuft — daher stehen die Post-Quantum-Algorithmen zur Verfügung: ML-DSA in drei Größen, SLH-DSA in zwei und die sechs zusammengesetzten aus ML-DSA und einem herkömmlichen Algorithmus. Dies ist das Dokument, das diese Signatur am meisten verdient: Ein SET hält fest, dass etwas geschehen ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, daher wird es lange nach dem Schreiben gelesen.",
+  "signing": "Jedes SET wird mit <code>{alg}</code> signiert (<code>ssf.signingAlgorithm</code>), über denselben Signierer, über den hier jedes andere JWT läuft — daher stehen die Post-Quantum-Algorithmen zur Verfügung: ML-DSA in drei Größen, SLH-DSA in zwei und die sieben zusammengesetzten aus ML-DSA und einem herkömmlichen Algorithmus. Dies ist das Dokument, das diese Signatur am meisten verdient: Ein SET hält fest, dass etwas geschehen ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, daher wird es lange nach dem Schreiben gelesen.",
   "formats": "Formate der Subjektkennung (RFC 9493)",
   "format": "format",
   "members": "Bestandteile",

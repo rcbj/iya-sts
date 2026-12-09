@@ -71,7 +71,7 @@
 //                  and biscuit is Ed25519-only. A zcap token is signed with it
 //                  under `eddsa-jcs-2022` (the default) and
 //                  `Ed25519Signature2020`, and with the realm's ML-DSA-44 or
-//                  SLH-DSA-SHA2-128s key — two of the eleven post-quantum keys
+//                  SLH-DSA-SHA2-128s key — two of the twelve post-quantum keys
 //                  it already holds — under the two post-quantum suites
 //                  `gnap.zcapCryptosuite` offers (#43).
 // ---------------------------------------------------------------------------

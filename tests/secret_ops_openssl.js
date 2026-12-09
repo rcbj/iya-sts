@@ -221,8 +221,10 @@ function compositeSignatures(t) {
       const sig = entry.sign(msg, made.secretKey);
       verifies = verifies && entry.verify(sig, msg, made.publicKey);
       if (ec) {
-        const s = BigInt('0x' + Buffer.from(sig.subarray(mlLen +
-          (sig.length - mlLen) / 2)).toString('hex'));
+        // A key made since #2545 is a draft -07 key, whose ECDSA half is a
+        // DER Ecdsa-Sig-Value (RFC 10073's encoding), so s is read out of
+        // the DER; it is still brought into the lower half.
+        const s = curve.Signature.fromDER(sig.subarray(mlLen)).s;
         allLow = allLow && s <= curve.CURVE.n / BigInt(2);
       }
     }
@@ -232,8 +234,13 @@ function compositeSignatures(t) {
             (ec ? ', every s in the lower half' : ''));
     const old = oldCompositeKey(cfg);
     const sig = entry.sign(msg, old.secretKey);
-    t.check(entry.verify(sig, msg, old.publicKey),
-            'C2. ' + alg + ': a key the old keygen made signs as before');
+    // The old key is draft -03's (the bare scalar, x || y), and signs as
+    // -03 did: an ECDSA half of exactly r || s.
+    const oldTradLen = sig.length - mlLen;
+    t.check(entry.verify(sig, msg, old.publicKey) &&
+            (!ec || oldTradLen === (cfg.trad === 'ES256' ? 64 : 96)),
+            'C2. ' + alg + ': a key the old keygen made signs as before' +
+            (ec ? ', its ECDSA half still r || s' : ''));
     if (!ec) {
       const mPrime = pqc.compositeMessage(cfg, msg);
       t.check(same(sig.subarray(mlLen), curve.sign(mPrime, old.tradPriv)),

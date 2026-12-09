@@ -3614,7 +3614,7 @@ class OAuth2Server {
   // the request object encryption keys (the ordering rule is inside).
   //
   // ASYNCHRONOUS SINCE THE WORKER POOL EXISTED, and this endpoint is the reason
-  // the pool reaches key GENERATION at all. The eleven post-quantum keys are
+  // the pool reaches key GENERATION at all. The twelve post-quantum keys are
   // made on first use and this is the call that brings them into being — about
   // 1.9 seconds, nearly all of it one SLH-DSA-SHAKE keygen — so until they were
   // made in child processes, the first JWKS fetch on a realm stopped this whole
@@ -5319,7 +5319,7 @@ class OAuth2Server {
   // ASYNCHRONOUS, AND THIS IS THE SECOND OF THE TWO SIGNING CALL SITES A CLIENT
   // CAN POINT AT A POST-QUANTUM ALGORITHM. `id_token_signed_response_alg` is
   // chosen out of `id_token_signing_alg_values_supported`, which is the WHOLE
-  // shared table — all eleven post-quantum and composite entries included — and
+  // shared table — all twelve post-quantum and composite entries included — and
   // one of those signatures takes seconds on the thread that owns every
   // listener this service has. See common/pq_native.js.
   //
@@ -14609,7 +14609,7 @@ class OAuth2Server {
 
   // ASYNCHRONOUS, AND THIS IS ONE OF THE TWO CALL SITES THE WORKER POOL WAS
   // BUILT FOR. `userinfo_signed_response_alg` is a CLIENT'S choice out of
-  // `userinfo_signing_alg_values_supported`, which advertises all eleven
+  // `userinfo_signing_alg_values_supported`, which advertises all twelve
   // post-quantum and composite algorithms — and an SLH-DSA-SHAKE-128s signature
   // took 14.6 and 15.4 seconds on 2026-08-29, during which this service
   // answered nobody at all. See common/pq_native.js. Every other algorithm

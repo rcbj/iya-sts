@@ -11,7 +11,7 @@
 // SEPARATED BY USE (2026-09-26, #68).
 //
 // A realm in the default `per-algorithm` model holds one key per JWS
-// algorithm — the RSA key, six curve keys, eleven post-quantum keys — and
+// algorithm — the RSA key, six curve keys, twelve post-quantum keys — and
 // EVERY JOSE use (access tokens, ID Tokens, credentials, Security Event
 // Tokens …) signs with the same one for a given `alg`. XML signs with one
 // RSA key. rcbj's request on #68 turns that round: **a small, chosen set of

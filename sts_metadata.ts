@@ -2411,7 +2411,7 @@ const SPECS: Spec[] = [
               'issued token, and claim 10 — the assertion may be ENCRYPTED, ' +
               'as a nested JWT in any of sixteen key management algorithms ' +
               'and six content encryption ones. Both sections take every JWS ' +
-              'algorithm this service verifies, the eleven post-quantum ones ' +
+              'algorithm this service verifies, the post-quantum ones ' +
               'included. WHAT IS NOT PERMISSIVE: the assertion ISSUER must ' +
               'be declared on an application entry (oauthAssertionIssuer), ' +
               'because an assertion IS the whole authorization for that ' +

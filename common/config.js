@@ -18684,7 +18684,7 @@ const SETTINGS = [
                  'here does, so the whole table is available — RS256 and ' +
                  'the PS/ES families, EdDSA, and the POST-QUANTUM ones: ' +
                  'ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) and the ' +
-                 'six composite ML-DSA + traditional algorithms. This is ' +
+                 'seven composite ML-DSA + traditional algorithms. This is ' +
                  'the document in this service most worth signing that way: ' +
                  'a SET records that something happened and RFC 8417 ' +
                  'section 4.1.4 forbids it to expire, so it is read long ' +

@@ -451,9 +451,7 @@ const ROWS = [
     jose: 'ML-DSA-87-Ed448',
     pki: 'mldsa87-ed448-shake256',
     oid: '1.3.6.1.5.5.7.6.51',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-03; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -468,9 +466,7 @@ const ROWS = [
     jose: 'ML-DSA-87-ES384',
     pki: 'mldsa87-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.49',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -480,14 +476,29 @@ const ROWS = [
         ownSigner: true
       }
     } },
+  // JOSE's name since draft -07 (#2545); X.509's id-MLDSA65-ECDSA-P384-
+  // SHA512, one row because the two sign under the same Label.
+  { id: 'ML-DSA-65-ES384', family: 'pq', kind: 'composite', hash: null,
+    keyKind: 'akp', pqc: 'composite',
+    jose: 'ML-DSA-65-ES384',
+    pki: 'mldsa65-ecdsa-p384-sha512',
+    oid: '1.3.6.1.5.5.7.6.46',
+    spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
+    engine: {
+      jose: {
+        family: 'pq',
+        hash: null,
+        kty: 'AKP',
+        alg: 'ML-DSA-65-ES384',
+        ownSigner: true
+      }
+    } },
   { id: 'ML-DSA-65-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-Ed25519',
     pki: 'mldsa65-ed25519-sha512',
     oid: '1.3.6.1.5.5.7.6.48',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-03; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -502,9 +513,7 @@ const ROWS = [
     jose: 'ML-DSA-65-ES256',
     pki: 'mldsa65-ecdsa-p256-sha512',
     oid: '1.3.6.1.5.5.7.6.45',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -519,9 +528,7 @@ const ROWS = [
     jose: 'ML-DSA-44-Ed25519',
     pki: 'mldsa44-ed25519-sha512',
     oid: '1.3.6.1.5.5.7.6.39',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -536,9 +543,7 @@ const ROWS = [
     jose: 'ML-DSA-44-ES256',
     pki: 'mldsa44-ecdsa-p256-sha256',
     oid: '1.3.6.1.5.5.7.6.40',
-    spec:
-      'draft-ietf-jose-pq-composite-sigs; ' +
-      'draft-ietf-lamps-pq-composite-sigs',
+    spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
       jose: {
         family: 'pq',
@@ -552,52 +557,59 @@ const ROWS = [
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa44-rsa2048-pss-sha256',
     oid: '1.3.6.1.5.5.7.6.37',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-44-RSA2048-PKCS15-SHA256', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa44-rsa2048-pkcs15-sha256',
     oid: '1.3.6.1.5.5.7.6.38',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-65-RSA3072-PSS-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa65-rsa3072-pss-sha512',
     oid: '1.3.6.1.5.5.7.6.41',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-65-RSA3072-PKCS15-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa65-rsa3072-pkcs15-sha512',
     oid: '1.3.6.1.5.5.7.6.42',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-65-RSA4096-PSS-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa65-rsa4096-pss-sha512',
     oid: '1.3.6.1.5.5.7.6.43',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-65-RSA4096-PKCS15-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa65-rsa4096-pkcs15-sha512',
     oid: '1.3.6.1.5.5.7.6.44',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
-  { id: 'ML-DSA-65-ECDSA-P384-SHA512', family: 'pq', kind: 'composite',
-    hash: null, keyKind: 'akp', pqc: 'composite',
-    pki: 'mldsa65-ecdsa-p384-sha512',
-    oid: '1.3.6.1.5.5.7.6.46',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
+  // RFC 10073's two brainpool composites (#2545): X.509 only, because no
+  // JOSE draft names a brainpool composite.
+  { id: 'ML-DSA-65-ECDSA-brainpoolP256r1-SHA512', family: 'pq',
+    kind: 'composite', hash: null, keyKind: 'akp', pqc: 'composite',
+    pki: 'mldsa65-ecdsa-brainpoolp256r1-sha512',
+    oid: '1.3.6.1.5.5.7.6.47',
+    spec: 'RFC 10073' },
+  { id: 'ML-DSA-87-ECDSA-brainpoolP384r1-SHA512', family: 'pq',
+    kind: 'composite', hash: null, keyKind: 'akp', pqc: 'composite',
+    pki: 'mldsa87-ecdsa-brainpoolp384r1-sha512',
+    oid: '1.3.6.1.5.5.7.6.50',
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-87-RSA3072-PSS-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa87-rsa3072-pss-sha512',
     oid: '1.3.6.1.5.5.7.6.52',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-87-RSA4096-PSS-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa87-rsa4096-pss-sha512',
     oid: '1.3.6.1.5.5.7.6.53',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ML-DSA-87-ECDSA-P521-SHA512', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
     pki: 'mldsa87-ecdsa-p521-sha512',
     oid: '1.3.6.1.5.5.7.6.54',
-    spec: 'draft-ietf-lamps-pq-composite-sigs' },
+    spec: 'RFC 10073' },
   { id: 'ES512', family: 'ec', kind: 'ecdsa', hash: 'sha512', keyKind: 'ec',
     jose: 'ES512',
     cose: -36,
@@ -1450,8 +1462,9 @@ const RECORDED = {
   jose: ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384',
          'PS512', 'ES256', 'ES384', 'ES512', 'ES256K', 'EdDSA', 'ML-DSA-44',
          'ML-DSA-65', 'ML-DSA-87', 'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s',
-         'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-87-ES384',
-         'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'],
+         'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
+         'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
+         'ML-DSA-87-Ed448'],
   cose: [-7, -35, -36, -8, -257, -258, -259, -37, -38, -39, -48, -49, -50, -9,
          -51, -52, -47, -19, -53, -65535],
   'cose.status': [-7, -35, -36, -8, -47, -37, -38, -39, -257, -258, -259, -48,
@@ -1520,8 +1533,10 @@ const RECORDED = {
          'mldsa44-ecdsa-p256-sha256', 'mldsa65-rsa3072-pss-sha512',
          'mldsa65-rsa3072-pkcs15-sha512', 'mldsa65-rsa4096-pss-sha512',
          'mldsa65-rsa4096-pkcs15-sha512', 'mldsa65-ecdsa-p256-sha512',
-         'mldsa65-ecdsa-p384-sha512', 'mldsa65-ed25519-sha512',
-         'mldsa87-ecdsa-p384-sha512', 'mldsa87-ed448-shake256',
+         'mldsa65-ecdsa-p384-sha512',
+         'mldsa65-ecdsa-brainpoolp256r1-sha512', 'mldsa65-ed25519-sha512',
+         'mldsa87-ecdsa-p384-sha512',
+         'mldsa87-ecdsa-brainpoolp384r1-sha512', 'mldsa87-ed448-shake256',
          'mldsa87-rsa3072-pss-sha512', 'mldsa87-rsa4096-pss-sha512',
          'mldsa87-ecdsa-p521-sha512'],
   httpsig: ['rsa-pss-sha512', 'rsa-v1_5-sha256', 'hmac-sha256',

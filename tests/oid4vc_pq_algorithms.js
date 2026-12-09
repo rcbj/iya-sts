@@ -9,7 +9,7 @@
 // POST-QUANTUM ALGORITHMS IN OPENID4VP AND THE JOSE CREDENTIAL FORMATS, AND
 // THE WALLET COMPATIBILITY MODE (#657), in process, against the real stack.
 //
-// Every one of the eleven post-quantum and composite JWS algorithms
+// Every one of the twelve post-quantum and composite JWS algorithms
 // (ML-DSA-44/65/87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s and the six
 // composite ML-DSA ones), each through every door #657 opened:
 //
@@ -30,7 +30,7 @@
 //      accepted at the bar door; a Key Binding JWT and a VP JWT by an
 //      ML-DSA-44 holder;
 //   4. oid4vc.walletCompatibility: the issuer's and the Verifier's metadata
-//      name none of the eleven, a credential, an x509 and a pre-registered
+//      name none of the twelve, a credential, an x509 and a pre-registered
 //      Request Object are refused (STS-VC-0152), a foreign credential, a
 //      KB-JWT and a proof of possession signed with one are refused
 //      (STS-VC-0153), and the classical algorithms still work.
@@ -76,12 +76,11 @@ function childMain() {
     const nodeCrypto = require('crypto');
     const pki = require(ROOT + '/common/pki');
     const pqcX509 = require(ROOT + '/common/crypto_impl/pqc_x509');
-    const x509 = require(ROOT + '/common/crypto_impl/x509');
     const vcDid = require(ROOT + '/oid4vc/vc_did');
     const PQ = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'SLH-DSA-SHA2-128s',
                 'SLH-DSA-SHAKE-128s', 'ML-DSA-44-ES256', 'ML-DSA-65-ES256',
-                'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
-                'ML-DSA-87-Ed448'];
+                'ML-DSA-65-ES384', 'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
+                'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'];
     const touched = ['oid4vp.x509SigningAlgorithm',
                      'oid4vp.requestObjectSigningAlgorithm',
                      'oid4vp.clientIdPrefix', 'oid4vp.signInClientIdPrefix',
@@ -117,18 +116,11 @@ function childMain() {
         .toBER(false));
     }
 
-    // A composite's JOSE signature in X.509's form: the ECDSA half is R||S
-    // in JOSE and a DER Ecdsa-Sig-Value in X.509 (pq_key_certification.js).
+    // A composite's JOSE signature in X.509's form: the same bytes since
+    // #2545, because draft -07 writes the ECDSA half as RFC 10073's DER
+    // (pq_key_certification.js).
     function x509SignatureOf(alg, signature) {
-      const cfg = m.pqJose.COMPOSITES[alg];
-      if (!cfg || m.pqJose.TRAD[cfg.trad].kind !== 'ec') {
-        return Buffer.from(signature);
-      }
-      const tradLength = m.pqJose.TRAD[cfg.trad].sigLen;
-      const mlPart = signature.subarray(0, signature.length - tradLength);
-      const tradPart = signature.subarray(signature.length - tradLength);
-      return Buffer.concat([mlPart,
-                            Buffer.from(x509.ecdsaRawToDer(tradPart))]);
+      return Buffer.from(signature);
     }
 
     // A JWS checked as a WALLET checks it: its signature over the signing
@@ -187,8 +179,8 @@ function childMain() {
         ' client_id=' + claims.client_id));
     }
     note(x509Results.every(function (r) { return /: ok$/.test(r); }) &&
-         x509Results.length === 11,
-         '1a. an x509_hash Request Object signed with each of the eleven ' +
+         x509Results.length === PQ.length,
+         '1a. an x509_hash Request Object signed with each of the twelve ' +
          'post-quantum algorithms verifies against the key of the ' +
          'certificate it carries in x5c, read as X.509, and its Client ' +
          'Identifier is that certificate\'s hash', x509Results.join('; '));
@@ -273,9 +265,9 @@ function childMain() {
       roResults.push(alg + ': ' + (ok ? 'ok' : 'FAILED ' + why));
     }
     note(roResults.every(function (r) { return /: ok$/.test(r); }) &&
-         roResults.length === 11,
+         roResults.length === PQ.length,
          '2a. a pre-registered Request Object signed with each of the ' +
-         'eleven verifies against the key /oauth2/jwks publishes under its ' +
+         'twelve verifies against the key /oauth2/jwks publishes under its ' +
          'kid', roResults.join('; '));
 
     await w.inRealm(function () {
@@ -446,7 +438,7 @@ function childMain() {
       issuers.push(await foreignIssuer(PQ[i], i));
     }
     note(issuers.every(function (one) { return !!one.certPem; }),
-         '3a. a certificate over each of the eleven foreign keys',
+         '3a. a certificate over each of the twelve foreign keys',
          issuers.filter(function (one) { return !one.certPem; })
            .map(function (one) {
              return one.alg + ' ' + JSON.stringify(one.made.errors);
@@ -487,7 +479,7 @@ function childMain() {
       return /: 200 \(list fetched\)$/.test(r);
     }),
          '3b. a dc+sd-jwt credential from a trusted issuer with each of the ' +
-         'eleven keys is accepted, its Token Status List fetched and ' +
+         'twelve keys is accepted, its Token Status List fetched and ' +
          'verified against the same post-quantum key', sdResults.join('; '));
     note(jwtResults.every(function (r) { return /: 200$/.test(r); }),
          '3c. and a jwt_vc_json credential from each of them',
@@ -654,7 +646,7 @@ async function run(t) {
 
 module.exports = {
   name: 'oid4vc_pq_algorithms',
-  describe: 'the eleven post-quantum JWS algorithms in OpenID4VP Request ' +
+  describe: 'the twelve post-quantum JWS algorithms in OpenID4VP Request ' +
             'Objects (x509 and the other prefixes), trusted foreign ' +
             'issuers, their status lists and holder proofs, and the wallet ' +
             'compatibility mode (#657)',

@@ -68,8 +68,8 @@
     "text": "在「沒有」持久金鑰加密金鑰時的客戶端秘密、RFC 7592 註冊存取權杖與聯盟客戶端秘密"
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "每個領域的十一把後量子金鑰、TLS 伺服器證書，以及 SPIFFE 授權單位"
+    "en": "a361dd5841f3a5f5",
+    "text": "每個領域的後量子金鑰、TLS 伺服器證書，以及 SPIFFE 授權單位"
   },
   "encryption.notes.keyEphemeral": {
     "en": "f133c6e93d2de1a0",

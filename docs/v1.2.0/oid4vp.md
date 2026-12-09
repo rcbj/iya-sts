@@ -154,14 +154,15 @@ checks all of them, unless the realm is in
 ### Post-quantum algorithms
 
 For the `dc+sd-jwt` and `jwt_vc_json` formats, and for the Request Object, the
-Verifier speaks eleven post-quantum and composite JWS algorithms beside the
+Verifier speaks twelve post-quantum and composite JWS algorithms beside the
 classical ones:
 
 | Algorithm | Defined by |
 |---|---|
 | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964 (registered for JOSE) |
 | `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | draft-ietf-cose-sphincs-plus |
-| `ML-DSA-44-ES256`, `ML-DSA-65-ES256`, `ML-DSA-87-ES384`, `ML-DSA-44-Ed25519`, `ML-DSA-65-Ed25519`, `ML-DSA-87-Ed448` | draft-ietf-jose-pq-composite-sigs |
+| `ML-DSA-44-ES256`, `ML-DSA-65-ES256`, `ML-DSA-65-ES384`, `ML-DSA-87-ES384`, `ML-DSA-44-Ed25519` | draft-ietf-jose-pq-composite-sigs-07 |
+| `ML-DSA-65-Ed25519`, `ML-DSA-87-Ed448` | draft-ietf-jose-pq-composite-sigs-03 (dropped by -07, still accepted and signed) |
 
 Each can sign the Request Object (`oid4vp.x509SigningAlgorithm` for the x509
 prefixes, `oid4vp.requestObjectSigningAlgorithm` for the others), and each is

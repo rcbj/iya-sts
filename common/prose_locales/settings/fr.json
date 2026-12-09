@@ -9656,8 +9656,8 @@
     "text": "Algorithme de signature des SET"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "L’algorithme JWS avec lequel chaque Security Event Token est signé. Il passe par le même signataire que tous les autres JWT ici ; la table complète est donc disponible — RS256 et les familles PS/ES, EdDSA, et les algorithmes POST-QUANTIQUES : ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) et les six algorithmes composites ML-DSA + traditionnel. C’est le document de ce service qu’il vaut le plus la peine de signer ainsi : un SET enregistre qu’un fait s’est produit et RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit. Notez qu’une signature SLH-DSA prend plusieurs secondes — elle s’exécute sur le pool de threads de libuv, si bien que ce service continue de répondre, mais le récepteur attend."
+    "en": "971e955182d4a273",
+    "text": "L’algorithme JWS avec lequel chaque Security Event Token est signé. Il passe par le même signataire que tous les autres JWT ici ; la table complète est donc disponible — RS256 et les familles PS/ES, EdDSA, et les algorithmes POST-QUANTIQUES : ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) et les sept algorithmes composites ML-DSA + traditionnel. C’est le document de ce service qu’il vaut le plus la peine de signer ainsi : un SET enregistre qu’un fait s’est produit et RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit. Notez qu’une signature SLH-DSA prend plusieurs secondes — elle s’exécute sur le pool de threads de libuv, si bien que ce service continue de répondre, mais le récepteur attend."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

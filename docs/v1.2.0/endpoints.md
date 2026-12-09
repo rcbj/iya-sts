@@ -142,7 +142,7 @@ no longer exists.
 
 **Its post-quantum section's headline is deliberately not the flattering one:
 the signatures are partly post-quantum and the key establishment is entirely
-classical.** ML-DSA, SLH-DSA and the six composite algorithms can sign an ID
+classical.** ML-DSA, SLH-DSA and the seven composite algorithms can sign an ID
 Token, a UserInfo response and a published JWK. Every key establishment
 mechanism — RSA-OAEP, RSAES-PKCS1-v1_5, ECDH-ES, TLS's own key exchange — is
 broken by Shor's algorithm, and there is no ML-KEM anywhere. The two halves are

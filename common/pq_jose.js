@@ -8,8 +8,31 @@
 //
 // ---------------------------------------------------------------------------
 // POST-QUANTUM AND COMPOSITE JWS FOR THIS SERVICE — ML-DSA (FIPS 204, RFC
-// 9964), SLH-DSA (FIPS 205) and the six composite ML-DSA + traditional
-// algorithms of draft-ietf-jose-pq-composite-sigs.
+// 9964), SLH-DSA (FIPS 205) and seven composite ML-DSA + traditional
+// algorithms: the five of draft-ietf-jose-pq-composite-sigs-07, and the two
+// that -03 defined and -07 dropped (ML-DSA-65-Ed25519, ML-DSA-87-Ed448).
+//
+// TWO REVISIONS OF ONE DRAFT, AND WHAT EACH KEY SIGNS IN (#2545, 2026-12-08).
+// Until #2545 this file implemented -03. -07 keeps every Label, pre-hash and
+// M' of -03 and changes how an ECDSA half is WRITTEN, to RFC 10073's form:
+//
+//                 -03 (raw)                 -07 (RFC 10073's encodings)
+//   public key    x || y                    0x04 || x || y
+//   private key   the scalar                ECPrivateKey (RFC 5915) with its
+//                                           NamedCurve and no publicKey
+//   signature     r || s                    DER Ecdsa-Sig-Value
+//
+// EdDSA halves are raw in both. A key made since #2545 is a -07 key and
+// signs -07. A key made before it, kept in a realm or a signer group, is
+// recognised by its private key's length (the bare scalar) and GOES ON
+// SIGNING -03 — its published `pub` and its `kid` were fixed when it was
+// made, and a relying party holding that JWKS must not see the signature
+// form change under the same key. It leaves when it rotates. `verify()`
+// accepts either form of public key and either form of signature, so a
+// client's -03 DPoP proof or client assertion still verifies. And since a
+// -07 ECDSA composite IS RFC 10073's byte for byte (empty application
+// context), a JWS signature from a -07 key verifies under `pqc_x509.js`
+// against the certificate of the same key with no translation at all.
 //
 // WHY THIS IS WRITTEN OUT HERE RATHER THAN VENDORED FROM THE DEBUGGER.
 //
@@ -73,15 +96,16 @@ if (logLevelProblem) {
 }
 
 // ---------------------------------------------------------------------------
-// The traditional halves. `pubLen` is the length of the public key AS THE
-// COMPOSITE CARRIES IT, which for the two EC curves is `x || y` — the
-// uncompressed point with its 0x04 prefix removed. Carrying the prefix would
-// be a public key every implementation reads and none agrees on the length of.
+// The traditional halves. `pubLen`, `privLen` and `sigLen` are the lengths
+// in -03's raw form (`x || y`, the scalar, `r || s`), which is how a key made
+// before #2545 is recognised; a -07 ECDSA public key is one byte longer
+// (0x04), its private key an ECPrivateKey and its signature DER of varying
+// length.
 // ---------------------------------------------------------------------------
 /**
  * The traditional halves of the composites, by JOSE `alg`: curve, hash,
- * encoding prefixes and the lengths of the key and signature as a composite
- * carries them (`x || y` for the EC curves, without the 0x04 prefix).
+ * encoding prefixes and the lengths of the key and signature in
+ * draft -03's raw form (`x || y`, the scalar, `r || s` for the EC curves).
  */
 const TRAD = {
   ES256: { kind: 'ec', curve: 'prime256v1', hash: 'sha256',
@@ -103,24 +127,37 @@ const TRAD = {
 // draft-ietf-jose-pq-composite-sigs. The label is the domain separator that
 // goes into the composite message AND into the ML-DSA context string, which is
 // what stops a signature made for one composite being replayed as another.
+// `draft` is the revision that defines the algorithm: -07 for five, and -03
+// for the two -07 dropped, which stay because a realm may sign with them and
+// a client may hold one (#2545). ML-DSA-65-ES384 arrived with -07; it is RFC
+// 10073's id-MLDSA65-ECDSA-P384-SHA512 under its JOSE name, Label and all.
 /**
- * The six composite ML-DSA + traditional algorithms of
- * draft-ietf-jose-pq-composite-sigs, by JOSE `alg`: the ML-DSA parameter set,
- * the traditional half, the prehash and the domain-separation label.
+ * The seven composite ML-DSA + traditional algorithms, by JOSE `alg`: the
+ * ML-DSA parameter set, the traditional half, the prehash, the
+ * domain-separation label and the draft revision that defines it.
  */
 const COMPOSITES = {
   'ML-DSA-44-ES256': { ml: 'ML-DSA-44', trad: 'ES256', ph: 'sha256',
-                       label: 'COMPSIG-MLDSA44-ECDSA-P256-SHA256' },
+                       label: 'COMPSIG-MLDSA44-ECDSA-P256-SHA256',
+                       draft: '07' },
   'ML-DSA-65-ES256': { ml: 'ML-DSA-65', trad: 'ES256', ph: 'sha512',
-                       label: 'COMPSIG-MLDSA65-ECDSA-P256-SHA512' },
+                       label: 'COMPSIG-MLDSA65-ECDSA-P256-SHA512',
+                       draft: '07' },
+  'ML-DSA-65-ES384': { ml: 'ML-DSA-65', trad: 'ES384', ph: 'sha512',
+                       label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512',
+                       draft: '07' },
   'ML-DSA-87-ES384': { ml: 'ML-DSA-87', trad: 'ES384', ph: 'sha512',
-                       label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512' },
+                       label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512',
+                       draft: '07' },
   'ML-DSA-44-Ed25519': { ml: 'ML-DSA-44', trad: 'Ed25519', ph: 'sha512',
-                         label: 'COMPSIG-MLDSA44-Ed25519-SHA512' },
+                         label: 'COMPSIG-MLDSA44-Ed25519-SHA512',
+                         draft: '07' },
   'ML-DSA-65-Ed25519': { ml: 'ML-DSA-65', trad: 'Ed25519', ph: 'sha512',
-                         label: 'COMPSIG-MLDSA65-Ed25519-SHA512' },
+                         label: 'COMPSIG-MLDSA65-Ed25519-SHA512',
+                         draft: '03' },
   'ML-DSA-87-Ed448': { ml: 'ML-DSA-87', trad: 'Ed448', ph: 'shake256-64',
-                       label: 'COMPSIG-MLDSA87-Ed448-SHAKE256' }
+                       label: 'COMPSIG-MLDSA87-Ed448-SHAKE256',
+                       draft: '03' }
 };
 
 const COMPOSITE_PREFIX = Buffer.from('CompositeAlgorithmSignatures2025',
@@ -137,7 +174,7 @@ const SLH = { 'SLH-DSA-SHA2-128s': slh_dsa_sha2_128s,
 // Every algorithm this file speaks, in the order they are offered.
 /**
  * Every JOSE `alg` this module speaks, in the order they are offered: the
- * three ML-DSA sets, the two SLH-DSA sets, then the six composites.
+ * three ML-DSA sets, the two SLH-DSA sets, then the seven composites.
  */
 const PQ_ALGS = Object.keys(ML)
   .concat(Object.keys(SLH))
@@ -234,14 +271,95 @@ function ecPrivateFromScalar(spec, scalar) {
                                        type: 'pkcs8' });
 }
 
-function ecPublicFromXY(spec, xy) {
-  log.debug('Entering ecPublicFromXY().');
+// -07's ECDSA private key: RFC 5915's ECPrivateKey with the curve's
+// NamedCurve in [0] and NO publicKey — RFC 10073 section 5.1's form, which
+// -07 adopts. Built by hand like the PKCS#8 above (every length short-form).
+function ecPrivateKeyDer(spec, scalar) {
+  log.debug('Entering ecPrivateKeyDer().');
+  const out = der(0x30, Buffer.concat([
+    der(0x02, Buffer.from([0x01])),
+    der(0x04, Buffer.from(scalar)),
+    der(0xa0, Buffer.from(spec.oid))
+  ]));
+  log.debug('Leaving ecPrivateKeyDer().');
+  return out;
+}
+
+// The traditional private half of a composite as a node key, from either
+// form: -03's bare scalar (exactly `privLen` bytes) or -07's ECPrivateKey,
+// which OpenSSL reads as SEC 1 and whose curve must be the algorithm's. An
+// ECPrivateKey with no NamedCurve, which another producer may write, is
+// read with the algorithm's curve rather than refused.
+function ecPrivateKeyOf(spec, half) {
+  log.debug('Entering ecPrivateKeyOf().');
+  if (half.length === spec.privLen) {
+    log.debug('Leaving ecPrivateKeyOf(). -03 scalar.');
+    return ecPrivateFromScalar(spec, half);
+  }
+  let key;
+  try {
+    key = nodeCrypto.createPrivateKey({ key: Buffer.from(half),
+                                        format: 'der', type: 'sec1' });
+  } catch (e) {
+    log.debug('Caught in ecPrivateKeyOf(): ' + ((e && e.message) || e));
+    // OpenSSL will not load an ECPrivateKey without its curve; read the
+    // scalar (the second element, an OCTET STRING right after `02 01 01`)
+    // and give it the algorithm's.
+    const scalar = scalarOfEcPrivateKey(half);
+    if (!scalar) {
+      log.debug('Leaving ecPrivateKeyOf(). Not an ECPrivateKey.');
+      throw new Error('the ECDSA half of this composite private key is ' +
+        'neither a ' + spec.privLen + '-byte scalar nor an ECPrivateKey: ' +
+        ((e && e.message) || e));
+    }
+    log.debug('Leaving ecPrivateKeyOf(). No curve named; the algorithm\'s.');
+    return ecPrivateFromScalar(spec, fieldWidth(scalar, spec.privLen));
+  }
+  if (key.asymmetricKeyDetails.namedCurve !== spec.curve) {
+    log.debug('Leaving ecPrivateKeyOf(). Wrong curve.');
+    throw new Error('the ECDSA half of this composite private key is on ' +
+      key.asymmetricKeyDetails.namedCurve + ', not ' + spec.curve + '.');
+  }
+  log.debug('Leaving ecPrivateKeyOf(). -07 ECPrivateKey.');
+  return key;
+}
+
+// The privateKey OCTET STRING of an ECPrivateKey, padded to the field, or
+// null when the bytes are not one. Short-form lengths only, which is every
+// P-256 and P-384 ECPrivateKey without a publicKey.
+function scalarOfEcPrivateKey(bytes) {
+  log.debug('Entering scalarOfEcPrivateKey().');
+  const b = Buffer.from(bytes);
+  if (b.length < 7 || b[0] !== 0x30 || b[1] !== b.length - 2 ||
+      b[2] !== 0x02 || b[3] !== 0x01 || b[4] !== 0x01 || b[5] !== 0x04 ||
+      b[6] > b.length - 7) {
+    log.debug('Leaving scalarOfEcPrivateKey(). Not one.');
+    return null;
+  }
+  log.debug('Leaving scalarOfEcPrivateKey().');
+  return b.subarray(7, 7 + b[6]);
+}
+
+// The traditional ECDSA public key from either form: -03's `x || y`
+// (`pubLen` bytes) or -07's `0x04 || x || y`. Anything else is null, which
+// `verify()` answers as a failed verification.
+function ecPublicFromPoint(spec, point) {
+  log.debug('Entering ecPublicFromPoint().');
+  let xy;
+  if (point.length === spec.pubLen) {
+    xy = point;
+  } else if (point.length === spec.pubLen + 1 && point[0] === 0x04) {
+    xy = point.subarray(1);
+  } else {
+    log.debug('Leaving ecPublicFromPoint(). Neither form.');
+    return null;
+  }
   const half = spec.pubLen / 2;
   const jwk = { kty: 'EC',
                 crv: spec.curve === 'prime256v1' ? 'P-256' : 'P-384',
                 x: Buffer.from(xy.subarray(0, half)).toString('base64url'),
                 y: Buffer.from(xy.subarray(half)).toString('base64url') };
-  log.debug('Leaving ecPublicFromXY().');
+  log.debug('Leaving ecPublicFromPoint().');
   return nodeCrypto.createPublicKey({ key: jwk, format: 'jwk' });
 }
 
@@ -265,15 +383,21 @@ function edPublicFromRaw(spec, raw) {
   return key;
 }
 
-// The traditional half's public key AS THE COMPOSITE CARRIES IT.
+// The traditional half's public key AS THE COMPOSITE CARRIES IT, in the
+// form of the private key it is derived from: `x || y` for a -03 scalar,
+// `0x04 || x || y` for a -07 ECPrivateKey.
 function tradPublicKey(spec, priv) {
   log.debug('Entering tradPublicKey(). ' + spec.kind);
   if (spec.kind === 'ec') {
-    const jwk = nodeCrypto.createPublicKey(ecPrivateFromScalar(spec, priv))
+    const jwk = nodeCrypto.createPublicKey(ecPrivateKeyOf(spec, priv))
       .export({ format: 'jwk' });
-    log.debug('Leaving tradPublicKey(). EC x||y.');
-    return Buffer.concat([Buffer.from(jwk.x, 'base64url'),
-                          Buffer.from(jwk.y, 'base64url')]);
+    const half = spec.pubLen / 2;
+    const xy = Buffer.concat([fieldWidth(Buffer.from(jwk.x, 'base64url'), half),
+                              fieldWidth(Buffer.from(jwk.y, 'base64url'),
+                                         half)]);
+    log.debug('Leaving tradPublicKey(). EC.');
+    return priv.length === spec.privLen ? xy
+      : Buffer.concat([Buffer.from([0x04]), xy]);
   }
   const raw = nodeCrypto.createPublicKey(edPrivateFromSeed(spec, priv))
     .export({ format: 'jwk' });
@@ -281,26 +405,61 @@ function tradPublicKey(spec, priv) {
   return Buffer.from(raw.x, 'base64url');
 }
 
+// A JWK coordinate is the field's width (RFC 7518 section 6.2.1.2); the
+// padding is for a producer that dropped a leading zero.
+function fieldWidth(raw, length) {
+  log.debug('Entering fieldWidth().');
+  if (raw.length >= length) {
+    log.debug('Leaving fieldWidth().');
+    return raw;
+  }
+  log.debug('Leaving fieldWidth(). Padded.');
+  return Buffer.concat([Buffer.alloc(length - raw.length), raw]);
+}
+
 function tradSign(spec, priv, mPrime) {
   log.debug('Entering tradSign(). ' + spec.kind);
   if (spec.kind === 'ec') {
-    // R||S and not DER — RFC 7518 section 3.4's form, which is what the
-    // composite concatenates.
-    log.debug('Leaving tradSign(). ECDSA.');
+    // In the key's own form: a -03 key (the bare scalar) signs r || s, as
+    // it always did; a -07 key signs a DER Ecdsa-Sig-Value.
+    const legacy = priv.length === spec.privLen;
+    log.debug('Leaving tradSign(). ECDSA, ' + (legacy ? '-03' : '-07') + '.');
     return nodeCrypto.sign(spec.hash, mPrime,
-      { key: ecPrivateFromScalar(spec, priv), dsaEncoding: 'ieee-p1363' });
+      { key: ecPrivateKeyOf(spec, priv),
+        dsaEncoding: legacy ? 'ieee-p1363' : 'der' });
   }
   log.debug('Leaving tradSign(). EdDSA.');
   return nodeCrypto.sign(null, mPrime, edPrivateFromSeed(spec, priv));
 }
 
+// An ECDSA half in either form. DER first, which OpenSSL reads strictly (a
+// non-minimal or trailing-byte encoding is refused); then, only for a value
+// exactly `sigLen` long, -03's r || s. Both are tried because a DER
+// signature can itself be `sigLen` bytes long, and neither reading of one
+// value can make a signature valid that is not: each is a check of the same
+// (r, s) against the same key.
 function tradVerify(spec, pub, mPrime, signature) {
   log.debug('Entering tradVerify(). ' + spec.kind);
   if (spec.kind === 'ec') {
-    log.debug('Leaving tradVerify(). ECDSA.');
-    return nodeCrypto.verify(spec.hash, mPrime,
-      { key: ecPublicFromXY(spec, pub), dsaEncoding: 'ieee-p1363' },
-      signature);
+    const key = ecPublicFromPoint(spec, pub);
+    if (!key) {
+      log.debug('Leaving tradVerify(). Not a point.');
+      return false;
+    }
+    let ok = false;
+    try {
+      ok = nodeCrypto.verify(spec.hash, mPrime,
+        { key: key, dsaEncoding: 'der' }, signature);
+    } catch (e) {
+      log.debug('Caught in tradVerify(): ' + ((e && e.message) || e));
+      ok = false;
+    }
+    if (!ok && signature.length === spec.sigLen) {
+      ok = nodeCrypto.verify(spec.hash, mPrime,
+        { key: key, dsaEncoding: 'ieee-p1363' }, signature);
+    }
+    log.debug('Leaving tradVerify(). ECDSA ' + ok + '.');
+    return ok;
   }
   log.debug('Leaving tradVerify(). EdDSA.');
   return nodeCrypto.verify(null, mPrime, edPublicFromRaw(spec, pub),
@@ -353,11 +512,13 @@ function generate(alg) {
   // The traditional scalar. For EC it must be a valid one, and generating it
   // through node rather than from random bytes is what guarantees that — a
   // scalar at or above the group order is rejected by OpenSSL, rarely and
-  // unreproducibly.
+  // unreproducibly. An EC key is written in -07's form, the ECPrivateKey
+  // (#2545); `tradPublicKey()` answers the matching 0x04 point.
   const tradPriv = spec.kind === 'ec'
-    ? Buffer.from(nodeCrypto.generateKeyPairSync('ec',
-        { namedCurve: spec.curve }).privateKey.export({ format: 'jwk' }).d,
-        'base64url')
+    ? ecPrivateKeyDer(spec, fieldWidth(Buffer.from(
+        nodeCrypto.generateKeyPairSync('ec', { namedCurve: spec.curve })
+          .privateKey.export({ format: 'jwk' }).d, 'base64url'),
+        spec.privLen))
     : Buffer.from(nodeCrypto.generateKeyPairSync(spec.curve)
         .privateKey.export({ format: 'jwk' }).d, 'base64url');
   log.debug('Leaving generate(). Composite ' + alg + '.');
@@ -413,11 +574,16 @@ function sign(alg, priv, message) {
     throw new Error('pq_jose: cannot sign with ' + alg + '.');
   }
   const spec = TRAD[cfg.trad];
-  if (priv.length !== 32 + spec.privLen) {
+  // An EdDSA half is exactly `privLen` in both revisions. An ECDSA half is
+  // the -03 scalar (`privLen`) or a -07 ECPrivateKey, which
+  // `ecPrivateKeyOf()` reads and refuses when it is not one.
+  if (spec.kind === 'ec' ? priv.length < 32 + spec.privLen
+    : priv.length !== 32 + spec.privLen) {
     log.debug('Leaving sign(). Wrong composite key length.');
-    throw new Error('a ' + alg + ' private key is ' + (32 + spec.privLen) +
-      ' bytes — a 32-byte ML-DSA seed followed by a ' + spec.privLen +
-      '-byte ' + cfg.trad + ' key; this one is ' + priv.length + '.');
+    throw new Error('a ' + alg + ' private key is a 32-byte ML-DSA seed ' +
+      'followed by the ' + cfg.trad + ' key (' + spec.privLen + ' bytes' +
+      (spec.kind === 'ec' ? ', or an ECPrivateKey' : '') + '); this one is ' +
+      priv.length + ' bytes in total.');
   }
   const seed = Buffer.from(priv.subarray(0, 32));
   const tradPriv = Buffer.from(priv.subarray(32));
@@ -460,8 +626,19 @@ function verify(alg, pub, message, signature) {
   }
   const spec = TRAD[cfg.trad];
   const sizes = ML_SIZES[cfg.ml];
-  if (sig.length !== sizes.sig + spec.sigLen ||
-      pub.length !== sizes.pub + spec.pubLen) {
+  // The ML-DSA halves are fixed; the traditional half is what follows. For
+  // EdDSA that is exactly `sigLen` and `pubLen`. For ECDSA the public key is
+  // `pubLen` (-03) or one more (-07), and the signature at most a DER
+  // Ecdsa-Sig-Value's longest (two INTEGERs of the field plus a sign byte
+  // each, and three headers): `tradVerify()` decides which form it is.
+  const tradSigMax = spec.kind === 'ec' ? spec.sigLen + 8 : spec.sigLen;
+  const tradSigMin = spec.kind === 'ec' ? 8 : spec.sigLen;
+  const tradPubOk = spec.kind === 'ec'
+    ? (pub.length === sizes.pub + spec.pubLen ||
+       pub.length === sizes.pub + spec.pubLen + 1)
+    : pub.length === sizes.pub + spec.pubLen;
+  if (sig.length < sizes.sig + tradSigMin ||
+      sig.length > sizes.sig + tradSigMax || !tradPubOk) {
     log.debug('Leaving verify(). Wrong length.');
     return false;
   }
@@ -603,8 +780,8 @@ function akpPublicJwk(alg, pub, kid) {
 
 /**
  * Post-quantum and composite JWS: ML-DSA (FIPS 204, RFC 9964), SLH-DSA
- * (FIPS 205) and the six composite algorithms of
- * draft-ietf-jose-pq-composite-sigs.
+ * (FIPS 205) and the seven composite algorithms of
+ * draft-ietf-jose-pq-composite-sigs (-07, and -03 for two).
  *
  * Written from the specifications rather than shared with the debugger, so
  * that the two remain an independent cross-check; the traditional half of a

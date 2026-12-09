@@ -9656,8 +9656,8 @@
     "text": "Algoritmo con el que se firman los SET"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Con qué algoritmo JWS se firma cada Security Event Token. Pasa por el mismo firmante que cualquier otro JWT aquí, así que está disponible toda la tabla — RS256 y las familias PS/ES, EdDSA y los POSCUÁNTICOS: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) y los seis algoritmos compuestos ML-DSA + tradicional. Este es el documento de este servicio que más vale la pena firmar así: un SET registra que algo ocurrió y RFC 8417 sección 4.1.4 le prohíbe caducar, así que se lee mucho después de escrito. Tenga en cuenta que una firma SLH-DSA tarda segundos — se ejecuta en el grupo de hilos de libuv, así que este servicio sigue respondiendo todo el tiempo, pero el receptor espera."
+    "en": "971e955182d4a273",
+    "text": "Con qué algoritmo JWS se firma cada Security Event Token. Pasa por el mismo firmante que cualquier otro JWT aquí, así que está disponible toda la tabla — RS256 y las familias PS/ES, EdDSA y los POSCUÁNTICOS: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) y los siete algoritmos compuestos ML-DSA + tradicional. Este es el documento de este servicio que más vale la pena firmar así: un SET registra que algo ocurrió y RFC 8417 sección 4.1.4 le prohíbe caducar, así que se lee mucho después de escrito. Tenga en cuenta que una firma SLH-DSA tarda segundos — se ejecuta en el grupo de hilos de libuv, así que este servicio sigue respondiendo todo el tiempo, pero el receptor espera."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

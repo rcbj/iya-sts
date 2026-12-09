@@ -31,19 +31,25 @@ const PINS = {
   'discovery': {
     'path': '/.well-known/openid-configuration',
     'lists': 16,
-    'pin': 'b10c8804b9157b28e888c7c97be8163d'
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // 'b10c8804b9157b28e888c7c97be8163d'.
+    'pin': '33872cdd9e344f4a9b57ebae5ed58615'
   },
   'authorizationServer': {
     'path': '/.well-known/oauth-authorization-server',
     'lists': 12,
-    'pin': 'b48c5bfdc4f95de7a137a15c3eab659d'
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // 'b48c5bfdc4f95de7a137a15c3eab659d'.
+    'pin': '27a2f7181ea46b741d326bc48108ea12'
   },
   // #1862 adds IdentityCredentialMdoc: the COSE signing list and the
   // two proof-signing lists, three lists this pin did not count.
   'credentialIssuer': {
     'path': '/.well-known/openid-credential-issuer',
     'lists': 19,
-    'pin': '13de1632046344d7bfcfb0791e83b3a9'
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // '13de1632046344d7bfcfb0791e83b3a9'.
+    'pin': 'ce6ac61d5d1ec20dbc215f5a92213b24'
   }
 };
 
@@ -60,6 +66,7 @@ const JWKS_SHAPE = [
   ['AKP', 'SLH-DSA-SHAKE-128s', 'sig', ''],
   ['AKP', 'ML-DSA-44-ES256', 'sig', ''],
   ['AKP', 'ML-DSA-65-ES256', 'sig', ''],
+  ['AKP', 'ML-DSA-65-ES384', 'sig', ''],
   ['AKP', 'ML-DSA-87-ES384', 'sig', ''],
   ['AKP', 'ML-DSA-44-Ed25519', 'sig', ''],
   ['AKP', 'ML-DSA-65-Ed25519', 'sig', ''],

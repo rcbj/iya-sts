@@ -9656,8 +9656,8 @@
     "text": "SET 的簽署演算法"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的執行緒池上執行，因此此服務期間仍持續回應，但接收端必須等待。"
+    "en": "971e955182d4a273",
+    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及七種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的執行緒池上執行，因此此服務期間仍持續回應，但接收端必須等待。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

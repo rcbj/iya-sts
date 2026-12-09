@@ -363,3 +363,48 @@ certificate parsing, base64, UTF-8 and binary strings.
   `verifyStandalone()`, which answers the same shape (`eddsa` true, the
   SLH-DSA verdict in `mldsa`), so every caller — the self-signatures, a
   detached signature, a cleartext challenge — is unchanged.
+
+## Composite ML-DSA: JOSE draft -07, RFC 10073, and the keys made before (#2545, 2026-12-08)
+
+**THREE IMPLEMENTATIONS OF THE JOSE COMPOSITES, AND THEY MOVED TOGETHER.**
+`../pq_jose.js` (the service's own reading, which signs every token),
+`pqc.js` here (the PKI, the panes) and `../../tests/protocol/pqc.js` (the
+suite's client) each moved from draft-ietf-jose-pq-composite-sigs-03 to -07
+independently, and each verifies the other two's signatures in both
+directions. -07 changed no Label, pre-hash or M'; it changed how an ECDSA
+half is WRITTEN, to RFC 10073's form: `0x04 || x || y`, an ECPrivateKey with
+its NamedCurve and no publicKey, a DER `Ecdsa-Sig-Value`. So a -07 JOSE
+composite signature IS the X.509 one of the same key, and
+`tests/pq_key_certification.js` no longer rewrites a signature before
+checking it under `pqc_x509.js`: a rewrite needed there would now be the
+defect.
+
+**EACH KEY SIGNS IN ITS OWN FORM.** A key made since #2545 is -07. A key
+made before is recognised by its private half's length (the bare scalar)
+and goes on signing -03's raw `r || s`, because its `pub` and its `kid` were
+published when it was made and a relying party must not see the signature
+form change under the same key; it leaves when it rotates. Verification
+takes either form of public key and either form of signature: DER first
+(minimal only — it must re-encode to the same bytes), then, for a value
+exactly the raw length, `r || s`. `ML-DSA-65-ES384` arrived with -07;
+`ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448`, which -07 dropped, stay as -03
+defined them, and `pqc.js`'s SPECS cites them to an `-03` entry.
+
+**ALL EIGHTEEN X.509 COMPOSITES ARE IN `pqc_x509.js`.** The two brainpool
+ones (OIDs .47 and .50) were recorded as missing, "in no library in this
+dependency tree", which stopped being true when the classical half moved to
+node's OpenSSL (#2321): OpenSSL has both RFC 5639 curves. They SIGN and
+VERIFY on node (`verifyEcdsaOnNode()`), because @noble/curves has no
+brainpool, so they lack the second, independent verifier the NIST curves
+have; node also writes no JWK for a brainpool key, which is why the scalar
+and the point are read out of SEC 1 and the SPKI instead.
+
+**WHAT IS STILL NOT OFFERED, AND WHY.** COSE and XML Signature have no
+composite ML-DSA identifier in any RFC or draft (COSE's -54 to -58 are
+requested, not assigned), and HashML-DSA MUST NOT be used in X.509 (RFC 9881
+section 8.3), so neither is invented here.
+
+**THE PARENT DEBUGGER STILL READS -03.** Its `client/src/pqc.js` is not this
+repository's to change: until it moves to -07, a token a realm signs with a
+NEW ECDSA composite key does not verify in the debugger, while every token
+signed with an EdDSA composite, and with a key kept from before, still does.
