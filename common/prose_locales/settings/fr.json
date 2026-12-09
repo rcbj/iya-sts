@@ -7023,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "Groupes d’échange de clés TLS"
@@ -7034,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -14103,6 +14251,90 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS : liste de chiffrements TLS 1.2"
@@ -14114,6 +14346,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14127,6 +14443,90 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API : liste de chiffrements TLS 1.2"
@@ -14139,6 +14539,90 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API : liste de chiffrements TLS 1.2"
@@ -14150,6 +14634,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, certificat ECDSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, certificat RSA · recommandée par BCP 195 · dans la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, certificat ECDSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, certificat RSA · recommandée par BCP 195 · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, certificat ECDSA · un AEAD pour les appareils contraints · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, échange de clés sur corps fini · BCP 195 dit SHOULD NOT (DHE), et elle est lente · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC avec HMAC-SHA256, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat ECDSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC avec HMAC-SHA384, certificat RSA · pas un AEAD ; BCP 195 la déconseille · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat ECDSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC avec HMAC-SHA1, certificat RSA · pas un AEAD ; pour les anciens clients uniquement · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, transport de clé RSA · pas de confidentialité persistante ; BCP 195 dit SHOULD NOT · absente de la liste de FAPI 2.0"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14379,6 +14947,70 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS : groupes d’échange de clés TLS"
@@ -14390,6 +15022,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14403,6 +15099,70 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API : groupes d’échange de clés TLS"
@@ -14414,6 +15174,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14427,6 +15251,70 @@
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "Canal entre cellules : groupes d’échange de clés TLS"
@@ -14438,6 +15326,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "les contextes TLS sont construits lors de la création des écouteurs"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybride post-quantique : ML-KEM-768 avec X25519 · ce que les navigateurs proposent en premier"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybride post-quantique : ML-KEM-768 avec P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybride post-quantique : ML-KEM-1024 avec P-384 · le niveau CNSA 2.0"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Courbe classique · rapide · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Courbe classique · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Courbe NIST classique · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 pur, sans moitié classique · post-quantique · peu de clients le proposent"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 pur, sans moitié classique · post-quantique, le niveau CNSA 2.0 · peu de clients le proposent"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Corps fini (RFC 7919) · beaucoup plus lent qu’une courbe · non post-quantique"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

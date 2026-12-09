@@ -8589,6 +8589,19 @@ colons, the hidden `.ordered` marker carries `:`, and
 `AdminActions.foldOrderedChoices()` joins with what the marker says. The
 marker is disabled with the boxes of a row that cannot be changed here, or
 every Save of its section would be refused (STS-ADMIN-0840).
+**`tls.ciphers` and `tls.groups` are ordered `string` rows too (#2546,
+2026-12-09)**, and they are the case where a closed list does not mean a
+closed value: an OpenSSL cipher string has keywords and exclusions
+(`HIGH:!aNULL`) and the groups default has tuples (`… / X25519:P-256`).
+`csvValues` closes what the page DRAWS, and nothing refuses a value
+outside it (`string`'s check reads no `csvValues`). A colon list is split
+on `/` as well as `:`, and **a value the boxes cannot show is drawn as set,
+never dropped** (`consoleSettings.ordered.asSet`, the
+`cfg-ordered-as-set` paragraph). That is safe only because the rows are
+restart-only: their boxes and marker are disabled and post nothing, so a
+Save cannot fold a keyword or a tuple away. A runtime row whose value can
+hold what its boxes cannot show would need a fold that keeps it first;
+`tests/algorithm_pickers.js` I6 holds the two to restart-only.
 **Directory → Policies draws a `list` field with `values` the same way**
 (`PoliciesPage.chosenListControl()`: `<key>.choose.<v>`, `<key>.order.<v>`
 and `<key>.chosen` carrying the empty word), folded in the browser by

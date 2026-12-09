@@ -10,6 +10,7 @@ That covers the Kerberos encryption types (`krb5.enctypes`), which are now
 shown with their names beside their RFC 3961 numbers, and the OpenID4VCI
 content encryption lists (`oid4vci.requestEncryptionEncValues` and
 `oid4vci.responseEncryptionEncValues`). The stored values and the
-management API are unchanged. `tls.ciphers` and `tls.groups` stay text,
-because an OpenSSL cipher string and its group tuples cannot be expressed
-as a list of boxes.
+management API are unchanged. The TLS 1.2 cipher suites (`tls.ciphers`)
+and key-exchange groups (`tls.groups`) are drawn the same way. They still
+take any OpenSSL string, and a value holding a keyword, an exclusion or
+group tuples is shown as set under the boxes.

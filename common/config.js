@@ -1026,6 +1026,109 @@ const OID4VP_RESPONSE_KEY_ALGS = ['ECDH-ES'].concat(
 // wallet in use accepts any of the eleven.
 const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
 
+// THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
+// [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
+// name is one OpenSSL 3.5 builds a context for; tests/algorithm_pickers.js
+// asks the image's own OpenSSL. The default four come first, in the
+// default's order; then the rest from the least bad down. What each note
+// says is RFC 9325 (BCP 195) section 4.1-4.2 and FAPI 2.0's Security Profile
+// section 5.2.2, which names exactly the default four.
+const TLS12_CIPHERS = [
+  ['ECDHE-ECDSA-AES128-GCM-SHA256', 'AES-128-GCM, ECDSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-GCM-SHA256', 'AES-128-GCM, RSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-GCM-SHA384', 'AES-256-GCM, ECDSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-GCM-SHA384', 'AES-256-GCM, RSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, ECDSA ' +
+    'certificate · recommended by BCP 195 · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, RSA certificate · ' +
+    'recommended by BCP 195 · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-CCM', 'AES-128-CCM, ECDSA certificate · an AEAD ' +
+    'for constrained devices · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-CCM', 'AES-256-CCM, ECDSA certificate · an AEAD ' +
+    'for constrained devices · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-AES128-GCM-SHA256', 'AES-128-GCM, finite-field key exchange · ' +
+    'BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-AES256-GCM-SHA384', 'AES-256-GCM, finite-field key exchange · ' +
+    'BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, finite-field key ' +
+    'exchange · BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-SHA256', 'AES-128-CBC with HMAC-SHA256, ECDSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-SHA256', 'AES-128-CBC with HMAC-SHA256, RSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-SHA384', 'AES-256-CBC with HMAC-SHA384, ECDSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-SHA384', 'AES-256-CBC with HMAC-SHA384, RSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-SHA', 'AES-128-CBC with HMAC-SHA1, ECDSA ' +
+    'certificate · not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-SHA', 'AES-128-CBC with HMAC-SHA1, RSA certificate · ' +
+    'not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-SHA', 'AES-256-CBC with HMAC-SHA1, ECDSA ' +
+    'certificate · not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-SHA', 'AES-256-CBC with HMAC-SHA1, RSA certificate · ' +
+    'not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['AES128-GCM-SHA256', 'AES-128-GCM, RSA key transport · no forward ' +
+    'secrecy; BCP 195 says SHOULD NOT · ' +
+    'not in FAPI 2.0\'s list'],
+  ['AES256-GCM-SHA384', 'AES-256-GCM, RSA key transport · no forward ' +
+    'secrecy; BCP 195 says SHOULD NOT · ' +
+    'not in FAPI 2.0\'s list']
+];
+
+// THE KEY-EXCHANGE GROUPS THE PICKER OFFERS (#2546, 2026-12-09), each
+// [OpenSSL name, note], for `tls.groups` and every listener's copy: the
+// default's order first, the pure ML-KEM groups after the hybrids, the
+// finite-field groups last. No brainpool group, as tls.signatureAlgorithms
+// offers no brainpool scheme. tls.pqcOnly keeps the six ML-KEM ones.
+const TLS_GROUPS = [
+  ['X25519MLKEM768', 'Hybrid post-quantum: ML-KEM-768 with X25519 · what ' +
+    'browsers offer first'],
+  ['SecP256r1MLKEM768', 'Hybrid post-quantum: ML-KEM-768 with P-256'],
+  ['SecP384r1MLKEM1024', 'Hybrid post-quantum: ML-KEM-1024 with P-384 · ' +
+    'the CNSA 2.0 level'],
+  ['X25519', 'Classical curve · fast · not post-quantum'],
+  ['P-256', 'Classical NIST curve · not post-quantum'],
+  ['X448', 'Classical curve · not post-quantum'],
+  ['P-384', 'Classical NIST curve · not post-quantum'],
+  ['P-521', 'Classical NIST curve · not post-quantum'],
+  ['MLKEM512', 'Pure ML-KEM-512, no classical half · post-quantum · few ' +
+    'clients offer it'],
+  ['MLKEM768', 'Pure ML-KEM-768, no classical half · post-quantum · few ' +
+    'clients offer it'],
+  ['MLKEM1024', 'Pure ML-KEM-1024, no classical half · post-quantum, the ' +
+    'CNSA 2.0 level · few clients offer it'],
+  ['ffdhe2048', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe3072', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe4096', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe6144', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe8192', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum']
+];
+
 // A list of short event-type names, and each again under its URI. The CAEP
 // and RISC readers strip ssf/ssf_events.js's CAEP_PREFIX / RISC_PREFIX before
 // they match, so a whole URI is a spelling they accept.
@@ -14344,6 +14447,30 @@ const SETTINGS = [
     dflt: 'ECDHE-ECDSA-AES128-GCM-SHA256:' +
           'ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:' +
           'ECDHE-RSA-AES256-GCM-SHA384',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, 2026-12-09, rcbj:
+    // "convert tls.ciphers and tls.groups to pickers too"). The TLS 1.2
+    // suites OpenSSL 3.5 builds a context for (checked by
+    // tests/algorithm_pickers.js against the image's own OpenSSL), the
+    // default four first in their order, then the rest from the least bad
+    // down, each with what BCP 195 and FAPI 2.0 say of it. The row stays an
+    // OPEN `string`, as it was: `csvValues` closes what the console DRAWS,
+    // and nothing here refuses a value — `string`'s check reads no
+    // `csvValues` — so a cipher string with OpenSSL's keywords (`HIGH`,
+    // `!aNULL`, `@SECLEVEL=2`) from the environment, an appconfig file, a
+    // stored override or /admin-api is taken exactly as before, and the
+    // picker says it holds what no box can show
+    // (`SettingsForms.orderedChoiceControl()`,
+    // `consoleSettings.ordered.asSet`).
+    // Restart-only, so the console never posts it (its boxes and marker are
+    // disabled) and a keyword value cannot be lost to a Save.
+    csvValues: TLS12_CIPHERS.map(function (row) {
+      return row[0];
+    }),
+    ordered: true,
+    csvValueNotes: TLS12_CIPHERS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'An OpenSSL cipher list for the TLS 1.2 suites on the main ' +
@@ -14372,6 +14499,24 @@ const SETTINGS = [
     env: 'STS_TLS_GROUPS', type: 'string',
     dflt: 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / ' +
           'X25519:P-256 / X448:P-384:P-521',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, 2026-12-09), for
+    // tls.ciphers's reasons and on its terms: every group OpenSSL 3.5 takes,
+    // the default's order first, brainpool left out as the signature
+    // schemes leave it out (tls.signatureAlgorithms), the finite-field
+    // groups last. THE TUPLES ARE NOT A BOX: the picker splits on "/" as on
+    // ":" and draws the order, and says the value holds tuples it does not
+    // show (`consoleSettings.ordered.asSet`) with the value as set. That is
+    // safe only because the row is restart-only — the console never posts
+    // it, so a Save cannot fold the tuples away into a colon list —
+    // and tests/algorithm_pickers.js holds every tuple-bearing row to it.
+    csvValues: TLS_GROUPS.map(function (row) {
+      return row[0];
+    }),
+    ordered: true,
+    csvValueNotes: TLS_GROUPS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The (EC)DHE groups the main port, LDAPS and the ' +

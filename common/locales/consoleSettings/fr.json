@@ -20,6 +20,7 @@
   "ordered.order": "Ordre",
   "ordered.value": "Valeur",
   "ordered.note": "Cochez ce qui est demandé et numérotez-le : <strong>1 est le plus souhaité</strong>, et un authentificateur utilise le premier qu’il prend en charge. Un numéro sur une ligne non cochée est ignoré ; deux lignes portant le même numéro gardent l’ordre dans lequel elles sont affichées.",
+  "ordered.asSet": "Tel qu’elle est définie, cette valeur contient aussi ce que les cases ne peuvent pas montrer (un mot-clé ou une exclusion OpenSSL, une valeur non listée, ou le « / » entre les tuples d’une liste de groupes) ; elle est donc affichée ici telle quelle :",
   "ordered.noteList": "Cochez ce qui est utilisé et numérotez-le : <strong>1 est le plus préféré</strong>. Un numéro sur une ligne non cochée est ignoré ; deux lignes portant le même numéro gardent l’ordre dans lequel elles sont affichées.",
   "ordered.selectAll": "Tout sélectionner",
   "ordered.chooseOne": "Choisissez-en au moins un avant d’enregistrer : une liste vide n’est pas enregistrée.",

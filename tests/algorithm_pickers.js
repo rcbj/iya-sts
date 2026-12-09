@@ -52,6 +52,20 @@
 //      (`oauth*EncryptedResponseAlg`/`Enc`, `saml2KeyTransportAlgorithm`,
 //      `fedContentEncryptionAlgorithm`, …) is ONE value from a closed set,
 //      drawn as a choice and never as a text box.
+//
+// AND THE TWO OPENSSL STRINGS TOO (#2546, 2026-12-09). rcbj: "convert
+// tls.ciphers and tls.groups to pickers too" — the two rows A4 had argued
+// open. They are closed, ordered `string` rows now, and still accept every
+// value they took (the console draws the list; nothing refuses a value
+// outside it). So A4 holds that no list of algorithms is open at all, and:
+//
+//   I. every cipher and group the pickers offer builds a TLS context on
+//      this node's OpenSSL; the defaults are drawn ticked in their order;
+//      what the boxes cannot show (a keyword, an exclusion, the tuples of
+//      a group list) is drawn as set beside them; such a value is still
+//      accepted; and every row of the two is restart-only, so the console
+//      never posts it and a Save cannot fold the tuples or the keywords
+//      away.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -93,16 +107,14 @@ const ALGORITHM_KEY =
 const ALGORITHM_VALUE = new RegExp('^(A(128|192|256)(GCM|KW|GCMKW|CBC-HS' +
   '(256|384|512))|RSA-OAEP(-256)?|ECDH-ES(\\+A(128|192|256)KW)?|' +
   'HPKE-|ML-KEM|ML-DSA|mldsa|ml-dsa|[RPE]S(256|384|512|256K)$|EdDSA$|' +
-  'Ed25519$|Ed448$|TLS_|ssh-|ecdsa-|rsa-|http://www\\.w3\\.org/)');
+  'Ed25519$|Ed448$|TLS_|ssh-|ecdsa-|rsa-|http://www\\.w3\\.org/|' +
+  'X25519MLKEM|MLKEM|ECDHE-)');
 
-// THE LISTS OF ALGORITHMS THAT STAY TYPED, AND WHY (#2546). Each is an
-// OpenSSL string whose grammar a box and an order number cannot draw:
-// `tls.ciphers` is a cipher string (keywords such as HIGH, exclusions such
-// as !aNULL, @SECLEVEL), and `tls.groups` holds tuples separated by "/",
-// whose order WITHIN a tuple means something different from the order
-// across them. Closing either would refuse values the setting takes today.
-// A listener's own copy (`listenerMain.ciphers`) follows its base.
-const OPEN_ON_PURPOSE = /^(tls|listener[A-Z]\w*)\.(ciphers|groups)$/;
+// THE TWO OPENSSL STRINGS (#2546, 2026-12-09) and every listener's copy
+// (`listenerMain.ciphers`). Until then they were the lists of algorithms
+// that stayed typed; `groups` is not named for algorithms, so this finds
+// them by key as well as A finds them by their values.
+const OPENSSL_STRINGS = /^(tls|listener[A-Z]\w*)\.(ciphers|groups)$/;
 
 // An application's or a relationship's attribute that names ONE algorithm.
 const ALGORITHM_ATTRIBUTE = /(Alg|Enc|Algorithm|KeyType)$/;
@@ -158,7 +170,7 @@ function openAlgorithmLists() {
   const rows = config.SETTINGS.filter(function (row) {
     return (row.type === 'csv' || row.type === 'string') &&
       !Array.isArray(row.csvValues) &&
-      (ALGORITHM_KEY.test(row.key) || OPEN_ON_PURPOSE.test(row.key));
+      (ALGORITHM_KEY.test(row.key) || OPENSSL_STRINGS.test(row.key));
   });
   log.debug("Leaving openAlgorithmLists(). " + rows.length);
   return rows;
@@ -212,15 +224,22 @@ async function runBody(t) {
           'A3. the three encryption lists that were text boxes ' +
           '(krb5.enctypes and the OpenID4VCI enc values) are ordered, and ' +
           'the widened rule finds them', missed.join(', '));
-  const open = openAlgorithmLists().filter(function (row) {
-    return !OPEN_ON_PURPOSE.test(row.key);
+  const open = openAlgorithmLists().map(function (row) {
+    return row.key;
+  });
+  const strings = config.SETTINGS.filter(function (row) {
+    return OPENSSL_STRINGS.test(row.key);
+  });
+  const notPicked = strings.filter(function (row) {
+    return !row.ordered || !Array.isArray(row.csvValues) ||
+      listed.indexOf(row.key) < 0;
   }).map(function (row) { return row.key; });
-  t.check(open.length === 0 &&
-          openAlgorithmLists().some(function (row) {
-            return row.key === 'tls.ciphers';
-          }),
-          'A4. no list of algorithms is open (a text box) but the OpenSSL ' +
-          'cipher string and group tuples argued above', open.join(', '));
+  t.check(open.length === 0 && strings.length >= 13 &&
+          notPicked.length === 0,
+          'A4. no list of algorithms is open (a text box) — tls.ciphers, ' +
+          'tls.groups and every listener\'s copy (' + strings.length +
+          ') are ordered too, and A finds them',
+          open.concat(notPicked).join(', '));
 
   t.log.info('=== B. each is drawn as the picker on its home page ===');
   const drawn = {};
@@ -445,7 +464,125 @@ async function runBody(t) {
           'F1. ticked values are folded in the order numbered, nothing ' +
           'ticked is the empty word, and no picker field is left',
           JSON.stringify(fields));
+
+  opensslStrings(t);
   log.debug("Leaving runBody().");
+}
+
+// I. tls.ciphers and tls.groups as pickers (#2546, 2026-12-09).
+function opensslStrings(t) {
+  log.debug("Entering opensslStrings().");
+  t.log.info('=== I. tls.ciphers and tls.groups are pickers ===');
+  const tls = require('tls');
+  const builds = function (options) {
+    try {
+      tls.createSecureContext(options);
+      return true;
+    } catch (e) {
+      log.debug("Caught in opensslStrings(): " + ((e && e.message) || e));
+      return false;
+    }
+  };
+  const ciphers = rowOf('tls.ciphers');
+  const groups = rowOf('tls.groups');
+  const badCiphers = ciphers.csvValues.filter(function (name) {
+    return !builds({ ciphers: name });
+  });
+  const badGroups = groups.csvValues.filter(function (name) {
+    return !builds({ ecdhCurve: name });
+  });
+  // The check has to be able to fail: a name OpenSSL does not know is
+  // refused by both options.
+  const refuses = !builds({ ciphers: 'NOT-A-CIPHER' }) &&
+    !builds({ ecdhCurve: 'NOT-A-GROUP' });
+  t.check(refuses && badCiphers.length === 0 && badGroups.length === 0 &&
+          ciphers.csvValues.length >= 20 && groups.csvValues.length >= 11,
+          'I1. every one of the ' + ciphers.csvValues.length + ' ciphers ' +
+          'and ' + groups.csvValues.length + ' groups the pickers offer ' +
+          'builds a TLS context on this node\'s OpenSSL (' +
+          process.versions.openssl + '), which refuses a name it does not ' +
+          'know', badCiphers.concat(badGroups).join(', '));
+  const noted = ciphers.csvValues.concat(groups.csvValues)
+    .filter(function (name) {
+      return !(ciphers.csvValueNotes[name] || groups.csvValueNotes[name]);
+    });
+  t.check(noted.length === 0,
+          'I1b. every cipher and group carries a note saying what it is',
+          noted.join(', '));
+
+  const draw = function (row, text) {
+    return SettingsForms.orderedChoiceControl(
+      Object.assign({}, config.describe(row), { text: text,
+                                                editable: false }),
+      'cfg-' + row.key.replace(/\./g, '-'));
+  };
+  const ticked = function (html, key) {
+    const out = [];
+    const re = new RegExp('name="' + key.replace(/\./g, '\\.') +
+                          '\\.pick\\.([^"]+)" value="1"([^>]*)>', 'g');
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      if (/ checked/.test(m[2])) {
+        out.push(m[1]);
+      }
+    }
+    return out;
+  };
+  const AS_SET = 'class="note cfg-ordered-as-set"';
+  const cipherDefault = String(ciphers.dflt);
+  const cipherHtml = draw(ciphers, cipherDefault);
+  t.check(ticked(cipherHtml, 'tls.ciphers').join(':') === cipherDefault &&
+          cipherHtml.indexOf(AS_SET) < 0,
+          'I2. tls.ciphers\' default is drawn as its four suites, ticked in ' +
+          'its order, and nothing is drawn as set beside them',
+          ticked(cipherHtml, 'tls.ciphers').join(':'));
+  const groupDefault = String(groups.dflt);
+  const groupHtml = draw(groups, groupDefault);
+  const groupOrder = groupDefault.split(/[:/]/).map(function (one) {
+    return one.trim();
+  });
+  t.check(ticked(groupHtml, 'tls.groups').join(':') ===
+            groupOrder.join(':') &&
+          groupHtml.indexOf(AS_SET) >= 0 &&
+          groupHtml.indexOf('<code>' + groupDefault + '</code>') >= 0,
+          'I3. tls.groups\' default is drawn ticked in its order across ' +
+          'the tuples, and its tuples are drawn as set beside the boxes',
+          ticked(groupHtml, 'tls.groups').join(':'));
+  const keywords = 'ECDHE-RSA-AES128-GCM-SHA256:HIGH:!aNULL:@SECLEVEL=2';
+  const keywordHtml = draw(ciphers, keywords);
+  t.check(ticked(keywordHtml, 'tls.ciphers').join(':') ===
+            'ECDHE-RSA-AES128-GCM-SHA256' &&
+          keywordHtml.indexOf('<code>' + keywords + '</code>') >= 0 &&
+          keywordHtml.indexOf(AS_SET) >= 0,
+          'I4. a cipher string with keywords ticks the suite it names and ' +
+          'draws the whole value as set, never dropping HIGH or !aNULL',
+          ticked(keywordHtml, 'tls.ciphers').join(':'));
+  const takes = [['tls.ciphers', keywords],
+                 ['tls.groups', groupDefault],
+                 ['tls.groups', 'X25519:brainpoolP256r1']]
+    .map(function (pair) {
+      return [pair[0], config.checkWrite(pair[0], pair[1])];
+    }).filter(function (pair) {
+      return /must be one of/.test(String(pair[1] || ''));
+    });
+  t.check(takes.length === 0,
+          'I5. a value outside the list — keywords, tuples, a group the ' +
+          'list does not offer — is still taken: the list closes what is ' +
+          'drawn, not what is accepted', JSON.stringify(takes));
+  const rows = config.SETTINGS.filter(function (row) {
+    return OPENSSL_STRINGS.test(row.key);
+  });
+  const posted = rows.filter(function (row) {
+    return row.runtime !== false ||
+      /name="[^"]+\.ordered" value=":"(?! disabled)/
+        .test(draw(row, String(row.dflt || '')));
+  }).map(function (row) { return row.key; });
+  t.check(rows.length >= 13 && posted.length === 0,
+          'I6. every row of the two (' + rows.length + ') is restart-only ' +
+          'and its marker is disabled with its boxes, so the console never ' +
+          'posts it and cannot fold a value it draws as set into one it ' +
+          'does not', posted.join(', '));
+  log.debug("Leaving opensslStrings().");
 }
 
 module.exports = {
