@@ -330,12 +330,17 @@ A protocol redirect that leaves this service asks while
 relying party or a federation partner stops on a page that shows the
 address, with **Continue** and **Cancel**, and nothing is sent until
 Continue. That covers an authorization redirect, a form post, a SAML or
-WS-Federation reply, a federation hand-off, a post-logout redirect and an
-identity-provider-initiated launch. Development mode leaves at once, and
-so does a program that does not send a browser's navigation headers. An
-address on this service does not ask. A front-channel logout frame is not
-that navigation. A conformance plan that follows those hops in product
-mode turns the setting off.
+WS-Federation reply, a federation hand-off, a post-logout redirect, an
+identity-provider-initiated launch and GNAP's finish redirect. An
+authorization error page waits for the click: its
+`oauth2.errorPageAutoRedirectS` refresh is dropped while the notice would
+ask. Development mode leaves at once, and so does a program that does not
+send a browser's navigation headers. An address on this service does not
+ask. A front-channel logout frame is not that navigation. A test or
+conformance deployment that follows those hops in product mode turns the
+setting off. `docker-compose.yml` passes `STS_SECURITY_PROTOCOL_LEAVING_NOTICE`
+from the host when it is set, and `docker-compose-quick.yml` keeps it on
+unless the host sets it.
 A link to another scheme, such as a wallet's
 `openid-credential-offer://`, is left to the browser.
 

@@ -58,6 +58,11 @@ extra_environment = {
   # Two cells of ONE jurisdiction need no entry: staying in a jurisdiction
   # is always allowed.
   STS_CELL_PERMITTED_TRANSFERS = "us>eu,us>sg,us>my,eu>us,eu>sg,eu>my,sg>us,sg>eu,sg>my,my>us,my>eu,my>sg"
+  # NO "YOU ARE LEAVING" PAGE (#2518, ASVS 5.0.0 3.7.3): product asks
+  # before a protocol redirect leaves, and the protocol jobs and the OpenID
+  # conformance runs follow the 302 as a browser would. Here rather than as
+  # a runtime override, which reset-environment.js clears before every run.
+  STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
 }
 
 sts_mode                = "product"
