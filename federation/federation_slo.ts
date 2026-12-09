@@ -138,6 +138,7 @@ import xmldom = require('../common/xml_parser');
 // that registers no route; the channel is required lazily, as a dialler.
 import cells = require('../common/cells');
 import realms = require('../common/realms');
+import RedirectNotice = require('../common/redirect_notice');
 // THE LANGUAGE A PAGE IS DRAWN IN (#539): a library and a leaf, so it moves
 // no route and closes no cycle. The sign-outs that happened and the
 // confirmation use it, and since #1327 the refusals too (below); the two
@@ -1400,13 +1401,24 @@ class FederationSlo {
     if (status !== STATUS_SUCCESS && !errorCodes.codeOf(res)) {
       errorCodes.mark(res, 'STS-FED-0122');
     }
-    // ASVS 3.7.3: the HTTP-Redirect LogoutResponse (bindings
-    // 3.4.4.1). POST and any local fan-out already draw a control.
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops
+    // until Continue. Off, or not a browser, the 303 is the binding's
+    // hop. POST and any local fan-out already draw a control; Cancel
+    // is added there only while the notice holds.
+    const cancel = String(realms.currentPrefix() || '') +
+      federation.PATHS.base;
     if (target.kind === 'link' && !fan.html) {
+      if (RedirectNotice.redirect(res, 303, target.url, cancel)) {
+        log.debug("Leaving FederationSlo.sendLogoutResponse(). Held.");
+        return;
+      }
       res.set('Cache-Control', 'no-store').redirect(303, target.url);
       log.debug("Leaving FederationSlo.sendLogoutResponse(). Redirected.");
       return;
     }
+    const away = target.kind === 'link' ? String(target.url || '')
+                                        : String(target.action || '');
+    const hold = RedirectNotice.holds(res.req, away);
     res.status(200).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', app.contentSecurityPolicy(fan.policy))
        .send(this.page(t.text('handoff.federation.slo.title'),
@@ -1415,6 +1427,7 @@ class FederationSlo {
                          { partner: record.fedName || record.fedId }) +
          '</h2>' + this.continueControl(target,
            t.text('handoff.federation.slo.continueToPartner')) +
+         (hold ? RedirectNotice.cancelMarkup(t, cancel) : '') +
          '<p class="note">' + t.html('handoff.federation.slo.noScript') +
          '</p>', t));
     log.debug("Leaving FederationSlo.sendLogoutResponse(). Drew the page.");

@@ -359,8 +359,9 @@ class CryptoMetadataDocument {
         signing: helpers.listedSigningAlgs(
           helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS)),
         default: 'RS256',
-        signedMetadata: String(config.value('oauth2.signedMetadataAlgorithm') ||
-                               'RS256'),
+        // What it is SIGNED with, which keys.pqcOnly may change (#2531).
+        signedMetadata: helpers.usableSigningAlg(String(
+          config.value('oauth2.signedMetadataAlgorithm') || 'RS256')),
         encryption: {
           alg: stsCrypto.JWE_ALGS.slice(),
           enc: Object.keys(stsCrypto.JWE_ENCS)

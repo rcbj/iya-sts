@@ -841,6 +841,11 @@ services:
       - STS_SAML2_SSO_CONSENT=${STS_SAML2_SSO_CONSENT:-false}
       - STS_SAML11_SSO_CONSENT=${STS_SAML11_SSO_CONSENT:-false}
       - STS_WSFED_SSO_CONSENT=${STS_WSFED_SSO_CONSENT:-false}
+      # A PROTOCOL REDIRECT ASKS IN PRODUCT (ASVS 5.0.0 3.7.3). Product
+      # mode sets this to false: the protocol jobs follow a 302. Bare,
+      # because an empty string is not a false value for a derived
+      # default and would turn the notice on (`!!function` is true).
+      - STS_SECURITY_PROTOCOL_LEAVING_NOTICE
       - STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE=${STS_SECURITY_REQUESTS_PER_ADDRESS_PER_MINUTE:-0}
       # A SIGNED-IN SUBJECT'S BUDGETS (#2167) are off here, as the address
       # ceiling above is: the fuzz profile and the portal and report jobs
