@@ -928,8 +928,8 @@
     "text": "Passwörter von Dienstkonten automatisch rotieren"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "STANDARDMÄSSIG AUS. Ein: der Job service-accounts.rotate gibt jedem Dienstkonto, das ein Push-Ziel benennt, in jedem Intervall ein neu erzeugtes Passwort: ZUERST an das Ziel übertragen, sein Hash erst festgeschrieben, nachdem der Push gelingt, das vorherige Passwort für die unten genannte Überlappung behalten. Ein fehlgeschlagener Push ändert nichts. Lässt sich nicht einschalten, solange dieser Bereich kein Push-Ziel hat."
+    "en": "ccac4335de2dc1b8",
+    "text": "STANDARDMÄSSIG AUS, damit ein Bereich, der nirgendwohin übertragen kann, nicht behauptet, die Rotation sei konfiguriert. Der stündliche Job service-accounts.rotate gibt jedem Dienstkonto, das ein Push-Ziel benennt, weiterhin in jedem Intervall ein neu erzeugtes Passwort, ob dies eingeschaltet ist oder nicht: ZUERST an das Ziel übertragen, sein Hash erst festgeschrieben, nachdem der Push gelingt, das vorherige Passwort für die unten genannte Überlappung behalten. Ein fehlgeschlagener Push ändert nichts. Dieser Schalter lässt sich nicht einschalten, solange dieser Bereich kein Push-Ziel hat. Löschen Sie das Ziel eines Kontos, damit es nicht mehr rotiert."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password am Token-Endpunkt (RFC 6749 Abschnitt 4.3), sofern der Bereich den Grant überhaupt zulässt. Aus: das richtige Passwort eines Dienstkontos wird dort wie ein falsches abgelehnt."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "STANDARDMÄSSIG AUS. Ein: der Job service-accounts.rotate gibt jedem Dienstkonto, das ein Push-Ziel benennt, in jedem Intervall ein neu erzeugtes Passwort: ZUERST an das Ziel übertragen, sein Hash erst festgeschrieben, nachdem der Push gelingt, das vorherige Passwort für die unten genannte Überlappung behalten. Ein fehlgeschlagener Push ändert nichts. Lässt sich nicht einschalten, solange dieser Bereich kein Push-Ziel hat."
+    "en": "ccac4335de2dc1b8",
+    "text": "STANDARDMÄSSIG AUS, damit ein Bereich, der nirgendwohin übertragen kann, nicht behauptet, die Rotation sei konfiguriert. Der stündliche Job service-accounts.rotate gibt jedem Dienstkonto, das ein Push-Ziel benennt, weiterhin in jedem Intervall ein neu erzeugtes Passwort, ob dies eingeschaltet ist oder nicht: ZUERST an das Ziel übertragen, sein Hash erst festgeschrieben, nachdem der Push gelingt, das vorherige Passwort für die unten genannte Überlappung behalten. Ein fehlgeschlagener Push ändert nichts. Dieser Schalter lässt sich nicht einschalten, solange dieser Bereich kein Push-Ziel hat. Löschen Sie das Ziel eines Kontos, damit es nicht mehr rotiert."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "Passwörter rotieren alle {{days}} Tage, das vorherige funktioniert {{minutes}} Minuten"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "Passwörter rotieren nicht automatisch"
+    "en": "f7967e98086b6a17",
+    "text": "Ein Konto, das ein Push-Ziel benennt, rotiert alle {{days}} Tage, das vorherige funktioniert noch {{minutes}} Minuten"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",

@@ -198,7 +198,7 @@ choice.**
 | `exemptFromSecondFactor` | off | When on, the authentication policy's second-factor requirements do not apply, and neither does the rule that refuses a password alone at a password-only door. `amr` still says `pwd`. |
 | `allowBrowserSignIn` | off | When off, the sign-in screen, the portal and the console refuse the account, whatever first factor it presents. Making a person a service account also ends their browser sessions. |
 | `allowLdapBind`, `allowWsTrust`, `allowScim`, `allowSsf`, `allowEst`, `allowKerberos`, `allowPasswordGrant` | on | Which password doors accept the account. At a closed door, the right password is refused as a wrong password is. |
-| `rotationEnabled` | off | Turns on automatic rotation, described below. It cannot be turned on while the realm has no push destination. |
+| `rotationEnabled` | off | Stays off so a realm with nowhere to push does not claim that rotation is configured. An account that names a push destination is rotated on this profile's interval either way. The switch cannot be turned on while the realm has no push destination. Clear the account's destination to stop rotating it. |
 | `rotationIntervalDays` | 30 | How often the password rotates. |
 | `rotationOverlapMinutes` | 60 | How long the previous password is still accepted after a rotation. |
 | `generatedLength` | 32 | The length of a rotated password. It can never be shorter than the password policy's minimum. |
@@ -241,9 +241,11 @@ each one.
 ## Rotation
 
 The `service-accounts.rotate` scheduler job runs hourly on one node. It
-rotates every service account that names a destination, whose own policy
-turns rotation on, and whose interval under that policy has passed. The job
-is off in a realm where no policy, `default` or named, turns rotation on. **Rotate now** on the account's page, or
+rotates every service account that names a destination, once that account's
+interval under its own policy has passed. The profile's rotation switch does
+not have to be on. The job is off in a realm where no account names a
+destination and no policy, `default` or named, turns the switch on.
+**Rotate now** on the account's page, or
 `POST /admin-api/users/rotate-password`, queues the same work as
 `service-accounts.rotate-now`. Each rotation goes through these steps:
 
@@ -264,9 +266,10 @@ is off in a realm where no policy, `default` or named, turns rotation on. **Rota
 5. It sends a CAEP `credential-change` (`password`, `update`, initiated by
    `system`) and writes an audit row.
 
-**While rotation is on, the account's password cannot be set by hand**,
-whether from the console, the API or an LDAP modify. The destination is the
-source of truth.
+**While the account names a destination, its password cannot be set by
+hand**, whether from the console, the API or an LDAP modify. The destination
+is the source of truth. Clearing the destination stops the rotation, and a
+password can be set by hand again.
 
 The overlap is checked when a password is read. The
 `service-accounts.previous-cleanup` job only clears hashes that have already

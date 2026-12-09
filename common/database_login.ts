@@ -861,14 +861,12 @@ class DatabaseLogin {
       const last = DatabaseLogin.timeOf(facts.rotatedAt);
       view.rotatedAt = last ? new Date(last).toISOString() : null;
       const refused = this.refusal(facts);
+      // A DESTINATION THE REFUSAL DID NOT REJECT IS ENOUGH (#2556). The
+      // profile's switch does not stop the hourly job, so this view does
+      // not say the profile is off while the job would still rotate it.
       if (refused) {
         view.offReason = refused.why;
         view.offReasonKey = refused.reasonKey || null;
-      } else if (!rotation.enabled) {
-        view.offReason = 'its service-account profile "' +
-          (facts.policy || 'default') + '" does not rotate passwords; ' +
-          'turn on rotationEnabled in that profile';
-        view.offReasonKey = 'consoleSecrets.login.why.profileOff';
       } else {
         view.on = true;
         view.nextDueAt = new Date(last ? last + rotation.intervalMs

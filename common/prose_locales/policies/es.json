@@ -928,8 +928,8 @@
     "text": "Rotar automáticamente las contraseñas de las cuentas de servicio"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DESACTIVADO DE FORMA PREDETERMINADA. Activado, el trabajo service-accounts.rotate da a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. No se puede activar mientras este dominio no tenga ningún destino de envío."
+    "en": "ccac4335de2dc1b8",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA, para que un dominio que no tiene dónde enviar no afirme que la rotación está configurada. El trabajo horario service-accounts.rotate sigue dando a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo, esté esto activado o no: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. Este interruptor no se puede activar mientras este dominio no tenga ningún destino de envío. Borre el destino de una cuenta para dejar de rotarla."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password en el endpoint de token (RFC 6749 sección 4.3), cuando el dominio permite esa concesión. Desactivado, la contraseña correcta de una cuenta de servicio se rechaza ahí igual que una incorrecta."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DESACTIVADO DE FORMA PREDETERMINADA. Activado, el trabajo service-accounts.rotate da a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. No se puede activar mientras este dominio no tenga ningún destino de envío."
+    "en": "ccac4335de2dc1b8",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA, para que un dominio que no tiene dónde enviar no afirme que la rotación está configurada. El trabajo horario service-accounts.rotate sigue dando a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo, esté esto activado o no: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. Este interruptor no se puede activar mientras este dominio no tenga ningún destino de envío. Borre el destino de una cuenta para dejar de rotarla."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "las contraseñas rotan cada {{days}} días, y la anterior sigue funcionando durante {{minutes}} minutos"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "las contraseñas no rotan automáticamente"
+    "en": "f7967e98086b6a17",
+    "text": "una cuenta que indica un destino de envío rota cada {{days}} días, y la anterior sigue funcionando durante {{minutes}} minutos"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",

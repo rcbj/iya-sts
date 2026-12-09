@@ -2730,22 +2730,17 @@ class Credentials {
    */
   /**
    * Says whether a person is a service account whose password the realm
-   * rotates through a push destination (#221): rotation on in the policy, and
-   * a destination named on the account.
+   * rotates through a push destination (#221, #2556): a destination named
+   * on the account. The profile's rotation switch does not decide it.
    *
    * @param username - the person
    * @returns true when only the rotation may set its password
    */
   rotatesThroughDestination(username) {
-    const { log, serviceAccounts, serviceAccountPolicy } = this.deps;
+    const { log, serviceAccounts } = this.deps;
     log.debug('Entering Credentials.rotatesThroughDestination().');
     const facts = username ? serviceAccounts.of(username) : null;
-    // THE ACCOUNT'S OWN PROFILE (#1240): the one its facts name.
-    const out = !!facts && !!facts.destination &&
-                serviceAccountPolicy.rotation(
-                  serviceAccountPolicy.profileForReference(facts.policy,
-                                                           facts.username))
-                  .enabled;
+    const out = !!facts && !!facts.destination;
     log.debug('Leaving Credentials.rotatesThroughDestination(). ' + out);
     return out;
   }
@@ -2764,11 +2759,12 @@ class Credentials {
       return coded('STS-AUTHN-0055', { ok: false, errors: [Sentence.say(
         'refusals.password.missing', { attribute: PASSWORD_ATTRIBUTE })] });
     }
-    // A ROTATING SERVICE ACCOUNT'S PASSWORD IS SET BY ITS ROTATION ONLY
-    // (#221), at every door that sets a password — the console, the API, an
-    // LDAP modify — in both modes: the push destination is the source of
-    // truth, and a password set by hand would never reach it, so whatever
-    // reads it there would be refused at once.
+    // A SERVICE ACCOUNT THAT NAMES A DESTINATION HAS ITS PASSWORD SET BY
+    // ITS ROTATION ONLY (#221, #2556), at every door that sets a password —
+    // the console, the API, an LDAP modify — in both modes: the push
+    // destination is the source of truth, and a password set by hand would
+    // never reach it, so whatever reads it there would be refused at once.
+    // The profile's switch does not decide it.
     if (!options.rotation && this.rotatesThroughDestination(name)) {
       log.info('credentials: a password for ' + name + ' was refused: it ' +
                'is a service account whose password rotates through its ' +

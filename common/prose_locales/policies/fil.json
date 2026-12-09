@@ -928,8 +928,8 @@
     "text": "Awtomatikong i-rotate ang mga password ng service account"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, binibigyan ng job na service-accounts.rotate ang bawat service account na may pinangalanang push destination ng bagong ginawang password sa bawat interval: ipinu-push muna sa destination, at kinokomit lang ang hash nito pagkatapos magtagumpay ang push, habang pinapanatili ang dating password para sa overlap sa ibaba. Walang binabago ang bigong push. Hindi ito mao-on habang walang push destination ang realm na ito."
+    "en": "ccac4335de2dc1b8",
+    "text": "NAKA-OFF BILANG DEFAULT, upang ang isang realm na walang mapupush-an ay hindi magkunwaring naka-configure ang rotation. Ang oras-oras na job na service-accounts.rotate ay binibigyan pa rin ang bawat service account na may pinangalanang push destination ng bagong ginawang password sa bawat interval, naka-on man ito o hindi: ipinu-push muna sa destination, at kinokomit lang ang hash nito pagkatapos magtagumpay ang push, habang pinapanatili ang dating password para sa overlap sa ibaba. Walang binabago ang bigong push. Hindi mao-on ang switch na ito habang walang push destination ang realm na ito. Burahin ang destination ng isang account para ihinto ang pag-rotate nito."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password sa token endpoint (RFC 6749 section 4.3), kung saan pinapayagan ng realm ang grant. Kapag naka-off, ang tamang password ng service account ay tinatanggihan doon gaya ng maling password."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, binibigyan ng job na service-accounts.rotate ang bawat service account na may pinangalanang push destination ng bagong ginawang password sa bawat interval: ipinu-push muna sa destination, at kinokomit lang ang hash nito pagkatapos magtagumpay ang push, habang pinapanatili ang dating password para sa overlap sa ibaba. Walang binabago ang bigong push. Hindi ito mao-on habang walang push destination ang realm na ito."
+    "en": "ccac4335de2dc1b8",
+    "text": "NAKA-OFF BILANG DEFAULT, upang ang isang realm na walang mapupush-an ay hindi magkunwaring naka-configure ang rotation. Ang oras-oras na job na service-accounts.rotate ay binibigyan pa rin ang bawat service account na may pinangalanang push destination ng bagong ginawang password sa bawat interval, naka-on man ito o hindi: ipinu-push muna sa destination, at kinokomit lang ang hash nito pagkatapos magtagumpay ang push, habang pinapanatili ang dating password para sa overlap sa ibaba. Walang binabago ang bigong push. Hindi mao-on ang switch na ito habang walang push destination ang realm na ito. Burahin ang destination ng isang account para ihinto ang pag-rotate nito."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "nagro-rotate ang mga password tuwing {{days}} araw, at gumagana pa ang dati nang {{minutes}} minuto"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "hindi awtomatikong nagro-rotate ang mga password"
+    "en": "f7967e98086b6a17",
+    "text": "ang account na may pinangalanang push destination ay nagro-rotate tuwing {{days}} araw, at gumagana pa ang dati nang {{minutes}} minuto"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",
