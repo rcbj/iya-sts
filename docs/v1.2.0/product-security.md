@@ -324,9 +324,19 @@ terms of service (`policy_uri`, `tos_uri`) and the realm logo's link
 open to anybody and never carry the trusted-host list. Their other links,
 to a wallet or a federation partner, are a protocol's hand-off and open
 directly.
-A redirect a protocol requires (an authorization response, a SAML or
-WS-Federation binding, a sign-out, a federation partner) is not a link and
-does not ask. A link to another scheme, such as a wallet's
+A protocol redirect that leaves this service asks while
+`security.protocolLeavingNotice` is on, which is the product default
+(ASVS 5.0.0 3.7.3). A browser's top-level navigation to a registered
+relying party or a federation partner stops on a page that shows the
+address, with **Continue** and **Cancel**, and nothing is sent until
+Continue. That covers an authorization redirect, a form post, a SAML or
+WS-Federation reply, a federation hand-off, a post-logout redirect and an
+identity-provider-initiated launch. Development mode leaves at once, and
+so does a program that does not send a browser's navigation headers. An
+address on this service does not ask. A front-channel logout frame is not
+that navigation. A conformance plan that follows those hops in product
+mode turns the setting off.
+A link to another scheme, such as a wallet's
 `openid-credential-offer://`, is left to the browser.
 
 An unexpected failure is answered without its internal error text: at the

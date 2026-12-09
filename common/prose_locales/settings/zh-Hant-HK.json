@@ -712,8 +712,8 @@
     "text": "RFC 9700 模式為了拒絕重用的 PKCE 挑戰或 nonce 而記住多少個授權交易。超過時會遺忘最舊的，而被遺忘的交易代表一次「未進行」的重用檢查，而不是錯誤的拒絕——對此快取而言這是安全的方向，因為它防範的是客戶端程式錯誤，而不是被截獲的認證。"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "9620585b777c5b3f",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。刻意不提供後量子演算法：探索是此處最常被擷取的端點，且在請求線程上簽署。"
+    "en": "656aed2e9c34ae77",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87；不提供 SLH-DSA 及複合演算法，因為部分簽署的元數據是在請求線程上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",

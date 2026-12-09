@@ -205,7 +205,8 @@ function create(options) {
   // written, which may have to reach the cells holding a projection of them.
   // Installed late, by that module, because it is built long after this
   // driver; until then a projected row is still never written here.
-  let cellHooks = { projectionWrite: null, personWritten: null };
+  let cellHooks = { projectionWrite: null, projectionGuardedWrite: null,
+                    personWritten: null };
   let projectionWrites = 0;
 
   function idOf(realm, key) {
@@ -229,29 +230,23 @@ function create(options) {
                      removedRealms: change.removedRealms || [] };
     const groups = new Map();
     const projected = [];
-    const refusedProjections = [];
+    const guardedProjections = [];
     (change.upserts || []).forEach(function (row) {
       const attrs = (row.entry && row.entry.attributes) || {};
       // A PROJECTED PERSON IS NEVER WRITTEN HERE (#98): their home holds the
       // entry, and a change made here to the copy is sent there.
       if (String((row.entry && row.entry.origin) || '')
             .indexOf('projection') === 0) {
-        // A GUARDED WRITE TO A PROJECTION (#2503) cannot be decided here,
-        // and `projection-write` carries no compare to decide it at home:
-        // it is refused, its attributes go back to what was projected, and
-        // only the rest of the change goes home. No door writes a
-        // credential to a projection (they are left out of it, and a sign-in
-        // restarts at home), so this is the profile values a flow sets.
-        const refused = row.guard
-          ? directoryMerge.refuseGuarded(row.base, row.entry, row.guard)
-          : null;
-        if (refused && refused.conflicts.length) {
-          const kept = Object.assign({}, row, { entry: refused.entry });
-          delete kept.guard;
-          projected.push(kept);
-          refusedProjections.push({ realm: row.realm, key: row.key,
-                                    outcome: 'merged', entry: refused.entry,
-                                    conflicts: refused.conflicts });
+        // A GUARDED WRITE TO A PROJECTION (#2503) cannot be decided here:
+        // the row and its lock are at the person's home. The whole row goes
+        // home as a guarded write and is decided there
+        // (`decideGuardedProjections()`, below), never also as a plain
+        // `projection-write`, which would write it unguarded. No door
+        // writes a credential to a projection (they are left out of it,
+        // and a sign-in restarts at home), so this is the profile values a
+        // flow sets.
+        if (row.guard && directoryMerge.clausesOf(row.guard).length) {
+          guardedProjections.push(row);
           return;
         }
         projected.push(row);
@@ -329,7 +324,7 @@ function create(options) {
     toCell.releaseClaims = releasing.cell;
     log.debug("Leaving splitChange().");
     return { toGlobal: toGlobal, toCell: toCell, groups: groups,
-             projected: projected, refusedProjections: refusedProjections };
+             projected: projected, guardedProjections: guardedProjections };
   }
 
   // Claim rows (`{ scope, realm, key, reservation }`), by the tier their
@@ -347,7 +342,7 @@ function create(options) {
 
   // The outcomes of the two halves of a group, as one outcome about the
   // whole group — what `persistence.js` puts back into the live directory.
-  function joinOutcomes(split, globalOut, cellOut) {
+  function joinOutcomes(split, globalOut, cellOut, guardedOut) {
     log.debug("Entering joinOutcomes().");
     const out = [];
     const byKey = function (list) {
@@ -401,7 +396,7 @@ function create(options) {
         })
       }, conflicts.length ? { conflicts: conflicts } : {}));
     });
-    (split.refusedProjections || []).forEach(function (one) {
+    (guardedOut || []).forEach(function (one) {
       out.push(one);
     });
     log.debug("Leaving joinOutcomes(). " + out.length);
@@ -553,6 +548,99 @@ function create(options) {
       log.warn(errorCodes.tag('STS-CELL-0021') + 'cells: the routing ' +
                'index could not be updated (' + ((err && err.message) || err) +
                '); it is retried at the next write of the same person.');
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // A GUARDED WRITE TO A PROJECTED PERSON, DECIDED AT HOME (#2503, rcbj
+  // 2026-12-08). Each row is sent home through `cell_sessions.ts`, which
+  // answers `{ held, conflicts, current }` and never rejects; the flush
+  // WAITS for every answer, because the door that compared is told only
+  // from the outcomes this returns. A row that did not hold becomes a
+  // `merged` outcome carrying `conflicts` — the guard's names put back to
+  // what home holds now (`current`), or to what was projected where home
+  // sent nothing — so this cell's copy shows home's values, and the door
+  // hears "did not hold" from `settleGuards()` like any other. With no hook
+  // installed (the sessions module not built yet) nothing can decide it,
+  // so it is refused the same way: never written unguarded.
+  // ---------------------------------------------------------------------
+  function decideGuardedProjections(split) {
+    log.debug("Entering decideGuardedProjections().");
+    const rows = split.guardedProjections || [];
+    if (!rows.length) {
+      log.debug("Leaving decideGuardedProjections(). None.");
+      return Promise.resolve([]);
+    }
+    const hook = cellHooks.projectionGuardedWrite;
+    log.debug("Leaving decideGuardedProjections(). " + rows.length);
+    return Promise.all(rows.map(function (row) {
+      projectionWrites += 1;
+      let asked;
+      try {
+        asked = typeof hook === 'function'
+          ? Promise.resolve(hook(row.realm, row.key, row.entry, row.base,
+                                 directoryMerge.clausesOf(row.guard)))
+          : Promise.resolve({ held: false, current: {},
+                              error: 'no cell hooks' });
+      } catch (e) {
+        asked = Promise.resolve({ held: false, current: {},
+                                  error: String((e && e.message) || e) });
+      }
+      return asked.then(null, function (err) {
+        log.debug("Caught in decideGuardedProjections(): " +
+                  ((err && err.message) || err));
+        return { held: false, current: {},
+                 error: String((err && err.message) || err) };
+      }).then(function (answer) {
+        if (answer && answer.held) {
+          return null;
+        }
+        if (answer && answer.error) {
+          log.warn(errorCodes.tag('STS-CELL-0214') + 'cells: realm "' +
+                   row.realm + '": a guarded write to a projected person ' +
+                   'was refused, because their home could not decide it (' +
+                   answer.error + ').');
+        }
+        const clauses = directoryMerge.clausesOf(row.guard);
+        const refused = directoryMerge.refuseGuarded(row.base, row.entry,
+                                                     row.guard);
+        if (!answer || answer.error ||
+            !Array.isArray(answer.yielded)) {
+          // Not decided at home: refused whole, back to what was projected.
+          return { realm: row.realm, key: row.key, outcome: 'merged',
+                   entry: refused.entry, conflicts: refused.conflicts };
+        }
+        // Decided at home: what home did not write goes back to what home
+        // holds now, and to what was projected where home sent nothing.
+        const before = row.base ? (typeof row.base === 'string'
+          ? JSON.parse(row.base) : row.base) : null;
+        const was = (before && before.attributes) || {};
+        const current = answer.current || {};
+        const attrs = Object.assign({}, (row.entry &&
+                                         row.entry.attributes) || {});
+        answer.yielded.forEach(function (name) {
+          const lower = String(name).toLowerCase();
+          const value = Object.prototype.hasOwnProperty.call(current, lower)
+            ? current[lower] : was[lower];
+          if (value === null || value === undefined) {
+            delete attrs[lower];
+          } else {
+            attrs[lower] = [].concat(value).map(String);
+          }
+        });
+        const conflicts = [].concat(answer.conflicts || [])
+          .map(function (name) {
+            return String(name).toLowerCase();
+          });
+        return { realm: row.realm, key: row.key, outcome: 'merged',
+                 entry: Object.assign({}, row.entry, { attributes: attrs }),
+                 conflicts: conflicts.length ? conflicts
+                   : directoryMerge.namesOf(clauses) };
+      });
+    })).then(function (answers) {
+      return answers.filter(function (one) {
+        return !!one;
+      });
     });
   }
 
@@ -804,8 +892,10 @@ function create(options) {
       return cellDriver.saveDirectory(split.toCell, how).then(function (c) {
         return indexPeople(split.toCell).then(function () {
           tellCellHooks(split);
-          return { outcomes: joinOutcomes(split, g && g.outcomes,
-                                          c && c.outcomes) };
+          return decideGuardedProjections(split).then(function (guarded) {
+            return { outcomes: joinOutcomes(split, g && g.outcomes,
+                                            c && c.outcomes, guarded) };
+          });
         });
       });
     });
@@ -1301,6 +1391,9 @@ function create(options) {
     cellHooks = {
       projectionWrite: hooks && typeof hooks.projectionWrite === 'function'
         ? hooks.projectionWrite : null,
+      projectionGuardedWrite: hooks &&
+        typeof hooks.projectionGuardedWrite === 'function'
+        ? hooks.projectionGuardedWrite : null,
       personWritten: hooks && typeof hooks.personWritten === 'function'
         ? hooks.personWritten : null
     };

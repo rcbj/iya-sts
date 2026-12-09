@@ -208,20 +208,34 @@ loopback, link-local or reserved address (unless
 **The start says nothing about it.** The setting's 1.2.0 default is derived
 from the mode (`*` in development, empty in product), and a derived setting is
 not compared by the `STS-CORE-0178` check above, so a mounted `""` is used
-without a warning. `/admin/config` and `GET /admin-api/config` show the value
+without a startup warning. `/admin/config` and `GET /admin-api/config` show the value
 with source `defaults` (from the mounted `env/defaults.js`) or `appconfig`
 (from the file `CONFIG_FILE` names).
 
-**When it applies.** The 1.1→1.2 upgrade scripts
-(`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`) store `*` for an
-install whose stored list was absent or empty, and a stored value is a runtime
-override — level 1 above, which beats the environment and both files. So on an
-upgraded PostgreSQL or MariaDB store the mounted `""` is hidden. It takes
-effect where nothing was stored: the in-memory store (the default) and an ldif
-store, which has no upgrade script; and on a database store once the stored
-value is reset. A trust realm's own value is above all of these. An empty
-`STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment has the same effect as
-the file.
+**When it applies: where the upgrade marker is not set.** The 1.1→1.2
+upgrade scripts (`postgres/upgrade-1.1.0.sql`, `mariadb/upgrade-1.1.0.sql`)
+store one setting, `security.outboundEmptyMeansAny` = `true`
+(`STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY`), which says this install came from
+1.1.x. With it on, an **empty effective list** — the value after every level
+above, a trust realm's own included — is read as `*`, any host name, as 1.1.x
+read it, and the service logs once per realm:
+
+```
+[STS-FED-0254] outbound: realm "default": security.outboundAllowedHosts is empty and security.outboundEmptyMeansAny is on (this install was upgraded from 1.1.x), so the empty list is read as *, any host name, as 1.1.x read it. To tighten it, ...
+```
+
+A list that names hosts, from any level, is used exactly as written, so a
+narrow list set in the environment or an appconfig file stays narrow on an
+upgraded store. The scripts write no list. So the mounted `""` refuses every
+public host only where the marker is not set:
+
+* the in-memory store (the default), and an ldif store, which has no upgrade
+  script;
+* a database store whose marker was turned off or reset;
+* a new install, which never stores the marker.
+
+An empty `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` in the environment is read the
+same way as the file.
 
 **What a refused dial looks like.** Nothing is refused at the start. Each dial
 is refused when it is made, before the name is resolved, for one of these
@@ -250,7 +264,9 @@ its own feature records. [Error codes](error-codes.md) lists every code.
 
 * To keep 1.1.x's behaviour, set the list to `*`, which allows any host name:
   `outboundAllowedHosts: "*"` under `security` in the file `CONFIG_FILE`
-  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`.
+  names, or `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS='*'`. On a store the upgrade
+  script did not run on, turning `security.outboundEmptyMeansAny` on does the
+  same for an empty list only.
 * Or, better, list the hosts this service dials: exact names, a leading dot
   for a whole domain, and any public IP address written out, because `*` does
   not name an address — for example
@@ -259,8 +275,13 @@ its own feature records. [Error codes](error-codes.md) lists every code.
   development deployment gets `*` from the image. Product still starts empty,
   so a product deployment sets the list either way.
 
+* To tighten an upgraded install, name the hosts, or turn
+  `security.outboundEmptyMeansAny` off so that an empty list refuses every
+  public host.
+
 `POST /admin-api/config/set` and the console (*Web security*, *Hosts this
-service may dial*) set the same value as a runtime override. It lasts across a
+service may dial*, *Read an empty host list as any host*) set the same values
+as a runtime override. It lasts across a
 restart only where a persistent store keeps it, so on the in-memory store use
 the file or the environment.
 
@@ -1847,8 +1868,10 @@ passwords.
 | `audit.allowPlainSyslog` | `STS_AUDIT_ALLOW_PLAIN_SYSLOG` | `false` | yes | Off, the default, product mode accepts only the tls transport for a syslog audit destination. On, tcp and udp are accepted too, so the audit log crosses the network unencrypted. Use it only on a network you trust. |
 | `security.publishBuildInfo` | `STS_SECURITY_PUBLISH_BUILD_INFO` | `auto` | yes | Whether the exact version, build number, build time and commit appear where someone other than an administrator can read them: the footer of every page, the sign-in, portal and reports APIs and their OpenAPI documents, and the User-Agent of the requests this service makes to partners. `auto`, the default, shows them in development mode and hides them in product mode, where the documents name the API's own version instead and the User-Agent is the product name alone; `on` and `off` force it in either mode. The console and the management API always show the build. |
 | `security.outboundAllowedHosts` | `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS` | *(`*`; empty in product)* | yes | `*` allows any host name and is the development default. Product defaults to empty. An exact name, or a leading dot for a whole domain such as .example.com, names the hosts. A public IP address or a domain name is dialled only when it is on this list. A `*` entry does not name a public IP address; write the address itself. The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not. A private address is dialled without being listed, unless `security.blockPrivateAddresses` is on. A cloud metadata address is never dialled in product mode. |
+| `security.outboundEmptyMeansAny` | `STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY` | `false` | yes | On, an empty `security.outboundAllowedHosts` is read as `*`, any host name, as release 1.1.x read it, and a warning says so once. The 1.1.x upgrade scripts turn it on; a new install leaves it off. A list that names hosts is used as written either way. Off, the default, an empty list refuses every public IP address and domain name. Turn it off, or name the hosts, to tighten an upgraded install. |
 | `security.blockPrivateAddresses` | `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES` | `false` | yes | Off, the default, an outbound request may reach a private, loopback, link-local or reserved address, and product mode pins the connection to the address that was checked. On, product mode refuses those addresses, except the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`. A cloud metadata address is refused either way. A literal public IP address is dialled in product mode only when that address is in `security.outboundAllowedHosts`. Development mode dials a private address whatever this says, and dials an address the list allows, unpinned. |
 | `security.leavingNoticeTrustsOutboundHosts` | `STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS` | `false` | yes | A link on the portal, the front page, the reports application or the console that goes to a site outside this service first shows where it goes, with Continue and Cancel. On, a link to a host named in Hosts this service may dial opens without the notice, and that list is written into those pages for the browser to read. A single asterisk names every host, so turning this on while the list is a single asterisk trusts every outside site. That asterisk is the development default; product defaults the list to empty. Off, the default, every outside site asks first. |
+| `security.protocolLeavingNotice` | `STS_SECURITY_PROTOCOL_LEAVING_NOTICE` | `false` (`true` in product) | yes | On, a browser navigation that would leave for a registered relying party or a federation partner stops on a page that shows the address, with Continue and Cancel. That covers an authorization redirect, a form post, a SAML or WS-Federation reply, a federation hand-off and a post-logout redirect. Off, those hops leave at once, which is the development default. A program that does not send a browser's navigation headers is sent on either way, and an address on this service does not ask. Product mode defaults to on. |
 | `security.maskSensitiveValues` | `STS_SECURITY_MASK_SENSITIVE_VALUES` | `true` | yes | On, the default, the console and the user portal draw a telephone number, a date or place of birth, a home address, identity evidence and any custom attribute marked masked as dots with a Show button that reveals that one value. Masking keeps a value off the screen; it does not withhold it from the browser, which already holds it. Pressing Show on a value of somebody else's entry in the console is recorded in the audit log as a request, not as access to the data. Off, every value is drawn as it is. The APIs and the exports answer the whole value either way. |
 | `security.hstsIncludeSubDomains` | `STS_SECURITY_HSTS_INCLUDE_SUBDOMAINS` | `false` (`true` in product) | yes | Adds includeSubDomains to Strict-Transport-Security, so browsers use HTTPS for every subdomain of this service's host name too. On by default in product mode. Turn it off if a subdomain of this host name must still answer over plain HTTP. |
 | `security.hstsPreload` | `STS_SECURITY_HSTS_PRELOAD` | `false` | yes | Adds preload to Strict-Transport-Security, which only product mode sends, so the host name can be submitted to the browsers' preload list at hstspreload.org. Preloading commits the whole registrable domain and every subdomain to HTTPS in every browser, and leaving the list takes months. Sent only while Apply HSTS to subdomains is on. |
@@ -2059,7 +2082,7 @@ card, and each of these applies per realm. Directory → **Users**
 | `oauth2.maxRefreshTokenFamilies` | `STS_OAUTH2_MAX_REFRESH_TOKEN_FAMILIES` | `2000` | yes | How many refresh tokens are tracked for rotation and replay detection wherever rotation is required — RFC 9700 mode, OAuth 2.1 mode or `oauth2.refreshTokenRotation`. When it is full, EXPIRED ones are forgotten first, then ROTATED ones (already revoked, so a replay of one is still refused — what is lost is the whole-family revocation that replay would trigger), and only then the oldest live one, with a warning. A live one forgotten still works; its next rotation starts a new family. Raise it for a deployment with more concurrently live refresh tokens than this. |
 | `oauth2.allowUndeclaredGrants` | `STS_OAUTH2_ALLOW_UNDECLARED_GRANTS` | `false` | yes | Product mode only. Off, the default, a client that declares no grant types may use `authorization_code` and `refresh_token` alone, and one that declares no response types (and not the implicit grant) may use `response_type=code` alone. On, it may use any grant this service offers and ask for any response type; it is still answered only in the response modes its declared response types need (`code`'s where it declares none), so an implicit or hybrid response is refused unless `oauth2.emptyResponseModesMeanAny` is on as well. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a client to the grants it needs, so leave this off outside a test stack. |
 | `oauth2.emptyResponseModesMeanAny` | `STS_OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY` | `false` | yes | Product mode only. Off, the default, a client whose `oauthResponseMode` lists nothing is held at the authorization endpoint to the response modes its response types need (`code` where it declares none), derived when it asks; nothing stored changes. On, it may use any response mode this service offers, as before 1.2.0. WARNING: ASVS 5.0.0 requirement 10.4.12 limits a client to the response modes it needs, so turn this on only while a client's list is being written. |
-| `oauth2.signedMetadataAlgorithm` | `STS_OAUTH2_SIGNED_METADATA_ALGORITHM` | `RS256` | yes | The JWS algorithm of the `signed_metadata` member of the RFC 8414 document, the OpenID Provider Configuration and the OID4VCI issuer metadata. Every value is one this realm holds a key for, and every key is in /oauth2/jwks under its own kid. The post-quantum algorithms are deliberately not offered: discovery is the most-fetched endpoint here and is signed on the request thread. |
+| `oauth2.signedMetadataAlgorithm` | `STS_OAUTH2_SIGNED_METADATA_ALGORITHM` | `RS256` | yes | The JWS algorithm of the `signed_metadata` member of the RFC 8414 document, the OpenID Provider Configuration and the OID4VCI issuer metadata. Every value is one this realm holds a key for, and every key is in /oauth2/jwks under its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA and the composites are not, because some signed metadata is signed on the request thread. A value the realm may not sign with (RS256 under keys.pqcOnly, one keys.signingAlgorithms leaves out) signs with the realm's default algorithm instead. |
 | `oauth2.signedMetadataCacheS` | `STS_OAUTH2_SIGNED_METADATA_CACHE_S` | `60` | yes | How long one signature over an unchanged metadata document is served before it is signed again. ZERO signs per request. The ceiling is half the signature's own hour, so a caller is never handed one about to expire. |
 | `oauth2.maxSignedMetadataEntries` | `STS_OAUTH2_MAX_SIGNED_METADATA_ENTRIES` | `64` | yes | How many distinct signed metadata documents are cached. The key includes the base URL a request arrived on, which comes off the Host header, so it has to be bounded. |
 | `oauth2.basicAuthRealm` | `STS_OAUTH2_BASIC_AUTH_REALM` | `sts` | yes | The `realm` in the `WWW-Authenticate: Basic` challenge the token endpoint answers a failed client_secret_basic with (RFC 7617 section 2). A browser shows it in its credential prompt, which is why a deployment names itself here. |
@@ -3521,7 +3544,7 @@ is how the user portal uses it.
 | `transactions.pendingRetireS` | `STS_TRANSACTIONS_PENDING_RETIRE_S` | `900` | yes | How long a redeemed transaction may stay pending before the `transactions.retire-pending` job records its outcome as unknown. The identifier stays used. |
 | `transactions.createsPerSubject` | `STS_TRANSACTIONS_CREATES_PER_SUBJECT` | `60` | yes | How many transaction identifiers one subject may create in a `transactions.createWindowS` window. 0 turns this budget off. It does not turn redemption off. |
 | `transactions.createWindowS` | `STS_TRANSACTIONS_CREATE_WINDOW_S` | `60` | yes | The window `transactions.createsPerSubject` is counted in, in seconds. |
-| `transactions.enforce` | `STS_TRANSACTIONS_ENFORCE` | `warn` | yes | What a marked operation does when its call carries no `Iya-Transaction-ID`, in this realm. `warn` runs it and records `transaction.missing` in the audit log; `on` refuses it with 400 `transaction_required`; `off` asks for no identifier. A sent identifier is held to every rule unless this is `off`. `warn` is the default so callers written before 1.2.0 keep working; find them in the audit log, then set `on`. |
+| `transactions.enforce` | `STS_TRANSACTIONS_ENFORCE` | `warn` (`on` in product) | yes | What a marked operation does when its call carries no `Iya-Transaction-ID`, in this realm. `on` refuses it with 400 `transaction_required`; `warn` runs it and records `transaction.missing` in the audit log; `off` asks for no identifier. A sent identifier is held to every rule unless this is `off`. `on` is the default of a new product install, and `warn` of a development one. A store upgraded from 1.1.x keeps `warn`, which `upgrade-1.1.0.sql` stores, so callers written before 1.2.0 keep working; find them in the audit log, then set `on`. |
 
 ### Cluster
 

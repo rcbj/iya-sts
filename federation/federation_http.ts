@@ -744,8 +744,70 @@ class FederationHttp {
         const trimmed = one.trim();
         return trimmed === '*' ? '*' : FederationHttp.canonicalHost(trimmed);
       }).filter(Boolean);
+    if (out.length === 0 && this.emptyMeansAny()) {
+      log.debug("Leaving FederationHttp.allowedHostEntries(). Empty, read " +
+                "as * on an install upgraded from 1.1.x.");
+      return ['*'];
+    }
     log.debug("Leaving FederationHttp.allowedHostEntries(). " + out.length);
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // AN EMPTY LIST ON AN INSTALL UPGRADED FROM 1.1.x (#2481). 1.1.x read an
+  // empty `security.outboundAllowedHosts` as any public host; 1.2.0 reads it
+  // as none. The upgrade scripts store `security.outboundEmptyMeansAny` true
+  // rather than a `*` list: a stored list would be a runtime override, the
+  // first level `config.js` resolves, and would replace a narrower list the
+  // install took from the environment or an appconfig file. The marker
+  // changes nothing but the EMPTY effective value — the list after every
+  // level, a realm's own included — which it reads as `*`. A list that names
+  // anything is used exactly as written. A new install stores no marker and
+  // keeps the strict reading.
+  //
+  // Said once per realm per process, as a state rather than an event, under
+  // `STS-FED-0254`. The set is this instance's, touched only by this
+  // process's one thread, and bounded; a realm forgotten past the bound may
+  // be said again, which costs one more line.
+  // -------------------------------------------------------------------------
+  private readonly emptyMeansAnySaid = new Set<string>();
+  private static readonly EMPTY_MEANS_ANY_HELD = 256;
+
+  /**
+   * Whether an empty `security.outboundAllowedHosts` is read as `*` in the
+   * ambient realm: `security.outboundEmptyMeansAny`, which only the 1.1.x
+   * upgrade scripts store. Warns once per realm the first time it does.
+   *
+   * @returns true when the marker is set
+   */
+  private emptyMeansAny(): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering FederationHttp.emptyMeansAny().");
+    if (this.deps.config.value('security.outboundEmptyMeansAny') !== true) {
+      log.debug("Leaving FederationHttp.emptyMeansAny(). Not set.");
+      return false;
+    }
+    // Required lazily: realms.js reaches helpers, which reaches this module.
+    const realm = String(require('./../common/realms').currentId() ||
+                         'default');
+    if (!this.emptyMeansAnySaid.has(realm)) {
+      this.emptyMeansAnySaid.add(realm);
+      while (this.emptyMeansAnySaid.size >
+             FederationHttp.EMPTY_MEANS_ANY_HELD) {
+        this.emptyMeansAnySaid.delete(
+          this.emptyMeansAnySaid.values().next().value as string);
+      }
+      log.warn(errorCodes.tag('STS-FED-0254') + 'outbound: realm "' +
+               realm + '": security.outboundAllowedHosts is empty and ' +
+               'security.outboundEmptyMeansAny is on (this install was ' +
+               'upgraded from 1.1.x), so the empty list is read as *, any ' +
+               'host name, as 1.1.x read it. To tighten it, set ' +
+               'security.outboundAllowedHosts to the hosts this service ' +
+               'dials, or turn security.outboundEmptyMeansAny off so that ' +
+               'an empty list refuses every public host. Said once.');
+    }
+    log.debug("Leaving FederationHttp.emptyMeansAny(). Set.");
+    return true;
   }
 
   // -------------------------------------------------------------------------

@@ -91,11 +91,38 @@ function childMain() {
       });
     }
 
+    // Every row recorded under a code: the refusal's own, once. An act
+    // sent with an Iya-Transaction-ID (#2491; the helper sends one where the
+    // index marks the act, as the page does) also settles that identifier
+    // FAILED, and `transaction.failed` names the act's code only in its
+    // detail (`common/transactions.ts`, `settle()`), so a count by code
+    // counts the refusal once (rcbj, 2026-12-08). `rowsOf()` says which
+    // actions carried the code, for a failure's detail.
     async function counted(code) {
       await sleep(50);
       return audit.list().filter(function (row) {
         return row.errorCode === code;
       }).length;
+    }
+
+    // The identifier's rows that name the code: `transaction.failed`, no
+    // code of its own, `refused` (the act answered 400).
+    function settledUnder(code) {
+      return audit.list().filter(function (row) {
+        return row.action === 'transaction.failed' && !row.errorCode &&
+          row.outcome === 'refused' && row.detail &&
+          row.detail.operationErrorCode === code;
+      }).length;
+    }
+
+    function rowsOf(code) {
+      const seen = {};
+      audit.list().forEach(function (row) {
+        if (row.errorCode === code) {
+          seen[row.action] = (seen[row.action] || 0) + 1;
+        }
+      });
+      return seen;
     }
 
     function detailOf(page) {
@@ -316,11 +343,15 @@ function childMain() {
         return;
       }
       const before = await counted(CODE);
+      const settledBefore = settledUnder(CODE);
       const posted = await authnScreen.stepAct({
         port: w.port, jar: who.cookies, userAgent: ua, opened: opened,
         op: op, body: { code: code } });
       const after = await counted(CODE);
       const answer = refusalOf(posted, before, after);
+      answer.rows = rowsOf(CODE);
+      answer.settled = settledUnder(CODE) - settledBefore;
+      answer.ok = answer.ok && answer.settled === 1;
       note(answer.ok && !w.sessionOf(who), refusedWhat,
            JSON.stringify(answer));
       const proof = await prove();

@@ -393,6 +393,8 @@ changed on those pages or with `POST /admin-api/config/set`.
   [SAML 2.0 Web Browser SSO](saml2-sso.md), which build the assertion and hold
   the assertion settings and custom attributes
 * [WS-Trust](ws-trust.md), whose RSTR this profile carries
+* [WS-Federation with idptools.com](ws-federation-video.md): a narrated
+  video of the setup, a sign-in with a step-up, SAML 2.0 by `wreq`, and sign-out.
 * [Authentication](authentication.md), [Sessions](sessions.md),
   [Signing out](signing-out.md), [Federation](federation.md)
 * [OAuth 2.0 security](oauth-security.md) — RFC 9470 step-up, the mechanism

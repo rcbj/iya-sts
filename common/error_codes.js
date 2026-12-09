@@ -3130,6 +3130,20 @@ const CODES = [
       'empty, or no cell key is configured for it to be the previous one ' +
       'of (#2220); the service does not start.',
     spec: 'Log line (fatal at start)' },
+  { code: 'STS-CELL-0214',
+    summary: 'A guarded directory write to a person projected into this ' +
+      'cell could not be decided at their home cell: it was unreachable, ' +
+      'answered without a decision, or is a version that does not know ' +
+      'projection-write-guarded (#2503). The write is refused: the guarded ' +
+      'attributes go back to what was projected, and nothing is written ' +
+      'unguarded.',
+    spec: '' },
+  { code: 'STS-CELL-0215',
+    summary: 'At a person\'s home cell, a guarded write sent from a ' +
+      'visiting cell did not hold: an attribute it compared changed after ' +
+      'that cell read it (#2503). The values at home stand, and the ' +
+      'visiting cell is told.',
+    spec: '' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +
@@ -15736,6 +15750,14 @@ const CODES = [
       '3.1.3.7 step 10; #931). Refused before any code is redeemed or ' +
       'UserInfo asked.',
     spec: 'HTTP 401, the refusal page' },
+  { code: 'STS-FED-0254',
+    summary: 'security.outboundAllowedHosts is empty in a realm and ' +
+      'security.outboundEmptyMeansAny is on, which the 1.1.x upgrade ' +
+      'scripts set, so the empty list is read as *, any host name, as ' +
+      'release 1.1.x read it (#2481). Logged once per realm per process. ' +
+      'Name the hosts this service dials, or turn the marker off, to ' +
+      'tighten it.',
+    spec: 'none — a warning; the request is dialled' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

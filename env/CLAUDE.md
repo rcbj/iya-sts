@@ -31,10 +31,14 @@ variable and its default.
 
 **A `derived` row is not compared, so a stale value of one is silent.** The
 case that matters is 1.1.x's `outboundAllowedHosts: ""`, which meant any host
-then and refuses every public host since #2474; rcbj chose (#2481,
-2026-12-08) to document it rather than warn, in
-`docs/v1.2.0/configuration.md`, *From 1.1.x: an empty
-`security.outboundAllowedHosts` now refuses every public host*.
+then and refuses every public host since #2474. An upgraded database store
+carries the marker `security.outboundEmptyMeansAny`, which reads an EMPTY
+effective list as `*` and warns once (`STS-FED-0254`); a list that names hosts
+is used as written, so the upgrade never stores a `*` list that would sit
+above this directory's values (rcbj, #2481, 2026-12-08). Without the marker
+(the in-memory and ldif stores) the mounted `""` is strict, and that is
+documented rather than warned: `docs/v1.2.0/configuration.md`, *From 1.1.x: an
+empty `security.outboundAllowedHosts` now refuses every public host*.
 
 **`common/config_file.js` makes `CONFIG_FILE` absolute before anything reads
 it**, because a relative path resolves against the directory of the module doing

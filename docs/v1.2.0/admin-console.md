@@ -928,6 +928,16 @@ policies** and **New policy**. A last tab, **All profiles**, lists every
 profile of every kind. The authentication policy's named profiles use
 `save-named-authn-policy` and `delete-named-authn-policy`.
 
+**A list with a fixed set of values is chosen, not typed.** The passkey
+policy's registration and attestation algorithms, its hints and the
+post-login policy's PIV slots are each drawn as a table: tick what is used
+and number it, 1 first. Ticking nothing means `none`, or for the
+registration algorithms the realm's own list. The API still takes the one
+comma-separated value, in order. The settings pages draw every list of
+algorithms the same way, `keys.signingAlgorithms` (the realm's token
+signing algorithms) and `tls.signatureAlgorithms` among them; a list
+ticked empty there is put back with **Reset**.
+
 #### Creating a named policy — `/admin/policies/new`
 
 A kind's **New policy** sub-tab takes you to `/admin/policies/new?kind=<kind>`,

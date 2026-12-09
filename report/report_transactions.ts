@@ -95,6 +95,27 @@ class ReportTransactions {
    * @param body - the JSON
    * @returns nothing
    */
+  /**
+   * A refusal in this API's own shape, `Error` in `models/api/report.tsp`:
+   * `{ error, error_description }`, as every other report-api refusal is
+   * (#2491). It used to be the account API's `{ ok, errors, error }`,
+   * which that model does not admit, so the response check answered every
+   * registry refusal here with a 500. The page reads `error` alone.
+   *
+   * @param error - the machine-readable class
+   * @param errors - the sentences, or nothing
+   * @returns the body
+   */
+  static errorBody(error: Json, errors: Json): Json {
+    helpers.log.debug("Entering ReportTransactions.errorBody().");
+    const sentences = Array.isArray(errors) && errors.length
+      ? errors.map(String)
+      : ['The transaction registry could not be reached.'];
+    helpers.log.debug("Leaving ReportTransactions.errorBody().");
+    return { error: String(error || 'transaction_unavailable'),
+             error_description: sentences.join(' ') };
+  }
+
   static send(res: Json, status: number, body: Json): void {
     helpers.log.debug("Entering ReportTransactions.send().");
     if (res.headersSent) {
@@ -128,12 +149,8 @@ class ReportTransactions {
       helpers.log.debug("Leaving ReportTransactions.answer(). Refused.");
       // error-code: none — the code is the registry's, on the decision.
       errorCodes.mark(res, String(refused.code || 'STS-TXN-0001'));
-      ReportTransactions.send(res, Number(refused.status) || 500, {
-        ok: false,
-        errors: refused.errors ||
-          ['The transaction registry could not be reached.'],
-        error: refused.error || 'transaction_unavailable'
-      });
+      ReportTransactions.send(res, Number(refused.status) || 500,
+        ReportTransactions.errorBody(refused.error, refused.errors));
       return;
     }
     helpers.log.debug("Leaving ReportTransactions.answer().");
@@ -153,11 +170,8 @@ class ReportTransactions {
     log.debug("Entering ReportTransactions.unavailable().");
     errorCodes.mark(res, code);
     // STS-TXN-0001 on create, STS-TXN-0014 on status and revoke.
-    ReportTransactions.send(res, 503, {
-      ok: false,
-      errors: [sentence],
-      error: 'transaction_unavailable'
-    });
+    ReportTransactions.send(res, 503,
+      ReportTransactions.errorBody('transaction_unavailable', [sentence]));
     log.debug("Leaving ReportTransactions.unavailable().");
   }
 
@@ -178,11 +192,8 @@ class ReportTransactions {
     helpers.log.debug("Entering ReportTransactions.refuse().");
     // error-code: none — the code is the registry's, passed in `code`.
     errorCodes.mark(res, String(code || 'STS-TXN-0014'));
-    ReportTransactions.send(res, Number(status) || 500, {
-      ok: false,
-      errors: errors || ['The transaction registry could not be reached.'],
-      error: (extra && extra.error) || 'transaction_unavailable'
-    });
+    ReportTransactions.send(res, Number(status) || 500,
+      ReportTransactions.errorBody(extra && extra.error, errors));
     helpers.log.debug("Leaving ReportTransactions.refuse().");
   }
 
