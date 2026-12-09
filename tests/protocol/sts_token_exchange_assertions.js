@@ -288,11 +288,17 @@ async function setup() {
   await app(JWT_IDP, { oauthAssertionIssuer: [JWT_ISS],
                        oauthAssertionJwks: JSON.stringify({ keys: [jwk] }) });
   // The declared SAML issuer, with a key pair this realm issued; and another
-  // application holding one too, which chains to the same CA.
+  // application holding one too, which chains to the same CA. rsa-3072 by
+  // name: a leaf follows its Issuing CA's algorithm, and the CA built above
+  // in a development realm is rsa-2048, which the second pass's product
+  // realm refuses for an XML signature (saml.xmlSignatureMinRsaBits, 3072,
+  // #2479) — so on a development stack A2 failed on the floor.
   await app(SAML_IDP, { oauthSamlAssertionIssuer: [SAML_ISS] });
-  await ok(realmApi + "/pki/issue", { identifier: SAML_IDP, purpose: "saml" },
+  await ok(realmApi + "/pki/issue", { identifier: SAML_IDP, purpose: "saml",
+                                      keyAlg: "rsa-3072" },
            "issued the declared issuer's RFC 7522 key pair");
-  await ok(realmApi + "/pki/issue", { identifier: OTHER, purpose: "saml" },
+  await ok(realmApi + "/pki/issue", { identifier: OTHER, purpose: "saml",
+                                      keyAlg: "rsa-3072" },
            "issued another application an RFC 7522 key pair");
   const fieldsOf = async function (identifier) {
     log.debug("Entering fieldsOf().");

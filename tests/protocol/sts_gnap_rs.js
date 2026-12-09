@@ -313,8 +313,34 @@ function ed25519PublicFromRaw(raw) {
 }
 
 // Biscuit: Biscuit{authority=2 SignedBlock, proof=4}; SignedBlock{block=1,
-// nextKey=2 PublicKey{algorithm=1, key=2}, signature=3}; Proof{nextSecret=1}.
-// The authority signature covers block || algorithm (u32 LE) || nextKey.key.
+// nextKey=2 PublicKey{algorithm=1, key=2}, signature=3, version=5};
+// Proof{nextSecret=1}. A version 0 signature (what biscuit-wasm wrote) covers
+// block || algorithm (u32 LE) || nextKey.key; a version 1 signature (what the
+// service's own engine writes since #2413) covers the same three fields, each
+// behind its tag: "\0BLOCK\0\0VERSION\0" le32(1) "\0PAYLOAD\0" block
+// "\0ALGORITHM\0" le32(alg) "\0NEXTKEY\0" key. The authority block has no
+// previous signature and no external one, so no other tag is in its payload.
+function biscuitTag(name) {
+  log.debug("Entering biscuitTag().");
+  log.debug("Leaving biscuitTag().");
+  return Buffer.from("\0" + name + "\0", "latin1");
+}
+
+function biscuitAuthorityPayload(version, block, le, nextPublic) {
+  log.debug("Entering biscuitAuthorityPayload().");
+  if (!version) {
+    log.debug("Leaving biscuitAuthorityPayload().");
+    return Buffer.concat([block, le, nextPublic]);
+  }
+  const one = Buffer.alloc(4);
+  one.writeUInt32LE(1);
+  log.debug("Leaving biscuitAuthorityPayload().");
+  return Buffer.concat([biscuitTag("BLOCK"), biscuitTag("VERSION"), one,
+                        biscuitTag("PAYLOAD"), block,
+                        biscuitTag("ALGORITHM"), le,
+                        biscuitTag("NEXTKEY"), nextPublic]);
+}
+
 function verifyBiscuit(value, rootRaw) {
   log.debug("Entering verifyBiscuit().");
   const top = protoFields(Buffer.from(value, "base64url"));
@@ -324,9 +350,12 @@ function verifyBiscuit(value, rootRaw) {
   const algorithm = protoOne(nextKey, 1) || 0;
   const nextPublic = protoOne(nextKey, 2);
   const signature = protoOne(authority, 3);
+  const version = protoOne(authority, 5) || 0;
   const le = Buffer.alloc(4);
   le.writeUInt32LE(algorithm);
-  const good = nodeCrypto.verify(null, Buffer.concat([block, le, nextPublic]),
+  const good = nodeCrypto.verify(null,
+                                 biscuitAuthorityPayload(version, block, le,
+                                                         nextPublic),
                                  ed25519PublicFromRaw(rootRaw),
                                  signature);
   const proof = protoFields(protoOne(top, 4));
