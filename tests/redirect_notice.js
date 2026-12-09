@@ -14,7 +14,9 @@
 // hop and an iframe are sent on.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const childProcess = require('child_process');
 
 delete process.env.CONFIG_FILE;
 
@@ -377,11 +379,93 @@ function checkSources(t) {
   log.debug("Leaving checkSources().");
 }
 
+// The child's whole program, run by `node -e`: the WHOLE STACK, which
+// checkEndpoints() serves, is loaded in a process of its own. In run.js's
+// one process a stack required after another file had built a module's
+// default instance throws "an instance is already installed", so a batch
+// that put this file after such a file failed here (#2518 follow-up).
+function childMain() {
+  /* eslint-disable no-console */
+  const ROOT = process.env.RN_ROOT;
+  const OUT = process.env.RN_OUT;
+  const findings = [];
+  const t = {
+    check: function (ok, what, detail) {
+      findings.push({ ok: !!ok, what: what,
+                      detail: detail === undefined ? '' : String(detail) });
+      return !!ok;
+    },
+    equal: function (got, want, what) {
+      return t.check(got === want, what,
+                     'expected ' + JSON.stringify(want) + ', got ' +
+                     JSON.stringify(got));
+    }
+  };
+  (async function () {
+    require(ROOT + '/common/protocol_stack');
+    const config = require(ROOT + '/common/config');
+    config.setOverride('security.protocolLeavingNotice', 'true');
+    config.setOverride('global.publicBaseUrl', 'https://sts.example.test');
+    await require(ROOT + '/tests/redirect_notice.js')
+      .checkEndpoints(t, config);
+    require('fs').writeFileSync(OUT, JSON.stringify(findings));
+    process.exit(0);
+  })().catch(function (e) {
+    findings.push({ ok: false, what: 'the child ran to the end',
+                    detail: e && e.stack });
+    require('fs').writeFileSync(OUT, JSON.stringify(findings));
+    process.exit(0);
+  });
+}
+
+// Runs childMain() and reports each of its findings as a check here.
+function inAChild(t) {
+  log.debug("Entering inAChild().");
+  const out = path.join(os.tmpdir(), 'redirect-notice-' + process.pid + '-' +
+                        require('crypto').randomBytes(8).toString('hex') +
+                        '.json');
+  const clean = {};
+  Object.keys(process.env).forEach(function (key) {
+    if (!/^(STS_|OID4VC|OID4VP|OAUTH2_|LDAP_|KRB5_|CONFIG_FILE$)/.test(key)) {
+      clean[key] = process.env[key];
+    }
+  });
+  const result = childProcess.spawnSync(process.execPath,
+    ['-e', '(' + childMain.toString() + ')()'], {
+      env: Object.assign(clean, { LOG_LEVEL: 'fatal', RN_ROOT: ROOT,
+                                  RN_OUT: out }),
+      encoding: 'utf8', timeout: 300000, cwd: ROOT
+    });
+  let findings = null;
+  try {
+    findings = JSON.parse(fs.readFileSync(out, 'utf8'));
+  } catch (e) {
+    log.debug("Caught in inAChild(): " + ((e && e.message) || e));
+    // No report: the child died before writing one, which the check below
+    // reports with its exit status and stderr.
+    findings = null;
+  }
+  try {
+    fs.unlinkSync(out);
+  } catch (e) {
+    // Never written, which the read above has already reported.
+    log.debug("Caught in inAChild(): " + ((e && e.message) || e));
+  }
+  if (!t.check(Array.isArray(findings),
+               'H. the child process reported its findings',
+               'exit ' + result.status + ' ' +
+               String(result.stderr || '').slice(-1200))) {
+    log.debug("Leaving inAChild().");
+    return;
+  }
+  findings.forEach(function (one) {
+    t.check(one.ok, one.what, one.detail);
+  });
+  log.debug("Leaving inAChild().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
-  // The whole stack first: checkEndpoints() serves it, and the composition
-  // root installs its instances before anything else requires a module.
-  require(ROOT + '/common/protocol_stack');
   const config = require(ROOT + '/common/config');
   const RedirectNotice = require(ROOT + '/common/redirect_notice');
   try {
@@ -394,7 +478,7 @@ async function run(t) {
     checkRedirect(t, RedirectNotice);
     checkForms(t);
     checkSources(t);
-    await checkEndpoints(t, config);
+    inAChild(t);
     await checkSurfaceAnswer(t);
   } finally {
     config.clearOverride('security.protocolLeavingNotice');
@@ -407,5 +491,7 @@ module.exports = {
   name: 'redirect_notice',
   describe: 'a protocol redirect that leaves this service asks first ' +
             '(ASVS 5.0.0 3.7.3)',
-  run: run
+  run: run,
+  // For childMain(), which runs it with the whole stack in its own process.
+  checkEndpoints: checkEndpoints
 };
