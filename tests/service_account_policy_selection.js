@@ -465,20 +465,25 @@ async function rotation(t) {
       const rotator = rotationWith(good);
       t.check(policy.read('default').rotationEnabled === false &&
               rotator.offReason(realm) === '',
-              'F2. default does not rotate, and the hourly job is on all ' +
-              'the same, because a named profile does');
+              'F2. default leaves the switch off, and the hourly job is on ' +
+              'because a named profile turns it on and both accounts name ' +
+              'a destination');
       const start = Date.now();
       const run = await rotator.rotateDue(realm, { nowMs: function () {
         return start;
       } });
-      const pushed = good.pushed.map(function (one) {
-        return one.value.username;
-      });
-      t.check(run.rotated === 1 && run.skipped === 1 &&
-              JSON.stringify(pushed) === '["svcf-weekly"]',
-              'F3. the run rotates the account naming the rotating profile ' +
-              'and skips the one on default', JSON.stringify(run));
-      const fresh = good.pushed.length ? good.pushed[0].value.password : '';
+      const weekly = good.pushed.filter(function (one) {
+        return one.value.username === 'svcf-weekly';
+      })[0];
+      const plain = good.pushed.filter(function (one) {
+        return one.value.username === 'svcf-plain';
+      })[0];
+      t.check(run.rotated === 2 && run.skipped === 0 && run.accounts === 2 &&
+              !!weekly && !!plain && weekly.value.password.length === 48 &&
+              plain.value.password.length === 32,
+              'F3. the run rotates both accounts that name a destination, ' +
+              'each at its own profile\'s length', JSON.stringify(run));
+      const fresh = weekly ? weekly.value.password : '';
       t.check(fresh.length === 48 &&
               credentials.verify('svcf-weekly', fresh,
                                  { via: 'test', door: 'ldap' }).ok,
@@ -507,6 +512,29 @@ async function rotation(t) {
               JSON.stringify(failing));
       name('svcf-weekly', '');
       policy.reset('weekly');
+      t.check(policy.rotatesAnywhere() === false &&
+              rotator.offReason(realm) === '',
+              'F8. with the switch off everywhere, a destination still ' +
+              'keeps the hourly job on');
+      serviceAccounts.directoryInstalled().writeServiceAccount(
+        stored('svcf-weekly').dn,
+        { stsSecretDestination: null, stsSecretName: null });
+      const before = good.pushed.length;
+      const later = await rotator.rotateDue(realm, { nowMs: function () {
+        return start + 31 * DAY_MS;
+      } });
+      const laterNames = good.pushed.slice(before).map(function (one) {
+        return one.value.username;
+      });
+      t.check(later.rotated === 1 &&
+              JSON.stringify(laterNames) === '["svcf-plain"]',
+              'F9. only the account that still names a destination rotates ' +
+              'once default\'s interval has passed', JSON.stringify(later));
+      serviceAccounts.directoryInstalled().writeServiceAccount(
+        stored('svcf-plain').dn,
+        { stsSecretDestination: null, stsSecretName: null });
+      t.check(rotator.offReason(realm) !== '',
+              'F10. with no destination and the switch off, the job is off');
     });
   });
   fs.rmSync(dir, { recursive: true, force: true });

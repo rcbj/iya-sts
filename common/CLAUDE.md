@@ -15564,9 +15564,10 @@ is the operator's page; each file's header argues its part.
   then `credentials.setPassword(..., { rotation })`, which keeps the replaced
   hash. A failed push changes nothing. A commit that fails after a push that
   succeeded is the one state that is not "nothing" and is an alarm at once
-  (STS-SVCACCT-0045). While rotation is on and the account names a
-  destination, `preparePassword()` refuses a password set by hand at every
-  door (STS-SVCACCT-0013).
+  (STS-SVCACCT-0045). While the account names a destination,
+  `preparePassword()` refuses a password set by hand at every door
+  (STS-SVCACCT-0013). Naming a destination is what opts the account in
+  (#2556); the profile's rotation switch stays off by default.
 * **ITS STATE IS ON THE ENTRY** — rotated-at, the previous hash and its
   expiry, failures — because any node may run the job next (#49).
 * **NAMED PROFILES, NAMED BY THE ACCOUNT (#1240, rule 3cx).** Beside
@@ -15590,8 +15591,11 @@ is the operator's page; each file's header argues its part.
   the browser), `mfaRequirementFor()`, `rotatesThroughDestination()`,
   `service_accounts.check()` and the LDAP door's `requireOwner`, the
   console's sign-out on becoming one, and the rotation job, which resolves
-  each reference once per run and is off only where no profile of the
-  realm rotates. **Who names a profile is the service-account index**
+  each reference once per run and is off only where no account names a
+  push destination and no profile of the realm turns rotation on. An
+  account that names a destination rotates on its profile's interval
+  whether or not that switch is on (#2556). **Who names a profile is the
+  service-account index**
   (`service_accounts.names()`), not a walk: only a service account can.
 * **A REMOTE PEP'S IDENTITY IS ONE, AUTOMATICALLY (#1760).** A person who
   joins the group `roles.remotePepGroup` names is made a service account by

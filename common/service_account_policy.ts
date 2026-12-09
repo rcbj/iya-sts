@@ -35,9 +35,13 @@
 //                            EST Basic, the Kerberos AS exchange and the OAuth
 //                            2.0 password grant. ALL ON because a service
 //                            account exists to use them; the realm narrows.
-//   rotationEnabled          false. Rotation pushes a password somewhere, and
-//                            a new install has nowhere to push it
-//                            (new-install-self-contained).
+//   rotationEnabled          false. The switch stays off so a realm with
+//                            nowhere to push does not claim that rotation
+//                            is configured (new-install-self-contained).
+//                            An account that names a push destination is
+//                            rotated on this profile's interval either way
+//                            (#2556). A save still refuses turning it on
+//                            while the realm has no destination.
 //   rotationIntervalDays     30.
 //   rotationOverlapMinutes   60: how long the previous password still works.
 //   generatedLength          32, and never below the password policy's
@@ -100,8 +104,9 @@
 //     (`credentials.mfaRequirementFor()`), the browser (the console's
 //     sign-out on becoming one), `requireOwner` at create and edit
 //     (`service_accounts.check()`, the LDAP door), and the rotation job,
-//     where each account rotates on its own profile's interval, overlap,
-//     length and alarm threshold (`service_account_rotation.ts`).
+//     where each account that names a push destination rotates on its own
+//     profile's interval, overlap, length and alarm threshold
+//     (`service_account_rotation.ts`).
 //   * WHO NAMES A PROFILE is answered from the service-account index
 //     (`service_accounts.names()`), not from a walk of the realm: only a
 //     service account may hold the reference, so the realm's service accounts
@@ -240,7 +245,8 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   'param.none': 'none',
   rotation: 'passwords rotate every {{days}} days, the previous one ' +
     'working for {{minutes}} minutes',
-  noRotation: 'passwords do not rotate automatically',
+  noRotation: 'an account that names a push destination rotates every ' +
+    '{{days}} days, the previous one working for {{minutes}} minutes',
   owner: 'every service account names an owner',
   noOwner: 'a service account may have no owner'
 });
@@ -760,9 +766,10 @@ class ServiceAccountPolicy {
 
   /**
    * Says whether any profile of this realm — `default` or a named one —
-   * turns rotation on (#1240): the hourly job is off only where none does.
+   * turns rotation on (#1240). The hourly job is also on where an account
+   * names a push destination (#2556); `offReason()` asks that half.
    *
-   * @returns true where some service account could be rotated
+   * @returns true where some profile turns rotation on
    */
   rotatesAnywhere(): boolean {
     const { log } = this.deps;
@@ -990,10 +997,9 @@ class ServiceAccountPolicy {
         : SENTENCES.noBrowser,
       fill(SENTENCES.doors, { list: doors.length ? doors.join(', ')
                                                  : SENTENCES['param.none'] }),
-      rotation.enabled
-        ? fill(SENTENCES.rotation, { days: rules.rotationIntervalDays,
-                                     minutes: rules.rotationOverlapMinutes })
-        : SENTENCES.noRotation,
+      fill(rotation.enabled ? SENTENCES.rotation : SENTENCES.noRotation,
+           { days: rules.rotationIntervalDays,
+             minutes: rules.rotationOverlapMinutes }),
       rules.requireOwner === true
         ? SENTENCES.owner
         : SENTENCES.noOwner

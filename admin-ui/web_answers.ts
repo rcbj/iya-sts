@@ -934,8 +934,7 @@ class WebAnswers {
         out.serviceAccount.destination = now.destination || null;
         out.serviceAccount.secretName = now.secretName || null;
         if (out.serviceAccount.rotation) {
-          out.serviceAccount.rotation.rotates =
-            !!out.serviceAccount.rotation.enabled && !!now.destination;
+          out.serviceAccount.rotation.rotates = !!now.destination;
         }
         draft.secretName = now.secretName || '';
       }

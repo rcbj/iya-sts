@@ -15767,8 +15767,10 @@ class AdminViews {
         ? new Date(facts.previousPasswordExpires).toISOString() : null,
       rotation: {
         enabled: rotation.enabled,
-        rotates: rotation.enabled && !!facts.destination,
-        nextDueAt: rotation.enabled && facts.destination && !isNaN(rotatedMs)
+        // A DESTINATION IS WHAT ROTATES (#2556). The switch stays on the
+        // object so the page can still say whether the profile turned it on.
+        rotates: !!facts.destination,
+        nextDueAt: facts.destination && !isNaN(rotatedMs)
           ? new Date(rotatedMs + rotation.intervalMs).toISOString() : null,
         failures: facts.rotation.failures,
         lastError: facts.rotation.lastError || null,

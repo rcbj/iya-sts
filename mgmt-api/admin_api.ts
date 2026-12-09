@@ -2797,7 +2797,9 @@ class AdminApi {
               'realm\'s directory, REPLACING what is there; a realm with no ' +
               'entry of its own follows the default realm\'s. Every default ' +
               'is the more secure one: no second-factor exemption, no ' +
-              'browser sign-in, no rotation, an owner required. Two rules ' +
+              'browser sign-in, the rotation switch off, an owner ' +
+              'required. An account that names a push destination is ' +
+              'still rotated on its profile\'s interval. Two rules ' +
               'read other registers: `generatedLength` may not be below the ' +
               'password policy\'s `minLength`, and `rotationEnabled` is ' +
               'refused while the realm has no push destination. The seven ' +

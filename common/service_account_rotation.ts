@@ -65,8 +65,8 @@
 // jobs scoped per realm:
 //
 //   service-accounts.rotate            every hour: every service account
-//                                      whose interval has passed, where its
-//                                      OWN policy turns rotation on.
+//                                      that names a push destination, once
+//                                      its interval has passed.
 //   service-accounts.rotate-now        manual only: one account, now —
 //                                      what Rotate now and POST
 //                                      /admin-api/users/rotate-password
@@ -86,7 +86,8 @@
 // each, the account's reference among its attributes), and resolves each
 // reference ONCE per run: a run costs the accounts plus the handful of
 // profiles they name, never a walk of the realm. The job is off in a realm
-// only where no profile — `default` or named — rotates.
+// only where no account names a push destination and no profile — `default`
+// or named — turns rotation on (#2556).
 //
 // IT IS A LIBRARY (rule 3): it registers jobs and no route. Everything it
 // reaches is reached lazily, because it is built with the scheduler's other
@@ -573,14 +574,24 @@ class ServiceAccountRotation {
   offReason(realmId: string): string {
     const { log } = this.deps;
     log.debug("Entering ServiceAccountRotation.offReason().");
-    // ON WHERE ANY PROFILE ROTATES (#1240): an account may name a named
-    // profile that does while `default` does not.
+    // ON WHERE A PROFILE TURNS THE SWITCH ON (#1240), OR AN ACCOUNT NAMES
+    // A DESTINATION (#2556). A named profile may turn the switch on while
+    // `default` does not. The switch stays off so a realm with nowhere to
+    // push does not claim that rotation is configured, and naming a
+    // destination is the opt-in. Clearing the destination stops one
+    // account.
     const on = this.inRealm(realmId, () => {
-      return this.deps.policy().rotatesAnywhere();
+      if (this.deps.policy().rotatesAnywhere()) {
+        return true;
+      }
+      return this.deps.serviceAccounts().list().some(function (one: Json) {
+        return !!one.destination;
+      });
     });
     log.debug("Leaving ServiceAccountRotation.offReason(). " + on);
-    return on ? '' : 'no service-account policy of the realm rotates ' +
-                     'passwords (rotationEnabled)';
+    return on ? ''
+      : 'no service account names a push destination, and no ' +
+        'profile of the realm turns rotation on';
   }
 
   /**
@@ -635,10 +646,10 @@ class ServiceAccountRotation {
           byReference[reference] = this.rotationOf(one);
         }
         const rotation = byReference[reference];
-        if (!rotation.enabled) {
-          out.skipped += 1;
-          return false;
-        }
+        // A DESTINATION IS THE OPT-IN (#2556). The profile's switch stays
+        // off so a realm with nowhere to push does not claim that rotation
+        // is configured, and an account that names a destination rotates
+        // on this profile's interval either way.
         const last = this.rotatedMs(one.rotatedAt);
         return !last || last + rotation.intervalMs <= now;
       }).map(function (one: Json): string {

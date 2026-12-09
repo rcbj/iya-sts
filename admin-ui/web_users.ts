@@ -5510,7 +5510,7 @@ class UsersPage {
                        { at: account.rotation.nextDueAt }) : '')
           : '<span class="state-none">' +
             t.html('consoleUsers.serviceAccountSection.off', {
-              where: account.rotation.enabled ? 'account' : 'realm' }) +
+              where: 'account' }) +
             '</span>') +
           (account.rotation.failures
             ? ' — <strong' + (account.rotation.alarm
