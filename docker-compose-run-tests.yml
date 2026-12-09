@@ -129,6 +129,14 @@ version: '2.4'
 # (tests/tools/compose.sh, mavenDepsEnv()) only after seeing the image; with
 # the arg at its default the context is never resolved, so `absent` below is
 # a tag nothing pulls.
+#
+# THE `apt-*` CONTEXTS ARE THE SAME ARRANGEMENT FOR EVERY apt INSTALL
+# (2026-12-09): the result of each `-apt` stage .github/apt-images.txt lists,
+# published as ${IMAGE_MIRROR}/apt/<name>:<hash> by
+# .github/workflows/apt-images.yml. A build takes one only when its
+# STS_APT_<NAME> arg names it, which the launchers do (tests/tools/compose.sh,
+# aptImagesEnv()) only after seeing the image; the default arg is the stage
+# itself, which installs in-line, and `absent` is again a tag nothing pulls.
 # ---------------------------------------------------------------------------
 x-mirror-contexts: &mirror-contexts
   ubuntu: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/ubuntu:latest
@@ -144,6 +152,20 @@ x-mirror-contexts: &mirror-contexts
   "rockylinux/rockylinux:9": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/rockylinux/rockylinux:9
   "quay.io/keycloak/keycloak:26.6.4": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/keycloak/keycloak:26.6.4
   maven-deps: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/maven-deps:${STS_MAVEN_DEPS_TAG:-absent}
+  apt-sts-typescript: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/sts-typescript:${STS_APT_STS_TYPESCRIPT_TAG:-absent}
+  apt-sts-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/sts-runtime:${STS_APT_STS_RUNTIME_TAG:-absent}
+  apt-tests-oid4vc-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-oid4vc-wallet:${STS_APT_TESTS_OID4VC_WALLET_TAG:-absent}
+  apt-tests-enroll-c: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-enroll-c:${STS_APT_TESTS_ENROLL_C_TAG:-absent}
+  apt-tests-samba-krb5: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-samba-krb5:${STS_APT_TESTS_SAMBA_KRB5_TAG:-absent}
+  apt-tests-heimdal: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-heimdal:${STS_APT_TESTS_HEIMDAL_TAG:-absent}
+  apt-tests-runner: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-runner:${STS_APT_TESTS_RUNNER_TAG:-absent}
+  apt-xacml-pep-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/xacml-pep-runtime:${STS_APT_XACML_PEP_RUNTIME_TAG:-absent}
+  apt-companion-build: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/companion-build:${STS_APT_COMPANION_BUILD_TAG:-absent}
+  apt-companion-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/companion-runtime:${STS_APT_COMPANION_RUNTIME_TAG:-absent}
+  apt-client-lab-cards: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/client-lab-cards:${STS_APT_CLIENT_LAB_CARDS_TAG:-absent}
+  apt-client-lab-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/client-lab-runtime:${STS_APT_CLIENT_LAB_RUNTIME_TAG:-absent}
+  apt-saml-pysaml2: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-pysaml2:${STS_APT_SAML_PYSAML2_TAG:-absent}
+  apt-saml-simplesamlphp: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-simplesamlphp:${STS_APT_SAML_SIMPLESAMLPHP_TAG:-absent}
 
 # Every service that BUILDS the sts tag passes these. The last build of the
 # tag wins, so one of them omitting STS_CLOUD_SDKS would ship an image the
@@ -156,6 +178,10 @@ x-mirror-contexts: &mirror-contexts
 x-sts-image-args: &sts-image-args
   GIT_COMMIT: "${GIT_COMMIT:-}"
   STS_CLOUD_SDKS: "mysql2"
+  # The root Dockerfile's two apt stages: in-line unless the launcher saw
+  # their images (x-mirror-contexts, `apt-*`).
+  STS_APT_STS_TYPESCRIPT: ${STS_APT_STS_TYPESCRIPT:-typescript-apt}
+  STS_APT_STS_RUNTIME: ${STS_APT_STS_RUNTIME:-runtime-apt}
 
 services:
   # ---------------------------------------------------------------------------
@@ -1020,6 +1046,8 @@ services:
       # numbers for two artifacts and is the honest default.
       args:
         GIT_COMMIT: "${GIT_COMMIT:-}"
+        # Its apt stage, in-line unless the launcher saw its image.
+        STS_APT_XACML_PEP_RUNTIME: ${STS_APT_XACML_PEP_RUNTIME:-runtime-apt}
     depends_on:
       sts:
         condition: service_healthy
@@ -1461,6 +1489,9 @@ services:
       context: tests/saml-peers/simplesamlphp
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its apt stage, in-line unless the launcher saw the image.
+      args:
+        STS_APT_SAML_SIMPLESAMLPHP: ${STS_APT_SAML_SIMPLESAMLPHP:-peer-apt}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-ssp
@@ -1478,6 +1509,9 @@ services:
       context: tests/saml-peers/pysaml2
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its apt stage, in-line unless the launcher saw the image.
+      args:
+        STS_APT_SAML_PYSAML2: ${STS_APT_SAML_PYSAML2:-peer-apt}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-pysaml2
@@ -1590,6 +1624,10 @@ services:
       context: ./companion
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its two apt stages, in-line unless the launcher saw the image.
+      args:
+        STS_APT_COMPANION_BUILD: ${STS_APT_COMPANION_BUILD:-build-apt}
+        STS_APT_COMPANION_RUNTIME: ${STS_APT_COMPANION_RUNTIME:-runtime-apt}
     environment:
       - COMPANION_PORT=9700
       - COMPANION_PUBLIC_URL=http://companion:9700
@@ -1636,6 +1674,10 @@ services:
       context: tests/client-lab
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its two apt stages, in-line unless the launcher saw the image.
+      args:
+        STS_APT_CLIENT_LAB_CARDS: ${STS_APT_CLIENT_LAB_CARDS:-cards-apt}
+        STS_APT_CLIENT_LAB_RUNTIME: ${STS_APT_CLIENT_LAB_RUNTIME:-lab-apt}
     environment:
       - CLIENT_LAB_PORT=9610
       - LOG_LEVEL=${LOG_LEVEL:-info}
@@ -1679,6 +1721,12 @@ services:
       # `maven-deps` only when the launcher saw the image for this tree.
       args:
         STS_MAVEN_DEPS: ${STS_MAVEN_DEPS:-maven-deps-none}
+        # Its five apt stages, in-line unless the launcher saw their images.
+        STS_APT_TESTS_OID4VC_WALLET: ${STS_APT_TESTS_OID4VC_WALLET:-oid4vc-wallet-apt}
+        STS_APT_TESTS_ENROLL_C: ${STS_APT_TESTS_ENROLL_C:-enroll-c-apt}
+        STS_APT_TESTS_SAMBA_KRB5: ${STS_APT_TESTS_SAMBA_KRB5:-samba-krb5-apt}
+        STS_APT_TESTS_HEIMDAL: ${STS_APT_TESTS_HEIMDAL:-heimdal-apt}
+        STS_APT_TESTS_RUNNER: ${STS_APT_TESTS_RUNNER:-runner-apt}
     environment:
       # Where the service is. The image defaults this to the same value; both
       # exist so that a hand-run `docker run` on this network needs no

@@ -39,6 +39,12 @@
 # rebuild it. Advisories in Cargo.lock are the daily workflow's `cargo audit`
 # (.github/workflows/dependency-windows.yml, rust/.cargo/audit.toml).
 # ---------------------------------------------------------------------------
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
+# default is the `-apt` stage below, so a plain build installs in-line; a
+# test-stack launcher that has seen its published result passes the named
+# context instead and the build talks to no apt mirror (tests/tools/
+# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+ARG STS_APT_XACML_PEP_RUNTIME=runtime-apt
 FROM rust:1.97-bookworm AS build
 WORKDIR /usr/src/rust
 RUN cargo install cargo-cyclonedx --version 0.5.9 --locked
@@ -48,12 +54,21 @@ RUN cargo build --release --locked -p xacml-pep \
       --format json --spec-version 1.5 \
  && test -s bins/xacml-pep/xacml-pep.cdx.json
 
-FROM debian:bookworm-slim
 # The only package: the system anchors, for a PDP whose certificate a public
 # CA issued. PEP_TLS_CA (or PEP_TLS_INSECURE) is what the suite uses.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+# Retried: five tries per file inside apt, four whole attempts outside it.
+FROM debian:bookworm-slim AS runtime-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+           ca-certificates \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_XACML_PEP_RUNTIME}
 WORKDIR /usr/src/pep
 COPY --from=build /usr/src/rust/target/release/xacml-pep /usr/local/bin/xacml-pep
 COPY --from=build /usr/src/rust/bins/xacml-pep/xacml-pep.cdx.json ./sbom.cdx.json

@@ -20,7 +20,26 @@
 #
 # SimpleSAMLphp is LGPL-2.1; nothing of it is vendored into this repository.
 # ===========================================================================
-FROM php:8.3-apache
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
+# default is the `-apt` stage below, so a plain build installs in-line; a
+# test-stack launcher that has seen its published result passes the named
+# context instead and the build talks to no apt mirror (tests/tools/
+# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+ARG STS_APT_SAML_SIMPLESAMLPHP=peer-apt
+
+# Retried: five tries per file inside apt, four whole attempts outside it.
+FROM php:8.3-apache AS peer-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update && \
+      apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        openssl && \
+      break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
+    rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_SAML_SIMPLESAMLPHP}
 
 ARG SSP_VERSION=2.5.3.1
 ARG SSP_SHA256=38d81fc60f358b46a58df38617b02f97f57793dcbf8e491c1abcedb6706ffe3c
@@ -30,9 +49,7 @@ RUN curl -fsSL -o /tmp/ssp.tgz \
     echo "${SSP_SHA256}  /tmp/ssp.tgz" | sha256sum -c - && \
     mkdir -p /var/simplesamlphp && \
     tar xzf /tmp/ssp.tgz -C /var/simplesamlphp --strip-components=1 && \
-    rm /tmp/ssp.tgz && \
-    apt-get update && apt-get install -y --no-install-recommends openssl && \
-    rm -rf /var/lib/apt/lists/*
+    rm /tmp/ssp.tgz
 
 COPY config.php authsources.php /var/simplesamlphp/config/
 COPY saml20-idp-remote.php /var/simplesamlphp/metadata/

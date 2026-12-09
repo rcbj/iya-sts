@@ -19,26 +19,49 @@
 # from GitHub), against Debian's MIT headers, and the final image carries
 # the runtime libraries only — no compiler.
 # ===========================================================================
-FROM node:24.22.1-bookworm-slim AS build
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
+# default is the `-apt` stage below, so a plain build installs in-line; a
+# test-stack launcher that has seen its published result passes the named
+# context instead and the build talks to no apt mirror (tests/tools/
+# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+ARG STS_APT_COMPANION_BUILD=build-apt
+ARG STS_APT_COMPANION_RUNTIME=runtime-apt
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 make g++ \
-      libkrb5-dev && \
+# Retried, here and in `runtime-apt`: five tries per file inside apt, four
+# whole attempts outside it.
+FROM node:24.22.1-bookworm-slim AS build-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update && \
+      apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        python3 make g++ libkrb5-dev && \
+      break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
     rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_COMPANION_BUILD} AS build
 WORKDIR /usr/src/companion
 COPY package.json package-lock.json ./
 RUN npm_config_build_from_source=true \
     npm ci --omit=dev --omit=optional --no-audit --no-fund && \
     npm cache clean --force
 
-FROM node:24.22.1-bookworm-slim
-
 # The MIT Kerberos runtime the acceptor loads (libgssapi_krb5.so.2, with
 # libkrb5 and libcom_err). No krb5.conf: an acceptor holding a keytab asks
 # no KDC.
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends libgssapi-krb5-2 && \
+FROM node:24.22.1-bookworm-slim AS runtime-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update && \
+      apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        libgssapi-krb5-2 && \
+      break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
     rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_COMPANION_RUNTIME}
 WORKDIR /usr/src/companion
 COPY --from=build /usr/src/companion/node_modules ./node_modules
 COPY package.json package-lock.json *.js ./

@@ -11,14 +11,30 @@
 # key pair is made when the container STARTS (entrypoint.sh); nothing here is
 # a key. tests/CLAUDE.md, *THE SAML PEERS*, argues the rest.
 # ===========================================================================
-FROM python:3.12-slim-bookworm
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
+# default is the `-apt` stage below, so a plain build installs in-line; a
+# test-stack launcher that has seen its published result passes the named
+# context instead and the build talks to no apt mirror (tests/tools/
+# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+ARG STS_APT_SAML_PYSAML2=peer-apt
+
+# Retried: five tries per file inside apt, four whole attempts outside it.
+FROM python:3.12-slim-bookworm AS peer-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update && \
+      apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        xmlsec1 openssl && \
+      break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
+    rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_SAML_PYSAML2}
 
 ARG PYSAML2_VERSION=7.5.5
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends xmlsec1 openssl && \
-    rm -rf /var/lib/apt/lists/* && \
-    pip install --no-cache-dir "pysaml2==${PYSAML2_VERSION}"
+RUN pip install --no-cache-dir "pysaml2==${PYSAML2_VERSION}"
 
 COPY peer.py entrypoint.sh /usr/local/sbin/
 RUN chmod 0755 /usr/local/sbin/peer.py /usr/local/sbin/entrypoint.sh

@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+name: Apt Images
+
+# THE apt STAGES' RESULTS AS IMAGES ON THE PRIVATE ghcr.io MIRROR
+# (2026-12-09).
+#
+# CI's image builds failed whenever an Ubuntu or Debian mirror was mid-sync
+# ("Packages.gz File has unexpected size … Mirror sync in progress?", a 404
+# for a .deb the index still named). Every `apt-get install` of a Dockerfile
+# the test stack builds is now in a `-apt` stage of its own
+# (.github/apt-images.txt lists the fourteen), and this workflow publishes
+# each stage's result as ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash>. A
+# build that finds the image for its tree's hash takes it as the stage and
+# asks no apt mirror anything. THIS IS THE ONLY PLACE IN THE REPOSITORY THAT
+# IS MEANT TO TALK TO AN APT MIRROR, and it does so retried: five tries per
+# file inside apt (Acquire::Retries) and four whole update-and-install
+# attempts a minute apart, in the stage text itself, so the in-line fallback
+# is retried the same way.
+#
+# The tag is the hash tests/tools/apt-images.sh computes over what decides
+# the stage's content (its text, the stages and files it depends on, and its
+# base image's DIGEST on the mirror), so `publish` builds and pushes only a
+# tag that is ABSENT: a run with nothing changed is two manifest requests per
+# image. Nothing is ever overwritten.
+#
+# WHEN:
+#   * a push to develop or main that touches an input, for that branch;
+#   * when Mirror Images finishes (its weekly refresh moves ubuntu:latest and
+#     the other tags, so the digests, so the tags here), and daily, for both
+#     develop and main — a schedule and a workflow_run run on the default
+#     branch's copy of this file, and each branch's Dockerfiles name their
+#     own tags;
+#   * by hand, for the branch it is run from.
+# Not on a pull request: its package lists are not reviewed yet, and its
+# build needs no image — without one each stage installs in-line, retried.
+# Until this has finished for a new tree, builds of that tree install
+# in-line too; nothing waits for it.
+#
+# THE PACKAGES ARE PRIVATE, as every mirror package is (mirror-images.yml);
+# the last step fails if one is not.
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - .github/apt-images.txt
+      - .github/image-mirror.txt
+      - tests/tools/apt-images.sh
+      - Dockerfile
+      - tests/Dockerfile
+      - xacml-pep/Dockerfile
+      - companion/Dockerfile
+      - tests/client-lab/Dockerfile
+      - tests/saml-peers/pysaml2/Dockerfile
+      - tests/saml-peers/simplesamlphp/Dockerfile
+      - tests/kerberos-interop/build-samba.sh
+      - tests/kerberos-interop/build-heimdal.sh
+      - .github/workflows/apt-images.yml
+  workflow_run:
+    workflows: [Mirror Images]
+    types: [completed]
+  schedule:
+    # Daily, an hour after Mirror Images' Monday refresh would have begun.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' ||
+        github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # tests-runner builds Samba and Heimdal for the libraries they link
+    # (about twenty-five minutes cold), and every other image is minutes.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_run') && '["develop","main"]' || format('["{0}"]', github.ref_name)) }}
+    # One publish at a time per branch; a second waits rather than racing the
+    # first to the same tag.
+    concurrency:
+      group: apt-images-${{ matrix.ref }}
+      cancel-in-progress: false
+    env:
+      IMAGE_MIRROR: ghcr.io/rcbj/iya-sts/mirror
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Free disk
+        run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # A docker-container builder, for the push and for the named contexts
+      # that pin each stage's base at the digest its tag was computed over.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build and push every apt image whose tag is absent
+        run: |
+          set -euo pipefail
+          for name in $(tests/tools/apt-images.sh list); do
+            echo "${name}: $(tests/tools/apt-images.sh ref "${name}")"
+          done
+          tests/tools/apt-images.sh publish
+      - name: Confirm the packages are private
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          public=""
+          for name in $(tests/tools/apt-images.sh list); do
+            pkg="iya-sts/mirror/apt/${name}"
+            enc="$(jq -rn --arg p "${pkg}" '$p | @uri')"
+            if ! vis="$(gh api "/orgs/rcbj/packages/container/${enc}" \
+                          --jq .visibility 2>/dev/null)"; then
+              echo "::warning::Could not read the visibility of ${pkg}."
+              continue
+            fi
+            echo "${pkg}: ${vis}"
+            if [ "${vis}" != "private" ]; then
+              public="${public} ${pkg}"
+            fi
+          done
+          if [ -n "${public}" ]; then
+            echo "::error::These apt packages are not private:${public}"
+            exit 1
+          fi

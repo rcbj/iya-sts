@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# THE apt STAGES WHOSE RESULT IS PUBLISHED ON THE ghcr.io MIRROR, SO THAT A CI
+# BUILD DOES NOT TALK TO AN UBUNTU OR DEBIAN MIRROR (2026-12-09).
+#
+# Every `apt-get install` in a Dockerfile the test stack builds is in a stage
+# of its own named `<something>-apt`, FROM a mirrored base, that COPYs nothing
+# from the build context. The stage that used to run the install is now
+# `FROM ${STS_APT_<NAME>}`, an ARG whose default is that `-apt` stage, so a
+# plain `docker build` installs in-line exactly as before. A launcher that
+# has SEEN ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash> sets the ARG to the
+# named context `apt-<name>` instead, and the build takes the installed
+# image and never reaches an apt mirror. tests/tools/apt-images.sh computes
+# the hash, decides, and publishes; .github/workflows/apt-images.yml runs it;
+# tests/apt_images.js holds every file to this list; tests/CLAUDE.md, *THE
+# apt STAGES*, argues it.
+#
+# Columns: the image name (under <IMAGE_MIRROR>/apt/), the Dockerfile, its
+# build context, the `-apt` stage, and what ELSE the stage's result depends
+# on, comma-separated, or `-`:
+#   stage:<name>   another stage of the same Dockerfile, which the `-apt`
+#                  stage copies from (its text goes into the hash);
+#   file:<path>    a file of the repository one of those stages copies.
+# The ARG is STS_APT_ and the name in upper case with `-` as `_`. Order
+# matters only for `publish`, which goes top to bottom: a stage another
+# image depends on is published first, so that image's build can take it.
+#
+# name                dockerfile                                 context                         stage              depends on
+sts-typescript        Dockerfile                                 .                               typescript-apt     -
+sts-runtime           Dockerfile                                 .                               runtime-apt        -
+tests-oid4vc-wallet   tests/Dockerfile                           .                               oid4vc-wallet-apt  -
+tests-enroll-c        tests/Dockerfile                           .                               enroll-c-apt       -
+tests-samba-krb5      tests/Dockerfile                           .                               samba-krb5-apt     -
+tests-heimdal         tests/Dockerfile                           .                               heimdal-apt        -
+tests-runner          tests/Dockerfile                           .                               runner-apt         stage:samba-krb5-apt,stage:samba-krb5,stage:heimdal-apt,stage:heimdal,file:tests/kerberos-interop/build-samba.sh,file:tests/kerberos-interop/build-heimdal.sh
+xacml-pep-runtime     xacml-pep/Dockerfile                       .                               runtime-apt        -
+companion-build       companion/Dockerfile                       companion                       build-apt          -
+companion-runtime     companion/Dockerfile                       companion                       runtime-apt        -
+client-lab-cards      tests/client-lab/Dockerfile                tests/client-lab                cards-apt          -
+client-lab-runtime    tests/client-lab/Dockerfile                tests/client-lab                lab-apt            -
+saml-pysaml2          tests/saml-peers/pysaml2/Dockerfile        tests/saml-peers/pysaml2        peer-apt           -
+saml-simplesamlphp    tests/saml-peers/simplesamlphp/Dockerfile  tests/saml-peers/simplesamlphp  peer-apt           -
