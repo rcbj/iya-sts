@@ -26719,9 +26719,45 @@ function besideValue(other) {
   return value(other);
 }
 
+// THE FIELDS A SECTION POSTED BACK AS THEY ALREADY STOOD (2026-12-08, #2533).
+// A section's Save posts every field, and a rule between settings judged
+// each one as if it were being chosen now: once `keys.signingAlgorithms` was
+// ML-DSA-65,RS256, every Save of OAuth 2.0's global settings was refused for
+// `oauth2.httpSignatureResponseAlg`, a field nobody touched whose default,
+// ES256, the new list leaves out (the realm signs with its default instead,
+// `usableSigningAlg()`). A rule judges a CHANGE; a value left as it was is
+// not one. `set-many` names the fields it found unchanged for the length of
+// its check and its writes, and only the rules between settings spare them:
+// the type, the bounds and the mode rules still hold every field.
+let rulesSpared = null;
+
+/**
+ * Runs `fn` with the cross-setting write rules sparing `keys`.
+ *
+ * @param {string[]} keys - the settings posted back unchanged
+ * @param {() => any} fn - the check or write to run
+ * @returns {any} what `fn` returns
+ */
+function withRulesSpared(keys, fn) {
+  log.debug("Entering withRulesSpared(). " + keys.length);
+  const before = rulesSpared;
+  rulesSpared = new Set(keys);
+  try {
+    const out = fn();
+    log.debug("Leaving withRulesSpared().");
+    return out;
+  } finally {
+    rulesSpared = before;
+  }
+}
+
 // The first rule's refusal, or null. A rule that throws refuses nothing.
 function writeRuleProblem(key, parsed, inRealm) {
   log.debug("Entering writeRuleProblem(). key=" + key);
+  if (rulesSpared && rulesSpared.has(key)) {
+    log.debug("Leaving writeRuleProblem(). Posted unchanged.");
+    return null;
+  }
   for (const rule of writeRules) {
     let answer = null;
     try {
@@ -28083,6 +28119,7 @@ module.exports = {
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,
+  withRulesSpared: withRulesSpared,
   withWriteBatch: withWriteBatch,
   currentWriteBatch: currentWriteBatch
 };

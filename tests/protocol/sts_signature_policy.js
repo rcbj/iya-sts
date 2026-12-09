@@ -307,6 +307,23 @@ async function d12Sections() {
     assert.strictEqual(vciMeta65.status, 200);
     assert.strictEqual(algOf(vciMeta65.json.signed_metadata), "ML-DSA-65");
   });
+  // #2533: a section's Save posts every field, and one nobody touched whose
+  // default the list leaves out (oauth2.httpSignatureResponseAlg, ES256)
+  // refused the whole section. Posted back as it stands, it is spared the
+  // rule; changed to another algorithm outside the list, it is not.
+  const asIs = await post(realmApi + "/config/set-many", {
+    "oauth2.httpSignatureResponseAlg": "ES256",
+    "oauth2.signedMetadataAlgorithm": "ML-DSA-65" });
+  const moved = await post(realmApi + "/config/set-many", {
+    "oauth2.httpSignatureResponseAlg": "ES384",
+    "oauth2.signedMetadataAlgorithm": "ML-DSA-65" });
+  check("H6c. a section posting a field unchanged is saved, though its " +
+        "default is outside keys.signingAlgorithms; a changed one outside " +
+        "it is still refused", function () {
+    assert.strictEqual(asIs.status, 200, asIs.text.slice(0, 300));
+    assert.notStrictEqual(moved.status, 200, moved.text.slice(0, 300));
+  });
+  await reset("oauth2.httpSignatureResponseAlg");
   await reset("oauth2.signedMetadataAlgorithm");
   await reset("keys.signingAlgorithms");
   await reset("keys.pqcOnly");
