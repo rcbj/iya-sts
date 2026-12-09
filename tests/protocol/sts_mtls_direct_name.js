@@ -65,7 +65,11 @@ const authnSignin = require('./authn_signin');
 const K = require('./oauth_wire_kit.js').kit('sts_mtls_direct_name');
 const log = K.log;
 
-const FLOOR = 25;
+// Twenty-four: A1-A2, B1-B2, C three times, D1-D4, E1-E6, F1-F3, G1-G3
+// and H. It read 25 from #2478, one more than the job has ever made, so a
+// run that passed every check still failed the floor (cells mode, develop
+// run 48362528549).
+const FLOOR = 24;
 const PUBLIC = 'https://public.mtls1342.example';
 const LISTED = ['localhost', 'sts', 'sts-mock', 'sts.example.com'];
 const RP = 'https://rp.mtls1342.example';
@@ -667,10 +671,30 @@ async function flowB(s) {
               JSON.stringify(stolen.answer.setCookies));
     assert.ok(named.rose > 0 && stolen.rose > 0, 'no STS-TLS-0098 rows');
   });
-  const holder = await atPublic(s, 'POST', '/authn/certificate/holder?h=' +
-                                h, as(a));
-  const accepted = await atPublic(s, 'POST',
-                                  '/authn/certificate/accept?h=' + h, as(a));
+  // **ASKED AGAIN WHILE THE ROW HAS NOT ARRIVED (develop run 48362528549).**
+  // The transfer row is written by the request on the DIRECT name and read
+  // by these two on the PUBLIC one. In cluster mode the balancer may send
+  // them to the other node, which has the row only once the store's change
+  // log brings it, a moment later; the read barrier covers a session's own
+  // writes, and the direct name's request carried no public session. That
+  // node answers 400 (STS-TLS-0095, no live continuation), which writes and
+  // burns nothing, and G3 read 400 for its own browser. So each is asked
+  // again for at most ten seconds while it answers 400, as
+  // sts_cert_sign_in_profiles.js does for the same lag: a transfer its own
+  // browser can never read or accept still fails.
+  const converged = async function (path) {
+    log.debug('Entering converged().');
+    const deadline = Date.now() + 10000;
+    let r = await atPublic(s, 'POST', path, as(a));
+    while (r.status === 400 && Date.now() < deadline) {
+      await K.sleep(250);
+      r = await atPublic(s, 'POST', path, as(a));
+    }
+    log.debug('Leaving converged(). ' + r.status);
+    return r;
+  };
+  const holder = await converged('/authn/certificate/holder?h=' + h);
+  const accepted = await converged('/authn/certificate/accept?h=' + h);
   const twice = await atPublic(s, 'POST', '/authn/certificate/accept?h=' + h,
                                as(a));
   check('G3. its own browser reads the holder and accepts it, once',

@@ -149,6 +149,47 @@ function looksLikeDer(buf) {
   return buf.length > 100 && buf[0] === 0x30;
 }
 
+/**
+ * One DER element at an offset: its tag, where its contents start and where
+ * it ends. Definite lengths only, which is all DER has.
+ */
+function derElementAt(buf, at) {
+  log.debug("Entering derElementAt().");
+  const tag = buf[at];
+  let length = buf[at + 1];
+  let start = at + 2;
+  if (length & 0x80) {
+    const octets = length & 0x7f;
+    length = 0;
+    for (let i = 0; i < octets; i++) {
+      length = length * 256 + buf[start + i];
+    }
+    start += octets;
+  }
+  log.debug("Leaving derElementAt().");
+  return { tag: tag, at: at, start: start, end: start + length };
+}
+
+/**
+ * What a CRL says about WHO signed it and HOW, as hex: its signature
+ * algorithm and issuer Name out of tbsCertList (RFC 5280 section 5.1).
+ * Two fetches of one authority's list agree on these and need agree on
+ * nothing else — see the `.crl` suffix check.
+ */
+function crlSigner(buf) {
+  log.debug("Entering crlSigner().");
+  const outer = derElementAt(buf, 0);
+  const tbs = derElementAt(buf, outer.start);
+  let next = derElementAt(buf, tbs.start);
+  if (next.tag === 0x02) {
+    next = derElementAt(buf, next.end);
+  }
+  const algorithm = next;
+  const issuer = derElementAt(buf, algorithm.end);
+  log.debug("Leaving crlSigner().");
+  return buf.slice(algorithm.at, issuer.end).toString('hex');
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("=== A. the index: ungated, and it names both schemes ===");
@@ -246,11 +287,23 @@ async function test() {
             crl.cache);
         });
   const suffixed = await anonymous("/pki/crl/" + scope + "/" + ca + ".crl");
+  // **THE SAME LIST, NOT THE SAME BYTES.** A CRL is built and signed per
+  // request and never cached (`pki_revocation.js`'s `buildCrl()`), so two
+  // fetches are two signatures. While the authorities signed with RSA the
+  // two were the same LENGTH, and this compared lengths; since #2529 they
+  // sign with ECDSA, whose DER signature is a byte or two longer or shorter
+  // from one signing to the next, and develop run 48362528549 read 287 !==
+  // 288. What has to match is the issuer and the signature algorithm.
   check("the `.crl` suffix answers identically — a client following a URL " +
         "out of a certificate must never meet a 404 over a routing detail",
         function () {
           assert.strictEqual(suffixed.status, 200);
-          assert.strictEqual(suffixed.bytes.length, crl.bytes.length);
+          assert.ok(/application\/pkix-crl/.test(suffixed.type),
+            suffixed.type);
+          assert.ok(looksLikeDer(suffixed.bytes),
+            suffixed.bytes.length + " bytes, first " + suffixed.bytes[0]);
+          assert.strictEqual(crlSigner(suffixed.bytes),
+                             crlSigner(crl.bytes));
         });
 
   const noSuchCa = await anonymous("/pki/crl/" + scope + "/not-an-authority");

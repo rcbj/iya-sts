@@ -98,6 +98,11 @@ const HANDOFF_ID = /^[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{12})?$/;
 /** How long a cross-host continuation or a navigation token is live. */
 const CONTINUATION_S = 60;
 
+// The key `digestOf()` falls back to where the keystore holds no digest
+// key. Made at first use, never written down: a restart forgets every
+// token it made, which is all a sixty-second token needs.
+let handoffProcessKey: Buffer | null = null;
+
 // THE HANDOFFS. Per realm at the declaration (`tests/realm_isolation.js`),
 // kept in the store as a pending sign-in is, so the listener and the screen
 // may be answered by different processes or nodes; each row expires with
@@ -808,6 +813,43 @@ class CertificateHandoff {
   }
 
   /**
+   * A keyed digest for the handoff's own tokens: the keystore's digest key
+   * where one is held, otherwise a key this process holds.
+   *
+   * **WITHOUT A KEY-ENCRYPTION KEY THE KEYSTORE MAKES NO DIGEST**
+   * (`keystore.keyedDigest()` answers null), and that is a development-mode
+   * service with no request workers: the pool is what generates the
+   * per-run KEK (`request_pool.js`). Until this fallback such a service
+   * minted no navigation token and bound no transfer, so the direct name's
+   * sign-in was never offered and develop run 48362528549's
+   * sts_mtls_direct_name E3 read `'undefined' == 'string'` in every mode
+   * but cluster. The fallback is sound exactly where it is used: with no
+   * pool there is one process, which both mints and checks every token.
+   * Several processes have a KEK (the pool's, or the operator's), so they
+   * never reach it. `authn.ts`'s decoy passkeys use the same arrangement.
+   *
+   * @param label - what the digest is for, so no two uses collide
+   * @param text - the value digested
+   * @returns the digest, base64url
+   */
+  private digestOf(label: string, text: string): string {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering CertificateHandoff.digestOf().");
+    const keyed = String(require('../common/keystore')
+      .keyedDigest(label, text) || '');
+    if (keyed) {
+      log.debug("Leaving CertificateHandoff.digestOf(). The digest key.");
+      return keyed;
+    }
+    if (!handoffProcessKey) {
+      handoffProcessKey = c.randomBytes(32);
+    }
+    log.debug("Leaving CertificateHandoff.digestOf(). The process's key.");
+    return String(c.hmac('sha256', handoffProcessKey,
+                         String(label) + '\n' + String(text), 'base64url'));
+  }
+
+  /**
    * The keyed digest that names an arrival session on a navigation token and
    * a transfer row (#2478), or '' without a session or a key. Keyed rather
    * than a bare hash, so the token — readable by whoever holds it — says
@@ -826,8 +868,7 @@ class CertificateHandoff {
     }
     let digest = '';
     try {
-      digest = String(require('../common/keystore')
-        .keyedDigest('mtls-arrival', String(sid)) || '');
+      digest = this.digestOf('mtls-arrival', String(sid));
     } catch (e) {
       log.debug("Caught in CertificateHandoff.arrivalDigest(): " +
                 ((e && e.message) || e));
@@ -1165,8 +1206,7 @@ class CertificateHandoff {
     })));
     let mac = '';
     try {
-      mac = String(require('../common/keystore')
-        .keyedDigest('mtls-navigation', body) || '');
+      mac = this.digestOf('mtls-navigation', body);
     } catch (e) {
       log.debug("Caught in CertificateHandoff.issueNavigationToken(): " +
                 ((e && e.message) || e));
@@ -1231,8 +1271,7 @@ class CertificateHandoff {
     const mac = text.slice(dot + 1);
     let expect = '';
     try {
-      expect = String(require('../common/keystore')
-        .keyedDigest('mtls-navigation', body) || '');
+      expect = this.digestOf('mtls-navigation', body);
     } catch (e) {
       log.debug("Caught in CertificateHandoff.navigationClaims(): " +
                 ((e && e.message) || e));

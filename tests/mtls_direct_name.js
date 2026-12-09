@@ -186,6 +186,51 @@ function pin(t, helpers) {
   log.debug('Leaving pin().');
 }
 
+// WITHOUT A KEY-ENCRYPTION KEY (develop run 48362528549). A development
+// service with no request workers holds none, and `keystore.keyedDigest()`
+// answers null there; the handoff minted no token and every protocol mode
+// but cluster read sts_mtls_direct_name E3 as `'undefined' == 'string'`.
+// The checks below ran under a KEK installed for them and could not see
+// it. Run before `navigation()` installs one.
+function navigationWithoutKek(t, config, good) {
+  log.debug('Entering navigationWithoutKek().');
+  const keystore = require('../common/keystore');
+  const handoff = require('../tls/certificate_handoff');
+  const authn = require('../authn/authn');
+  if (keystore.sealed()) {
+    // Another file in this process installed one; the state this asks
+    // about cannot be made here without taking it away from that file.
+    t.check(true, 'a key-encryption key is already held, so the keyless ' +
+      'case is not asked in this process');
+    log.debug('Leaving navigationWithoutKek(). A key is held.');
+    return;
+  }
+  t.equal(keystore.keyedDigest('mtls-navigation', 'x'), null,
+          'no key-encryption key: the keystore makes no digest');
+  config.setOverride('global.mtlsBaseUrl', good);
+  config.setOverride('certSignIn.handoff', true);
+  const token = handoff.issueNavigationToken('keyless-arrival');
+  t.check(String(token).indexOf('.') > 0,
+          'a navigation token is still minted, under the process\'s key',
+          token);
+  t.equal(handoff.navigationLive(token), true, 'and it verifies');
+  const arrival = handoff.navigationArrival(token);
+  t.check(arrival.length > 20 && token.indexOf('keyless-arrival') < 0,
+          'it carries a digest of the arrival session, not the id',
+          arrival);
+  t.check(handoff.navigationArrival(
+    handoff.issueNavigationToken('keyless-other')) !== arrival,
+          'another arrival session is another digest');
+  t.equal(handoff.navigationArrival(token.slice(0, -2) + 'xx'), '',
+          'a token whose mac does not verify carries no arrival');
+  const bare = { headers: { host: 'idp.example.test' } };
+  t.equal(authn.certificateNavigation(bare).navigationToken, undefined,
+          'and a browser with no session is still offered none');
+  t.equal(keystore.sealed(), false, 'and no key was installed to do it');
+  config.clearOverride('certSignIn.handoff');
+  log.debug('Leaving navigationWithoutKek().');
+}
+
 function navigation(t, config, good) {
   log.debug('Entering navigation().');
   require('../tls/certificate_handoff');
@@ -859,6 +904,7 @@ async function run(t) {
     const good = writeRule(t, config);
     advertisement(t, mtls, config, good);
     pin(t, helpers);
+    navigationWithoutKek(t, config, good);
     navigation(t, config, good);
     authzenDocument(t, config, good);
     agreementAndIds(t);
