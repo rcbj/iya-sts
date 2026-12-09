@@ -563,6 +563,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Alla behöver en andra faktor, oavsett policy, om inte authn.allowOptionalSecondFactor är på."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "En nätfiske-resistent hårdvarufaktor krävs av alla"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "Autentiseringspolicyn avgör, och som standard krävs ingen hårdvarufaktor."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "f86da5e5dcf6f503",
+    "text": "En inloggning i webbläsaren behöver en passnyckel, en säkerhetsnyckel eller ett smartkort som personen agerar på, om inte authn.allowOptionalAttestedHardware är på. Federation, den inbyggda administratören och en programsession tillfrågas inte."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Att rensa en andra faktor kräver ett angivet identitetsbevis"

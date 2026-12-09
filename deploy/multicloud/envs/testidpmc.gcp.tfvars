@@ -31,6 +31,11 @@ extra_environment = {
   STS_WORKERS_START_TIMEOUT_MS     = "300000"
   STS_WORKERS_HEAP_LIMIT_MB        = "-1"
   STS_PERSISTENCE_MINTED_RETENTION = "7200000"
+  # NO "YOU ARE LEAVING" PAGE (#2518, ASVS 5.0.0 3.7.3): product asks
+  # before a protocol redirect leaves, and the protocol jobs and the OpenID
+  # conformance runs follow the 302 as a browser would. Here rather than as
+  # a runtime override, which reset-environment.js clears before every run.
+  STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
 }
 
 # THE KEY-ENCRYPTION KEY STAYS THE GLOBAL SECRET (#391). deploy/gcp's

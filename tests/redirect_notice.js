@@ -14,7 +14,9 @@
 // hop and an iframe are sent on.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const childProcess = require('child_process');
 
 delete process.env.CONFIG_FILE;
 
@@ -96,6 +98,12 @@ function checkHolds(t, RedirectNotice) {
           'B. an image is not held');
   t.equal(RedirectNotice.holds(documentReq(doc), '//rp.example/a'), true,
           'B. a protocol-relative address is outside');
+  // A browser reads `/\host` as `//host`, and strips a tab or a newline
+  // after the first slash.
+  t.equal(RedirectNotice.holds(documentReq(doc), '/\\rp.example/a'), true,
+          'B. a backslash after the first slash is outside');
+  t.equal(RedirectNotice.holds(documentReq(doc), '/\t/rp.example/a'), true,
+          'B. a tab between the slashes is outside');
   log.debug("Leaving checkHolds().");
 }
 
@@ -214,12 +222,152 @@ function checkForms(t) {
   log.debug("Leaving checkForms().");
 }
 
+// THE WIRING, OVER HTTP (#2518 follow-up): the real authorization
+// endpoint, a client registered with an outside redirect URI, and a
+// browser's document headers. An error is redirected to the client with
+// nobody signed in in development, so redirectBack() is reached; the
+// control is the same request without the headers, still the 302. In a
+// realm in RFC 9700 mode a refusal is the click-wait error page, whose
+// oauth2.errorPageAutoRedirectS refresh is dropped while the notice would
+// hold, and kept while it is off.
+async function checkEndpoints(t, config) {
+  log.debug("Entering checkEndpoints().");
+  const app = require(ROOT + '/common/app');
+  const http = require('http');
+  const server = http.createServer(app);
+  await new Promise(function (resolve) {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const browser = { 'sec-fetch-dest': 'document',
+                    'sec-fetch-mode': 'navigate', accept: 'text/html' };
+  const get = async function (pathAndQuery, headers) {
+    const r = await fetch(base + pathAndQuery,
+                          { headers: headers || {}, redirect: 'manual' });
+    return { status: r.status, location: r.headers.get('location') || '',
+             text: await r.text() };
+  };
+  const client = 'rn-' + process.pid;
+  const back = 'https://rp.example/cb';
+  let realm = '';
+  try {
+    config.setOverride('adminApi.authRequired', false);
+    const made = await fetch(base + '/admin-api/applications/create', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: client, name: client,
+        protocols: ['oauth2', 'oidc'],
+        fields: { oauthClientId: [client], oauthRedirectUri: [back] } }) });
+    t.check(made.status === 200 || made.status === 201,
+            'H. a client with an outside redirect URI: ' + made.status +
+            ' ' + (await made.text()).slice(0, 200));
+    const authorize = '/oauth2/authorize?client_id=' + client +
+      '&redirect_uri=' + encodeURIComponent(back) +
+      '&response_type=no-such-type&state=s1';
+    let r = await get(authorize, browser);
+    t.check(r.status === 200 && r.location === '' &&
+            r.text.indexOf('rp.example') >= 0,
+            'H. a browser\'s error redirect stops on the notice: ' +
+            r.status + ' ' + r.location);
+    r = await get(authorize, {});
+    t.check(r.status === 302 && r.location.indexOf(back) === 0,
+            'H. without a browser\'s headers it is still the 302: ' +
+            r.status + ' ' + r.location);
+    // A REALM IN RFC 9700 MODE (the process's switch is read at start):
+    // a refusal fail() reports (an id_token_hint that is not a JWT) is
+    // shown with nobody signed in rather than sent.
+    const realms = require(ROOT + '/common/realms');
+    realm = 'rn' + process.pid;
+    t.equal(realms.create({ id: realm, name: realm,
+      overrides: { 'oauth2.rfc9700': true } }).ok, true,
+            'H. a realm in RFC 9700 mode');
+    const rb = '/realm/' + realm;
+    const inRealm = await fetch(base + rb + '/admin-api/applications/create', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: client, name: client,
+        protocols: ['oauth2', 'oidc'],
+        fields: { oauthClientId: [client], oauthRedirectUri: [back] } }) });
+    t.check(inRealm.status === 200 || inRealm.status === 201,
+            'H. the client in that realm: ' + inRealm.status);
+    realms.setOverride(realm, 'oauth2.errorPageAutoRedirectS', 5);
+    const shown = rb + '/oauth2/authorize?client_id=' + client +
+      '&redirect_uri=' + encodeURIComponent(back) +
+      '&response_type=code&scope=openid&state=s2' +
+      '&code_challenge=' + 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' +
+      '&code_challenge_method=S256&id_token_hint=not-a-jwt';
+    realms.setOverride(realm, 'security.protocolLeavingNotice', false);
+    r = await get(shown, browser);
+    t.check(r.status === 400 && r.text.indexOf('http-equiv="refresh"') >= 0,
+            'H. the click-wait error page refreshes as configured with the ' +
+            'notice off: ' + r.status + ' ' + r.location);
+    realms.setOverride(realm, 'security.protocolLeavingNotice', true);
+    r = await get(shown, browser);
+    t.check(r.status === 400 && r.text.indexOf('rp.example') >= 0 &&
+            r.text.indexOf('http-equiv="refresh"') < 0,
+            'H. and does not refresh away while the notice would hold: ' +
+            r.status);
+  } finally {
+    if (realm) {
+      require(ROOT + '/common/realms').remove(realm);
+    }
+    config.clearOverride('adminApi.authRequired');
+    await new Promise(function (resolve) {
+      server.close(resolve);
+    });
+  }
+  log.debug("Leaving checkEndpoints().");
+}
+
+// THE STATIC PAGE'S ANSWER (#2518 follow-up): GNAP's finish answered as
+// JSON is followed by the page's script, so an answer marked `leaving`
+// asks in the dialog and does not go.
+async function checkSurfaceAnswer(t) {
+  log.debug("Entering checkSurfaceAnswer().");
+  const WebSurface = require(ROOT + '/common/web_surface');
+  const seen = { assigned: [], asked: [] };
+  const env = {
+    document: {
+      getElementById: function () {
+        return null;
+      },
+      createElement: function () {
+        return {};
+      }
+    },
+    window: {
+      confirm: function (text) {
+        seen.asked.push(text);
+        return false;
+      }
+    },
+    location: {
+      href: 'https://sts.example.test/gnap/interact/x',
+      assign: function (url) {
+        seen.assigned.push(url);
+      }
+    }
+  };
+  const page = Object.create(WebSurface.prototype);
+  page.env = env;
+  page.t = null;
+  await page.answered(null, { status: 200,
+    json: { ok: true, next: 'redirect', location: OUTSIDE, leaving: true } });
+  t.check(seen.assigned.length === 0 && seen.asked.length === 1 &&
+          seen.asked[0].indexOf(OUTSIDE) >= 0,
+          'I. an answer marked leaving asks, and Cancel stays',
+          JSON.stringify(seen));
+  await page.answered(null, { status: 200,
+    json: { ok: true, next: 'redirect', location: OUTSIDE } });
+  t.equal(seen.assigned.join(), OUTSIDE,
+          'I. an unmarked answer goes, as before');
+  log.debug("Leaving checkSurfaceAnswer().");
+}
+
 function checkSources(t) {
   log.debug("Entering checkSources().");
   const files = ['oauth-oidc/oauth2.ts', 'saml/saml2_sso.ts',
                  'saml/saml11_sso.ts', 'ws-federation/wsfed.ts',
                  'federation/federation_sp.ts', 'federation/federation_slo.ts',
-                 'launch/launch.ts'];
+                 'launch/launch.ts', 'gnap/gnap_interact.ts'];
   files.forEach(function (rel) {
     const ts = path.join(ROOT, rel);
     const js = ts.replace(/\.ts$/, '.js');
@@ -231,7 +379,92 @@ function checkSources(t) {
   log.debug("Leaving checkSources().");
 }
 
-function run(t) {
+// The child's whole program, run by `node -e`: the WHOLE STACK, which
+// checkEndpoints() serves, is loaded in a process of its own. In run.js's
+// one process a stack required after another file had built a module's
+// default instance throws "an instance is already installed", so a batch
+// that put this file after such a file failed here (#2518 follow-up).
+function childMain() {
+  /* eslint-disable no-console */
+  const ROOT = process.env.RN_ROOT;
+  const OUT = process.env.RN_OUT;
+  const findings = [];
+  const t = {
+    check: function (ok, what, detail) {
+      findings.push({ ok: !!ok, what: what,
+                      detail: detail === undefined ? '' : String(detail) });
+      return !!ok;
+    },
+    equal: function (got, want, what) {
+      return t.check(got === want, what,
+                     'expected ' + JSON.stringify(want) + ', got ' +
+                     JSON.stringify(got));
+    }
+  };
+  (async function () {
+    require(ROOT + '/common/protocol_stack');
+    const config = require(ROOT + '/common/config');
+    config.setOverride('security.protocolLeavingNotice', 'true');
+    config.setOverride('global.publicBaseUrl', 'https://sts.example.test');
+    await require(ROOT + '/tests/redirect_notice.js')
+      .checkEndpoints(t, config);
+    require('fs').writeFileSync(OUT, JSON.stringify(findings));
+    process.exit(0);
+  })().catch(function (e) {
+    findings.push({ ok: false, what: 'the child ran to the end',
+                    detail: e && e.stack });
+    require('fs').writeFileSync(OUT, JSON.stringify(findings));
+    process.exit(0);
+  });
+}
+
+// Runs childMain() and reports each of its findings as a check here.
+function inAChild(t) {
+  log.debug("Entering inAChild().");
+  const out = path.join(os.tmpdir(), 'redirect-notice-' + process.pid + '-' +
+                        require('crypto').randomBytes(8).toString('hex') +
+                        '.json');
+  const clean = {};
+  Object.keys(process.env).forEach(function (key) {
+    if (!/^(STS_|OID4VC|OID4VP|OAUTH2_|LDAP_|KRB5_|CONFIG_FILE$)/.test(key)) {
+      clean[key] = process.env[key];
+    }
+  });
+  const result = childProcess.spawnSync(process.execPath,
+    ['-e', '(' + childMain.toString() + ')()'], {
+      env: Object.assign(clean, { LOG_LEVEL: 'fatal', RN_ROOT: ROOT,
+                                  RN_OUT: out }),
+      encoding: 'utf8', timeout: 300000, cwd: ROOT
+    });
+  let findings = null;
+  try {
+    findings = JSON.parse(fs.readFileSync(out, 'utf8'));
+  } catch (e) {
+    log.debug("Caught in inAChild(): " + ((e && e.message) || e));
+    // No report: the child died before writing one, which the check below
+    // reports with its exit status and stderr.
+    findings = null;
+  }
+  try {
+    fs.unlinkSync(out);
+  } catch (e) {
+    // Never written, which the read above has already reported.
+    log.debug("Caught in inAChild(): " + ((e && e.message) || e));
+  }
+  if (!t.check(Array.isArray(findings),
+               'H. the child process reported its findings',
+               'exit ' + result.status + ' ' +
+               String(result.stderr || '').slice(-1200))) {
+    log.debug("Leaving inAChild().");
+    return;
+  }
+  findings.forEach(function (one) {
+    t.check(one.ok, one.what, one.detail);
+  });
+  log.debug("Leaving inAChild().");
+}
+
+async function run(t) {
   log.debug("Entering run().");
   const config = require(ROOT + '/common/config');
   const RedirectNotice = require(ROOT + '/common/redirect_notice');
@@ -245,6 +478,8 @@ function run(t) {
     checkRedirect(t, RedirectNotice);
     checkForms(t);
     checkSources(t);
+    inAChild(t);
+    await checkSurfaceAnswer(t);
   } finally {
     config.clearOverride('security.protocolLeavingNotice');
     config.clearOverride('global.publicBaseUrl');
@@ -256,5 +491,7 @@ module.exports = {
   name: 'redirect_notice',
   describe: 'a protocol redirect that leaves this service asks first ' +
             '(ASVS 5.0.0 3.7.3)',
-  run: run
+  run: run,
+  // For childMain(), which runs it with the whole stack in its own process.
+  checkEndpoints: checkEndpoints
 };

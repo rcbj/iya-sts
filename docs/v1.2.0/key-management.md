@@ -30,7 +30,7 @@ performs cryptography with those keys, and with which algorithms.
 
 | Stage | What happens |
 |---|---|
-| **Generation** | Keys come from the operating system's random source. RSA keys are 3072 bits in product by default (`pki.keyAlgorithm`). The service does not generate a key-encryption key: you, or your key management service, do. |
+| **Generation** | Keys come from the operating system's random source. RSA keys are 3072 bits in product by default; a new certificate authority is EC P-384 (`pki.keyAlgorithm`). The service does not generate a key-encryption key: you, or your key management service, do. |
 | **Distribution** | Public halves are published in JWKS, metadata and certificates. A private key leaves the service only in the reply that creates or exports it: to the person it was made for, or to a caller holding Admin Write. Data keys move between nodes wrapped, through the database. |
 | **Storage** | Private keys and secrets are sealed at rest. The key-encryption key is held outside the database. In memory, `keys.plaintextRetention` sets how long a decrypted private key is kept after use, and `keys.dataKeyIdleS` how long an unused data key is. See [Keys in memory](#keys-in-memory). |
 | **Use** | Each key is used only for the purposes in the inventory below. A signing unit is one use case and one algorithm. |

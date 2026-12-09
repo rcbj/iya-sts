@@ -733,10 +733,10 @@ function checkTheScopeUpgrade(t) {
   }).join('\n');
   t.check(!/security\.outboundAllowedHosts/.test(body) &&
           !/sts_realms AS r/.test(body) &&
-          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 4,
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 5,
           'no statement writes the outbound list itself, in the default ' +
-          'realm or a realm, and each of the four writes has a change-log ' +
-          'row only when it wrote (#1589, #2479, #2481, #2491)');
+          'realm or a realm, and each of the five writes has a change-log ' +
+          'row only when it wrote (#1589, #2479, #2481, #2491, #2529)');
   const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
                                 'utf8');
   t.check(!/security\.outbound(AllowedHosts|EmptyMeansAny)/.test(fresh),
@@ -752,6 +752,44 @@ function checkTheScopeUpgrade(t) {
             text.slice(enforceAt, enforceAt + 400)),
           'transactions.enforce defaults to on in product, warn in ' +
           'development (#2491)');
+  // #2529: an upgraded store keeps the ten signing algorithms 1.1.x used,
+  // and never pki.keyAlgorithm, which is read only at a CA build.
+  const KEPT_ALGS = { 'oauth2.accessTokenSigningAlg': 'default',
+                      'oauth2.signedMetadataAlgorithm': 'RS256',
+                      'wstrust.jwtAlgorithm': 'RS256',
+                      'ssf.signingAlgorithm': 'RS256',
+                      'pki.policyExportAlgorithm': 'RS256',
+                      'oid4vci.credentialSigningAlgorithm': 'RS256',
+                      'oid4vp.requestObjectSigningAlgorithm': 'RS256',
+                      'oidfed.signingAlg': 'ES256',
+                      'did.personKeyAlgorithm': 'ES256',
+                      'krb5.pkinitKdcKeyAlgorithm': 'ec-p256' };
+  const keptAt = code.indexOf('WITH kept (key, raw) AS (VALUES');
+  const keptStep = keptAt >= 0 ? code.slice(keptAt, code.indexOf(
+    'ON CONFLICT (key) DO NOTHING', keptAt) + 30) : '';
+  const notKept = Object.keys(KEPT_ALGS).filter(function (key) {
+    return keptStep.indexOf("('" + key + "', '" + KEPT_ALGS[key] + "')") < 0;
+  });
+  t.check(keptStep !== '' && notKept.length === 0 &&
+          keptStep.indexOf('pki.keyAlgorithm') < 0 &&
+          /ON CONFLICT \(key\) DO NOTHING$/.test(keptStep.trim()),
+          'each 1.1.x signing algorithm is kept only where no row is ' +
+          'stored, and pki.keyAlgorithm is not (#2529)', notKept.join(', '));
+  // SSF's SETs stayed RS256 (the CAEP Interoperability Profile requires it),
+  // so its kept row stores what is now its default anyway — harmless, and
+  // the one exception here.
+  const STAYED = { 'ssf.signingAlgorithm': 'RS256' };
+  t.check(Object.keys(KEPT_ALGS).every(function (key) {
+    // The row runs from its key to the next row's (a row's enumValues can
+    // outrun a fixed window).
+    const at = text.indexOf("key: '" + key + "'");
+    const next = text.indexOf("key: '", at + 6);
+    const wanted = STAYED[key] ? new RegExp("dflt: '" + STAYED[key] + "'")
+      : /dflt: '(ES384|ec-p384)'/;
+    return at >= 0 && wanted.test(
+      text.slice(at, next < 0 ? undefined : next));
+  }), 'each of those settings defaults to ES384 (ec-p384) on a new ' +
+      'install, SSF\'s RS256 apart (#2529)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 

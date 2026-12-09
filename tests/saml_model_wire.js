@@ -860,6 +860,11 @@ function normalise(record) {
     // its intermediate when the first document is signed (seen under
     // load). The chain is the PKI's, not SAML's, so it is one placeholder.
     ['chain', /(<ds:X509Certificate><opaque><\/ds:X509Certificate>)+/g],
+    // THE SIZE A POST-BINDING PAGE REPORTS of the message it posts: it
+    // carries the signer's chain, and since #2529 that chain is ECDSA-signed
+    // certificates, whose DER signatures differ in length by a byte or two
+    // from one build of the authority to the next.
+    ['size', /(<code>(?:SAMLResponse|SAMLRequest)<\/code>, )\d+( base64)/g],
     ['hex', /\b[0-9a-f]{24,}\b/g],
     // The consent screen's handle, by name: `random` below needs a capital
     // AND a digit, and a 24-character base64url handle has no digit about
@@ -882,6 +887,8 @@ function normalise(record) {
         text = text.replace(pair[1], '$1=<handle>');
       } else if (pair[0] === 'handleParam') {
         text = text.replace(pair[1], '$1<handle>');
+      } else if (pair[0] === 'size') {
+        text = text.replace(pair[1], '$1<size>$2');
       } else if (pair[0] === 'chain') {
         text = text.replace(pair[1], '<chain>');
       } else if (pair[0] === 'nameid') {

@@ -159,6 +159,10 @@ function b64u(buf) {
   return Buffer.from(buf).toString("base64url");
 }
 
+// The RSA JWS algorithm the issued key signs with (section 1): RS384 under
+// a P-384 Issuing CA, RS256 under an RSA SHA-256 one.
+let RSA_ALG = "RS256";
+
 function signJws(header, payload, privateKeyPem) {
   log.debug("Entering signJws().");
   const head = b64u(Buffer.from(JSON.stringify(header), "utf8"));
@@ -354,13 +358,22 @@ async function test() {
   // 1. ISSUING A KEY PAIR, AND WHERE IT LANDS.
   // -------------------------------------------------------------------------
   log.info("=== 1. a signing key pair, on the application's own entry ===");
-  const issued = await ok(realmApi + "/pki/issue", { identifier: CLIENT },
+  // RSA BY NAME: an issued key pair follows the Issuing CA, EC P-384 on a
+  // new install since #2529, and every assertion below is signed with RSA.
+  // ITS DIGEST IS THE CHAIN'S: pki.js's jwsAlgFor() names an RSA key by the
+  // hash its certificate was signed with, so the key a P-384 Issuing CA
+  // certifies is RS384 and one an RSA SHA-256 CA certifies is RS256. Every
+  // assertion is signed with the algorithm the reply names.
+  const issued = await ok(realmApi + "/pki/issue",
+                          { identifier: CLIENT, keyAlg: "rsa-3072" },
                           "issued a signing key pair");
   check("the reply names the kid and the JWS algorithm the key signs with",
         function () {
           assert.ok(/^app-/.test(issued.kid), "kid=" + issued.kid);
-          assert.strictEqual(issued.jwsAlg, "RS256");
+          assert.ok(/^RS(256|384|512)$/.test(issued.jwsAlg),
+                    "jwsAlg=" + issued.jwsAlg);
         });
+  RSA_ALG = issued.jwsAlg;
 
   const view = await get(realmApi + "/applications?application=" +
                          encodeURIComponent(CLIENT));
@@ -426,7 +439,7 @@ async function test() {
   check("and the assertion algorithm lists are published, signing and " +
         "encryption alike", function () {
           assert.ok((md.body.assertion_signing_alg_values_supported || [])
-            .indexOf("RS256") >= 0, "no RS256 in the signing list");
+            .indexOf(RSA_ALG) >= 0, "no " + RSA_ALG + " in the signing list");
           assert.ok((md.body.assertion_encryption_alg_values_supported || [])
             .indexOf("RSA-OAEP-256") >= 0, "no RSA-OAEP-256 in the alg list");
           assert.ok((md.body.assertion_encryption_enc_values_supported || [])
@@ -442,7 +455,7 @@ async function test() {
   // on a directory entry. Asserting it afterwards would need a second key.
   const undeclared = await tokenRequest({
     grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: ASSERTED_PERSON, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, privateKeyPem) });
   const why = refused(undeclared, "invalid_grant",
@@ -472,7 +485,7 @@ async function test() {
   log.info("=== 4. the grant itself ===");
   const person = ASSERTED_PERSON;
   const goodJti = jti();
-  const assertion = signJws({ alg: "RS256", typ: "JWT", kid: kid },
+  const assertion = signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
     { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
       exp: now() + 120, jti: goodJti, department: "engineering",
       employee_number: 4711 }, privateKeyPem);
@@ -542,7 +555,7 @@ async function test() {
   const roguePem = rogue.privateKey.export({ type: "pkcs8", format: "pem" });
 
   const wrongKey = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT" },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT" },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, roguePem) });
   check("the RIGHT issuer signed with the WRONG key is refused, and the " +
@@ -556,7 +569,7 @@ async function test() {
         });
 
   const wrongIssuer = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: OTHER_ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, privateKeyPem) });
   check("a DIFFERENT issuer signed with a key this service issued is refused " +
@@ -566,7 +579,7 @@ async function test() {
         });
 
   const wrongAudience = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: "https://somebody-else.example/token",
         iat: now(), exp: now() + 120, jti: jti() }, privateKeyPem) });
   check("an assertion minted for ANOTHER authorization server is refused — " +
@@ -576,7 +589,7 @@ async function test() {
         });
 
   const expired = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now() - 600,
         exp: now() - 300, jti: jti() }, privateKeyPem) });
   check("an expired assertion is refused", function () {
@@ -584,7 +597,7 @@ async function test() {
   });
 
   const noJti = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120 }, privateKeyPem) });
   check("an assertion with NO jti is refused, which is RFC 7523 section 3's " +
@@ -596,7 +609,7 @@ async function test() {
         });
 
   const noExp = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         jti: jti() }, privateKeyPem) });
   check("and one with no `exp` — it would never stop working", function () {
@@ -604,7 +617,7 @@ async function test() {
   });
 
   const noSub = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, aud: TOKEN_ENDPOINT, iat: now(), exp: now() + 120,
         jti: jti() }, privateKeyPem) });
   check("and one with no `sub` — it says who is asking and not who they are " +
@@ -629,7 +642,7 @@ async function test() {
         });
 
   const tooLong = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 4000, jti: jti() }, privateKeyPem) });
   check("an assertion valid for over an hour is refused — RFC 7521 section " +
@@ -646,7 +659,7 @@ async function test() {
   log.info("=== 6. an x5c chain, and the realm it anchors in ===");
   const jwks = JSON.parse(fields.oauthAssertionJwks);
   const byChain = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", x5c: jwks.keys[0].x5c },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", x5c: jwks.keys[0].x5c },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, privateKeyPem) });
   check("an assertion carrying its CERTIFICATE CHAIN and no kid is accepted " +
@@ -675,7 +688,7 @@ async function test() {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: GRANT,
-      assertion: signJws({ alg: "RS256", typ: "JWT", x5c: jwks.keys[0].x5c },
+      assertion: signJws({ alg: RSA_ALG, typ: "JWT", x5c: jwks.keys[0].x5c },
         { iss: ISS, sub: person, aud: base + "/oauth2/token", iat: now(),
           exp: now() + 120, jti: jti() }, privateKeyPem) }).toString() });
   check("AND THE SAME CHAIN AT ANOTHER REALM'S TOKEN ENDPOINT IS REFUSED — " +
@@ -698,7 +711,7 @@ async function test() {
   })[0];
   assert.ok(rsaJwk, "this realm publishes no RSA key to encrypt to");
   const recipient = nodeCrypto.createPublicKey({ key: rsaJwk, format: "jwk" });
-  const inner = signJws({ alg: "RS256", typ: "JWT", kid: kid },
+  const inner = signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
     { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
       exp: now() + 120, jti: jti() }, privateKeyPem);
   const jweHeader = b64u(Buffer.from(JSON.stringify(
@@ -762,7 +775,7 @@ async function test() {
   const scoped = await tokenRequest({ grant_type: GRANT,
     client_id: CLIENT, client_secret: CLIENT + "-secret-" + REALM,
     scope: "openid email profile",
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti(), scope: "openid email" },
       privateKeyPem) });
@@ -822,7 +835,7 @@ async function test() {
             JSON.stringify(offMetadata.body.grant_types_supported));
         });
   const offResult = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, privateKeyPem) });
   check("and the endpoint refuses it unsupported_grant_type, which is the " +
@@ -937,7 +950,7 @@ async function test() {
             JSON.stringify(removed.why).slice(0, 300));
         });
   const afterRemoval = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: RSA_ALG, typ: "JWT", kid: kid },
       { iss: ISS, sub: person, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, privateKeyPem) });
   check("and an assertion signed with it is refused from that moment — " +
@@ -982,7 +995,8 @@ async function test() {
            "created somebody else for them to try to speak for");
 
   const mine = await ok(realmApi + "/pki/issue",
-                        { identifier: SIGNER, target: "person" },
+                        { identifier: SIGNER, target: "person",
+                          keyAlg: "rsa-3072" },
                         "issued a signing key pair to a PERSON");
   check("the same `issue` action takes a `target` — one act, one hierarchy, " +
         "one certificate profile — and the kid says which kind of subject it " +
@@ -1056,7 +1070,7 @@ async function test() {
   // goes on working. That replaced taking the key pair off.
   const second = await ok(realmApi + "/pki/issue",
                           { identifier: SIGNER, target: "person",
-                            label: "second" },
+                            label: "second", keyAlg: "rsa-3072" },
                           "issued the same person a second key pair");
   const revokedFirst = await ok(realmApi + "/pki/revoke",
                                 { identifier: SIGNER, target: "person",
@@ -1150,7 +1164,8 @@ async function test() {
              fields: { oauthClientId: ONCE,
                        oauthTokenEndpointAuthMethod: "private_key_jwt" } },
            "created an application that authenticates with a JWT");
-  const onceIssued = await ok(realmApi + "/pki/issue", { identifier: ONCE },
+  const onceIssued = await ok(realmApi + "/pki/issue",
+                              { identifier: ONCE, keyAlg: "rsa-3072" },
                               "issued it a signing key pair");
   const onceView = await get(realmApi + "/applications?application=" +
                              encodeURIComponent(ONCE));

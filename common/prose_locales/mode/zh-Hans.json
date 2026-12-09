@@ -563,6 +563,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "无论策略如何，所有人都需要第二因素，除非开启 authn.allowOptionalSecondFactor。"
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "所有人都需要防钓鱼硬件因素"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "由身份验证策略决定，默认不要求硬件因素。"
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "f86da5e5dcf6f503",
+    "text": "浏览器登录需要本人操作的通行密钥、安全密钥或智能卡，除非开启 authn.allowOptionalAttestedHardware。联合登录、内置管理员和程序会话不会被询问。"
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "清除第二因素需要说明身份证明"

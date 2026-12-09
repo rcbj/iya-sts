@@ -121,6 +121,11 @@ extra_environment = {
   # the rest from PostgreSQL; the front process still holds all of it. Off
   # (`memory`) by default; this is what lets testidp run the surface worker.
   LDAP_WORKER_DIRECTORY = "postgres-lru"
+  # NO "YOU ARE LEAVING" PAGE (#2518, ASVS 5.0.0 3.7.3): product asks
+  # before a protocol redirect leaves, and the protocol jobs and the OpenID
+  # conformance runs follow the 302 as a browser would. Here rather than as
+  # a runtime override, which reset-environment.js clears before every run.
+  STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
 }
 
 # ONE NODE WITH TWO WORKER THREADS (rcbj, 2026-11-03, #1293): the OpenID

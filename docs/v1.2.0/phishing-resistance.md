@@ -287,6 +287,10 @@ second factor after it unless `authn.allowOptionalSecondFactor` is on.
 `requireAttestedHardware` on the authentication policy can require an
 attested card or key of everybody
 ([Attested hardware for everybody](authentication.md#attested-hardware-for-everybody)).
+In product mode a browser sign-in also needs that hardware factor unless
+`authn.allowOptionalAttestedHardware` is on. A certificate that is not a
+smart card does not satisfy it. Plain Kerberos and SPNEGO are refused
+unless the opt-out is on.
 
 See [Smart cards](smart-cards.md), the
 [Smart-card guide](smart-cards-guide.md) and

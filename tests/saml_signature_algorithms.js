@@ -588,8 +588,9 @@ async function run(t) {
   }
   t.check(pqDone, 'RFC 7522: a post-quantum (ML-DSA) key pair was among ' +
           'those tried');
+  // RSA by name: the default follows the CA, ec-p384 since #2529.
   const rsaPair = await pki.issueSigningKeyPair(undefined, {
-    identifier: 'rfc7522-sha1', purpose: 'saml' });
+    identifier: 'rfc7522-sha1', purpose: 'saml', keyAlg: 'rsa-3072' });
   const rsaKey = { name: 'rsa-sha1', uri: kit.SHA1.rsa[0],
     privateKey: nodeCrypto.createPrivateKey(rsaPair.issued.privateKeyPem),
     how: { hash: 'sha1' }, cert: { pem: rsaPair.issued.certificatePem } };

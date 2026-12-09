@@ -563,6 +563,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Tout le monde doit avoir un second facteur, quelle que soit la politique, sauf si authn.allowOptionalSecondFactor est activé."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "Un facteur matériel résistant à l’hameçonnage est exigé de tous"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "La politique d’authentification décide et, par défaut, un facteur matériel n’est pas exigé."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "f86da5e5dcf6f503",
+    "text": "Une connexion par navigateur exige une clé d’accès, une clé de sécurité ou une carte à puce sur laquelle la personne agit, sauf si authn.allowOptionalAttestedHardware est activé. La fédération, l’administrateur intégré et une session de programme ne sont pas sollicités."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Effacer un second facteur exige une preuve d’identité déclarée"

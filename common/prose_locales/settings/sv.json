@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "Endast produktläge. Av, standardvärdet, krävs en andra faktor av alla, administratörer inräknade, oavsett autentiseringspolicy, och den som saknar en registrerar en vid inloggning. Undantagna tjänstekonton förblir undantagna. På avgör autentiseringspolicyn. VARNING: på uppfylls krav 6.3.3 i ASVS 5.0.0 bara om policyn kräver det."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Tillåt inloggning utan en nätfiske-resistent hårdvarufaktor"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Endast produktläge. Av, standardvärdet, behöver en inloggning i webbläsaren en nätfiske-resistent hårdvarufaktor som personen agerar på: en passnyckel eller en säkerhetsnyckel, eller ett smartkort. Den som inte har någon registrerar en säkerhetsnyckel vid inloggningen. En federerad inloggning, den inbyggda administratören, ett undantaget tjänstekonto och en programsession tillfrågas inte. En dörr som inte kan fråga avvisar inloggningen. På avgör autentiseringspolicyn. VARNING: på uppfylls krav 6.3.3 nivå 3 i ASVS 5.0.0 bara om policyn kräver attesterad hårdvara."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "Tillåt JWE CBC-HMAC-innehållskryptering"
@@ -3040,8 +3048,8 @@
     "text": "Signeringsalgoritm för åtkomsttoken"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "JWS-algoritmen som åtkomsttokener (och uppdateringstokener) signeras med, med den här sfärens nyckel för den — varenda en publiceras i JWKS. default är RS256, och PS256 under FAPI 1.0 Advanced, som också vägrar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan bära sin egen (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "JWS-algoritmen som åtkomsttokener (och uppdateringstokener) signeras med, med den här sfärens nyckel för den — varenda en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation som uppgraderats från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också vägrar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan bära sin egen (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3608,8 @@
     "text": "Algoritm som signed_metadata signeras med"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 erbjuds; SLH-DSA och de sammansatta algoritmerna gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, eller ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm."
+    "en": "7e5622173c504403",
+    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 erbjuds; SLH-DSA och de sammansatta algoritmerna gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, eller ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4472,8 @@
     "text": "Standardnyckelalgoritm för CA"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "Vilken nyckelalgoritm en ny certifikatutfärdare byggs med när formuläret inte anger någon: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 eller ed25519, eller ML-DSA eller SLH-DSA. ML-KEM kan inte signera, så den är en subjektnyckel och aldrig en utfärdares. Ett sammansatt ML-DSA-id godtas men används inte för ett CA-certifikat: OpenSSL kan inte läsa en sammansatt nyckel i en TLS-lyssnares kedja, så roten, processgrenen och varje domängren byggs med en klassisk nyckel i stället (STS-PKI-0273, STS-PKI-0275). RSA är standard eftersom det LÖV som hierarkin finns till för att utfärda signerar ett klientintyg som någon annans OAuth-bibliotek måste verifiera, och RS256 är den enda algoritm som varje sådant bibliotek har: rsa-2048 i utvecklingsläge, rsa-3072 i produktläge (ASVS 5.0.0 11.2.3). Listan läses från common/crypto_impl/key_material.js — modulen som genererar nyckeln — så ett värde den inte känner till avvisas vid bygget med listan bredvid."
+    "en": "591a85a626014340",
+    "text": "Vilken nyckelalgoritm en ny certifikatutfärdare byggs med när formuläret inte anger någon: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 eller ed25519, eller ML-DSA eller SLH-DSA. ML-KEM kan inte signera, så den är en subjektnyckel och aldrig en utfärdares. Ett sammansatt ML-DSA-id godtas men används inte för ett CA-certifikat: OpenSSL kan inte läsa en sammansatt nyckel i en TLS-lyssnares kedja, så roten, processgrenen och varje domängren byggs med en klassisk nyckel i stället (STS-PKI-0273, STS-PKI-0275). ec-p384 är standard sedan #2529 (CNSA 1.0:s klassiska signatur; en installation som uppgraderats från 1.1 behåller rsa-3072 i produktläge). RSA var standard eftersom det LÖV som hierarkin finns till för att utfärda signerar ett klientintyg som någon annans OAuth-bibliotek måste verifiera, och RS256 är den enda algoritm som varje sådant bibliotek har: rsa-2048 i utvecklingsläge, rsa-3072 i produktläge (ASVS 5.0.0 11.2.3). Listan läses från common/crypto_impl/key_material.js — modulen som genererar nyckeln — så ett värde den inte känner till avvisas vid bygget med listan bredvid."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5088,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. RS256 som standard: algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "e41696cd89127392",
+    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6732,8 @@
     "text": "JWT-signaturalgoritm"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "alg för den JWT som den här STS:en returnerar för TokenType urn:ietf:params:oauth:token-type:jwt, signerad med den här sfärens nyckel för den algoritmen och publicerad i /oauth2/jwks under kid i huvudet. Endast asymmetriska och klassiska: en HMAC skulle kräva en hemlighet som det här utbytet inte har, och en postkvantsignatur beräknas på libuvs trådpool, som den här synkrona slutpunkten inte når."
+    "en": "66d61368bcf46df1",
+    "text": "alg för den JWT som den här STS:en returnerar för TokenType urn:ietf:params:oauth:token-type:jwt, signerad med den här sfärens nyckel för den algoritmen och publicerad i /oauth2/jwks under kid i huvudet. Endast asymmetriska och klassiska: en HMAC skulle kräva en hemlighet som det här utbytet inte har, och en postkvantsignatur beräknas på libuvs trådpool, som den här synkrona slutpunkten inte når. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7015,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "Grupper för TLS-nyckelutbyte"
@@ -7026,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -7420,8 +7576,8 @@
     "text": "Algoritm som autentiseringsuppgifter signeras med"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen."
+    "en": "0c7bf351197fe7e1",
+    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7832,8 @@
     "text": "Signeringsalgoritm för en signerad begäran"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "Den JWS-algoritm som ett signerat Request Object signeras med under Client Identifier-prefixen pre-registered, decentralized_identifier, verifier_attestation och openid_federation (x509-prefixen använder oid4vp.x509SigningAlgorithm). Sfärnyckeln för den är den som begäran anger: i /oauth2/jwks, i DID-dokumentet, i cnf för en självutfärdad Verifier Attestation och i Entity Configurations openid_credential_verifier-jwks. RS256 som standard, vilket varje signerad begäran använde före den här inställningen. Postkvant- och kompositalgoritmerna erbjuds för en plånbok som accepterar dem; oid4vc.walletCompatibility avvisar dem, och det gör även keys.postQuantumSigning avslaget."
+    "en": "6977db14d3f8e133",
+    "text": "Den JWS-algoritm som ett signerat Request Object signeras med under Client Identifier-prefixen pre-registered, decentralized_identifier, verifier_attestation och openid_federation (x509-prefixen använder oid4vp.x509SigningAlgorithm). Sfärnyckeln för den är den som begäran anger: i /oauth2/jwks, i DID-dokumentet, i cnf för en självutfärdad Verifier Attestation och i Entity Configurations openid_credential_verifier-jwks. ES384 som standard sedan #2529 (CNSA 1.0); RS256, vilket varje signerad begäran använde tidigare, på en installation som uppgraderats från 1.1. Postkvant- och kompositalgoritmerna erbjuds för en plånbok som accepterar dem; oid4vc.walletCompatibility avvisar dem, och det gör även keys.postQuantumSigning avslaget."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7864,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES256 som standard eftersom varje federationsimplementation verifierar den; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
+    "en": "6a94318eca1d17e5",
+    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8344,8 @@
     "text": "Algoritm för en DID-nyckel som sfären skapar"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519). I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm."
+    "en": "90d814aff5cc57dc",
+    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519). I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller ES256, skrivet av uppgraderingsskriptet."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8620,8 +8776,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
+    "en": "17200e272b45b94f",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9676,8 +9832,8 @@
     "text": "Algoritm som SET signeras med"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sex sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar."
+    "en": "b36bf13baa86a5ab",
+    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sex sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar. RS256 som standard, och avsiktligt inte flyttad till ES384 med de andra signerarna i #2529: CAEP Interoperability Profile 1.0 låter en sändare signera varje SET med RS256, och OpenID SSF-konformitetssviten avvisar alla andra."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -14107,6 +14263,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS: chifferlista för TLS 1.2"
@@ -14118,6 +14358,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14131,6 +14455,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API: chifferlista för TLS 1.2"
@@ -14143,6 +14551,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API: chifferlista för TLS 1.2"
@@ -14154,6 +14646,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA-certifikat · rekommenderas av BCP 195 · i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA-certifikat · rekommenderas av BCP 195 · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA-certifikat · en AEAD för begränsade enheter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, nyckelutbyte över ändlig kropp · BCP 195 säger SHOULD NOT (DHE), och den är långsam · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC med HMAC-SHA256, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC med HMAC-SHA256, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC med HMAC-SHA384, ECDSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC med HMAC-SHA384, RSA-certifikat · inte en AEAD; BCP 195 avråder från den · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC med HMAC-SHA1, ECDSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC med HMAC-SHA1, RSA-certifikat · inte en AEAD; endast för gamla klienter · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA-nyckeltransport · ingen framåtsekretess; BCP 195 säger SHOULD NOT · inte i FAPI 2.0:s lista"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14383,6 +14959,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS: grupper för TLS-nyckelutbyte"
@@ -14394,6 +15034,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14407,6 +15111,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API: grupper för TLS-nyckelutbyte"
@@ -14418,6 +15186,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14431,6 +15263,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "Kanal mellan celler: grupper för TLS-nyckelutbyte"
@@ -14442,6 +15338,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS-kontexterna byggs när lyssnarna skapas"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid postkvant: ML-KEM-768 med X25519 · det webbläsare erbjuder först"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid postkvant: ML-KEM-768 med P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid postkvant: ML-KEM-1024 med P-384 · CNSA 2.0-nivån"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Klassisk kurva · snabb · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Klassisk kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Klassisk NIST-kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Ren ML-KEM-512, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Ren ML-KEM-768, utan klassisk halva · postkvant · få klienter erbjuder den"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Ren ML-KEM-1024, utan klassisk halva · postkvant, CNSA 2.0-nivån · få klienter erbjuder den"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Ändlig kropp (RFC 7919) · mycket långsammare än en kurva · inte postkvant"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

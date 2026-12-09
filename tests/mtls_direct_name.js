@@ -577,12 +577,27 @@ function memoryStore() {
 }
 
 // A request on the public name from the browser holding `sid`.
+// THE BODY AS THE SERVICE RECEIVES IT: text, which common/app.js leaves
+// unparsed. The sign-in screen posts the continuation as JSON. An object
+// here hid that the handlers read `req.body.continuation` off a string.
 function publicReq(sid, h, body) {
   log.debug('Entering publicReq().');
   log.debug('Leaving publicReq().');
-  return { sid: sid, method: 'POST', query: { h: h }, body: body || {},
+  return { sid: sid, method: 'POST', query: { h: h },
+           body: JSON.stringify(body || {}),
            headers: { origin: PUBLIC, 'x-csrf-token': 'csrf-' + sid,
-                      host: 'idp.example.test' } };
+                      host: 'idp.example.test',
+                      'content-type': 'application/json' } };
+}
+
+// The cross-host continue's form, as a browser and the protocol job post it.
+function proofReq(h, proof) {
+  log.debug('Entering proofReq().');
+  log.debug('Leaving proofReq().');
+  return { method: 'POST', query: { h: h },
+           body: new URLSearchParams({ proof: proof }).toString(),
+           headers: { 'content-type': 'application/x-www-form-urlencoded' },
+           socket: {} };
 }
 
 // 12. THE HANDOFF ITSELF (#1342, #2478).
@@ -614,9 +629,13 @@ async function handoffs(t) {
     t.equal(errorCodes.codeOf(res), 'STS-TLS-0093',
             'a 55-character stamped id names its row');
     res = fakeRes();
-    await handoff.continueHandoff({ method: 'POST', query: { h: stamped },
-                                    body: { proof: 'the-proof' },
-                                    headers: {}, socket: {} }, res);
+    await handoff.continueHandoff(proofReq(stamped, 'not-the-proof'), res);
+    t.check(res.statusCode === 400 &&
+            errorCodes.codeOf(res) === 'STS-TLS-0093' &&
+            store.get(stamped).state === 'issued',
+            'a wrong proof, posted as a form, is refused and burns nothing');
+    res = fakeRes();
+    await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
     t.equal(res.statusCode, 303, 'the proof and a certificate continue');
     t.check(String(res.location).indexOf(PUBLIC + '/authn/login') === 0 &&
             /#certcont=[^&]+&h=/.test(res.location),
@@ -624,9 +643,7 @@ async function handoffs(t) {
     const first = store.get(stamped);
     t.equal(first.state, 'presented', 'the row is presented');
     res = fakeRes();
-    await handoff.continueHandoff({ method: 'POST', query: { h: stamped },
-                                    body: { proof: 'the-proof' },
-                                    headers: {}, socket: {} }, res);
+    await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
     t.equal(res.statusCode, 400, 'a second continue is refused');
     t.equal(JSON.stringify(store.get(stamped).result),
             JSON.stringify(first.result),

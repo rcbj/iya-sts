@@ -273,7 +273,7 @@ api oidfed/revoke-key '{"kid":"<a retired key'"'"'s kid>","reason":"compromised"
 
 An emergency rotation without `confirm` is refused. A retired or revoked key
 is listed at `/oidfed/historical-keys`. The algorithm of new keys is
-`oidfed.signingAlg` (`ES256`); it takes effect at the next key made, so
+`oidfed.signingAlg` (`ES384`; set `ES256` for a federation whose members verify nothing else); it takes effect at the next key made, so
 rotate by hand to change it at once.
 
 ## Client registration through the federation

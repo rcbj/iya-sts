@@ -396,6 +396,7 @@ function childMain() {
     credentials.setPassword(PERSON_P, PASSWORD_P);
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     config.setOverride('risk.assessSignIns', false);
     // Product asks before single sign-on (ASVS 5.0.0 7.6.2); what is tested
     // here is who may start a sign-in, so the question is switched off.
@@ -477,6 +478,7 @@ function childMain() {
       config.clearOverride('risk.assessSignIns');
       config.clearOverride('wsfed.ssoConsent');
       config.clearOverride('authn.allowOptionalSecondFactor');
+      config.clearOverride('authn.allowOptionalAttestedHardware');
       config.clearOverride('global.mode');
     }
 

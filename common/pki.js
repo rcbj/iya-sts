@@ -294,8 +294,17 @@ const USE_CASES = [
           '7523 — a client assertion, or a JWT bearer authorization grant. ' +
           'This is the Issuing CA this module had before the hierarchy grew ' +
           'the others, under a name that says which of the five it is.' },
+  // **RSA BY PREFERENCE UNTIL THE LISTENER ITSELF MOVES (#2529).** A TLS
+  // 1.2 or 1.3 server offers a certificate only if the signature ON it is
+  // one the client listed in signature_algorithms (OpenSSL's
+  // check_cert_usable()), and this listener's key is RSA. Under an
+  // ec-p384 Issuing CA its RSA leaf was ECDSA-signed, and every client
+  // that lists RSA alone (tlsfuzzer's scripts, older stacks) got
+  // handshake_failure. Moving the listener to EC P-384 is its own change,
+  // with an upgrade pin; until then this CA stays RSA-3072 out of the box.
   { id: 'tls', scope: 'process', label: 'TLS listeners',
     cn: 'TLS Issuing CA',
+    keyAlg: 'rsa-3072', signatureAlg: 'sha256-rsa',
     what: 'The certificate served on LDAPS 636, on the main port when ' +
           'global.https is on, and on the embedded debugger\'s listener — ' +
           'the 8443 and 9443 listeners this use case is still named for ' +
@@ -339,7 +348,8 @@ const USE_CASES = [
   // (see `intermediatePathLen()`). Without both numbers the downstream CA
   // encodes perfectly and every path builder refuses the chain with a message
   // about path length that names neither certificate.
-  // **AND THE ONE USE CASE WITH A KEY ALGORITHM OF ITS OWN**, for the reason
+  // **AND A USE CASE WITH A KEY ALGORITHM OF ITS OWN** (the TLS listeners'
+  // and SCEP's are the others, since #2529), for the reason
   // `spiffe/spiffe_ca.ts`'s header gives at length and which is why the
   // vendored encoder is here at all: EC P-256 is what SPIRE issues and what
   // the X509-SVID specification recommends, and `node-forge` — what this
@@ -435,8 +445,16 @@ const USE_CASES = [
           'certificate authenticated, or — for an administrator — to the ' +
           'entry the request names. The one enrollment path on which this ' +
           'service may generate the key pair (/serverkeygen).' },
+  // **AN RSA PREFERENCE, SPIFFE'S MECHANISM THE OTHER WAY ROUND (#2529).**
+  // SCEP is RSA from end to end in the clients that speak it: the request
+  // is enveloped to an RSA RA certificate, and a client renewing checks its
+  // own certificate against this CA with whatever its provider holds —
+  // jscep's could not identify an EC key once ec-p384 became the branch
+  // default, and refused every renewal. So out of the box this one Issuing
+  // CA stays RSA-3072; an operator who names an algorithm still gets it.
   { id: 'scep', scope: 'realm', label: 'SCEP enrollment',
     cn: 'SCEP Issuing CA',
+    keyAlg: 'rsa-3072', signatureAlg: 'sha256-rsa',
     what: 'Certificates issued over SCEP (RFC 8894) at /enroll/scep, to the ' +
           'entry a single-use challenge password was issued for. The RA ' +
           'certificate SCEP encrypts requests to is a leaf of this CA too, ' +
@@ -591,14 +609,15 @@ function intermediatePathLen(kind) {
 // the way down — including the SPIFFE authority, which is what choosing one
 // algorithm for your certificate authority means. `pki.keyAlgorithm` is the
 // other way to say it, and it cannot be tested for presence: it has a non-empty
-// DEFAULT (`rsa-2048`, beside `pki.signatureAlgorithm`, which is `""`), so
+// DEFAULT (`ec-p384` since #2529, `rsa-2048` before; beside
+// `pki.signatureAlgorithm`, which is `""`), so
 // `config.value()` is never falsy and a presence test would make this branch
 // unreachable — which is exactly what the first version of this function did,
 // silently, and it took an `openssl x509 -text` on a leaf to notice.
 //
 // So it is compared with `DEFAULT_KEY_ALG`, which is the same string the
 // setting defaults to. The consequence is one stated edge: an operator who
-// sets `pki.keyAlgorithm` to `rsa-2048` EXPLICITLY is indistinguishable from
+// sets `pki.keyAlgorithm` to `ec-p384` EXPLICITLY is indistinguishable from
 // one who left it alone, and gets an EC SPIFFE authority. Naming the algorithm
 // in the build is how to say it unambiguously, and that is the door the
 // console uses.
@@ -665,13 +684,17 @@ function scopeKindOf(scopeId) {
 
 
 // The default key algorithm and signature algorithm for a hierarchy nobody
-// chose one for. RSA-2048 with SHA-256 because it is what every JWS verifier in
-// existence can read, and because the leaf this chain is FOR signs a client
-// assertion that somebody else's OAuth library has to check.
+// chose one for. EC P-384 since #2529 (2026-12-08, rcbj: NSA's CNSA 1.0 names
+// ECDSA P-384 as the classical signature), with the curve's own digest; it is
+// `pki.keyAlgorithm`'s default, and must stay the same string (see
+// `algorithmsForUseCase()`). It was RSA-2048 with SHA-256, because the leaf
+// this chain is FOR signs a client assertion that somebody else's OAuth library
+// has to check, and every one of them reads ES384 too. The SHA-256 RSA
+// signature below is only the answer for a key algorithm nobody knows.
 /**
  * The key algorithm of a hierarchy nobody chose one for.
  */
-const DEFAULT_KEY_ALG = 'rsa-2048';
+const DEFAULT_KEY_ALG = 'ec-p384';
 /**
  * The signature algorithm of a hierarchy nobody chose one for.
  */

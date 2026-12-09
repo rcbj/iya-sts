@@ -408,7 +408,8 @@ function childMain() {
     try {
       jwt.verify(access, certs[0].publicKey.export({ type: 'spki',
                                                        format: 'pem' }),
-                 { algorithms: ['RS256'] });
+                 // ES384 on a new install since #2529, RS256 before it.
+                 { algorithms: ['RS256', 'ES384'] });
       verified = true;
     } catch (e) {
       verified = 'refused: ' + e.message;
@@ -475,8 +476,12 @@ function childMain() {
     // List Token's) x5c leaves the trust anchor out; the access token's,
     // above, keeps it.
     config.setOverride('oid4vci.credentialCertificateHeader', 'x5c');
-    const credentialHeader = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
-      { certificateHeader: 'vci-credential' }));
+    // Signed with the ACCESS TOKEN's algorithm, so the key, and so the chain,
+    // is the one `pems` holds: ES384 on a new install since #2529, whose
+    // chain is not the RS256 key's.
+    const accessAlg = headerOf(access).alg;
+    const credentialHeader = headerOf(helpers.signJwtAs(fixed, accessAlg,
+      null, { certificateHeader: 'vci-credential' }));
     note(Array.isArray(credentialHeader.x5c) &&
          credentialHeader.x5c.join(',') ===
            pems.map(b64Of).filter(function (one) {
@@ -491,7 +496,7 @@ function childMain() {
     // (`vc_status.ts` signs under the same use case) carry that x5c, and no
     // x5u — eudi-dev's wallet could not check a Status List Token that named
     // its chain only by x5u, which SD-JWT VC does not name.
-    const byDefault = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
+    const byDefault = headerOf(helpers.signJwtAs(fixed, accessAlg, null,
       { certificateHeader: 'vci-credential' }));
     note(Array.isArray(byDefault.x5c) &&
          byDefault.x5c.join(',') === credentialHeader.x5c.join(',') &&

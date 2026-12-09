@@ -215,7 +215,7 @@ rotation, or when `oid4vp.x509SigningAlgorithm` (default `ES256`) changes.
 | `openid_federation` | nothing: the realm's Entity Configuration; see [OpenID Federation](oidfed.md) |
 
 Requests under these prefixes are signed with
-`oid4vp.requestObjectSigningAlgorithm` (RS256 by default). The x509 prefixes
+`oid4vp.requestObjectSigningAlgorithm` (ES384 by default). The x509 prefixes
 use `oid4vp.x509SigningAlgorithm`.
 
 ### Sign requests with a post-quantum algorithm

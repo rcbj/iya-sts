@@ -1216,6 +1216,17 @@ attested hardware: it is a property of the passkey, key or card that
 answered. An application's named policy may narrow further; it cannot relax
 it.
 
+In product mode a browser sign-in also needs a phishing-resistant hardware
+factor the person acts on, whatever `requireAttestedHardware` stores, unless
+`authn.allowOptionalAttestedHardware` is on. A passkey or security key, or a
+smart card, satisfies it. Somebody who holds no security key enrols one at
+the sign-in screen. A federated sign-in, the built-in administrator, an
+exempt service account and a program session are not asked. A door that
+cannot ask, including plain Kerberos and SPNEGO, refuses the sign-in
+(`STS-AUTHN-0594`). The stored `always` above is unchanged and is stricter:
+it still requires a token in the hardware register, and it still refuses
+federation.
+
 API: `GET /admin-api/policies` (the `authn` member) and `POST
 /admin-api/policies/save-authn-policy` / `reset-authn-policy`.
 
@@ -1450,6 +1461,7 @@ lock and ends nothing.
 | The TOTP secret on the entry | Stored as base32 | Sealed under the key-encryption key |
 | TOTP codes, recovery codes, WebAuthn ceremonies, disabled accounts | Verified | Verified |
 | A second factor | Asked as the authentication policy says | Required of everybody, administrators included, unless `authn.allowOptionalSecondFactor` is on |
+| A phishing-resistant hardware factor | Asked only where `requireAttestedHardware` is `always` | Required of a browser sign-in, unless `authn.allowOptionalAttestedHardware` is on. Federation is not asked. Plain Kerberos and SPNEGO are refused |
 | A TOTP code | Accepted one step either side of now (`totp.window` 1) | Accepted in the current time step only (`totp.window` 0) |
 | An unused session | Lasts its lifetime | Ends after 30 idle minutes (`authn.sessionIdleTimeoutS`) |
 | Changing a factor on the portal, an administrator changing a person's credentials, granting or removing a role, changing a trust realm, the PKI, the keys or any setting | Not asked | Needs a sign-in within `account.recentAuthMinutes` (15) |
@@ -1476,6 +1488,7 @@ asked at all. See [What is not checked](what-is-not-checked.md) and
 | `authn.mfaStepTtlS` | `STS_AUTHN_MFA_STEP_TTL_S` | `300` | yes | How long a person who passed the password step has to present a second factor. |
 | `authn.unauthenticatedSessions` | `STS_AUTHN_UNAUTHENTICATED_SESSIONS` | `false` | yes | Show *Continue without signing in*, which starts an unauthenticated session. |
 | `authn.allowOptionalSecondFactor` | `STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR` | `false` | yes | Product mode only. On, the authentication policy decides who needs a second factor; off, everybody does. On, ASVS 5.0.0 requirement 6.3.3 is not met unless the policy requires one. |
+| `authn.allowOptionalAttestedHardware` | `STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE` | `false` | yes | Product mode only. On, the authentication policy decides who needs a phishing-resistant hardware factor; off, a browser sign-in needs one. On, ASVS 5.0.0 requirement 6.3.3 Level 3 is not met unless the policy requires attested hardware. |
 | `authn.sessionsEndedBefore` | `STS_AUTHN_SESSIONS_ENDED_BEFORE` | `0` | yes | Set by **End every session in this realm** on `/admin/sessions`. A sign-on session started before this instant, in milliseconds since 1970, has ended. |
 | `account.recentAuthMinutes` | `STS_ACCOUNT_RECENT_AUTH_MINUTES` | `15` in product mode, `0` in development mode | yes | How recent a sign-in must be to change a factor on the portal, or have an administrator change a person's credentials, grant or remove a role, create, change or remove a trust realm, act on the PKI, the signing keys, the key-encryption key or the secret push destinations, or change any setting; `0` means it is not asked. A sign-out never asks. |
 | `security.passwordContextWords` | `STS_SECURITY_PASSWORD_CONTEXT_WORDS` | *(empty)* | yes | Extra words a new password may not contain ([Words a password may not contain](password-words.md)). |
