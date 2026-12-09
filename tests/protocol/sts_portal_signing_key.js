@@ -123,15 +123,29 @@ function signJws(header, payload, privateKeyPem) {
   const head = b64u(Buffer.from(JSON.stringify(header), "utf8"));
   const body = b64u(Buffer.from(JSON.stringify(payload), "utf8"));
   const signing = head + "." + body;
-  const digest = { RS256: "sha256", RS384: "sha384",
-                   RS512: "sha512" }[header.alg];
+  const digest = { RS256: "sha256", RS384: "sha384", RS512: "sha512",
+                   ES256: "sha256", ES384: "sha384" }[header.alg];
   if (!digest) {
-    throw new Error("this file signs RS256/RS384/RS512; asked for " +
-                    header.alg);
+    throw new Error("this file signs RS256/RS384/RS512/ES256/ES384; asked " +
+                    "for " + header.alg);
   }
   log.debug("Leaving signJws().");
+  // dsaEncoding is ignored for RSA; for ECDSA it is JOSE's R || S (RFC 7518
+  // section 3.4), not the DER node writes by default.
   return signing + "." +
-    b64u(nodeCrypto.sign(digest, Buffer.from(signing, "ascii"), privateKeyPem));
+    b64u(nodeCrypto.sign(digest, Buffer.from(signing, "ascii"),
+                         { key: privateKeyPem, dsaEncoding: "ieee-p1363" }));
+}
+
+// The JWS algorithm of a key the service issued: it follows the Issuing CA,
+// EC P-384 on a new install since #2529 and RSA on an upgraded one.
+function algOf(privateKeyPem) {
+  log.debug("Entering algOf().");
+  const keyObject = nodeCrypto.createPrivateKey(privateKeyPem);
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  log.debug("Leaving algOf().");
+  return keyObject.asymmetricKeyType !== "ec" ? "RS256"
+    : (curve === "secp384r1" ? "ES384" : "ES256");
 }
 
 function now() {
@@ -556,7 +570,7 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 3. the key obtains a token ===");
   const selfAssertion = signJws(
-    { alg: "RS256", typ: "JWT", kid: kid },
+    { alg: algOf(pem), typ: "JWT", kid: kid },
     { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
       exp: now() + 120, jti: jti() }, pem);
   const granted = await tokenRequest({ grant_type: GRANT,
@@ -574,7 +588,7 @@ async function test() {
         });
 
   const aboutOther = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: algOf(pem), typ: "JWT", kid: kid },
       { iss: OWNER, sub: OTHER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, pem) });
   check("**AND OBTAINS NOTHING AS ANYBODY ELSE.** A key a person issued " +
@@ -709,7 +723,7 @@ async function test() {
             "the card lists " + JSON.stringify(listed));
         });
   const oldKey = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: algOf(pem), typ: "JWT", kid: kid },
       { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, pem), scope: "openid" });
   check("and the first key pair STILL obtains a token: each is found by its " +
@@ -757,11 +771,11 @@ async function test() {
             String(revoked.text).slice(0, 200));
         });
   const revokedUse = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: kid },
+    assertion: signJws({ alg: algOf(pem), typ: "JWT", kid: kid },
       { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, pem) });
   const otherStill = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: addedKid },
+    assertion: signJws({ alg: algOf(newPem), typ: "JWT", kid: addedKid },
       { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, newPem), scope: "openid" });
   check("**the revoked key is refused from that moment and the other still " +
@@ -925,7 +939,7 @@ async function test() {
         });
   const samlWithJwtKey = await samlGrant(OWNER, OWNER, jwtPem);
   const jwtWithSamlKey = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: jwtKid },
+    assertion: signJws({ alg: algOf(samlPem), typ: "JWT", kid: jwtKid },
       { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, samlPem) });
   check("**NEITHER KEY SIGNS FOR THE OTHER PROFILE** — a SAML assertion " +
@@ -959,7 +973,7 @@ async function test() {
                                   reason: "cessationOfOperation" });
   const samlGone = await samlGrant(OWNER, OWNER, samlPem);
   const jwtStill = await tokenRequest({ grant_type: GRANT,
-    assertion: signJws({ alg: "RS256", typ: "JWT", kid: jwtKid },
+    assertion: signJws({ alg: algOf(jwtPem), typ: "JWT", kid: jwtKid },
       { iss: OWNER, sub: OWNER, aud: TOKEN_ENDPOINT, iat: now(),
         exp: now() + 120, jti: jti() }, jwtPem) });
   check("**REVOKING THE RFC 7522 KEY LEAVES THE RFC 7523 ONES WORKING** — " +

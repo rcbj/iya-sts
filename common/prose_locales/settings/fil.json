@@ -376,8 +376,8 @@
     "text": "Mga host na maaaring tawagan ng service na ito"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` ay nagpapahintulot ng anumang pangalan ng host at ang default sa development. Ang product ay nagsisimula nang walang laman. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Ang public IP address o domain name ay tinatawagan lamang kapag nasa listahang ito. Ang isang `*` entry ay hindi nagtatalaga ng public IP address; isulat ang address mismo. Ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl` ay nananatiling matawagan kapag wala sila roon. Ang pribadong address ay tinatawagan nang hindi nakalista, maliban kung naka-on ang `security.blockPrivateAddresses`. Hindi kailanman tinatawagan ang cloud metadata address sa product mode."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` ay nagpapahintulot ng anumang pangalan ng host at ang default sa development. Ang product ay nagsisimula nang walang laman. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Tinatanong ito ng bawat outbound na tawag ng serbisyong ito: ang public IP address o domain name ay tinatawagan lamang kapag nasa listahang ito. Ang isang `*` entry ay hindi nagtatalaga ng public IP address; isulat ang address mismo. Ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl` ay nananatiling matawagan kapag wala sila roon. Ang pribadong address ay tinatawagan nang hindi nakalista. Tinatanggihan lamang ito ng `security.blockPrivateAddresses` kapag pinangalanan ito ng tumatawag o ng isang nalathalang dokumento, hindi kailanman sa address na kinumpigura ng administrator. Hindi kailanman tinatawagan ang cloud metadata address sa product mode. Naaabot ng SDK ng isang cloud provider ang sariling mga service domain ng provider na iyon nang walang entry. Hindi saklaw: ang database at secret store na pinagmumulan ng pagsisimula ng serbisyong ito, ang mga gRPC client ng Google Cloud, ang mga cloud credential provider, ang sarili nitong task metadata, at ang mga kapwa cell nito."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Harangan ang mga pribadong address"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Tinatanggihan ang cloud metadata address sa alinmang kaso. Ang literal na public IP address ay tinatawagan sa product mode lamang kapag ang address na iyon ay nasa `security.outboundAllowedHosts`. Tinatawagan ng development mode ang pribadong address anuman ang sabihin nito, at ang address na pinapayagan ng listahan, nang hindi naka-pin."
+    "en": "0a564ab8158ec398",
+    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon kapag pinangalanan ng tumatawag o ng isang nalathalang dokumento, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Ang address na kinumpigura ng administrator, gaya ng federation partner, mail relay o database, ay tinatawagan pa rin. Tinatanggihan ang cloud metadata address sa alinmang kaso. Ang literal na public IP address ay tinatawagan sa product mode lamang kapag ang address na iyon ay nasa `security.outboundAllowedHosts`. Tinatawagan ng development mode ang pribadong address anuman ang sabihin nito, at ang address na pinapayagan ng listahan, nang hindi naka-pin."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -554,6 +554,14 @@
   "authn.allowOptionalSecondFactor|description": {
     "en": "4f841a3ff50e4a00",
     "text": "Sa product mode lang. Kapag naka-off, ang default, kailangan ng lahat ng second factor, kasama ang mga administrator, anuman ang authentication policy, at nag-e-enrol sa sign-in ang walang hawak. Nananatiling exempt ang mga exempt na service account. Kapag naka-on, ang authentication policy ang magpapasya. BABALA: kapag naka-on, natutugunan lang ang requirement 6.3.3 ng ASVS 5.0.0 kung hinihingi ito ng policy."
+  },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Hayaang mag-sign in nang walang hardware factor na lumalaban sa phishing"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Sa product mode lang. Kapag naka-off, ang default, kailangan ng browser sign-in ng hardware factor na lumalaban sa phishing na ginagampanan ng tao: isang passkey o security key, o isang smart card. Ang walang hawak ay nag-e-enrol ng security key sa sign-in screen. Hindi tinatanong ang federated sign-in, ang built-in administrator, ang exempt na service account at ang program session. Tinatanggihan ng pinto na hindi makapagtanong ang sign-in. Kapag naka-on, ang authentication policy ang magpapasya. BABALA: kapag naka-on, natutugunan lang ang requirement 6.3.3 Level 3 ng ASVS 5.0.0 kung hinihingi ng policy ang attested hardware."
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
@@ -3040,8 +3048,8 @@
     "text": "Signing algorithm ng access token"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "Ang JWS algorithm na ipinipirma sa mga access token (at refresh token), gamit ang key ng realm na ito para rito — bawat isa ay inilalathala sa JWKS. Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Ang pinangalanang authorization server ay puwedeng may sarili (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "Ang JWS algorithm na ipinipirma sa mga access token (at refresh token), gamit ang key ng realm na ito para rito — bawat isa ay inilalathala sa JWKS. ES384 bilang default (#2529, ang classical na pirma ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Ang pinangalanang authorization server ay puwedeng may sarili (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3608,8 @@
     "text": "Algorithm na ipinipirma sa signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87; hindi ang SLH-DSA at ang mga composite, dahil may signed metadata na pinipirmahan sa request thread. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, o isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm."
+    "en": "7e5622173c504403",
+    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87; hindi ang SLH-DSA at ang mga composite, dahil may signed metadata na pinipirmahan sa request thread. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, o isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4472,8 @@
     "text": "Default na key algorithm ng CA"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "Aling key algorithm ang ginagamit sa pagbuo ng bagong certificate authority kapag walang pinapangalanan ang form: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 o ed25519, o ML-DSA o SLH-DSA. Hindi nakakapirma ang ML-KEM, kaya subject key ito at hindi kailanman key ng authority. Tinatanggap ang isang composite ML-DSA id at hindi ito ginagamit para sa certificate ng CA: hindi kayang basahin ng OpenSSL ang composite key sa chain ng isang TLS listener, kaya ang Root, ang process branch at ang bawat realm branch ay binubuo gamit ang isang classical key sa halip (STS-PKI-0273, STS-PKI-0275). RSA ang default dahil ang LEAF na dahilan ng pag-iral ng hierarchy na ito ay pumipirma ng client assertion na kailangang i-verify ng OAuth library ng iba, at RS256 ang iisang algorithm na mayroon ang bawat ganoong library: rsa-2048 sa development mode, rsa-3072 sa product mode (ASVS 5.0.0 11.2.3). Binabasa ang listahan mula sa common/crypto_impl/key_material.js — ang module na bumubuo ng key — kaya ang value na hindi nito kilala ay tinatanggihan sa build kasama ang listahan sa tabi nito."
+    "en": "591a85a626014340",
+    "text": "Aling key algorithm ang ginagamit sa pagbuo ng bagong certificate authority kapag walang pinapangalanan ang form: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 o ed25519, o ML-DSA o SLH-DSA. Hindi nakakapirma ang ML-KEM, kaya subject key ito at hindi kailanman key ng authority. Tinatanggap ang isang composite ML-DSA id at hindi ito ginagamit para sa certificate ng CA: hindi kayang basahin ng OpenSSL ang composite key sa chain ng isang TLS listener, kaya ang Root, ang process branch at ang bawat realm branch ay binubuo gamit ang isang classical key sa halip (STS-PKI-0273, STS-PKI-0275). ec-p384 ang default mula #2529 (ang classical na pirma ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa rsa-3072 sa product mode). RSA ang dating default dahil ang LEAF na dahilan ng pag-iral ng hierarchy na ito ay pumipirma ng client assertion na kailangang i-verify ng OAuth library ng iba, at RS256 ang iisang algorithm na mayroon ang bawat ganoong library: rsa-2048 sa development mode, rsa-3072 sa product mode (ASVS 5.0.0 11.2.3). Binabasa ang listahan mula sa common/crypto_impl/key_material.js — ang module na bumubuo ng key — kaya ang value na hindi nito kilala ay tinatanggihan sa build kasama ang listahan sa tabi nito."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5088,8 @@
     "text": "Algoritmo sa paglagda ng mga export ng patakaran"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. RS256 bilang default: ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
+    "en": "e41696cd89127392",
+    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6732,8 @@
     "text": "JWT signature algorithm"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "Ang alg ng JWT na ibinabalik ng STS na ito para sa TokenType urn:ietf:params:oauth:token-type:jwt, pinirmahan gamit ang key ng realm na ito para sa algorithm na iyon at inilalathala sa /oauth2/jwks sa ilalim ng kid sa header. Asymmetric at classical lang: ang HMAC ay mangangailangan ng secret na wala sa exchange na ito, at kinukwenta ang post-quantum na pirma sa thread pool ng libuv, na hindi naaabot ng synchronous na endpoint na ito."
+    "en": "66d61368bcf46df1",
+    "text": "Ang alg ng JWT na ibinabalik ng STS na ito para sa TokenType urn:ietf:params:oauth:token-type:jwt, pinirmahan gamit ang key ng realm na ito para sa algorithm na iyon at inilalathala sa /oauth2/jwks sa ilalim ng kid sa header. Asymmetric at classical lang: ang HMAC ay mangangailangan ng secret na wala sa exchange na ito, at kinukwenta ang post-quantum na pirma sa thread pool ng libuv, na hindi naaabot ng synchronous na endpoint na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7015,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "Mga TLS key-exchange group"
@@ -7026,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -7420,8 +7576,8 @@
     "text": "Algorithm na ipinipirma sa mga credential"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito."
+    "en": "0c7bf351197fe7e1",
+    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7832,8 @@
     "text": "Signing algorithm ng naka-sign na request"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "Ang JWS algorithm na ipinapampirma sa naka-sign na Request Object sa ilalim ng mga Client Identifier prefix na pre-registered, decentralized_identifier, verifier_attestation at openid_federation (ginagamit ng mga x509 prefix ang oid4vp.x509SigningAlgorithm). Ang realm key para rito ay ang pinapangalanan ng request: sa /oauth2/jwks, sa DID document, sa cnf ng sariling-isyung Verifier Attestation at sa openid_credential_verifier jwks ng Entity Configuration. RS256 bilang default, na siyang ginamit ng bawat naka-sign na request bago ang setting na ito. Inaalok ang mga post-quantum at composite algorithm para sa wallet na tumatanggap sa mga ito; tinatanggihan sila ng oid4vc.walletCompatibility, at ganoon din kapag naka-off ang keys.postQuantumSigning."
+    "en": "6977db14d3f8e133",
+    "text": "Ang JWS algorithm na ipinapampirma sa naka-sign na Request Object sa ilalim ng mga Client Identifier prefix na pre-registered, decentralized_identifier, verifier_attestation at openid_federation (ginagamit ng mga x509 prefix ang oid4vp.x509SigningAlgorithm). Ang realm key para rito ay ang pinapangalanan ng request: sa /oauth2/jwks, sa DID document, sa cnf ng sariling-isyung Verifier Attestation at sa openid_credential_verifier jwks ng Entity Configuration. ES384 bilang default mula #2529 (CNSA 1.0); RS256, na siyang ginamit ng bawat naka-sign na request dati, sa install na in-upgrade mula 1.1. Inaalok ang mga post-quantum at composite algorithm para sa wallet na tumatanggap sa mga ito; tinatanggihan sila ng oid4vc.walletCompatibility, at ganoon din kapag naka-off ang keys.postQuantumSigning."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7864,8 @@
     "text": "Algorithm ng Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES256 bilang default dahil vine-verify ito ng bawat federation implementation; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
+    "en": "6a94318eca1d17e5",
+    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8344,8 @@
     "text": "Algorithm ng susi ng DID na ginawa ng realm"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519). Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito."
+    "en": "90d814aff5cc57dc",
+    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519). Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa ES256, na isinulat ng upgrade script."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8298,6 +8454,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "naka-fix sa startup ang mga sinusuportahang encryption type ng bawat principal. Maaari pa rin itong dalhin ng isang TRUST REALM: binubuo ang principal database ng realm kapag ino-on ang Kerberos nito at binubuo ulit kapag nagbago ito, kaya walang bahagi ng value ng realm ang nagamit sa startup"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 na may HMAC-SHA1 (RFC 3962); sa product, kapag naka-on lang ang krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 na may HMAC-SHA1 (RFC 3962); sa product, kapag naka-on lang ang krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 na may HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 na may HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · hindi na inirerekomenda ng RFC 8429; sa development mode lamang"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
@@ -8600,8 +8776,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
+    "en": "17200e272b45b94f",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9656,8 +9832,8 @@
     "text": "Algorithm na ipinapampirma sa mga SET"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Aling JWS algorithm ang ipinapampirma sa bawat Security Event Token. Dumadaan ito sa parehong signer na dinaraanan ng bawat ibang JWT dito, kaya available ang buong talaan — RS256 at ang mga PS/ES family, EdDSA, at ang mga POST-QUANTUM: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) at ang anim na composite na ML-DSA + traditional na algorithm. Ito ang dokumento sa serbisyong ito na pinakasulit pirmahan sa ganoong paraan: nire-record ng SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal matapos itong isulat. Tandaan na ilang segundo ang inaabot ng SLH-DSA signature — tumatakbo ito sa thread pool ng libuv, kaya sumasagot ang serbisyong ito sa buong panahon, pero naghihintay ang receiver."
+    "en": "b36bf13baa86a5ab",
+    "text": "Aling JWS algorithm ang ipinapampirma sa bawat Security Event Token. Dumadaan ito sa parehong signer na dinaraanan ng bawat ibang JWT dito, kaya available ang buong talaan — RS256 at ang mga PS/ES family, EdDSA, at ang mga POST-QUANTUM: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) at ang anim na composite na ML-DSA + traditional na algorithm. Ito ang dokumento sa serbisyong ito na pinakasulit pirmahan sa ganoong paraan: nire-record ng SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal matapos itong isulat. Tandaan na ilang segundo ang inaabot ng SLH-DSA signature — tumatakbo ito sa thread pool ng libuv, kaya sumasagot ang serbisyong ito sa buong panahon, pero naghihintay ang receiver. RS256 bilang default, at sadyang hindi inilipat sa ES384 kasama ng ibang signer sa #2529: ipinapapirma ng CAEP Interoperability Profile 1.0 sa transmitter ang bawat SET gamit ang RS256, at tinatanggihan ng OpenID SSF conformance suite ang anumang iba."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -14075,6 +14251,90 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS: cipher list ng TLS 1.2"
@@ -14086,6 +14346,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14099,6 +14443,90 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API: cipher list ng TLS 1.2"
@@ -14111,6 +14539,90 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API: cipher list ng TLS 1.2"
@@ -14122,6 +14634,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA certificate · inirerekomenda ng BCP 195 · nasa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA certificate · inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA certificate · isang AEAD para sa mga constrained device · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, finite-field key exchange · sinasabi ng BCP 195 na SHOULD NOT (DHE), at mabagal ito · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC na may HMAC-SHA256, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC na may HMAC-SHA256, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC na may HMAC-SHA384, ECDSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC na may HMAC-SHA384, RSA certificate · hindi AEAD; hindi ito inirerekomenda ng BCP 195 · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC na may HMAC-SHA1, ECDSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC na may HMAC-SHA1, RSA certificate · hindi AEAD; para lang sa mga lumang client · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA key transport · walang forward secrecy; sinasabi ng BCP 195 na SHOULD NOT · wala sa listahan ng FAPI 2.0"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14351,6 +14947,70 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS: mga TLS key-exchange group"
@@ -14362,6 +15022,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14375,6 +15099,70 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API: mga TLS key-exchange group"
@@ -14386,6 +15174,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14399,6 +15251,70 @@
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "Channel sa pagitan ng mga cell: mga TLS key-exchange group"
@@ -14410,6 +15326,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "binubuo ang mga TLS context kapag ginagawa ang mga listener"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang X25519 · ang unang iniaalok ng mga browser"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "Hybrid post-quantum: ML-KEM-768 kasama ang P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "Hybrid post-quantum: ML-KEM-1024 kasama ang P-384 · ang antas ng CNSA 2.0"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "Classical na curve · mabilis · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "Classical na curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "Classical na NIST curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "Purong ML-KEM-512, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "Purong ML-KEM-768, walang classical na kalahati · post-quantum · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "Purong ML-KEM-1024, walang classical na kalahati · post-quantum, ang antas ng CNSA 2.0 · kaunting client lang ang nag-aalok nito"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "Finite-field (RFC 7919) · mas mabagal nang husto kaysa sa isang curve · hindi post-quantum"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

@@ -620,8 +620,9 @@ async function run(t) {
             'A. which is JSON', '');
     const header = headerOf(doc);
     t.equal(header.typ, 'policy-export+json', 'A. its typ');
-    t.equal(header.alg, 'RS256',
-            'A. RS256 by default, the realm\'s JOSE default');
+    // ES384 by default since #2529 (CNSA 1.0).
+    t.equal(header.alg, 'ES384',
+            'A. ES384 by default (pki.policyExportAlgorithm)');
     t.equal(header.x5c.length, 4,
             'A. x5c is the whole chain: leaf, Issuing CA, Intermediate, Root');
     const chain = header.x5c.map(pemOf);
@@ -936,8 +937,8 @@ async function run(t) {
       return adminViews.policyTransferJson();
     });
     t.equal(viewA.realm, A, 'J. the view is about the realm it is read in');
-    t.equal(viewA.algorithm, 'RS256',
-            'J. it names the algorithm in force, RS256 by default');
+    t.equal(viewA.algorithm, 'ES384',
+            'J. it names the algorithm in force, ES384 by default');
     t.check(viewA.algorithms.indexOf('ML-DSA-65') !== -1 &&
             viewA.algorithms.indexOf('RS256') !== -1,
             'J. and every algorithm the setting may take',
@@ -1046,7 +1047,7 @@ async function run(t) {
     const drawn = page.transferSection({ state: {}, transfer: viewB }, tr);
     t.check(drawn.indexOf(viewB.trustedSigners[0].fingerprint256) >= 0 &&
             drawn.indexOf('id="transfer-trusted"') >= 0 &&
-            drawn.indexOf('RS256') >= 0,
+            drawn.indexOf('ES384') >= 0,
             'J. the tab draws the algorithm and the trusted signers',
             drawn.slice(0, 300));
     const drawnA = page.transferSection({ state: {}, transfer: viewA }, tr);

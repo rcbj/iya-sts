@@ -201,6 +201,68 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 \endif
 
 -- ---------------------------------------------------------------------------
+-- THE SIGNING ALGORITHMS OF AN UPGRADED STORE (#2529).
+--
+-- 1.2.0 makes ES384 the default classical signature (NSA's CNSA 1.0 names
+-- ECDSA P-384) for ten settings that signed with RS256, ES256 or a P-256 key
+-- in every release before it: access and refresh tokens, signed_metadata,
+-- the WS-Trust JWT, Security Event Tokens, policy exports, OpenID4VCI
+-- credentials and status lists, OpenID4VP request objects, OpenID Federation
+-- statements, realm-made person DID keys, and the KDC's PKINIT key
+-- (ec-p384). A relying party, receiver, wallet or federation member that
+-- pinned the old algorithm would refuse what an upgraded 1.1.x signs next,
+-- so an upgraded store keeps the value 1.1.x used, and the operator moves
+-- each when its partners are ready. A new install gets the defaults
+-- (rcbj, 2026-12-08: "new installs only").
+--
+-- pki.keyAlgorithm (now ec-p384) is NOT kept: it is read only when a
+-- certificate authority is BUILT, so an upgraded store's authorities keep
+-- their keys whatever it says, and a stored value would read as an
+-- operator's choice and switch off each use case's own preference (an EC
+-- P-256 SPIFFE authority; pki.js's algorithmsForUseCase()). A realm created
+-- after the upgrade gets an EC P-384 branch under the existing Root.
+--
+-- WHAT IS WRITTEN, only where NO value is stored, so a value an operator
+-- set wins and a second run writes nothing: the default realm's
+-- sts_appconfig row {"raw": "<1.1.x default>"} for each, every realm's
+-- fallback. A change-log row follows when it wrote. A database without
+-- sts_appconfig or sts_changes is skipped, saying so.
+-- ---------------------------------------------------------------------------
+SELECT (to_regclass('sts_appconfig') IS NOT NULL
+        AND to_regclass('sts_changes') IS NOT NULL)::int
+       AS signing_alg_tables_present
+\gset
+\if :signing_alg_tables_present
+WITH kept (key, raw) AS (VALUES
+  ('oauth2.accessTokenSigningAlg', 'default'),
+  ('oauth2.signedMetadataAlgorithm', 'RS256'),
+  ('wstrust.jwtAlgorithm', 'RS256'),
+  ('ssf.signingAlgorithm', 'RS256'),
+  ('pki.policyExportAlgorithm', 'RS256'),
+  ('oid4vci.credentialSigningAlgorithm', 'RS256'),
+  ('oid4vp.requestObjectSigningAlgorithm', 'RS256'),
+  ('oidfed.signingAlg', 'ES256'),
+  ('did.personKeyAlgorithm', 'ES256'),
+  ('krb5.pkinitKdcKeyAlgorithm', 'ec-p256')),
+written AS (
+  INSERT INTO sts_appconfig (key, value)
+  SELECT key, jsonb_build_object('raw', raw) FROM kept
+  ON CONFLICT (key) DO NOTHING
+  RETURNING 1)
+INSERT INTO sts_changes (origin, kind)
+SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
+
+SELECT string_agg(key || '=' || (value->>'raw'), ', ' ORDER BY key)
+         AS signing_algorithms_kept
+  FROM sts_appconfig
+ WHERE key IN ('oauth2.accessTokenSigningAlg', 'oauth2.signedMetadataAlgorithm', 'wstrust.jwtAlgorithm', 'ssf.signingAlgorithm', 'pki.policyExportAlgorithm', 'oid4vci.credentialSigningAlgorithm', 'oid4vp.requestObjectSigningAlgorithm', 'oidfed.signingAlg', 'did.personKeyAlgorithm', 'krb5.pkinitKdcKeyAlgorithm')
+\gset
+\echo 'upgrade-1.1.0: the signing algorithms stored for the default realm, the fallback of every realm:' :'signing_algorithms_kept'
+\else
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so the 1.1.x signing algorithms were not written. Set them by hand (docs/v1.2.0/release-notes.md) to keep signing as 1.1.x did.'
+\endif
+
+-- ---------------------------------------------------------------------------
 -- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481).
 --
 -- 1.2.0 makes security.outboundAllowedHosts default to EMPTY in product

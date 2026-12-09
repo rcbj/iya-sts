@@ -1544,9 +1544,18 @@ async function issueCertificate(spec) {
     throw new Error('No issuer private key: nothing can sign this ' +
                     'certificate.');
   }
+  // THE ISSUER'S KEY IS DESCRIBED FROM THE ISSUER (#2529). With no keyAlg
+  // given it was described from the SUBJECT's key, which is only the
+  // issuer's when the certificate is self-signed: a P-384 Issuing CA
+  // signing a P-256 leaf imported its own key as P-256 ("Named curve
+  // mismatch"), and an EC CA over an RSA leaf as RSA. Nothing noticed
+  // while every CA and most leaves were RSA.
   var issuerKeyDesc = spec.issuer && spec.issuer.keyAlg
     ? keys.keyAlg(spec.issuer.keyAlg)
-    : await keys.describePublicPem(spec.subjectPublicKey);
+    : await keys.describePublicPem(issuerCert
+      ? derToPem(issuerCert.subjectPublicKeyInfo.toSchema().toBER(false),
+                 'PUBLIC KEY')
+      : spec.subjectPublicKey);
   // A self-signed certificate over a KEM key is the one combination that
   // cannot exist: ML-KEM establishes keys and signs nothing, so there is no
   // private key in the world that could sign this certificate — including its

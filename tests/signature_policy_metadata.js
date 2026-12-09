@@ -42,10 +42,13 @@ const PINS = {
   },
   // #1862 adds IdentityCredentialMdoc: the COSE signing list and the
   // two proof-signing lists, three lists this pin did not count.
+  // #2529 moves oid4vci.credentialSigningAlgorithm's default from RS256 to
+  // ES384 (CNSA 1.0), which credential_signing_alg_values_supported names:
+  // re-pinned on purpose. The two documents above do not move.
   'credentialIssuer': {
     'path': '/.well-known/openid-credential-issuer',
     'lists': 19,
-    'pin': '13de1632046344d7bfcfb0791e83b3a9'
+    'pin': '5fc6614d45f038ddd50307949225380a'
   }
 };
 

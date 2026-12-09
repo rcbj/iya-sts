@@ -107,6 +107,31 @@ EXECUTE IMMEDIATE IF(
   'SELECT COALESCE((SELECT JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw'')) FROM sts_appconfig WHERE `key` = ''keys.peerRsaMinBits''), ''(default)'') AS peer_rsa_min_bits',
   'SELECT ''sts_appconfig or sts_changes is not in this database; keys.peerRsaMinBits was not written'' AS peer_rsa_min_bits');
 
+-- THE SIGNING ALGORITHMS OF AN UPGRADED STORE (#2529): ten signer settings
+-- kept at the 1.1.x defaults (RS256, ES256, ec-p256) where no value is
+-- stored, in the default realm's sts_appconfig rows {"raw": ...}, with a
+-- change-log row when it wrote; pki.keyAlgorithm is not kept.
+-- postgres/upgrade-1.1.0.sql argues it.
+SET @sts_upgrade_alg_tables := (
+  SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE()
+     AND table_name IN ('sts_appconfig', 'sts_changes')
+);
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_version > 0 AND @sts_upgrade_alg_tables = 2,
+  'INSERT IGNORE INTO sts_appconfig (`key`, value) SELECT ''oauth2.accessTokenSigningAlg'', JSON_OBJECT(''raw'', ''default'') UNION ALL SELECT ''oauth2.signedMetadataAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''wstrust.jwtAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''ssf.signingAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''pki.policyExportAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''oid4vci.credentialSigningAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''oid4vp.requestObjectSigningAlgorithm'', JSON_OBJECT(''raw'', ''RS256'') UNION ALL SELECT ''oidfed.signingAlg'', JSON_OBJECT(''raw'', ''ES256'') UNION ALL SELECT ''did.personKeyAlgorithm'', JSON_OBJECT(''raw'', ''ES256'') UNION ALL SELECT ''krb5.pkinitKdcKeyAlgorithm'', JSON_OBJECT(''raw'', ''ec-p256'')',
+  'DO 0');
+SET @sts_upgrade_alg_written := ROW_COUNT();
+EXECUTE IMMEDIATE IF(@sts_upgrade_alg_tables = 2 AND @sts_upgrade_alg_written > 0,
+  'INSERT INTO sts_changes (origin, kind) VALUES (''upgrade-1.1.0'', ''appconfig'')',
+  'DO 0');
+
+EXECUTE IMMEDIATE IF(
+  @sts_upgrade_alg_tables = 2,
+  'SELECT GROUP_CONCAT(CONCAT(`key`, ''='', JSON_UNQUOTE(JSON_EXTRACT(value, ''$.raw''))) ORDER BY `key` SEPARATOR '', '') AS signing_algorithms_kept FROM sts_appconfig WHERE `key` IN (''oauth2.accessTokenSigningAlg'', ''oauth2.signedMetadataAlgorithm'', ''wstrust.jwtAlgorithm'', ''ssf.signingAlgorithm'', ''pki.policyExportAlgorithm'', ''oid4vci.credentialSigningAlgorithm'', ''oid4vp.requestObjectSigningAlgorithm'', ''oidfed.signingAlg'', ''did.personKeyAlgorithm'', ''krb5.pkinitKdcKeyAlgorithm'')',
+  'SELECT ''sts_appconfig or sts_changes is not in this database; the 1.1.x signing algorithms were not written'' AS signing_algorithms_kept');
+
 -- THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE (#2491):
 -- transactions.enforce kept at warn, which 1.1.x clients need since none
 -- sends Iya-Transaction-ID, in the default realm's sts_appconfig row

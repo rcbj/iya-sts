@@ -719,7 +719,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -1423,9 +1423,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>",
+       "iss": "http://<port>",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -1885,7 +1885,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -2323,9 +2323,9 @@
        ],
        "grant_management_endpoint": "http://<port>/oauth2/grants",
        "sub": "http://<port>",
+       "iss": "http://<port>",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -3493,7 +3493,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -4816,7 +4816,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4865,7 +4865,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4914,7 +4914,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4963,7 +4963,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5122,7 +5122,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5196,7 +5196,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5292,7 +5292,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5431,7 +5431,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5546,7 +5546,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -8727,7 +8727,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -9425,9 +9425,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wire9700",
+       "iss": "http://<port>/realm/wire9700",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire9700"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -9881,7 +9881,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -10313,9 +10313,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wire9700/oauth2/grants",
        "sub": "http://<port>/realm/wire9700",
+       "iss": "http://<port>/realm/wire9700",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire9700"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -11483,7 +11483,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -12770,7 +12770,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -12819,7 +12819,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -12891,7 +12891,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -13094,7 +13094,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -13321,7 +13321,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -15222,7 +15222,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -15919,9 +15919,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wire21",
+       "iss": "http://<port>/realm/wire21",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire21"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -16374,7 +16374,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -16805,9 +16805,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wire21/oauth2/grants",
        "sub": "http://<port>/realm/wire21",
+       "iss": "http://<port>/realm/wire21",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire21"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -17975,7 +17975,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -19262,7 +19262,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19311,7 +19311,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19560,7 +19560,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19787,7 +19787,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -21463,7 +21463,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -21935,9 +21935,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wirefapi",
+       "iss": "http://<port>/realm/wirefapi",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wirefapi"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -22230,7 +22230,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -22501,9 +22501,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wirefapi/oauth2/grants",
        "sub": "http://<port>/realm/wirefapi",
+       "iss": "http://<port>/realm/wirefapi",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wirefapi"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -26373,7 +26373,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -26497,7 +26497,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -26686,7 +26686,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26707,7 +26707,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26745,7 +26745,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26765,7 +26765,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -27215,7 +27215,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -27346,7 +27346,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -27521,7 +27521,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },

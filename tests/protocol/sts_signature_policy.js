@@ -248,8 +248,9 @@ async function d12Sections() {
 
   log.info("=== H. what an access token is signed with ===");
   const plain = await accessTokenAlg();
-  check("H1. RS256 by default", function () {
-    assert.strictEqual(plain, "RS256");
+  // ES384 since #2529 (oauth2.accessTokenSigningAlg's default).
+  check("H1. ES384 by default", function () {
+    assert.strictEqual(plain, "ES384");
   });
   await setting("keys.signingAlgorithms", "PS256,RS256");
   const listed = await accessTokenAlg();

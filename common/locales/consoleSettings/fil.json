@@ -20,6 +20,7 @@
   "ordered.order": "Pagkakasunod",
   "ordered.value": "Value",
   "ordered.note": "Lagyan ng tsek ang hinihiling at bigyan ito ng numero: <strong>1 ang pinakagusto</strong>, at ginagamit ng authenticator ang una nitong sinusuportahan. Hindi pinapansin ang numero sa row na walang tsek; ang dalawang row na may parehong numero ay nananatili sa pagkakasunod na ipinapakita.",
+  "ordered.asSet": "Sa pagkakatakda nito, may laman din ang value na ito na hindi maipapakita ng mga kahon (isang OpenSSL keyword o exclusion, isang value na wala sa listahan, o ang \"/\" sa pagitan ng mga tuple ng isang listahan ng group), kaya ipinapakita ito rito nang ayon sa pagkakatakda:",
   "ordered.noteList": "Lagyan ng tsek ang ginagamit at bigyan ito ng numero: <strong>1 ang pinakagusto</strong>. Hindi pinapansin ang numero sa hilerang walang tsek; ang dalawang hilerang may parehong numero ay nananatili sa pagkakasunod kung paano sila ipinakita.",
   "ordered.selectAll": "Piliin lahat",
   "ordered.chooseOne": "Pumili ng kahit isa bago mag-save: hindi sine-save ang listahang walang laman.",

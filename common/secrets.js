@@ -215,11 +215,18 @@ function storeAttempts() {
 function awsLimits(base) {
   log.debug("Entering awsLimits().");
   const ms = storeTimeoutMs();
+  // The connection the client opens asks the outbound list first (#2481,
+  // `common/cloud_agent.ts`): `.amazonaws.com` without an entry, an
+  // endpoint override (`AWS_ENDPOINT_URL`) only when it is listed, and in
+  // product no cloud metadata address. The credential chain keeps its own.
+  const agents = require('./cloud_agent').forProvider('aws');
   log.debug("Leaving awsLimits().");
   return Object.assign({}, base || {}, {
     maxAttempts: storeAttempts(),
     requestHandler: { requestTimeout: ms,
-                      connectionTimeout: Math.min(ms, 10000) }
+                      connectionTimeout: Math.min(ms, 10000),
+                      httpAgent: agents.http,
+                      httpsAgent: agents.https }
   });
 }
 
@@ -270,6 +277,10 @@ function azureLimits(base) {
   const ms = storeTimeoutMs();
   log.debug("Leaving azureLimits().");
   return Object.assign({}, base || {}, {
+    // The pipeline's agent (#2481, `common/cloud_agent.ts`): a vault, a
+    // Communication Services resource and Entra ID's sign-in host without an
+    // entry, any other host only when listed, in product no metadata.
+    agent: require('./cloud_agent').forProvider('azure').https,
     retryOptions: { maxRetries: storeAttempts() - 1 },
     additionalPolicies: [{
       position: 'perRetry',
@@ -5471,9 +5482,13 @@ async function pushAzure(target) {
     throw missingDestinationSdk('@azure/identity', 'azure', e);
   }
   const client = new secretsSdk.SecretClient(target.endpoint,
+    // The client-secret credential signs in at Entra ID through the same
+    // agent (#2481); `DefaultAzureCredential` elsewhere keeps its own,
+    // because a managed identity is answered at a metadata address.
     new identitySdk.ClientSecretCredential(String(credential.tenantId),
                                            String(credential.clientId),
-                                           String(credential.clientSecret)),
+                                           String(credential.clientSecret),
+                                           azureLimits()),
     azureLimits());
   let exists = false;
   try {
@@ -5545,7 +5560,68 @@ function vaultRequest(target, method, path, body) {
                'Content-Length': Buffer.byteLength(text) } : {}),
     timeout: 10000
   }, secretPushTls(OutboundTls, target));
-  log.debug("Leaving vaultRequest(). Sent.");
+  log.debug("Leaving vaultRequest(). Vetting the host.");
+  // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+  // call checks the list), with the product metadata refusal, and the
+  // connection pinned to the vetted address. An administrator named this
+  // destination, so a private address stays diallable as before
+  // (`internalAllowed`). Lazily, for the cycle above.
+  //
+  // EXCEPT THE STORE THIS SERVICE ALREADY READS ITS OWN SECRETS FROM (the
+  // key-encryption key's and the database password's Vault): those reads
+  // happen before any setting is loaded, so the list cannot govern them,
+  // and the database login's push (#2412) goes back to the same place. A
+  // list that refused the push while the read went through would stop the
+  // rotation and protect nothing.
+  if (isOwnVault(url)) {
+    log.debug("Leaving vaultRequest(). This service's own secret store.");
+    return vaultSend(https, url, options, text);
+  }
+  const fedHttp = require('../federation/federation_http');
+  return Promise.resolve(fedHttp.vetHost(url.hostname,
+                                         { internalAllowed: true }))
+    .then(function (vetted) {
+      if (!vetted || !vetted.ok) {
+        throw pushRefusal('The destination ' + url.hostname + ' cannot be ' +
+          'dialled: ' + ((vetted && vetted.why) || 'its host was refused'),
+          'STS-SECDEST-0019');
+      }
+      if (vetted.address) {
+        options.lookup = fedHttp.pinnedLookup(vetted);
+      }
+      return vaultSend(https, url, options, text);
+    });
+}
+
+// Whether a URL is on the Vault this service reads its own key-encryption
+// key or database password from (#2481): the same origin as either.
+function isOwnVault(url) {
+  log.debug("Entering isOwnVault().");
+  const own = [reachOf(KEK, 'vault')];
+  try {
+    own.push(String(databasePasswordLocation().vault || ''));
+  } catch (e) {
+    log.debug("Caught in isOwnVault(): " + ((e && e.message) || e));
+  }
+  const found = own.some(function (one) {
+    if (!one) {
+      return false;
+    }
+    try {
+      return new URL(one).origin === url.origin;
+    } catch (e) {
+      log.debug("Caught in isOwnVault(): " + ((e && e.message) || e));
+      return false;
+    }
+  });
+  log.debug("Leaving isOwnVault(). " + found);
+  return found;
+}
+
+// `vaultRequest()`'s request, once the host is vetted.
+function vaultSend(https, url, options, text) {
+  log.debug("Entering vaultSend().");
+  log.debug("Leaving vaultSend().");
   return new Promise(function (resolve, reject) {
     const req = https.request(url, options, function (res) {
       const chunks = [];
@@ -5606,6 +5682,11 @@ async function pushVault(target) {
     meta = await vaultRequest(target, 'GET', 'v1/' + mount + '/metadata/' +
                               name);
   } catch (e) {
+    // The outbound policy's refusal (#2481) keeps its own code: nothing was
+    // dialled, which is not the same as a Vault that did not answer.
+    if (errorCodes.codeOf(e) === 'STS-SECDEST-0019') {
+      throw e;
+    }
     throw pushRefusal('the Vault at ' + target.endpoint + ' could not be ' +
       'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
   }

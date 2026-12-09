@@ -159,7 +159,7 @@ function pemOfB64(b64) {
 }
 
 // The JWS signature verified with node's crypto against a public key, for
-// RS256 and ES256 (the two this job asks for).
+// RS256, ES256 and ES384 (the access tokens' default since #2529).
 function jwsVerifies(token, publicKey) {
   log.debug("Entering jwsVerifies().");
   const parts = String(token).split(".");
@@ -169,8 +169,9 @@ function jwsVerifies(token, publicKey) {
   let good = false;
   if (alg === "RS256") {
     good = nodeCrypto.verify("sha256", input, publicKey, sig);
-  } else if (alg === "ES256") {
-    good = nodeCrypto.verify("sha256", input,
+  } else if (alg === "ES256" || alg === "ES384") {
+    // ES384 signs access tokens by default since iya-sts #2529.
+    good = nodeCrypto.verify(alg === "ES384" ? "sha384" : "sha256", input,
                              { key: publicKey, dsaEncoding: "ieee-p1363" },
                              sig);
   }

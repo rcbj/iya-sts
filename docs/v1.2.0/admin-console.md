@@ -936,7 +936,22 @@ registration algorithms the realm's own list. The API still takes the one
 comma-separated value, in order. The settings pages draw every list of
 algorithms the same way, `keys.signingAlgorithms` (the realm's token
 signing algorithms) and `tls.signatureAlgorithms` among them; a list
-ticked empty there is put back with **Reset**.
+ticked empty there is put back with **Reset**. So are the lists of
+encryption algorithms: the Kerberos encryption types (`krb5.enctypes`, each
+number drawn with its name), the OpenID4VCI content encryption lists
+(`oid4vci.requestEncryptionEncValues` and
+`oid4vci.responseEncryptionEncValues`), the decryption keys a realm holds
+(`keys.encryptionKemAlgs`) and the OpenID4VP response encryption keys.
+So are the TLS 1.2 cipher suites (`tls.ciphers`) and the key-exchange
+groups (`tls.groups`), and each listener's copy of them, with a note on
+each value saying what BCP 195 and FAPI 2.0 make of a suite, or whether a
+group is post-quantum. Both are restart-only, so the page shows them and
+does not change them; set them in the environment or the appconfig file
+as before. Both still take any OpenSSL string. Where a value holds
+something the boxes cannot show, the page shows the value as it is set
+under the boxes. That covers a cipher keyword or exclusion (`HIGH`,
+`!aNULL`), a group the list does not offer, or the `/` between group
+tuples, which the default `tls.groups` uses.
 
 #### Creating a named policy — `/admin/policies/new`
 

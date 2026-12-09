@@ -283,8 +283,11 @@ KRB5_ENCTYPES=20,19
 ```
 
 **For a trust realm** it can be changed at runtime. On that realm's
-**Protocols → Kerberos → Global settings**, edit **Encryption types** and
-click **Save Kerberos**. Through the API:
+**Protocols → Kerberos → Global settings**, **Encryption types** lists each
+type by its number and name (20 is aes256-cts-hmac-sha384-192): tick the ones
+to use, number them in order of preference, 1 first, and click **Save
+Kerberos**. Nobody types the numbers. Through the API, which still takes the
+comma-separated numbers:
 
 ```bash
 api realms/set '{"id":"r1","key":"krb5.enctypes","value":"20,19"}'
@@ -480,9 +483,9 @@ kinit -T FILE:/tmp/armor bob@EXAMPLE.COM
 
 **The settings to leave alone.** `krb5.pkinitRequireFreshness` (on) and
 `krb5.pkinitLegacyKdf` (off) are the safe values. Change them only for a
-client too old to work otherwise. `krb5.pkinitKdcKeyAlgorithm` (`ec-p256`)
+client too old to work otherwise. `krb5.pkinitKdcKeyAlgorithm` (`ec-p384`)
 is the key the KDC signs its replies with. It may be `ml-dsa-44`,
-`ml-dsa-65` or `ml-dsa-87`. The default stays `ec-p256`: no shipping
+`ml-dsa-65` or `ml-dsa-87`. The default is `ec-p384`, a classical key: no shipping
 PKINIT client verifies an ML-DSA signature yet, and an ML-KEM exchange
 under that default is confidentiality only.
 

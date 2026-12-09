@@ -376,8 +376,8 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。公共 IP 地址或域名只有出现在此列表中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。除非开启 `security.blockPrivateAddresses`，否则专用地址无需列出也会被连接。产品模式下从不连接云元数据地址。"
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。本服务发出的每一个出站调用都会查询此列表：公共 IP 地址或域名只有出现在其中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。专用地址无需列出也会被连接。`security.blockPrivateAddresses` 只在调用方或已发布的文档给出该地址时拒绝它，从不拒绝管理员配置的地址。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "阻止专用地址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
+    "en": "0a564ab8158ec398",
+    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝由调用方或已发布的文档给出的这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。管理员配置的地址，例如联合伙伴、邮件中继或数据库，仍会被连接。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -554,6 +554,14 @@
   "authn.allowOptionalSecondFactor|description": {
     "en": "4f841a3ff50e4a00",
     "text": "仅限产品模式。默认关闭时，无论身份验证策略如何，所有人（包括管理员）都需要第二因素，未持有的人员在登录时注册。豁免的服务账户仍然豁免。开启时由身份验证策略决定。警告：开启后，除非策略要求，否则不满足 ASVS 5.0.0 要求 6.3.3。"
+  },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "允许在没有防钓鱼硬件因素的情况下登录"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "仅限产品模式。默认关闭时，浏览器登录需要本人操作的防钓鱼硬件因素：通行密钥或安全密钥，或智能卡。未持有的人员在登录屏幕注册安全密钥。联合登录、内置管理员、豁免的服务账户和程序会话不会被询问。无法询问的入口拒绝登录。开启时由身份验证策略决定。警告：开启后，除非策略要求已证明的硬件，否则不满足 ASVS 5.0.0 要求 6.3.3 第 3 级。"
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
@@ -3040,8 +3048,8 @@
     "text": "访问令牌签名算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
+    "en": "9aed9ee4d0ed0f16",
+    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名算法；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3608,8 @@
     "text": "signed_metadata 签名算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87；不提供 SLH-DSA 和组合算法，因为部分签名元数据在请求线程上签名。此领域不能用来签名的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。"
+    "en": "7e5622173c504403",
+    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87；不提供 SLH-DSA 和组合算法，因为部分签名元数据在请求线程上签名。此领域不能用来签名的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4472,8 @@
     "text": "默认 CA 密钥算法"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
+    "en": "591a85a626014340",
+    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。自 #2529 起默认值为 ec-p384（CNSA 1.0 的经典签名算法；从 1.1 升级的安装在产品模式下保留 rsa-3072）。此前默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5088,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。默认 RS256：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "e41696cd89127392",
+    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6732,8 @@
     "text": "JWT 签名算法"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。"
+    "en": "66d61368bcf46df1",
+    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7015,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "TLS 密钥交换组"
@@ -7026,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -7420,8 +7576,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。"
+    "en": "0c7bf351197fe7e1",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7832,8 @@
     "text": "已签名请求的签名算法"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。默认为 RS256，即此设置出现之前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
+    "en": "6977db14d3f8e133",
+    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。自 #2529 起默认为 ES384（CNSA 1.0）；从 1.1 升级的安装则为 RS256，即此前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7864,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。默认为 ES256，因为每个联合实现都能验证它；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
+    "en": "6a94318eca1d17e5",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8344,8 @@
     "text": "本领域生成的 DID 密钥算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。"
+    "en": "90d814aff5cc57dc",
+    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 ES256，由升级脚本写入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8298,6 +8454,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "每个主体支持的加密类型在启动时固定。但信任领域仍可携带此项：领域的主体数据库在其 Kerberos 开启时构建，并在此项更改时重建，因此启动时并未使用该领域的值"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 搭配 HMAC-SHA-256（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 搭配 HMAC-SHA-384（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · 已被 RFC 8429 弃用；仅限开发模式"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
@@ -8600,8 +8776,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。默认值仍为 ec-p256：目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
+    "en": "17200e272b45b94f",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9656,8 +9832,8 @@
     "text": "SET 签名算法"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。"
+    "en": "b36bf13baa86a5ab",
+    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。默认为 RS256，并且有意没有在 #2529 中随其他签名器改为 ES384：CAEP Interoperability Profile 1.0 要求发送方以 RS256 签署每个 SET，而 OpenID SSF 一致性测试套件会拒绝任何其他算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -14075,6 +14251,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS：TLS 1.2 密码列表"
@@ -14086,6 +14346,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14099,6 +14443,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API：TLS 1.2 密码列表"
@@ -14111,6 +14539,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API：TLS 1.2 密码列表"
@@ -14122,6 +14634,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14351,6 +14947,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS：TLS 密钥交换组"
@@ -14362,6 +15022,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14375,6 +15099,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API：TLS 密钥交换组"
@@ -14386,6 +15174,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14399,6 +15251,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "单元间通道：TLS 密钥交换组"
@@ -14410,6 +15326,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",
