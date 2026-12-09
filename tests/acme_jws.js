@@ -251,6 +251,56 @@ function checkKeysAndSignatures(t) {
     ec.privateKey, { alg: 'ES256', url: url }, [1, 2])));
   t.check(jws.readPayload(arrayPayload).code === 'STS-ACME-0025',
           'a payload that is not a JSON object is refused STS-ACME-0025');
+  // #2542: A KEY UNDER THE REALM'S FLOOR IS badPublicKey, NOT A BAD
+  // SIGNATURE. product's keys.peerRsaMinBits is 3072; certbot's and lego's
+  // RSA-2048 account keys were told "does not verify".
+  const rsa2048 = nodeCrypto.generateKeyPairSync('rsa',
+    { modulusLength: 2048 });
+  const rsa3072 = nodeCrypto.generateKeyPairSync('rsa',
+    { modulusLength: 3072 });
+  const floorFlat = function (pair) {
+    log.debug("Entering floorFlat().");
+    log.debug("Leaving floorFlat().");
+    return jws.parseBody(JSON.stringify(signed('RS256', pair.privateKey,
+      { alg: 'RS256', url: url }, { identifiers: [] })));
+  };
+  // In product: development skips the size check (mode.usesBrokenAlgorithms).
+  config.setOverride('global.mode', 'product');
+  config.setOverride('keys.peerRsaMinBits', 3072);
+  try {
+    const small = jws.verifyFlattened(floorFlat(rsa2048),
+      publicJwk(rsa2048.publicKey), 'RS256');
+    t.check(!small.ok && small.code === 'STS-ACME-0102' &&
+            small.type === 'badPublicKey' &&
+            /keys\.peerRsaMinBits/.test(String(small.detail)),
+            'under a 3072-bit floor an RSA-2048 account key is refused ' +
+            'badPublicKey (RFC 8555 section 6.7), STS-ACME-0102, naming the ' +
+            'floor', JSON.stringify(small).slice(0, 300));
+    t.check(jws.verifyFlattened(floorFlat(rsa3072),
+      publicJwk(rsa3072.publicKey), 'RS256').ok,
+            'and an RSA-3072 one verifies');
+    const tampered = floorFlat(rsa3072);
+    const forged = jws.verifyFlattened(Object.assign({}, tampered,
+      { payloadB64: b64u({ identifiers: [1] }) }),
+      publicJwk(rsa3072.publicKey), 'RS256');
+    t.check(!forged.ok && forged.code === 'STS-ACME-0024',
+            'while a bad signature by a key the floor admits is still ' +
+            'malformed, STS-ACME-0024', JSON.stringify(forged).slice(0, 200));
+  } finally {
+    config.clearOverride('keys.peerRsaMinBits');
+  }
+  config.setOverride('keys.peerRsaMinBits', 2048);
+  config.clearOverride('global.mode');
+  config.setOverride('global.mode', 'product');
+  try {
+    t.check(jws.verifyFlattened(floorFlat(rsa2048),
+      publicJwk(rsa2048.publicKey), 'RS256').ok,
+            'at a 2048-bit floor (an upgraded product store) the same ' +
+            'RSA-2048 key verifies');
+  } finally {
+    config.clearOverride('keys.peerRsaMinBits');
+    config.clearOverride('global.mode');
+  }
   log.debug("Leaving checkKeysAndSignatures().");
 }
 

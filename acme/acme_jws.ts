@@ -52,6 +52,9 @@ import pkijs = require('pkijs');
 import helpers = require('../common/helpers');
 const { log } = helpers;
 import stsCrypto = require('../common/crypto');
+// Reads the code `common/crypto.js` marks on a refusal, to tell a key the
+// realm does not accept from a signature that does not verify (#2542).
+import errorCodes = require('../common/error_codes');
 // The secrets every node shares (2026-09-14, #46). A LIBRARY; see
 // nonceSecret().
 import clusterSecrets = require('../cluster/cluster_secrets');
@@ -656,6 +659,23 @@ class AcmeJws {
     } catch (e) {
       log.debug("Caught in AcmeJws.verifyFlattened(): " +
                 ((e && e.message) || e));
+      // A KEY THE REALM DOES NOT ACCEPT IS NOT A BAD SIGNATURE (#2542).
+      // `crypto.js` refuses an RSA key under keys.peerRsaMinBits before any
+      // cryptography (STS-KEYS-0274) and a key of the wrong kind for the alg
+      // (STS-KEYS-0272); RFC 8555 section 6.7's badPublicKey is that case,
+      // and "does not verify" sent certbot's and lego's users looking for a
+      // broken signature. Its sentence names the floor, and carries nothing
+      // of the request.
+      const code = errorCodes.codeOf(e);
+      if (code === 'STS-KEYS-0274' || code === 'STS-KEYS-0272') {
+        log.debug("Leaving AcmeJws.verifyFlattened(). A key the realm does " +
+                  "not accept.");
+        return this.refusal('badPublicKey', 400, 'STS-ACME-0102',
+                            'The account key is not one this server ' +
+                            'accepts: ' + String((e && e.message) || '')
+                              .replace(/^this JWS cannot be verified with /,
+                                       '').slice(0, 300));
+      }
       log.debug("Leaving AcmeJws.verifyFlattened(). It does not verify.");
       return this.refusal('malformed', 400, 'STS-ACME-0024',
                           'The JWS signature ' +

@@ -3985,6 +3985,49 @@ async function issueFederationClientKeyPair(realmId, opts) {
  *   answered with an empty `privateKeyPem`
  * @returns a promise of `{ ok: true, issued }` or `{ ok: false, errors }`
  */
+/**
+ * Why a signing key of this algorithm would be refused by the realm's own
+ * floor wherever it is used (#2543), or '' when it would not.
+ *
+ * @param realmId - the realm the key pair is issued in
+ * @param purposeId - `jwt` or `saml`
+ * @param keyDesc - `keyMaterial.keyAlg()`'s descriptor
+ * @returns the sentence, or ''
+ */
+function signingKeyFloorProblem(realmId, purposeId, keyDesc) {
+  log.debug('Entering signingKeyFloorProblem(). ' + keyDesc.id);
+  if (keyDesc.kind !== 'rsa') {
+    log.debug('Leaving signingKeyFloorProblem(). Not RSA.');
+    return '';
+  }
+  const bits = Number(keyDesc.bits || 0);
+  const ask = function () {
+    // The verifier holds a key to these floors only where broken algorithms
+    // are not used (crypto.js's rsaKeyProblem()), so issuing does the same.
+    if (mode.usesBrokenAlgorithms()) {
+      return '';
+    }
+    /** @type {{ name: string, bits: number }[]} */
+    const floors = [{ name: 'keys.peerRsaMinBits',
+                      bits: Number(config.value('keys.peerRsaMinBits')) || 0 }];
+    if (purposeId === 'saml') {
+      floors.push({ name: 'saml.xmlSignatureMinRsaBits',
+        bits: Number(config.value('saml.xmlSignatureMinRsaBits')) || 0 });
+    }
+    const over = floors.filter(function (one) {
+      return bits < one.bits;
+    })[0];
+    return over ? 'A ' + keyDesc.id + ' key is not issued: this realm ' +
+      'refuses an RSA signature under ' + over.bits + ' bits (' + over.name +
+      '), so every assertion it signed would be refused. Choose rsa-' +
+      over.bits + ' or larger, or an EC key.' : '';
+  };
+  const realm = realms.get(realmIdOf(realmId));
+  const out = realm ? realms.run(realm, ask) : ask();
+  log.debug('Leaving signingKeyFloorProblem(). ' + (out ? 'Refused.' : 'OK.'));
+  return out;
+}
+
 async function issueSigningKeyPair(realmId, opts) {
   log.debug('Entering issueSigningKeyPair().');
   const id = realmIdOf(realmId);
@@ -4057,13 +4100,41 @@ async function issueSigningKeyPair(realmId, opts) {
   // The leaf follows the ISSUING CA's key algorithm by default, because a chain
   // whose leaf and issuer are the same family is the one a client library is
   // least likely to surprise anybody with. A caller may name another.
-  const keyAlgId = String(options.keyAlg || chain.keyAlg);
+  let keyAlgId = String(options.keyAlg || chain.keyAlg);
+  // AN UNNAMED SIZE THE REALM WOULD REFUSE IS RAISED, A NAMED ONE IS REFUSED
+  // (#2543): an upgraded realm's Issuing CA may be RSA-2048 under a 3072-bit
+  // floor, and the portal and the console's default ask for "the CA's".
+  // The smallest RSA size the floor admits keeps the family; the CA's key
+  // signs the leaf whatever the leaf's size.
+  if (!options.keyAlg && !encryption) {
+    const asIs = keyMaterial.keyAlg(keyAlgId);
+    if (asIs && signingKeyFloorProblem(id, purpose.id, asIs)) {
+      const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
+        return !signingKeyFloorProblem(id, purpose.id,
+                                       keyMaterial.keyAlg(one));
+      })[0];
+      keyAlgId = raised || keyAlgId;
+    }
+  }
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
   if (!keyDesc) {
     log.debug("Leaving issueSigningKeyPair().");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm this ' +
                       'service can generate.'] }, 'STS-PKI-0002');
+  }
+  // A SIGNING KEY THE REALM WOULD REFUSE IS NOT ISSUED (#2543). An RFC 7523
+  // key signs JWS assertions, held to keys.peerRsaMinBits (3072 by default in
+  // product); an RFC 7522 key signs XML, held to saml.xmlSignatureMinRsaBits
+  // as well. Issuing an RSA-2048 key there handed out a credential every use
+  // of which was refused — sts_roles and sts_user_credentials found it on
+  // #2541. Asked of THIS realm's settings; an encryption leaf signs nothing.
+  const floorProblem = encryption ? '' :
+    signingKeyFloorProblem(id, purpose.id, keyDesc);
+  if (floorProblem) {
+    log.debug("Leaving issueSigningKeyPair(). Under the realm's floor.");
+    return errorCodes.mark({ ok: false, errors: [floorProblem] },
+                           'STS-PKI-0328');
   }
   // The SIGNATURE on the leaf is made by the ISSUING CA's key, so it is the
   // issuer's algorithm that constrains it and not the subject's. Getting this
