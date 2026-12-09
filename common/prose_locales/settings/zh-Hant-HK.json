@@ -1635,9 +1635,85 @@
     "en": "7bb6cc61df74f27f",
     "text": "LDAPS 與主 HTTPS 連接埠會協商的最低協定版本。TLSv1.2 是 node 自己的預設值，也是 FAPI 2.0 允許的下限（只要客戶端提供 TLS 1.3 就會優先使用）；TLSv1.3 會拒絕每個不支援它的客戶端，這通常是部署想要的設定，卻通常不是舊客戶端除錯者想要的。兩個較舊的值存在是為了演練客戶端的降級處理，且需要仍允許它們的 OpenSSL 安全等級。"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
   "tls.groups|description": {
     "en": "5f73d9a8c6503d0e",
     "text": "主連接埠、LDAPS 與除錯工具接聽程式接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」分隔元組，若客戶端支援的群組位於比其所送金鑰共享更早的元組中，就會被要求改用該處的群組。有限域群組（ffdhe2048 以上）刻意排除。空白表示 node 自己的預設值，在混合群組中只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時停止服務。"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "tls.signatureAlgorithms|description": {
     "en": "191d5a400637cac7",
@@ -3155,6 +3231,326 @@
     "en": "07bc716cc35f2f11",
     "text": "僅適用於SPIFFE Broker API監聽器：tls.disableTls12。預設值 inherit 依循 tls.disableTls12；其他任何值只對此監聽器生效。每個 TLS 監聽器——主連接埠、LDAPS、協定偵錯工具的監聽器、SPIFFE gRPC 監聽器以及單元間通道——都只協商 TLS 1.3，無論 tls.minVersion 為何。預設為「開啟」（#429）：除非重新開啟 TLS 1.2（在此對所有監聽器開啟，或在某個監聽器自己的列上開啟），否則每個監聽器都是 TLS 1.3。警告：關閉時允許客戶端協商 TLS 1.2，FAPI 2.0 與 BCP 195 仍允許它，但它沒有後量子金鑰交換。自訂監聽器會依循此設定，除非其定義中的 tls.disableTls12 另有規定。在下一次交握時套用。"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 證書 · BCP 195 建議使用 · 在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 證書 · BCP 195 建議使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 證書 · 適用於受限裝置的 AEAD · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 證書 · 不是 AEAD；BCP 195 建議不要使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 證書 · 不是 AEAD；僅供舊客戶端使用 · 不在 FAPI 2.0 的清單中"
+  },
   "listenerMain.tls13CipherSuites|description": {
     "en": "cf2b99fd0472526a",
     "text": "僅適用於主連接埠監聽器：tls.tls13CipherSuites。預設值為空白時依循 tls.tls13CipherSuites；其他任何值只對此監聽器生效。每個 TLS 監聽器接受的 TLS 1.3 加密套件，依偏好順序排列（以伺服器的順序為準）。請在 Server configuration -> Listeners 上剔選並為其編號。預設值為 OpenSSL 的三個：AES-256-GCM、AES-128-GCM 與 ChaCha20-Poly1305。AES-256-GCM 與 ChaCha20-Poly1305 是後量子安全的（256 位元金鑰）；tls.pqcOnly 只保留這兩者。至少需要一個：沒有任何套件的監聽器將無法完成 TLS 1.3 交握。TLS 1.2 套件由 tls.ciphers 設定。在下一次交握時套用。"
@@ -3279,25 +3675,97 @@
     "en": "de757708d429e2f2",
     "text": "僅適用於主連接埠監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
+  },
   "listenerLdaps.groups|description": {
     "en": "8db049e852f6906c",
     "text": "僅適用於LDAPS監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerDebugger.groups|description": {
     "en": "5030a6fb39f6cfaa",
     "text": "僅適用於協定偵錯工具監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
+  },
   "listenerSpiffeServer.groups|description": {
     "en": "33633ac3177cf319",
     "text": "僅適用於SPIRE Server API監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerSpiffeBroker.groups|description": {
     "en": "0f8bffec53501657",
     "text": "僅適用於SPIFFE Broker API監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
+  },
   "listenerCell.groups|description": {
     "en": "74446fd43e10e422",
     "text": "僅適用於單元間通道監聽器：tls.groups。預設值為空白時依循 tls.groups；其他任何值只對此監聽器生效。主連接埠、LDAPS 與偵錯工具監聽器接受的 (EC)DHE 群組，以 OpenSSL 群組清單表示（node 的 ecdhCurve）。預設值將三個後量子混合群組放在第一個元組，接著是 X25519 與 P-256，然後是 X448、P-384 與 P-521；「/」用來分隔元組，而若客戶端支援的某個群組位於比其所送金鑰共用更前面的元組中，就會被要求改送該處的金鑰共用。有限域群組（ffdhe2048 及以上）刻意排除在外。空白表示 node 自己的預設值，其混合群組只提供 X25519MLKEM768，並包含 ffdhe2048 與 ffdhe3072。無法建構任何 TLS 內容的清單會在啟動時使服務停止。"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "純 ML-KEM-512，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "純 ML-KEM-768，無經典部分 · 後量子 · 很少客戶端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "純 ML-KEM-1024，無經典部分 · 後量子，CNSA 2.0 等級 · 很少客戶端提供"
   },
   "listenerMain.signatureAlgorithms|description": {
     "en": "58b37beb1f17b7ee",
