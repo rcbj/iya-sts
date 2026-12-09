@@ -178,9 +178,9 @@ async function body(t) {
   // Every post-quantum algorithm since 2026-12-08, not ML-DSA alone: each
   // is an AKP key, so each binds to its RFC 9964 thumbprint.
   const morePq = ['SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s',
-                  'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-87-ES384',
-                  'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
-                  'ML-DSA-87-Ed448'];
+                  'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
+                  'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
+                  'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'];
   const pqRefused = morePq.filter(function (alg) {
     const made = proof(alg);
     const checked = dpop.verifyProof(made.jwt, { htm: 'POST', htu: HTU });

@@ -1157,12 +1157,13 @@ DPoP key, in every mode:
 
 DPoP keys may be any post-quantum JWS algorithm this service supports, all
 `kty: AKP`, as well as RSA, EC and OKP: ML-DSA-44, ML-DSA-65 and ML-DSA-87
-(RFC 9964), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s, and the six composites
-of draft-ietf-jose-pq-composite-sigs-03 (ML-DSA-44-ES256, ML-DSA-65-ES256,
-ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448). Only
-the three ML-DSA names are in the JOSE registry; the other eight are draft
-names, so a proof made with one works with this service but may not work
-with other servers. `keys.postQuantumSigning` off removes all eleven.
+(RFC 9964), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s, the five composites
+of draft-ietf-jose-pq-composite-sigs-07 (ML-DSA-44-ES256, ML-DSA-65-ES256,
+ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519), and the two composites
+-03 defined and -07 dropped (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). Only the
+three ML-DSA names are in the JOSE registry; the other nine are draft names,
+so a proof made with one works with this service but may not work with
+other servers. `keys.postQuantumSigning` off removes all twelve.
 
 **Turning it off (`oauth2.keyBinding`, #315).** Key Binding is on by
 default. Because `bound_key` is advertised in `scopes_supported`, a relying
