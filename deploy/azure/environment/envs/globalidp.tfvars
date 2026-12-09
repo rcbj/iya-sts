@@ -15,6 +15,11 @@
 acme_email = "tester1@iyasec.io"
 
 extra_environment = {
+  # A TEST ENVIRONMENT SENDS ITS AUDIT LOG NOWHERE (#2510, ASVS 5.0.0
+  # 16.4.3): product does not start without an audit export destination,
+  # and a test deployment is waived, as run-tests.sh waives its stacks.
+  AUDIT_EXPORT_ALLOW_NONE = "true"
+
   STS_DOMAIN                       = "iyasec.io"
   KRB5_REALM                       = "IYASEC.IO"
   KRB5_SERVICE_PRINCIPAL           = "HTTP/global-idp.azure.iyasec.io"

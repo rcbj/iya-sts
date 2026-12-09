@@ -396,7 +396,7 @@ services:
       - "${DEBUGGER_PORT:-8444}:${DEBUGGER_PORT:-8444}"
     environment:
       STS_MODE: product
-      AUDIT_EXPORT_ALLOW_NONE: "${AUDIT_EXPORT_ALLOW_NONE:-false}"
+      AUDIT_EXPORT_ALLOW_NONE:
       STS_DEBUGGER_ENABLED: "${STS_DEBUGGER_ENABLED:-auto}"
       STS_DEBUGGER_PORT: "${DEBUGGER_PORT:-8444}"
       STS_DEBUGGER_ALLOWED_DESTINATIONS: ${STS_DEBUGGER_ALLOWED_DESTINATIONS:-}
@@ -451,16 +451,18 @@ volumes:
 
 Beside it, a `.env` file with three secrets of your own. The seal key unseals
 OpenBao at every start: lose it and nothing sealed under it can be read again.
-A product start with no audit export destination does not come up. For that
-first start, add `AUDIT_EXPORT_ALLOW_NONE=true` to the same file, then add
-and enable a destination and set it back to `false`.
-[Audit export](audit-export.md#when-there-is-no-destination) has the steps.
+A product start with no audit export destination does not come up, so the
+file below also waives that for the first start. Once the service is up, add
+and enable a destination, delete the `AUDIT_EXPORT_ALLOW_NONE` line and
+restart. [Audit export](audit-export.md#when-there-is-no-destination) has
+the steps.
 
 ```bash
 cat > .env <<EOF
 POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')
 STS_DB_APP_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')
 STS_BAO_SEAL_KEY=$(openssl rand -base64 32)
+AUDIT_EXPORT_ALLOW_NONE=true
 EOF
 chmod 600 .env
 docker compose up -d --wait

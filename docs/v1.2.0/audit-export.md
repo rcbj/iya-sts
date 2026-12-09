@@ -43,6 +43,22 @@ Add and enable a destination to clear all four, then turn the waiver off
 and restart. Any enabled destination, including a file on this host, is
 enough for the start. Development mode starts either way and says nothing.
 
+The check is made for every realm, in that realm's own mode, and one realm
+that fails it stops the whole service:
+
+* **A product realm in a development service** is checked too. Give it a
+  destination, or set the waiver, before restarting.
+* **A realm's own administrator** can remove or disable that realm's last
+  destination, or turn `auditExport.enabled` off there. Nothing refuses it
+  at the time. The next start of every node refuses, for every realm.
+* **Destinations are kept only in a PostgreSQL or MariaDB store.** With
+  `STS_PERSISTENCE_MODE=ldif` or `memory` (or `persistence.minted` off) a
+  destination added on the console is gone after a restart, so a product
+  install there starts only with the waiver left on.
+* **An upgrade from 1.1.x** has no destination unless one was added. Add
+  one before upgrading, or start the upgraded service once with the
+  waiver.
+
 ## Before you add one
 
 Open **Monitoring → Audit export**. **Add a destination** asks for an
@@ -533,6 +549,6 @@ is delivered to the destinations that are enabled.
   the fifteen settings
 * [Management API](management-api.md): the token, and the operation list
 * [Error codes](error-codes.md#sts-audit): `STS-AUDIT-0001` through
-  `STS-AUDIT-0015`
+  `STS-AUDIT-0025`
 * [Persistence](persistence.md): what the audit log keeps across a restart
 * [The compose stack](docker-compose.md): the `sts-data` volume
