@@ -508,6 +508,20 @@ async function run(t) {
           JSON.stringify(oldRows.map(function (one) {
             return [one.state, one.replacedBy, one.listPending];
           })));
+  // `/admin-api/pki` publishes holders()'s rows under a closed model, and
+  // develop's run 48257645904 answered that page 500 (STS-API-0139) while a
+  // listing waited: the bookkeeping member leaked into the answer.
+  const carolHeld = personAssertions.holders().filter(function (one) {
+    return one.username === CAROL;
+  })[0] || { jwt: { keys: [] }, saml: { keys: [] } };
+  const leaked = carolHeld.jwt.keys.concat(carolHeld.saml.keys)
+    .filter(function (one) {
+      return Object.prototype.hasOwnProperty.call(one, 'listPending');
+    });
+  t.check(carolHeld.jwt.keys.length >= 3 && leaked.length === 0,
+          'X5b. holders() publishes the same key pairs without listPending, ' +
+          'which stays on listFor() for this module',
+          JSON.stringify([carolHeld.jwt.keys.length, leaked.length]));
   t.check(personAssertions.atCap(CAROL, 'jwt') &&
           personAssertions.listFor(CAROL, 'jwt').filter(function (one) {
             return one.state !== 'expired' && !one.replacedBy;
