@@ -178,9 +178,14 @@ function api(path, payload) {
 // structure assembled by hand — this file deliberately imports nothing from the
 // mock, so it cannot borrow node-forge's certificate builder either.
 // ---------------------------------------------------------------------------
+//
+// 3072 bits: the certificate is also the service provider's signing
+// certificate, and product refuses to register one whose RSA key is under
+// saml.xmlSignatureMinRsaBits (3072, #2479; STS-KEYS-0256), so with 2048 the
+// application was never created and every sign-in was refused.
 function spKeyPair() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-    modulusLength: 2048,
+    modulusLength: 3072,
     publicKeyEncoding: { type: 'spki', format: 'der' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
   });
@@ -287,7 +292,7 @@ function unwrapPkcs1v15(ciphertext, privateKeyPem) {
   const n = big(jwk.n);
   const d = big(jwk.d);
   let c = BigInt('0x' + ciphertext.toString('hex'));
-  // Square-and-multiply; a 2048-bit exponent is a few milliseconds.
+  // Square-and-multiply; a 3072-bit exponent is a few milliseconds.
   let m = 1n;
   c = c % n;
   let e = d;
@@ -297,8 +302,8 @@ function unwrapPkcs1v15(ciphertext, privateKeyPem) {
     e >>= 1n;
   }
   let hex = m.toString(16);
-  // The modulus is 256 bytes and the leading 0x00 of a type-2 block is not
-  // representable in the integer, so the buffer is left-padded back to 255.
+  // The leading 0x00 of a type-2 block is not representable in the integer,
+  // so the buffer is one byte shorter than the modulus and starts at 0x02.
   if (hex.length % 2) hex = '0' + hex;
   const block = Buffer.from(hex, 'hex');
   // EB = 0x00 || 0x02 || PS(>=8, non-zero) || 0x00 || M, and the leading zero
