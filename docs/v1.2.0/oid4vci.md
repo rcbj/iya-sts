@@ -78,7 +78,7 @@ its status at `GET /oid4vci/status-lists/mdoc`. `oid4vci.mdocDoctype`,
 `oid4vci.mdocIssuingAuthority` are that configuration's settings.
 
 `dc+sd-jwt` and `jwt_vc_json` credentials are signed with
-`oid4vci.credentialSigningAlgorithm` (RS256 by default; ML-DSA, SLH-DSA and
+`oid4vci.credentialSigningAlgorithm` (ES384 by default; ML-DSA, SLH-DSA and
 the composites are allowed and are signed in the worker pool, unless the realm
 is in [wallet compatibility mode](oid4vp.md#wallet-compatibility-mode), which
 refuses them with `credential_request_denied`). `ldp_vc` is
@@ -514,7 +514,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `oid4vci.responseEncryptionEncValues` | `OID4VCI_RESPONSE_ENCRYPTION_ENC_VALUES` | `A128GCM,A256GCM` | yes | Content encryption algorithms offered for responses. |
 | `oid4vci.responseEncryptionRequired` | `OID4VCI_RESPONSE_ENCRYPTION_REQUIRED` | `false` | yes | Refuse a request that does not ask for an encrypted response. |
 | `oid4vci.credentialLifetimeS` | `OID4VCI_CREDENTIAL_LIFETIME_S` | `2592000` | yes | How long every minted credential is valid (thirty days). |
-| `oid4vci.credentialSigningAlgorithm` | `OID4VCI_CREDENTIAL_SIGNING_ALGORITHM` | `RS256` | yes | The JWS algorithm for `dc+sd-jwt` and `jwt_vc_json` credentials, the status lists and the Domain Linkage Credential — the default a `/portal/wallet` offer may change for its own credential. |
+| `oid4vci.credentialSigningAlgorithm` | `OID4VCI_CREDENTIAL_SIGNING_ALGORITHM` | `ES384` | yes | The JWS algorithm for `dc+sd-jwt` and `jwt_vc_json` credentials, the status lists and the Domain Linkage Credential — the default a `/portal/wallet` offer may change for its own credential. |
 | `oid4vc.walletCompatibility` | `OID4VC_WALLET_COMPATIBILITY` | `false` | yes | [Wallet compatibility mode](oid4vp.md#wallet-compatibility-mode): no post-quantum or composite algorithm offered, signed with or accepted in OpenID4VCI and OpenID4VP. |
 | `oid4vci.credentialCertificateHeader` | `OID4VCI_CREDENTIAL_CERTIFICATE_HEADER` | `x5c` | yes | Whether a credential and its Status List Token carry their signing key's chain: `x5c` (inline, without the Root), `x5u`, `both` or `none`. |
 | `oid4vci.signedMetadataCertificateHeader` | `OID4VCI_SIGNED_METADATA_CERTIFICATE_HEADER` | `x5u` | yes | The same for the metadata's `signed_metadata`. |

@@ -222,8 +222,8 @@ post-quantum XML key to exist. See
 ### X.509 and the certificate authority hierarchy
 
 **Today.** One Root, an Intermediate per realm, and an Issuing CA per use
-case ([PKI](pki.md)). New authorities are RSA-3072 in product mode and
-RSA-2048 in development (`pki.keyAlgorithm`). The realm's post-quantum JOSE
+case ([PKI](pki.md)). New authorities are EC P-384 (`pki.keyAlgorithm`,
+CNSA 1.0's classical signature; RSA before 1.2.0). The realm's post-quantum JOSE
 keys are leaves of the hierarchy, each with its own certificate. Certificate
 paths with ML-DSA, SLH-DSA and composite signatures are validated
 (`pki.acceptedSignatureAlgorithms` narrows them).
@@ -232,7 +232,7 @@ paths with ML-DSA, SLH-DSA and composite signatures are validated
 
 | Setting | Default | What it does |
 |---|---|---|
-| `pki.keyAlgorithm` | `rsa-3072` (product), `rsa-2048` (development) | A new authority's key: also ML-DSA or SLH-DSA |
+| `pki.keyAlgorithm` | `ec-p384` | A new authority's key: also ML-DSA or SLH-DSA |
 | `pki.alternativeKeyAlgorithm` | `none` | A hybrid hierarchy: each authority holds a second, post-quantum key and signs every certificate twice (clause 9.8). ML-DSA-87 is the recommended value |
 | `altKeyAlg` on `POST /admin-api/pki/build`, `build-root` and `build-scope` | | The same, per build |
 | `pki.sshUserCaAlgorithms`, `pki.sshUserCaPqcOnly`, `pki.sshUserCaPqcAlongsideClassical` | `ssh-mldsa-65` first | The SSH user CA ([PKI](pki.md#the-signature-algorithms)) |
@@ -480,7 +480,7 @@ is refused (`STS-AUTHN-0357`).
 ### Verifiable credentials
 
 **Today.** `dc+sd-jwt` and `jwt_vc_json` credentials and their status lists
-are signed with `oid4vci.credentialSigningAlgorithm`, `RS256` by default,
+are signed with `oid4vci.credentialSigningAlgorithm`, `ES384` by default,
 which may be any JWS algorithm including the post-quantum ones. Data Integrity
 (the VC API, Bitstring status lists, zcap) has the `mldsa44-jcs-2024` and
 `slhdsa128-jcs-2024` cryptosuites beside the ECDSA, EdDSA and `bbs-2023`

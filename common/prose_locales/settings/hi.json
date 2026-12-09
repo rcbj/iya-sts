@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "केवल उत्पाद मोड। बंद, डिफ़ॉल्ट, प्रमाणीकरण नीति कुछ भी कहे, हर किसी से दूसरा कारक आवश्यक है, व्यवस्थापकों सहित, और जिसके पास कोई नहीं है वह साइन-इन पर एक का नामांकन करता है। छूट प्राप्त सेवा खाते छूट प्राप्त रहते हैं। चालू होने पर प्रमाणीकरण नीति निर्णय करती है। चेतावनी: चालू होने पर ASVS 5.0.0 आवश्यकता 6.3.3 पूरी नहीं होती जब तक नीति एक की आवश्यकता न रखे।"
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "फ़िशिंग-प्रतिरोधी हार्डवेयर कारक के बिना साइन-इन की अनुमति दें"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "केवल उत्पाद मोड। बंद, डिफ़ॉल्ट, ब्राउज़र साइन-इन के लिए फ़िशिंग-प्रतिरोधी हार्डवेयर कारक चाहिए जिस पर व्यक्ति कार्य करे: एक पासकी या सुरक्षा कुंजी, या एक स्मार्ट कार्ड। जिसके पास कोई नहीं है वह साइन-इन स्क्रीन पर सुरक्षा कुंजी का नामांकन करता है। फ़ेडरेटेड साइन-इन, अंतर्निहित व्यवस्थापक, छूट प्राप्त सेवा खाता और प्रोग्राम सत्र से नहीं पूछा जाता। जो द्वार पूछ नहीं सकता वह साइन-इन अस्वीकार करता है। चालू होने पर प्रमाणीकरण नीति निर्णय करती है। चेतावनी: चालू होने पर ASVS 5.0.0 आवश्यकता 6.3.3 स्तर 3 पूरी नहीं होती जब तक नीति प्रमाणित हार्डवेयर की आवश्यकता न रखे।"
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "JWE CBC-HMAC सामग्री एन्क्रिप्शन"
@@ -3040,8 +3048,8 @@
     "text": "एक्सेस टोकन हस्ताक्षर एल्गोरिथ्म"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "वह JWS एल्गोरिथ्म जिससे एक्सेस टोकन (और रीफ़्रेश टोकन) हस्ताक्षरित होते हैं, इस विश्वास क्षेत्र की उसकी कुंजी से — हर एक JWKS में प्रकाशित है। default RS256 है, और FAPI 1.0 Advanced के अंतर्गत PS256; वह प्रोफ़ाइल PS256 या ES256 के अलावा कुछ भी अस्वीकार करती है। कोई नामित प्राधिकरण सर्वर अपना रख सकता है (access_token_signing_alg)।"
+    "en": "9aed9ee4d0ed0f16",
+    "text": "वह JWS एल्गोरिथ्म जिससे एक्सेस टोकन (और रीफ़्रेश टोकन) हस्ताक्षरित होते हैं, इस विश्वास क्षेत्र की उसकी कुंजी से — हर एक JWKS में प्रकाशित है। डिफ़ॉल्ट ES384 (#2529, CNSA 1.0 का क्लासिकल हस्ताक्षर; 1.1 से अपग्रेड किया गया इंस्टॉलेशन default रखता है)। default RS256 है, और FAPI 1.0 Advanced के अंतर्गत PS256; वह प्रोफ़ाइल PS256 या ES256 के अलावा कुछ भी अस्वीकार करती है। कोई नामित प्राधिकरण सर्वर अपना रख सकता है (access_token_signing_alg)।"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3608,8 @@
     "text": "वह एल्गोरिदम जिससे signed_metadata हस्ताक्षरित होता है"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "RFC 8414 दस्तावेज़, OpenID Provider Configuration और OID4VCI जारीकर्ता मेटाडेटा के `signed_metadata` सदस्य का JWS एल्गोरिदम। हर मान वह है जिसके लिए यह विश्वास क्षेत्र कुंजी रखता है, और हर कुंजी /oauth2/jwks में अपने kid के अंतर्गत है। ML-DSA-44, -65 और -87 दिए जाते हैं; SLH-DSA और कम्पोज़िट नहीं, क्योंकि कुछ हस्ताक्षरित मेटाडेटा अनुरोध थ्रेड पर हस्ताक्षरित होता है। जिस मान से यह क्षेत्र हस्ताक्षर नहीं कर सकता (keys.pqcOnly के अंतर्गत RS256, या वह जिसे keys.signingAlgorithms छोड़ देता है), वह इसके बजाय क्षेत्र के डिफ़ॉल्ट एल्गोरिदम से हस्ताक्षर करता है।"
+    "en": "7e5622173c504403",
+    "text": "RFC 8414 दस्तावेज़, OpenID Provider Configuration और OID4VCI जारीकर्ता मेटाडेटा के `signed_metadata` सदस्य का JWS एल्गोरिदम। हर मान वह है जिसके लिए यह विश्वास क्षेत्र कुंजी रखता है, और हर कुंजी /oauth2/jwks में अपने kid के अंतर्गत है। ML-DSA-44, -65 और -87 दिए जाते हैं; SLH-DSA और कम्पोज़िट नहीं, क्योंकि कुछ हस्ताक्षरित मेटाडेटा अनुरोध थ्रेड पर हस्ताक्षरित होता है। जिस मान से यह क्षेत्र हस्ताक्षर नहीं कर सकता (keys.pqcOnly के अंतर्गत RS256, या वह जिसे keys.signingAlgorithms छोड़ देता है), वह इसके बजाय क्षेत्र के डिफ़ॉल्ट एल्गोरिदम से हस्ताक्षर करता है। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन RS256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4472,8 @@
     "text": "डिफ़ॉल्ट CA कुंजी एल्गोरिथ्म"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "जब फ़ॉर्म कोई नाम न दे तो नया प्रमाणपत्र प्राधिकारी किस कुंजी एल्गोरिथ्म से बनता है: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 या ed25519, अथवा ML-DSA या SLH-DSA। ML-KEM हस्ताक्षर नहीं कर सकता, इसलिए यह विषय कुंजी है और कभी प्राधिकारी की नहीं। एक समग्र ML-DSA id स्वीकार होता है और CA प्रमाणपत्र के लिए उपयोग नहीं होता: OpenSSL किसी TLS listener की श्रृंखला पर समग्र कुंजी नहीं पढ़ सकता, इसलिए Root, प्रक्रिया शाखा और प्रत्येक विश्वास क्षेत्र की शाखा इसके बजाय क्लासिकल कुंजी से बनती हैं (STS-PKI-0273, STS-PKI-0275)। RSA डिफ़ॉल्ट है क्योंकि जिस लीफ को जारी करने के लिए यह पदानुक्रम मौजूद है वह ऐसे क्लाइंट अभिकथन पर हस्ताक्षर करती है जिसे किसी और की OAuth लाइब्रेरी को सत्यापित करना होता है, और RS256 वह एक एल्गोरिथ्म है जो ऐसी हर लाइब्रेरी के पास है: विकास मोड में rsa-2048, उत्पाद मोड में rsa-3072 (ASVS 5.0.0 11.2.3)। सूची common/crypto_impl/key_material.js से पढ़ी जाती है — वह मॉड्यूल जो कुंजी उत्पन्न करता है — इसलिए जिस मान को वह नहीं जानता उसे निर्माण के समय सूची के साथ अस्वीकार कर दिया जाता है।"
+    "en": "591a85a626014340",
+    "text": "जब फ़ॉर्म कोई नाम न दे तो नया प्रमाणपत्र प्राधिकारी किस कुंजी एल्गोरिथ्म से बनता है: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 या ed25519, अथवा ML-DSA या SLH-DSA। ML-KEM हस्ताक्षर नहीं कर सकता, इसलिए यह विषय कुंजी है और कभी प्राधिकारी की नहीं। एक समग्र ML-DSA id स्वीकार होता है और CA प्रमाणपत्र के लिए उपयोग नहीं होता: OpenSSL किसी TLS listener की श्रृंखला पर समग्र कुंजी नहीं पढ़ सकता, इसलिए Root, प्रक्रिया शाखा और प्रत्येक विश्वास क्षेत्र की शाखा इसके बजाय क्लासिकल कुंजी से बनती हैं (STS-PKI-0273, STS-PKI-0275)। #2529 से ec-p384 डिफ़ॉल्ट है (CNSA 1.0 का क्लासिकल हस्ताक्षर; 1.1 से अपग्रेड किया गया इंस्टॉलेशन उत्पाद मोड में rsa-3072 रखता है)। RSA डिफ़ॉल्ट था क्योंकि जिस लीफ को जारी करने के लिए यह पदानुक्रम मौजूद है वह ऐसे क्लाइंट अभिकथन पर हस्ताक्षर करती है जिसे किसी और की OAuth लाइब्रेरी को सत्यापित करना होता है, और RS256 वह एक एल्गोरिथ्म है जो ऐसी हर लाइब्रेरी के पास है: विकास मोड में rsa-2048, उत्पाद मोड में rsa-3072 (ASVS 5.0.0 11.2.3)। सूची common/crypto_impl/key_material.js से पढ़ी जाती है — वह मॉड्यूल जो कुंजी उत्पन्न करता है — इसलिए जिस मान को वह नहीं जानता उसे निर्माण के समय सूची के साथ अस्वीकार कर दिया जाता है।"
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5088,8 @@
     "text": "नीति निर्यात हस्ताक्षर एल्गोरिथ्म"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "वह JWS एल्गोरिथ्म जिससे निर्देशिका → नीतियाँ का नीति निर्यात हस्ताक्षरित होता है (#1713)। प्रत्येक निर्यात इस एल्गोरिथ्म की नई कुंजी से हस्ताक्षरित होता है, इस विश्वास क्षेत्र के Policy Export Signing CA द्वारा प्रमाणित, और दस्तावेज़ उस प्रमाणपत्र तथा उसकी पूरी श्रृंखला x5c में रखता है। डिफ़ॉल्ट RS256: विश्वास क्षेत्र की अपनी JOSE हस्ताक्षर कुंजी का एल्गोरिथ्म। RSA कुंजी 3072 बिट की होती है। परिवर्तन अगले निर्यात पर लागू होता है; पहले से बना निर्यात वह एल्गोरिथ्म रखता है जिससे वह हस्ताक्षरित हुआ था।"
+    "en": "e41696cd89127392",
+    "text": "वह JWS एल्गोरिथ्म जिससे निर्देशिका → नीतियाँ का नीति निर्यात हस्ताक्षरित होता है (#1713)। प्रत्येक निर्यात इस एल्गोरिथ्म की नई कुंजी से हस्ताक्षरित होता है, इस विश्वास क्षेत्र के Policy Export Signing CA द्वारा प्रमाणित, और दस्तावेज़ उस प्रमाणपत्र तथा उसकी पूरी श्रृंखला x5c में रखता है। #2529 से डिफ़ॉल्ट ES384 (अपग्रेड किए गए इंस्टॉलेशन पर RS256 बना रहता है): विश्वास क्षेत्र की अपनी JOSE हस्ताक्षर कुंजी का एल्गोरिथ्म। RSA कुंजी 3072 बिट की होती है। परिवर्तन अगले निर्यात पर लागू होता है; पहले से बना निर्यात वह एल्गोरिथ्म रखता है जिससे वह हस्ताक्षरित हुआ था।"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6732,8 @@
     "text": "JWT हस्ताक्षर एल्गोरिदम"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "TokenType urn:ietf:params:oauth:token-type:jwt के लिए इस STS द्वारा लौटाए JWT का alg, उस एल्गोरिदम के लिए इस विश्वास क्षेत्र की कुंजी से हस्ताक्षरित और हेडर के kid के अंतर्गत /oauth2/jwks में प्रकाशित। केवल असममित और शास्त्रीय: HMAC को रहस्य चाहिए जो इस आदान-प्रदान के पास नहीं है, और पोस्ट-क्वांटम हस्ताक्षर libuv के थ्रेड पूल पर गणना होता है, जहाँ यह तुल्यकालिक एंडपॉइंट पहुँचता नहीं।"
+    "en": "66d61368bcf46df1",
+    "text": "TokenType urn:ietf:params:oauth:token-type:jwt के लिए इस STS द्वारा लौटाए JWT का alg, उस एल्गोरिदम के लिए इस विश्वास क्षेत्र की कुंजी से हस्ताक्षरित और हेडर के kid के अंतर्गत /oauth2/jwks में प्रकाशित। केवल असममित और शास्त्रीय: HMAC को रहस्य चाहिए जो इस आदान-प्रदान के पास नहीं है, और पोस्ट-क्वांटम हस्ताक्षर libuv के थ्रेड पूल पर गणना होता है, जहाँ यह तुल्यकालिक एंडपॉइंट पहुँचता नहीं। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन RS256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7015,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS कॉन्टेक्स्ट तब बनते हैं जब लिसनर बनाए जाते हैं"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "TLS कुंजी-विनिमय समूह"
@@ -7026,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS कॉन्टेक्स्ट तब बनते हैं जब लिसनर बनाए जाते हैं"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -7420,8 +7576,8 @@
     "text": "क्रेडेंशियल जिस एल्गोरिदम से हस्ताक्षरित होते हैं"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "वह JWS एल्गोरिदम जिससे dc+sd-jwt और jwt_vc_json क्रेडेंशियल हस्ताक्षरित होते हैं — पोस्ट-क्वांटम वाले शामिल — और जिससे इस विश्वास क्षेत्र की स्टेटस सूचियाँ हस्ताक्षरित होती हैं, और जिसे DID Configuration का Domain Linkage Credential उपयोग करता है। मेटाडेटा का credential_signing_alg_values_supported इसे नाम देता है, /oauth2/jwks और /.well-known/did.json कुंजी प्रकाशित करते हैं, और इस सेवा का Verifier इसके विरुद्ध जाँचता है। ldp_vc bbs-2023 है और प्रभावित नहीं होता। पहले से जारी क्रेडेंशियल उस एल्गोरिदम को रखता है जिससे वह हस्ताक्षरित हुआ। oid4vc.walletCompatibility यहाँ पोस्ट-क्वांटम या कम्पोजिट वाले को अस्वीकार करता है। mso_mdoc पर COSE ES256 (-7) या ESP256 (-9) से हस्ताक्षर होता है, इस एल्गोरिथ्म से नहीं।"
+    "en": "0c7bf351197fe7e1",
+    "text": "वह JWS एल्गोरिदम जिससे dc+sd-jwt और jwt_vc_json क्रेडेंशियल हस्ताक्षरित होते हैं — पोस्ट-क्वांटम वाले शामिल — और जिससे इस विश्वास क्षेत्र की स्टेटस सूचियाँ हस्ताक्षरित होती हैं, और जिसे DID Configuration का Domain Linkage Credential उपयोग करता है। मेटाडेटा का credential_signing_alg_values_supported इसे नाम देता है, /oauth2/jwks और /.well-known/did.json कुंजी प्रकाशित करते हैं, और इस सेवा का Verifier इसके विरुद्ध जाँचता है। ldp_vc bbs-2023 है और प्रभावित नहीं होता। पहले से जारी क्रेडेंशियल उस एल्गोरिदम को रखता है जिससे वह हस्ताक्षरित हुआ। oid4vc.walletCompatibility यहाँ पोस्ट-क्वांटम या कम्पोजिट वाले को अस्वीकार करता है। mso_mdoc पर COSE ES256 (-7) या ESP256 (-9) से हस्ताक्षर होता है, इस एल्गोरिथ्म से नहीं। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन RS256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7832,8 @@
     "text": "हस्ताक्षरित अनुरोध का हस्ताक्षर एल्गोरिदम"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "वह JWS एल्गोरिदम जिससे हस्ताक्षरित Request Object, pre-registered, decentralized_identifier, verifier_attestation और openid_federation Client Identifier उपसर्गों के अंतर्गत हस्ताक्षरित होता है (x509 उपसर्ग oid4vp.x509SigningAlgorithm का उपयोग करते हैं)। उसके लिए विश्वास-क्षेत्र कुंजी वही है जिसे अनुरोध नाम देता है: /oauth2/jwks में, DID दस्तावेज़ में, स्व-जारी Verifier Attestation के cnf में और Entity Configuration के openid_credential_verifier jwks में। डिफ़ॉल्ट RS256, जिसका इस सेटिंग से पहले हर हस्ताक्षरित अनुरोध उपयोग करता था। पोस्ट-क्वांटम और कम्पोजिट एल्गोरिदम ऐसे वॉलेट के लिए दिए जाते हैं जो उन्हें स्वीकार करे; oid4vc.walletCompatibility उन्हें अस्वीकार करता है, और keys.postQuantumSigning के बंद होने पर भी।"
+    "en": "6977db14d3f8e133",
+    "text": "वह JWS एल्गोरिदम जिससे हस्ताक्षरित Request Object, pre-registered, decentralized_identifier, verifier_attestation और openid_federation Client Identifier उपसर्गों के अंतर्गत हस्ताक्षरित होता है (x509 उपसर्ग oid4vp.x509SigningAlgorithm का उपयोग करते हैं)। उसके लिए विश्वास-क्षेत्र कुंजी वही है जिसे अनुरोध नाम देता है: /oauth2/jwks में, DID दस्तावेज़ में, स्व-जारी Verifier Attestation के cnf में और Entity Configuration के openid_credential_verifier jwks में। #2529 से डिफ़ॉल्ट ES384 (CNSA 1.0); 1.1 से अपग्रेड किए गए इंस्टॉलेशन पर RS256, जिसका पहले हर हस्ताक्षरित अनुरोध उपयोग करता था। पोस्ट-क्वांटम और कम्पोजिट एल्गोरिदम ऐसे वॉलेट के लिए दिए जाते हैं जो उन्हें स्वीकार करे; oid4vc.walletCompatibility उन्हें अस्वीकार करता है, और keys.postQuantumSigning के बंद होने पर भी।"
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7864,8 @@
     "text": "Federation Entity Key एल्गोरिदम"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "उस कुंजी का एल्गोरिदम जिससे प्रत्येक विश्वास क्षेत्र अपने फ़ेडरेशन कथनों पर हस्ताक्षर करता है (OpenID Federation 1.1 section 3.1.1), प्रोटोकॉल हस्ताक्षर कुंजियों से अलग। परिवर्तन अगली निर्मित कुंजी पर प्रभावी होता है; हाथ से किया घुमाव उसे तुरंत बना देता है। डिफ़ॉल्ट ES256 क्योंकि हर फ़ेडरेशन कार्यान्वयन उसे सत्यापित करता है; ML-DSA कुंजियाँ पोस्ट-क्वांटम हैं, और वह फ़ेडरेशन जिसके सदस्य उन्हें सत्यापित करें उन्हें चुन सकता है।"
+    "en": "6a94318eca1d17e5",
+    "text": "उस कुंजी का एल्गोरिदम जिससे प्रत्येक विश्वास क्षेत्र अपने फ़ेडरेशन कथनों पर हस्ताक्षर करता है (OpenID Federation 1.1 section 3.1.1), प्रोटोकॉल हस्ताक्षर कुंजियों से अलग। परिवर्तन अगली निर्मित कुंजी पर प्रभावी होता है; हाथ से किया घुमाव उसे तुरंत बना देता है। #2529 से डिफ़ॉल्ट ES384 (CNSA 1.0; 1.1 से अपग्रेड किए गए इंस्टॉलेशन पर ES256 बना रहता है)। ES256 वह एल्गोरिदम है जिसे हर फ़ेडरेशन कार्यान्वयन सत्यापित करता है, इसलिए ऐसे फ़ेडरेशन के लिए इसे सेट करें जिसके सदस्य और कुछ सत्यापित नहीं करते; ML-DSA कुंजियाँ पोस्ट-क्वांटम हैं, और वह फ़ेडरेशन जिसके सदस्य उन्हें सत्यापित करें उन्हें चुन सकता है।"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8344,8 @@
     "text": "क्षेत्र द्वारा बनी DID कुंजी का एल्गोरिथ्म"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "व्यक्ति के DID के लिए विश्वास क्षेत्र जो कुंजी बनाए उसका एल्गोरिथ्म, `realm` और `download` अभिरक्षा में: ES256 (P-256), ES384 (P-384) या EdDSA (Ed25519)। `wallet` अभिरक्षा में वॉलेट अपनी कुंजी चुनता है। पहले से प्रकाशित कुंजी अपना एल्गोरिथ्म रखती है।"
+    "en": "90d814aff5cc57dc",
+    "text": "व्यक्ति के DID के लिए विश्वास क्षेत्र जो कुंजी बनाए उसका एल्गोरिथ्म, `realm` और `download` अभिरक्षा में: ES256 (P-256), ES384 (P-384) या EdDSA (Ed25519)। `wallet` अभिरक्षा में वॉलेट अपनी कुंजी चुनता है। पहले से प्रकाशित कुंजी अपना एल्गोरिथ्म रखती है। डिफ़ॉल्ट ES384 (2026-12-08, #2529): NSA का CNSA 1.0 ECDSA P-384 को क्लासिकल हस्ताक्षर के रूप में नामित करता है; 1.1 से अपग्रेड किया गया इंस्टॉलेशन ES256 रखता है, जिसे अपग्रेड स्क्रिप्ट लिखती है।"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8620,8 +8776,8 @@
     "text": "PKINIT KDC कुंजी एल्गोरिथ्म"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "वह कुंजी जिससे KDC अपने PKINIT उत्तर हस्ताक्षरित करे, विश्वास क्षेत्र के Kerberos KDC Issuing CA से प्रमाणित। परिवर्तन तब लगता है जब कोई प्रक्रिया अगली बार अपना KDC प्रमाणपत्र बनाए — अगले आरंभ पर, या वर्तमान की समाप्ति से एक दिन पहले। डिफ़ॉल्ट ec-p256 ही रहता है: अभी कोई जारी PKINIT क्लाइंट ML-DSA हस्ताक्षर सत्यापित नहीं करता, और उस डिफ़ॉल्ट के अंतर्गत ML-KEM विनिमय केवल गोपनीयता देता है।"
+    "en": "17200e272b45b94f",
+    "text": "वह कुंजी जिससे KDC अपने PKINIT उत्तर हस्ताक्षरित करे, विश्वास क्षेत्र के Kerberos KDC Issuing CA से प्रमाणित। परिवर्तन तब लगता है जब कोई प्रक्रिया अगली बार अपना KDC प्रमाणपत्र बनाए — अगले आरंभ पर, या वर्तमान की समाप्ति से एक दिन पहले। #2529 से डिफ़ॉल्ट ec-p384 (CNSA 1.0; 1.1 से अपग्रेड किए गए इंस्टॉलेशन पर ec-p256), एक क्लासिकल कुंजी क्योंकि अभी कोई जारी PKINIT क्लाइंट ML-DSA हस्ताक्षर सत्यापित नहीं करता, और उस डिफ़ॉल्ट के अंतर्गत ML-KEM विनिमय केवल गोपनीयता देता है।"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9676,8 +9832,8 @@
     "text": "वह एल्गोरिथ्म जिससे SET हस्ताक्षरित होते हैं"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "971e955182d4a273",
-    "text": "वह JWS एल्गोरिथ्म जिससे हर Security Event Token हस्ताक्षरित होता है। यह उसी हस्ताक्षरकर्ता से होकर जाता है जिससे यहाँ का हर अन्य JWT जाता है, इसलिए पूरी तालिका उपलब्ध है — RS256 और PS/ES परिवार, EdDSA, और पोस्ट-क्वांटम वाले: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) और सात संयुक्त ML-DSA + पारंपरिक एल्गोरिथ्म। इस सेवा में यही वह दस्तावेज़ है जिसे इस तरह हस्ताक्षरित करना सबसे अधिक सार्थक है: एक SET यह दर्ज करता है कि कुछ हुआ, और RFC 8417 section 4.1.4 उसे समाप्त होने से मना करती है, इसलिए उसे लिखे जाने के बहुत बाद पढ़ा जाता है। ध्यान दें कि एक SLH-DSA हस्ताक्षर में सेकंड लगते हैं — यह libuv के थ्रेड पूल पर चलता है, इसलिए यह सेवा पूरे समय उत्तर देती रहती है, पर रिसीवर प्रतीक्षा करता है।"
+    "en": "8ea12f946334d99e",
+    "text": "वह JWS एल्गोरिथ्म जिससे हर Security Event Token हस्ताक्षरित होता है। यह उसी हस्ताक्षरकर्ता से होकर जाता है जिससे यहाँ का हर अन्य JWT जाता है, इसलिए पूरी तालिका उपलब्ध है — RS256 और PS/ES परिवार, EdDSA, और पोस्ट-क्वांटम वाले: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) और सात संयुक्त ML-DSA + पारंपरिक एल्गोरिथ्म। इस सेवा में यही वह दस्तावेज़ है जिसे इस तरह हस्ताक्षरित करना सबसे अधिक सार्थक है: एक SET यह दर्ज करता है कि कुछ हुआ, और RFC 8417 section 4.1.4 उसे समाप्त होने से मना करती है, इसलिए उसे लिखे जाने के बहुत बाद पढ़ा जाता है। ध्यान दें कि एक SLH-DSA हस्ताक्षर में सेकंड लगते हैं — यह libuv के थ्रेड पूल पर चलता है, इसलिए यह सेवा पूरे समय उत्तर देती रहती है, पर रिसीवर प्रतीक्षा करता है। डिफ़ॉल्ट RS256, और #2529 में अन्य हस्ताक्षरकर्ताओं के साथ जानबूझकर ES384 पर नहीं ले जाया गया: CAEP Interoperability Profile 1.0 में ट्रांसमीटर हर SET पर RS256 से हस्ताक्षर करता है, और OpenID SSF अनुरूपता परीक्षण सूट कोई अन्य एल्गोरिथ्म अस्वीकार करता है।"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -14095,6 +14251,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS: TLS 1.2 सिफ़र सूची"
@@ -14106,6 +14346,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14119,6 +14443,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API: TLS 1.2 सिफ़र सूची"
@@ -14131,6 +14539,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API: TLS 1.2 सिफ़र सूची"
@@ -14142,6 +14634,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305, ECDSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305, RSA प्रमाणपत्र · BCP 195 द्वारा अनुशंसित · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM, ECDSA प्रमाणपत्र · सीमित उपकरणों के लिए एक AEAD · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305, परिमित-क्षेत्र (finite-field) कुंजी विनिमय · BCP 195 कहता है SHOULD NOT (DHE), और यह धीमा है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "HMAC-SHA256 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "HMAC-SHA384 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; BCP 195 इसके विरुद्ध अनुशंसा करता है · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "HMAC-SHA1 के साथ AES-128-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, ECDSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "HMAC-SHA1 के साथ AES-256-CBC, RSA प्रमाणपत्र · AEAD नहीं; केवल पुराने क्लाइंट के लिए · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM, RSA कुंजी परिवहन · फ़ॉरवर्ड सीक्रेसी नहीं; BCP 195 कहता है SHOULD NOT · FAPI 2.0 की सूची में नहीं"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14371,6 +14947,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS: TLS कुंजी-विनिमय समूह"
@@ -14382,6 +15022,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14395,6 +15099,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API: TLS कुंजी-विनिमय समूह"
@@ -14406,6 +15174,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14419,6 +15251,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "सेल के बीच का चैनल: TLS कुंजी-विनिमय समूह"
@@ -14430,6 +15326,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS संदर्भ तब बनाए जाते हैं जब श्रोता बनाए जाते हैं"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: X25519 के साथ ML-KEM-768 · ब्राउज़र सबसे पहले इसे ही प्रस्तावित करते हैं"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-256 के साथ ML-KEM-768"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "हाइब्रिड पोस्ट-क्वांटम: P-384 के साथ ML-KEM-1024 · CNSA 2.0 का स्तर"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "पारंपरिक वक्र · तेज़ · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "पारंपरिक वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "पारंपरिक NIST वक्र · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "शुद्ध ML-KEM-512, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "शुद्ध ML-KEM-768, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "शुद्ध ML-KEM-1024, कोई पारंपरिक आधा भाग नहीं · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · कुछ ही क्लाइंट इसे प्रस्तावित करते हैं"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "परिमित-क्षेत्र (RFC 7919) · वक्र से बहुत धीमा · पोस्ट-क्वांटम नहीं"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

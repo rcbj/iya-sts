@@ -162,6 +162,14 @@ function childMain() {
       const rootPem = pki.serviceRoot().certificatePem;
       const rootCert = new nodeCrypto.X509Certificate(rootPem);
 
+      // Every section below was written around the RSA credential signer
+      // (`vc-issuer:RSA`), what this setting defaulted to until #2529 made
+      // it ES384: held at RS256 for the whole file, which is about the
+      // certificate mechanism and not the algorithm (D covers the others).
+      w.inRealm(function () {
+        m.config.setOverride('oid4vci.credentialSigningAlgorithm', 'RS256');
+      });
+
       // ================================================================
       // A. THE DEFAULT, UNPINNED
       // ================================================================
@@ -402,7 +410,7 @@ function childMain() {
              (h.x5c || []).length + ' overItself=' + overItself);
       }
       await w.inRealm(function () {
-        m.config.clearOverride('oid4vci.credentialSigningAlgorithm');
+        m.config.setOverride('oid4vci.credentialSigningAlgorithm', 'RS256');
       });
 
       // ================================================================

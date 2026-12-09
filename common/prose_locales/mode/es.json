@@ -563,6 +563,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Todos necesitan un segundo factor, diga lo que diga la política, salvo que authn.allowOptionalSecondFactor esté activado."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "Se exige a todos un factor de hardware resistente al phishing"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "La política de autenticación decide y, de forma predeterminada, no se exige un factor de hardware."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "f86da5e5dcf6f503",
+    "text": "Un inicio de sesión en el navegador necesita una clave de acceso, una clave de seguridad o una tarjeta inteligente sobre la que la persona actúa, salvo que authn.allowOptionalAttestedHardware esté activado. La federación, el administrador integrado y una sesión de programa no se preguntan."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Borrar un segundo factor exige declarar una prueba de identidad"

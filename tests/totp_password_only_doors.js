@@ -228,6 +228,7 @@ function childMain() {
     config.setOverride('global.mode', 'product');
       // The control below is a person with no second factor (#1490).
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     try {
       for (const door of DOORS) {
         const plain = await DOOR[door](PLAIN, PASSWORD);

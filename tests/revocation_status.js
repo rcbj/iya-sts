@@ -1300,14 +1300,19 @@ async function indirectCrl(signer, spec) {
     entry.crlEntryExtensions = new pkijs.Extensions({ extensions: extensions });
     return entry;
   });
-  // EC for the OpenSSL fixtures, RSA for this service's own authorities.
+  // EC P-256 for the OpenSSL fixtures; this service's own authorities are
+  // EC P-384 on a new install since #2529 and RSA on an upgraded one. The
+  // curve is the key's, read off it.
   const keyObject = nodeCrypto.createPrivateKey(signer.key);
   const pkcs8 = keyObject.export({ type: 'pkcs8', format: 'pem' });
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  const p384 = curve === 'secp384r1';
   const privateKey = await crypto.subtle.importKey('pkcs8', buffer(pkcs8),
     keyObject.asymmetricKeyType === 'rsa'
       ? { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
-      : { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  await crl.sign(privateKey, 'SHA-256');
+      : { name: 'ECDSA', namedCurve: p384 ? 'P-384' : 'P-256' }, false,
+    ['sign']);
+  await crl.sign(privateKey, p384 ? 'SHA-384' : 'SHA-256');
   log.debug("Leaving indirectCrl().");
   return Buffer.from(crl.toSchema(true).toBER(false));
 }

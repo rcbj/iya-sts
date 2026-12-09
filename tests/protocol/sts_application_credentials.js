@@ -593,7 +593,10 @@ async function chainRules() {
   await ok(otherApi + "/applications/create", { identifier: APP,
     protocols: ["oauth2"], fields: { oauthClientId: APP } },
     "created the same application there");
-  await ok(otherApi + "/pki/issue", { identifier: APP, purpose: "jwt" },
+  // RSA BY NAME throughout: this file signs RS256 and RSA-SHA256, and an
+  // issued key pair follows the Issuing CA, EC P-384 since #2529.
+  await ok(otherApi + "/pki/issue",
+           { identifier: APP, purpose: "jwt", keyAlg: "rsa-3072" },
            "issued it a key pair there");
   const otherFields = (await get(otherApi + "/applications?application=" +
                                  encodeURIComponent(APP))).body.fields;
@@ -688,7 +691,8 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 1. a key pair issued from this realm's CA ===");
   const issued = await ok(realmApi + "/pki/issue",
-                          { identifier: CLIENT, purpose: "jwt" },
+                          { identifier: CLIENT, purpose: "jwt",
+                            keyAlg: "rsa-3072" },
                           "issued a key pair");
   let view = await applicationView(CLIENT);
   // NO GET CARRIES A CREDENTIAL (#446): the issued private half is read
@@ -804,7 +808,8 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 4. this realm's own certificate, uploaded alone ===");
   const secondIssued = await ok(realmApi + "/pki/issue",
-                                { identifier: SECOND, purpose: "saml" },
+                                { identifier: SECOND, purpose: "saml",
+                                  keyAlg: "rsa-3072" },
                                 "issued a SAML key pair to the second app");
   const second = await applicationView(SECOND);
   const realmUpload = await ok(realmApi + "/pki/upload-certificate",

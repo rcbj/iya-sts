@@ -1011,6 +1011,7 @@ function childMain() {
           // file.
           config.setOverride('global.mode', 'product');
           config.setOverride('authn.allowOptionalSecondFactor', 'true');
+          config.setOverride('authn.allowOptionalAttestedHardware', 'true');
           let verified = { ok: true, reason: 'not-run' };
           try {
             verified = credentials.verify(who, password, { via: 'test' });
@@ -1020,6 +1021,7 @@ function childMain() {
           } finally {
             config.clearOverride('global.mode');
             config.clearOverride('authn.allowOptionalSecondFactor');
+            config.clearOverride('authn.allowOptionalAttestedHardware');
           }
           return verified;
         };

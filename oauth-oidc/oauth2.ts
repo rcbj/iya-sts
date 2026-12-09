@@ -10961,7 +10961,11 @@ class OAuth2Server {
               info.error);
     const q = info.q || req.query || {};
     const t = this.authorizationTranslator(req, q);
-    const after = info.form ? 0 :
+    // NO REFRESH WHERE PRODUCT ASKS BEFORE LEAVING (#2518, ASVS 5.0.0
+    // 3.7.3): the link is the choice, and a refresh would leave with no
+    // cancel. The sign-out page drops its own refresh the same way.
+    const asks = RedirectNotice.holds(req, info.target);
+    const after = info.form || asks ? 0 :
       Math.max(0, Number(config.value('oauth2.errorPageAutoRedirectS')) || 0);
     const label = t.html('oauthPages.authorizeError.continue',
                          { uri: String(info.redirectUri || '') });
@@ -11187,8 +11191,9 @@ class OAuth2Server {
     // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
     // the notice, and Continue is this same URL. Off, or not a browser,
     // the 302 is the response, as RFC 6749 section 4.1.2 requires. The
-    // error page's own wait (oauth2.errorPageAutoRedirectS) is separate
-    // and is not asked about twice.
+    // error page is a click already, so it is not asked about twice; its
+    // own wait (oauth2.errorPageAutoRedirectS) is dropped where this would
+    // hold (`sendRedirectInterstitial()`).
     const target = redirectUri + sep + usp.toString();
     if (RedirectNotice.redirect(res, 302, target)) {
       log.debug("Leaving OAuth2Server.redirectBack(). Held.");

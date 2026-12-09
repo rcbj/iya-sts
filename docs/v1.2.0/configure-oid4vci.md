@@ -431,7 +431,7 @@ covers the realm's key.
 
 ## The signing algorithm and the certificate chain
 
-`oid4vci.credentialSigningAlgorithm` (default `RS256`) signs `dc+sd-jwt` and
+`oid4vci.credentialSigningAlgorithm` (default `ES384`) signs `dc+sd-jwt` and
 `jwt_vc_json` credentials, the status lists and the Domain Linkage
 Credential. The post-quantum ML-DSA, SLH-DSA and composite algorithms are
 allowed. `ldp_vc` is always signed with the realm's BBS key. The value

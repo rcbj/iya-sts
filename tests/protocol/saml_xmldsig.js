@@ -78,6 +78,8 @@ const EXC_C14N = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const SHA256 = "http://www.w3.org/2001/04/xmlenc#sha256";
 const RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+const ECDSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256";
+const ECDSA_SHA384 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384";
 const BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
 // SAML 1.1 (#114): its namespace and bearer confirmation method.
 const SAML11_NS = "urn:oasis:names:tc:SAML:1.0:assertion";
@@ -289,11 +291,21 @@ function buildAssertion11(o) {
 function sign(built, privateKeyPem, certPem, opts) {
   log.debug("Entering sign().");
   const options = opts || {};
+  // THE KEY DECIDES THE SIGNATURE METHOD (#2529): a key pair the service
+  // issues follows its Issuing CA, EC P-384 on a new install, so an RSA-only
+  // signer could not sign with it. ECDSA's SignatureValue is r || s, RFC
+  // 4051 section 3.3.1, not the DER node writes by default.
+  const keyObject = nodeCrypto.createPrivateKey(privateKeyPem);
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  const method = keyObject.asymmetricKeyType !== "ec"
+    ? { uri: RSA_SHA256, hash: "sha256" }
+    : (curve === "secp384r1" ? { uri: ECDSA_SHA384, hash: "sha384" }
+                             : { uri: ECDSA_SHA256, hash: "sha256" });
   const digest = nodeCrypto.createHash("sha256")
     .update(Buffer.from(built.xml, "utf8")).digest("base64");
   const signedInfo = "<ds:SignedInfo xmlns:ds=\"" + DS_NS + "\">" +
     el("ds:CanonicalizationMethod", { Algorithm: EXC_C14N }, "") +
-    el("ds:SignatureMethod", { Algorithm: RSA_SHA256 }, "") +
+    el("ds:SignatureMethod", { Algorithm: method.uri }, "") +
     el("ds:Reference", { URI: "#" + built.id },
       el("ds:Transforms", {},
         el("ds:Transform", { Algorithm: ENVELOPED }, "") +
@@ -302,8 +314,8 @@ function sign(built, privateKeyPem, certPem, opts) {
       el("ds:DigestValue", {},
          options.breakDigest ? "TgqfFkPodWJqI2+1c2YHTQ==" : digest)) +
     "</ds:SignedInfo>";
-  const value = nodeCrypto.sign("sha256", Buffer.from(signedInfo, "utf8"),
-                                privateKeyPem).toString("base64");
+  const value = nodeCrypto.sign(method.hash, Buffer.from(signedInfo, "utf8"),
+    { key: keyObject, dsaEncoding: "ieee-p1363" }).toString("base64");
   const keyInfo = certPem
     ? el("ds:KeyInfo", {},
         el("ds:X509Data", {},

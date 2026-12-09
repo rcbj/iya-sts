@@ -343,8 +343,8 @@ function childMain() {
     const dflt = await w.verificationStart('by=reference');
     const dfltRo = dflt.status === 302 ? await requestObjectOf(dflt) : '';
     note(headerOf(classicalRo).alg === 'ES256' &&
-         headerOf(dfltRo).alg === 'RS256',
-         '2f. a classical algorithm is signed as before, and RS256 is the ' +
+         headerOf(dfltRo).alg === 'ES384',
+         '2f. a classical algorithm is signed as before, and ES384 is the ' +
          'default', headerOf(classicalRo).alg + ' ' + headerOf(dfltRo).alg);
 
     // ==================================================================

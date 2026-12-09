@@ -90,17 +90,28 @@ async function run(t) {
   log.debug("Entering run().");
   // -----------------------------------------------------------------------
   t.log.info('=== 1. pki.signatureAlgorithm is the default of every build ===');
-  await withSettings({ 'pki.signatureAlgorithm': 'sha384-rsa' },
+  // pki.keyAlgorithm pinned to RSA: the default is ec-p384 since #2529, and
+  // an RSA digest over an EC key is skipped by design (below), so without
+  // the pin this would test nothing.
+  await withSettings({ 'pki.signatureAlgorithm': 'sha384-rsa',
+                       'pki.keyAlgorithm': 'rsa-3072' },
                      async function () {
     const built = await pki.buildScope(SIG_SCOPE, {});
     t.check(built.ok, 'a branch is built with no algorithms named at all — ' +
             'the shape of the auto-build and the drift repair',
             (built.errors || []).join(' '));
     const described = built.chain && built.chain.tiers && built.chain.tiers[1];
-    t.equal(described && described.signatureAlg, 'sha384-rsa',
+    // The Intermediate is signed by the ROOT, which this process may have
+    // built as EC P-384 already (the default since #2529); an RSA digest is
+    // then one the Root's key cannot produce, skipped by design (below).
+    const rootTier = built.chain && built.chain.tiers && built.chain.tiers[0];
+    const rootIsRsa = /^rsa-/.test(String(rootTier && rootTier.keyAlg));
+    t.equal(described && described.signatureAlg,
+            rootIsRsa ? 'sha384-rsa' : 'sha384-ecdsa',
             'and its Intermediate is signed with the SETTING\'s algorithm ' +
             'rather than the per-key default — which is what the auto-build ' +
-            'and the drift repair got before, silently');
+            'and the drift repair got before, silently — where the Root\'s ' +
+            'key can produce it', String(rootTier && rootTier.keyAlg));
     const issuing = built.chain && built.chain.tiers &&
                     built.chain.tiers[built.chain.tiers.length - 1];
     t.equal(issuing && issuing.signatureAlg, 'sha384-rsa',

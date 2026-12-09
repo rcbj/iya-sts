@@ -886,7 +886,11 @@ human-facing page outside `/admin` and `/portal` into one, surface by surface**
 * **A specification's endpoint is never converted** (#569's rule): its status,
   headers, body and the documents it answers — the auto-POST forms, the OP
   iframe, front-channel fan-out, the RFC 4559 exchange — stay as they are,
-  and so do their rows in the second table.
+  and so do their rows in the second table. **The one exception is the
+  "you are leaving" notice (#2518, ASVS 5.0.0 3.7.3; rcbj kept it on by
+  default in product, 2026-12-08)**: a browser's top-level navigation to a
+  hop that leaves gets a page with Continue and Cancel instead of the 302
+  or the auto-POST. `common/redirect_notice.ts` argues it.
 
 | Surface | Script, admitted by its hash and the response's nonce (and the other directives its policy adds) | Argued in |
 |---|---|---|

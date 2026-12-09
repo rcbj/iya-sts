@@ -399,6 +399,7 @@ function childMain() {
 
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     try {
       // 2. The attack: a decoy assertion ceremony, never an enrolment.
       const victimSteps = [await passwordless('pfu-victim'),
@@ -709,6 +710,7 @@ function childMain() {
     } finally {
       config.clearOverride('global.mode');
       config.clearOverride('authn.allowOptionalSecondFactor');
+      config.clearOverride('authn.allowOptionalAttestedHardware');
     }
     server.close();
   })().catch(function (e) {

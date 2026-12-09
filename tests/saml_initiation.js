@@ -486,6 +486,7 @@ function childMain() {
       // the sign-in itself the step-up.
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       // Product asks before single sign-on (ASVS 5.0.0 7.6.2); what is
       // tested here is who may start a sign-in and the risk step-up, so the
       // question is switched off. tests/asvs_protocol_rules.js tests it.
@@ -553,6 +554,7 @@ function childMain() {
         config.clearOverride('saml2.ssoConsent');
         config.clearOverride('saml11.ssoConsent');
         config.clearOverride('authn.allowOptionalSecondFactor');
+        config.clearOverride('authn.allowOptionalAttestedHardware');
         config.clearOverride('global.mode');
       }
 

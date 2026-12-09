@@ -186,6 +186,9 @@ async function main() {
   assert.ok(made.status === 200, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   await setting("keys.signerModel", "hybrid-groups");
+  // RS256, as before #2529: section 1 is about the tokens group's RSA-3072
+  // key, and an access token is ES384 by default since then.
+  await setting("oauth2.accessTokenSigningAlg", "RS256");
 
   // A realm switched at runtime makes its group keys on its first group
   // signature — this token — and signs with the per-algorithm keys until
