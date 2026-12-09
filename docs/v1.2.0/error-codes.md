@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6391** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6392** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 101
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 102
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
@@ -4282,6 +4282,7 @@ Raised from: tls/.
 | `STS-TLS-0099` | An RFC 8705 mtls_endpoint_aliases member could not be placed on the mutual-TLS base or the custom listener that asks for a certificate: the endpoint is not a URL, or its path is not under this realm's prefix (#2478). That alias stays the endpoint itself. Logged once per process. | none (logged) |
 | `STS-TLS-0100` | A write of global.publicBaseUrl or oauth2.issuer was refused because global.mtlsBaseUrl is set and the write would leave no pinned public host, or would pin the mutual-TLS base's own host (#2478). Nothing is stored. Clear global.mtlsBaseUrl first. | — |
 | `STS-TLS-0101` | GET or POST /tls/sign-in failed after placement: the placement rejected, or answering the certificate sign-in threw (#2478). Answered 500 unless something was already sent; a navigation token claimed by the request is released. | HTTP 500 { signedIn: false, error: server_error }; the code is not in the body |
+| `STS-TLS-0102` | global.mtlsBaseUrl was set or cleared while a trust realm other than the default was ambient. It is the service's, never one realm's (#2478), and only a service administrator in the default realm may change it. | HTTP 400 { ok: false, errors } |
 
 ## STS-VC
 
