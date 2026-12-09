@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6391** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6393** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -58,9 +58,9 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 92
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 314
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 315
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
-* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
+* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 466
@@ -1251,6 +1251,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0325` | A revocation this service owes could not be made: a certificate a rotation replaced, or one an issuance made and could not keep (#2373's follow-up). It stays owed, and the pki.tls-owed-revocations job makes it. | recorded only: an error log line |
 | `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled: its host is not in security.outboundAllowedHosts, or, in product mode, it is a literal public IP address, a cloud metadata address, or, when security.blockPrivateAddresses is on, it resolves to a loopback, private, link-local or reserved address and is not named in pki.revocationInternalHosts (#2403). Its status is one this service could not establish, which hard-fail refuses. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
 | `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
+| `STS-PKI-0328` | A signing key pair was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (an RFC 7523 key), and saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543). | HTTP 400 with an errors array |
 
 ## STS-ENROLL
 
@@ -1401,6 +1402,7 @@ Raised from: acme/.
 | `STS-ACME-0099` | An ACME Replay-Nonce or an order's finalize could not be claimed because the cluster store could not be asked, so the request was refused. | HTTP 500, ACME serverInternal problem |
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
+| `STS-ACME-0102` | An ACME JWS was signed with a key the realm does not accept: an RSA key under keys.peerRsaMinBits (3072 by default in product), or one under the RFC 7518 floor, or a key of the wrong kind for the algorithm (#2542). Told apart from a signature that does not verify (STS-ACME-0024), because RFC 8555 section 6.7 names this case. | HTTP 400, ACME badPublicKey problem |
 
 ## STS-EST
 
