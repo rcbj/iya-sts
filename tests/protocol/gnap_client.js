@@ -75,7 +75,10 @@ function newKey(alg, kid) {
   } else if (alg === "EdDSA") {
     pair = nodeCrypto.generateKeyPairSync("ed25519");
   } else {
-    pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    // 3072 bits: product holds a new peer RSA key to keys.peerRsaMinBits
+    // (#2479), and a 2048-bit PS512 client key is refused there with
+    // STS-KEYS-0131 before the grant request is read.
+    pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   }
   const publicJwk = pair.publicKey.export({ format: "jwk" });
   publicJwk.alg = alg;
