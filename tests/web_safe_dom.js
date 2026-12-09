@@ -126,6 +126,13 @@ function run(t) {
   const clobberId = element('div', { id: 'fetch' }, tree);
   const clobberName = element('form', { name: 'stsConsoleFetch' }, tree);
   const spaced = element('div', { id: 'fe\u0000tch' }, tree);
+  // A CONTROL NAMED `document` (2026-12-08): SPIFFE's bundle textarea,
+  // whose operation member is `document`. Named access on window and
+  // document never reaches a control, so its name stays; a form, which
+  // that access does reach, and an id lose it.
+  const bundleBox = element('textarea', { name: 'document' }, tree);
+  const formNamedDocument = element('form', { name: 'document' }, tree);
+  const idDocument = element('div', { id: 'document' }, tree);
   WebSafeDom.clean({ querySelectorAll: function () {
     return tree.slice();
   } });
@@ -138,7 +145,7 @@ function run(t) {
     return one.localName;
   }).join(','),
           'a,form,svg,a,img,a,a,a,a,div,div,div,input,input,div,input,' +
-          'div,form,div',
+          'div,form,div,textarea,form,div',
           'script and iframe are removed');
   t.check(has(safe, 'href') && has(safe, 'class') && has(safe, 'data-script'),
           'ordinary attributes stay');
@@ -161,6 +168,11 @@ function run(t) {
   t.check(!has(clobberId, 'id') && !has(clobberName, 'name') &&
           !has(spaced, 'id'),
           'an id or name that would clobber a built-in is removed');
+  t.check(has(bundleBox, 'name'),
+          'a form control named document keeps its name: no global is ' +
+          'reached through a control');
+  t.check(!has(formNamedDocument, 'name') && !has(idDocument, 'id'),
+          'a form named document, and an id of document, are still removed');
 
   const node = {};
   WebSafeDom.text(node, '<b>x</b>');
