@@ -11631,6 +11631,9 @@ class AdminActions {
     let refusal = null;
     markers.forEach(function (marker) {
       const key = marker.slice(0, -'.ordered'.length);
+      // A MARKER OF `:` IS AN OPENSSL COLON LIST (2026-12-08,
+      // `tls.signatureAlgorithms`); every other ordered row is a csv.
+      const separator = String(body[marker]) === ':' ? ':' : ',';
       const picks = [];
       Object.keys(body).forEach(function (name, n) {
         if (name.indexOf(key + '.pick.') === 0) {
@@ -11656,7 +11659,9 @@ class AdminActions {
       picks.sort(function (a, b) {
         return a.rank - b.rank || a.n - b.n;
       });
-      body[key] = picks.map(function (one) { return one.value; }).join(',');
+      body[key] = picks.map(function (one) {
+        return one.value;
+      }).join(separator);
     });
     log.debug("Leaving AdminActions.foldOrderedChoices(). " +
               markers.length + " folded.");
@@ -11801,6 +11806,12 @@ class AdminActions {
       // `checkWrite()` since #171, so a value the realm's mode does not allow
       // (a TLS-verification skip in product) is refused here, before any.
       const errors = [];
+      // The fields posted back as they already stood are spared the rules
+      // between settings (#2533; `config.withRulesSpared()` argues it), and
+      // still written, so a section's Save keeps what it always kept.
+      const unchanged = wanted.filter(function (key) {
+        return String(body[key]) === String(config.text(key));
+      });
       // The first refusal's own code (#263: STS-PKI-0215 for a pinned
       // signer), as `setOverride()` would have marked it.
       let firstRefusal = '';
@@ -11811,14 +11822,16 @@ class AdminActions {
       wanted.forEach(function (key) {
         batch[key] = body[key];
       });
-      config.withWriteBatch(batch, function () {
-        wanted.forEach(function (key) {
-          const problem = config.checkWrite(key, body[key]);
-          if (problem) {
-            errors.push(problem);
-            firstRefusal = firstRefusal ||
-                           config.checkWriteCode(key, body[key]);
-          }
+      config.withRulesSpared(unchanged, function () {
+        config.withWriteBatch(batch, function () {
+          wanted.forEach(function (key) {
+            const problem = config.checkWrite(key, body[key]);
+            if (problem) {
+              errors.push(problem);
+              firstRefusal = firstRefusal ||
+                             config.checkWriteCode(key, body[key]);
+            }
+          });
         });
       });
       if (errors.length) {
@@ -11830,11 +11843,13 @@ class AdminActions {
                             { ok: false, errors: errors });
       }
       const changed = [];
-      config.withWriteBatch(batch, function () {
-        wanted.forEach(function (key) {
-          const before = config.text(key);
-          config.setOverride(key, body[key]);
-          if (config.text(key) !== before) changed.push(key);
+      config.withRulesSpared(unchanged, function () {
+        config.withWriteBatch(batch, function () {
+          wanted.forEach(function (key) {
+            const before = config.text(key);
+            config.setOverride(key, body[key]);
+            if (config.text(key) !== before) changed.push(key);
+          });
         });
       });
       log.debug("Leaving AdminActions.configAction(). set-many ok, " +

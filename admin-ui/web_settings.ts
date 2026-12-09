@@ -266,7 +266,12 @@ class SettingsForms {
    */
   static orderedChoiceControl(setting, id, t?) {
     t = t || kit.context().t;
-    const chosen = String(setting.text || '').split(',')
+    // AN ORDERED `string` ROW IS A COLON LIST (2026-12-08): OpenSSL's
+    // form, `tls.signatureAlgorithms`. The separator rides in the marker's
+    // value, so `foldOrderedChoices()` joins the choice back the same way
+    // without a second reading of the row.
+    const separator = SettingsForms.separatorOf(setting);
+    const chosen = String(setting.text || '').split(separator)
       .map(function (one) { return one.trim(); })
       .filter(function (one) {
         return one !== '' && setting.csvValues.indexOf(one) >= 0;
@@ -307,8 +312,14 @@ class SettingsForms {
       kit.esc(JSON.stringify(setting.selectAll || {})) + '"' +
       (allOn ? ' checked' : '') + off + '> <span>' +
       t.html('consoleSettings.ordered.selectAll') + '</span></label>';
+    // THE MARKER IS DISABLED WITH THE BOXES (2026-12-08): a restart-only
+    // row (`tls.signatureAlgorithms`, `tls.certificateAlgorithms`) draws
+    // its boxes disabled, and they post nothing, so a marker that still
+    // posted would make every Save of the section a refusal
+    // (STS-ADMIN-0840) for a row nobody could change.
     return '<input type="hidden" name="' + kit.esc(key + '.ordered') +
-      '" value="1">' + toggle +
+      '" value="' + (separator === ':' ? ':' : '1') + '"' + off + '>' +
+      toggle +
       '<p class="cfg-ordered-none" data-ordered-none="' + kit.esc(key) +
       '"' + (chosen.length ? ' hidden' : '') + '>' +
       t.html('consoleSettings.ordered.chooseOne') + '</p>' +
@@ -317,7 +328,22 @@ class SettingsForms {
       t.html('consoleSettings.ordered.order') + '</th>' +
       '<th>' + t.html('consoleSettings.ordered.value') + '</th><th></th></tr>' +
       rows + '</table>' +
-      kit.note(t.html('consoleSettings.ordered.note'));
+      // THE NOTE SAYS WHAT THE ORDER IS FOR: an authenticator's choice on
+      // `webauthn.algorithms`, a preference on every other row.
+      kit.note(t.html(key === 'webauthn.algorithms'
+        ? 'consoleSettings.ordered.note'
+        : 'consoleSettings.ordered.noteList'));
+  }
+
+  /**
+   * The separator an ordered choice's value is written with: a colon for an
+   * ordered `string` row (OpenSSL's lists), a comma for a `csv` row.
+   *
+   * @param setting - the described setting (`type`)
+   * @returns `:` or `,`
+   */
+  static separatorOf(setting: any): string {
+    return setting && setting.type === 'string' ? ':' : ',';
   }
 
   /**
@@ -347,8 +373,8 @@ class SettingsForms {
     const input = setting.editable &&
                   CertSignInEditors.kindOf(String(setting.key))
       ? CertSignInEditors.control(setting, id, t)
-      : setting.type === 'csv' && setting.ordered &&
-                  Array.isArray(setting.csvValues)
+      : (setting.type === 'csv' || setting.type === 'string') &&
+                  setting.ordered && Array.isArray(setting.csvValues)
       ? SettingsForms.orderedChoiceControl(setting, id, t)
       : setting.type === 'enum'
       ? '<select name="' + kit.esc(setting.key) + '" id="' + kit.esc(id) +

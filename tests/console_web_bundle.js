@@ -918,7 +918,11 @@ function childMain() {
           const route = operation ? routeOf(operation) : null;
           if (route && !route.owns) {
             bodies++;
-            const sent = asSent(fieldsOfForm(form, action));
+            // A policy's picked list is folded into its one value before
+            // anything reads the form (`ConsoleRuntime.foldChosenLists()`),
+            // so the shaping sees what the runtime sends.
+            const sent = ConsoleRuntime.foldChosenLists(
+              asSent(fieldsOfForm(form, action)));
             const shaped = shaper.shapeFields(sent,
               await shaper.requestSchema(operation));
             delete shaped.action;
@@ -951,7 +955,8 @@ function childMain() {
             // name it, and a ticked box is refused only where its value is
             // not in the member's enum — the two ways a form drawn empty
             // hides a control its operation cannot take.
-            const full = asSent(fieldsOfForm(form, action, true));
+            const full = ConsoleRuntime.foldChosenLists(
+              asSent(fieldsOfForm(form, action, true)));
             const fullShaped = shaper.shapeFields(full,
               await shaper.requestSchema(operation));
             Object.keys(full).forEach(function (name) {
@@ -1340,14 +1345,20 @@ function childMain() {
         }));
       }, []);
     };
+    // A setting's control is its own field, or — an ordered list drawn as
+    // boxes and order numbers — its `.ordered` marker.
+    const drawsSetting = function (html, key) {
+      return html.indexOf('name="' + WebKit.esc(key) + '"') >= 0 ||
+        html.indexOf('name="' + WebKit.esc(key) + '.ordered"') >= 0;
+    };
     const hasSettings = function (tab, keys) {
       return !!tab && keys.length > 0 && keys.every(function (key) {
-        return tab[1].indexOf('name="' + WebKit.esc(key) + '"') >= 0;
+        return drawsSetting(tab[1], key);
       });
     };
     const lacksSettings = function (tab, keys) {
       return !!tab && keys.every(function (key) {
-        return tab[1].indexOf('name="' + WebKit.esc(key) + '"') < 0;
+        return !drawsSetting(tab[1], key);
       });
     };
     const samlGlobalKeys = samlView

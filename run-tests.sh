@@ -2706,12 +2706,18 @@ do
   # Only for a mode that is product: the development modes keep the fixture
   # passwords their Kerberos jobs are written against, and learn their
   # address as they always did.
+  #
+  # STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false: product asks before a
+  # protocol redirect leaves (ASVS 5.0.0 3.7.3). navigation()'s jobs send
+  # a browser's document headers and follow the 302, so the suite turns
+  # the notice off. A conformance plan in product does the same.
   if printf '%s\n' "${MODE_ENV[@]}" | grep -qx 'STS_MODE=product';
   then
     MODE_ENV+=(
       "STS_PUBLIC_BASE_URL=$(serviceUrl)"
       "KRB5_KRBTGT_PASSWORD=$(freshSecret)"
       "KRB5_SERVICE_PASSWORD=$(freshSecret)"
+      "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
     )
   fi
 
