@@ -271,7 +271,9 @@ function pkce() {
 // ---------------------------------------------------------------------------
 // THE ATTESTER, made here: a root and an attester certificate it issued (RSA,
 // which is what forge makes), and a stranger's root beside it. Nothing is
-// kept on disk.
+// kept on disk. Both keys are 3072 bits: product holds a peer's RSA key to
+// keys.peerRsaMinBits (3072, #2479), and an attestation signed with a
+// 2048-bit attester key is refused STS-OAUTH-0726 there.
 // ---------------------------------------------------------------------------
 function certificate(subject, publicKey, issuer, signingKey, ca, usage) {
   log.debug("Entering certificate(). " + subject);
@@ -299,10 +301,10 @@ function certificate(subject, publicKey, issuer, signingKey, ca, usage) {
 
 function attesterOf(rootName, usage) {
   log.debug("Entering attesterOf(). " + rootName);
-  const rootKeys = forge.pki.rsa.generateKeyPair(2048);
+  const rootKeys = forge.pki.rsa.generateKeyPair(3072);
   const root = certificate(rootName, rootKeys.publicKey, rootName,
                            rootKeys.privateKey, true);
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forge.pki.rsa.generateKeyPair(3072);
   const leaf = certificate(rootName + " attester", leafKeys.publicKey,
                            rootName, rootKeys.privateKey, false, usage);
   log.debug("Leaving attesterOf().");
