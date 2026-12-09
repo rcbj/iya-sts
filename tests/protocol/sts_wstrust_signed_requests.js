@@ -181,13 +181,16 @@ async function test() {
     fields: { wstrustAppliesTo: [APPLIES_TO], samlEntityId: [APPLIES_TO] },
     why: "the relying party and signing application of the signed-request job"
   });
+  // 3072 bits: product holds the key of an XML signature it verifies to
+  // saml.xmlSignatureMinRsaBits (3072, #2479), and a request signed with an
+  // rsa-2048 key is a SOAP Fault there before anything else is checked.
   const person = openIssued(await registry.adminPost(base,
     "/users/issue-signing-certificate",
-    { user: PERSON, keyAlg: "rsa-2048", password: FILE_PASSWORD }),
+    { user: PERSON, keyAlg: "rsa-3072", password: FILE_PASSWORD }),
     PERSON);
   const application = openIssued(await registry.adminPost(base,
     "/applications/issue-signing-certificate",
-    { application: APP, keyAlg: "rsa-2048", password: FILE_PASSWORD }), APP);
+    { application: APP, keyAlg: "rsa-3072", password: FILE_PASSWORD }), APP);
   await check("1. a person and an application were each issued a " +
               "message-signing certificate naming them", function () {
     assert.ok(/urn:sts:person:/.test(String(

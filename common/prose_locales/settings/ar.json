@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "وضع المنتج فقط. عند الإيقاف، وهو الافتراضي، يُشترط عامل ثانٍ على الجميع، والمسؤولون منهم، مهما قالت سياسة المصادقة، ومن لا يملك واحداً يسجّله عند تسجيل الدخول. تبقى حسابات الخدمة المعفاة معفاة. عند التشغيل، تقرّر سياسة المصادقة. تحذير: عند التشغيل، متطلب ASVS 5.0.0 رقم 6.3.3 غير مستوفى ما لم تشترط السياسة واحداً."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "السماح بتسجيل الدخول دون عامل عتاد مقاوم للتصيد"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "وضع المنتج فقط. عند الإيقاف، وهو الافتراضي، يحتاج تسجيل الدخول من المتصفح إلى عامل عتاد مقاوم للتصيد يتصرف الشخص عليه: مفتاح مرور أو مفتاح أمان، أو بطاقة ذكية. من لا يملك واحداً يسجّل مفتاح أمان في شاشة تسجيل الدخول. لا يُسأل تسجيل دخول متحد، ولا المسؤول المدمج، ولا حساب خدمة معفى، ولا جلسة برنامج. الباب الذي لا يستطيع السؤال يرفض تسجيل الدخول. عند التشغيل، تقرّر سياسة المصادقة. تحذير: عند التشغيل، متطلب ASVS 5.0.0 رقم 6.3.3 المستوى 3 غير مستوفى ما لم تشترط السياسة عتاداً مثبتاً."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "السماح بتشفير محتوى JWE من نوع CBC-HMAC"
@@ -3040,8 +3048,8 @@
     "text": "خوارزمية توقيع رمز الوصول"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "خوارزمية JWS التي تُوقَّع بها رموز الوصول (ورموز التحديث)، بمفتاح نطاق الثقة الخاص بها — ويُنشر كل منها في JWKS. الافتراضي هو RS256، وPS256 تحت FAPI 1.0 Advanced، الذي يرفض أيضًا أي شيء سوى PS256 أو ES256. يجوز لخادم تفويض مسمّى أن يحمل خوارزميته (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "خوارزمية JWS التي تُوقَّع بها رموز الوصول (ورموز التحديث)، بمفتاح نطاق الثقة الخاص بها — ويُنشر كل منها في JWKS. ES384 افتراضيًا (#2529، التوقيع التقليدي في CNSA 1.0؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ default). الافتراضي default هو RS256، وPS256 تحت FAPI 1.0 Advanced، الذي يرفض أيضًا أي شيء سوى PS256 أو ES256. يجوز لخادم تفويض مسمّى أن يحمل خوارزميته (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3608,8 @@
     "text": "الخوارزمية التي يُوقَّع بها signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "خوارزمية JWS لعضو `signed_metadata` في وثيقة RFC 8414، وفي OpenID Provider Configuration، وفي بيانات وصف المُصدِر لـ OID4VCI. كل قيمة خوارزمية يحتفظ نطاق الثقة هذا بمفتاح لها، وكل مفتاح موجود في /oauth2/jwks تحت kid الخاص به. تُعرض ML-DSA-44 و-65 و-87؛ أما SLH-DSA والخوارزميات المركّبة فلا، لأن بعض بيانات الوصف الموقّعة يُوقَّع على خيط الطلب. والقيمة التي لا يجوز لنطاق الثقة التوقيع بها (RS256 في ظل keys.pqcOnly، أو قيمة تغفلها keys.signingAlgorithms) تُوقِّع بدلًا من ذلك بالخوارزمية الافتراضية لنطاق الثقة."
+    "en": "7e5622173c504403",
+    "text": "خوارزمية JWS لعضو `signed_metadata` في وثيقة RFC 8414، وفي OpenID Provider Configuration، وفي بيانات وصف المُصدِر لـ OID4VCI. كل قيمة خوارزمية يحتفظ نطاق الثقة هذا بمفتاح لها، وكل مفتاح موجود في /oauth2/jwks تحت kid الخاص به. تُعرض ML-DSA-44 و-65 و-87؛ أما SLH-DSA والخوارزميات المركّبة فلا، لأن بعض بيانات الوصف الموقّعة يُوقَّع على خيط الطلب. والقيمة التي لا يجوز لنطاق الثقة التوقيع بها (RS256 في ظل keys.pqcOnly، أو قيمة تغفلها keys.signingAlgorithms) تُوقِّع بدلًا من ذلك بالخوارزمية الافتراضية لنطاق الثقة. ES384 افتراضيًا (2026-12-08، #2529): تسمّي CNSA 1.0 الصادرة عن NSA خوارزمية ECDSA P-384 بوصفها التوقيع التقليدي؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ RS256، الذي يكتبه سكربت الترقية."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4472,8 @@
     "text": "خوارزمية مفتاح سلطة الشهادات الافتراضية"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "خوارزمية المفتاح التي تُبنى بها سلطة شهادات جديدة عندما لا يسمّي النموذج أيًا: rsa-2048 أو rsa-3072 أو rsa-4096 أو ec-p256 أو ec-p384 أو ec-p521 أو ed25519، أو ML-DSA أو SLH-DSA. لا يستطيع ML-KEM التوقيع، لذا فهو مفتاح موضوع وليس مفتاح سلطة أبدًا. يُقبل معرّف ML-DSA مركّب ولا يُستخدم لشهادة سلطة: لا يستطيع OpenSSL قراءة مفتاح مركّب في سلسلة مستمع TLS، لذا يُبنى الجذر وفرع العملية وفرع كل نطاق ثقة بمفتاح تقليدي بدلًا من ذلك (STS-PKI-0273، STS-PKI-0275). RSA هو الافتراضي لأن الورقة التي يوجد هذا التسلسل الهرمي لإصدارها توقّع تأكيد عميل يجب أن تتحقق منه مكتبة OAuth لدى طرف آخر، وRS256 هي الخوارزمية الوحيدة التي تملكها كل مكتبة من هذا النوع: rsa-2048 في وضع التطوير، وrsa-3072 في وضع المنتج (ASVS 5.0.0 11.2.3). تُقرأ القائمة من common/crypto_impl/key_material.js — الوحدة التي تولّد المفتاح — لذا تُرفض قيمة لا تعرفها عند البناء ومعها القائمة."
+    "en": "591a85a626014340",
+    "text": "خوارزمية المفتاح التي تُبنى بها سلطة شهادات جديدة عندما لا يسمّي النموذج أيًا: rsa-2048 أو rsa-3072 أو rsa-4096 أو ec-p256 أو ec-p384 أو ec-p521 أو ed25519، أو ML-DSA أو SLH-DSA. لا يستطيع ML-KEM التوقيع، لذا فهو مفتاح موضوع وليس مفتاح سلطة أبدًا. يُقبل معرّف ML-DSA مركّب ولا يُستخدم لشهادة سلطة: لا يستطيع OpenSSL قراءة مفتاح مركّب في سلسلة مستمع TLS، لذا يُبنى الجذر وفرع العملية وفرع كل نطاق ثقة بمفتاح تقليدي بدلًا من ذلك (STS-PKI-0273، STS-PKI-0275). ec-p384 هو الافتراضي منذ #2529 (التوقيع التقليدي في CNSA 1.0؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ rsa-3072 في وضع المنتج). كان RSA هو الافتراضي لأن الورقة التي يوجد هذا التسلسل الهرمي لإصدارها توقّع تأكيد عميل يجب أن تتحقق منه مكتبة OAuth لدى طرف آخر، وRS256 هي الخوارزمية الوحيدة التي تملكها كل مكتبة من هذا النوع: rsa-2048 في وضع التطوير، وrsa-3072 في وضع المنتج (ASVS 5.0.0 11.2.3). تُقرأ القائمة من common/crypto_impl/key_material.js — الوحدة التي تولّد المفتاح — لذا تُرفض قيمة لا تعرفها عند البناء ومعها القائمة."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5088,8 @@
     "text": "خوارزمية توقيع تصدير السياسة"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "خوارزمية JWS التي يُوقَّع بها تصدير سياسة من الدليل → السياسات (#1713). يُوقَّع كل تصدير بمفتاح جديد من هذه الخوارزمية، تصدّقه Policy Export Signing CA الخاصة بنطاق الثقة هذا، ويحمل المستند تلك الشهادة وسلسلتها كلها في x5c. RS256 افتراضيًا: خوارزمية مفتاح توقيع JOSE الخاص بنطاق الثقة. مفتاح RSA هو 3072 بتًا. ينطبق التغيير على التصدير التالي؛ ويحتفظ تصدير أُنجز أصلًا بالخوارزمية التي وُقّع بها."
+    "en": "e41696cd89127392",
+    "text": "خوارزمية JWS التي يُوقَّع بها تصدير سياسة من الدليل → السياسات (#1713). يُوقَّع كل تصدير بمفتاح جديد من هذه الخوارزمية، تصدّقه Policy Export Signing CA الخاصة بنطاق الثقة هذا، ويحمل المستند تلك الشهادة وسلسلتها كلها في x5c. ES384 افتراضيًا منذ #2529 (ويُحتفظ بـ RS256 في التثبيت المُرقّى): خوارزمية مفتاح توقيع JOSE الخاص بنطاق الثقة. مفتاح RSA هو 3072 بتًا. ينطبق التغيير على التصدير التالي؛ ويحتفظ تصدير أُنجز أصلًا بالخوارزمية التي وُقّع بها."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6732,8 @@
     "text": "خوارزمية توقيع JWT"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "قيمة alg لـ JWT الذي يعيده STS هذا من أجل TokenType urn:ietf:params:oauth:token-type:jwt، ويُوقَّع بمفتاح نطاق الثقة هذا لتلك الخوارزمية ويُنشر في /oauth2/jwks تحت kid في الترويسة. غير متماثل وتقليدي فقط: يحتاج HMAC إلى سر لا يملكه هذا التبادل، ويُحسب توقيع ما بعد الكم على مجمع خيوط libuv، وهو ما لا تبلغه نقطة النهاية المتزامنة هذه."
+    "en": "66d61368bcf46df1",
+    "text": "قيمة alg لـ JWT الذي يعيده STS هذا من أجل TokenType urn:ietf:params:oauth:token-type:jwt، ويُوقَّع بمفتاح نطاق الثقة هذا لتلك الخوارزمية ويُنشر في /oauth2/jwks تحت kid في الترويسة. غير متماثل وتقليدي فقط: يحتاج HMAC إلى سر لا يملكه هذا التبادل، ويُحسب توقيع ما بعد الكم على مجمع خيوط libuv، وهو ما لا تبلغه نقطة النهاية المتزامنة هذه. ES384 افتراضيًا (2026-12-08، #2529): تسمّي CNSA 1.0 الصادرة عن NSA خوارزمية ECDSA P-384 بوصفها التوقيع التقليدي؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ RS256، الذي يكتبه سكربت الترقية."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7015,6 +7023,90 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "مجموعات تبادل مفاتيح TLS"
@@ -7026,6 +7118,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -7420,8 +7576,8 @@
     "text": "الخوارزمية التي تُوقَّع بها الاعتمادات"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "خوارزمية JWS التي تُوقَّع بها اعتمادات dc+sd-jwt وjwt_vc_json — بما فيها ما بعد الكم — والتي تُوقَّع بها قوائم حالة هذا النطاق، والتي يستخدمها اعتماد ربط المجال في تكوين DID. يسمّيها credential_signing_alg_values_supported في بيانات الوصف، وينشر /oauth2/jwks و/.well-known/did.json المفتاح، وتتحقق جهة التحقق في هذه الخدمة مقابله. ldp_vc هو bbs-2023 ولا يتأثر. يحتفظ اعتماد صدر بالفعل بالخوارزمية التي وُقّع بها. يرفض oid4vc.walletCompatibility خوارزمية ما بعد كمومية أو مركّبة هنا. يُوقَّع mso_mdoc بـ COSE ES256 (-7) أو ESP256 (-9)، لا بهذه الخوارزمية."
+    "en": "0c7bf351197fe7e1",
+    "text": "خوارزمية JWS التي تُوقَّع بها اعتمادات dc+sd-jwt وjwt_vc_json — بما فيها ما بعد الكم — والتي تُوقَّع بها قوائم حالة هذا النطاق، والتي يستخدمها اعتماد ربط المجال في تكوين DID. يسمّيها credential_signing_alg_values_supported في بيانات الوصف، وينشر /oauth2/jwks و/.well-known/did.json المفتاح، وتتحقق جهة التحقق في هذه الخدمة مقابله. ldp_vc هو bbs-2023 ولا يتأثر. يحتفظ اعتماد صدر بالفعل بالخوارزمية التي وُقّع بها. يرفض oid4vc.walletCompatibility خوارزمية ما بعد كمومية أو مركّبة هنا. يُوقَّع mso_mdoc بـ COSE ES256 (-7) أو ESP256 (-9)، لا بهذه الخوارزمية. ES384 افتراضيًا (2026-12-08، #2529): تسمّي CNSA 1.0 الصادرة عن NSA خوارزمية ECDSA P-384 بوصفها التوقيع التقليدي؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ RS256، الذي يكتبه سكربت الترقية."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7832,8 @@
     "text": "خوارزمية توقيع الطلب الموقّع"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "خوارزمية JWS التي يُوقَّع بها كائن طلب موقّع تحت بادئات معرّف العميل pre-registered وdecentralized_identifier وverifier_attestation وopenid_federation (تستخدم بادئات x509 القيمة oid4vp.x509SigningAlgorithm). مفتاح النطاق له هو الذي يسمّيه الطلب: في /oauth2/jwks، وفي مستند DID، وفي cnf لإقرار جهة تحقق صادر ذاتيًا، وفي jwks لـ openid_credential_verifier في تكوين الكيان. RS256 افتراضيًا، وهو ما كان يستخدمه كل طلب موقّع قبل هذا الإعداد. تُعرض خوارزميات ما بعد الكم والمركّبة لمحفظة تقبلها؛ ويرفضها oid4vc.walletCompatibility، وكذلك يفعل إيقاف keys.postQuantumSigning."
+    "en": "6977db14d3f8e133",
+    "text": "خوارزمية JWS التي يُوقَّع بها كائن طلب موقّع تحت بادئات معرّف العميل pre-registered وdecentralized_identifier وverifier_attestation وopenid_federation (تستخدم بادئات x509 القيمة oid4vp.x509SigningAlgorithm). مفتاح النطاق له هو الذي يسمّيه الطلب: في /oauth2/jwks، وفي مستند DID، وفي cnf لإقرار جهة تحقق صادر ذاتيًا، وفي jwks لـ openid_credential_verifier في تكوين الكيان. ES384 افتراضيًا منذ #2529 (CNSA 1.0)؛ وRS256، وهو ما كان يستخدمه كل طلب موقّع من قبل، في التثبيت المُرقّى من 1.1. تُعرض خوارزميات ما بعد الكم والمركّبة لمحفظة تقبلها؛ ويرفضها oid4vc.walletCompatibility، وكذلك يفعل إيقاف keys.postQuantumSigning."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7864,8 @@
     "text": "خوارزمية مفتاح كيان الاتحاد"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "خوارزمية المفتاح الذي يوقّع به كل نطاق ثقة بيانات اتحاده (OpenID Federation 1.1 القسم 3.1.1)، منفصلًا عن مفاتيح توقيع البروتوكول. يسري التغيير عند المفتاح التالي المصكوك؛ والتدوير يدويًا يصنعه فورًا. ES256 افتراضيًا لأن كل تنفيذ اتحاد يتحقق منه؛ ومفاتيح ML-DSA ما بعد كمومية، والاتحاد الذي يتحقق أعضاؤه منها هو الذي يستطيع اختيارها."
+    "en": "6a94318eca1d17e5",
+    "text": "خوارزمية المفتاح الذي يوقّع به كل نطاق ثقة بيانات اتحاده (OpenID Federation 1.1 القسم 3.1.1)، منفصلًا عن مفاتيح توقيع البروتوكول. يسري التغيير عند المفتاح التالي المصكوك؛ والتدوير يدويًا يصنعه فورًا. ES384 افتراضيًا منذ #2529 (CNSA 1.0؛ ويُحتفظ بـ ES256 في التثبيت المُرقّى من 1.1). ES256 هي الخوارزمية التي يتحقق منها كل تنفيذ اتحاد، فاضبطها لاتحاد لا يتحقق أعضاؤه من غيرها؛ ومفاتيح ML-DSA ما بعد كمومية، والاتحاد الذي يتحقق أعضاؤه منها هو الذي يستطيع اختيارها."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8344,8 @@
     "text": "خوارزمية مفتاح DID يولّده نطاق الثقة"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "خوارزمية مفتاح يولّده نطاق الثقة لـ DID شخص، في وضعي الحيازة `realm` و`download`: ES256 (P-256) أو ES384 (P-384) أو EdDSA (Ed25519). وتختار المحفظة مفتاحها في حيازة `wallet`. ويحتفظ المفتاح المنشور من قبل بخوارزميته."
+    "en": "90d814aff5cc57dc",
+    "text": "خوارزمية مفتاح يولّده نطاق الثقة لـ DID شخص، في وضعي الحيازة `realm` و`download`: ES256 (P-256) أو ES384 (P-384) أو EdDSA (Ed25519). وتختار المحفظة مفتاحها في حيازة `wallet`. ويحتفظ المفتاح المنشور من قبل بخوارزميته. ES384 افتراضيًا (2026-12-08، #2529): تسمّي CNSA 1.0 الصادرة عن NSA خوارزمية ECDSA P-384 بوصفها التوقيع التقليدي؛ ويحتفظ التثبيت المُرقّى من 1.1 بـ ES256، الذي يكتبه سكربت الترقية."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8620,8 +8776,8 @@
     "text": "خوارزمية مفتاح KDC لـ PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "المفتاح الذي يوقّع به KDC ردود PKINIT الخاصة به، مصدَّقاً من CA إصدار Kerberos KDC الخاصة بنطاق الثقة. ويسري التغيير عندما تصنع عملية شهادة KDC الخاصة بها في المرة التالية — عند إقلاعها التالي، أو قبل يوم من انتهاء الحالية. وتبقى القيمة الافتراضية ec-p256: فلا يتحقق أي عميل PKINIT متاح من توقيع ML-DSA بعد، وتبادل ML-KEM في ظل هذه القيمة الافتراضية يوفر السرية فقط."
+    "en": "17200e272b45b94f",
+    "text": "المفتاح الذي يوقّع به KDC ردود PKINIT الخاصة به، مصدَّقاً من CA إصدار Kerberos KDC الخاصة بنطاق الثقة. ويسري التغيير عندما تصنع عملية شهادة KDC الخاصة بها في المرة التالية — عند إقلاعها التالي، أو قبل يوم من انتهاء الحالية. ec-p384 افتراضيًا منذ #2529 (CNSA 1.0؛ وec-p256 في التثبيت المُرقّى من 1.1)، وهو مفتاح تقليدي لأنه لا يتحقق أي عميل PKINIT متاح من توقيع ML-DSA بعد، وتبادل ML-KEM في ظل هذه القيمة الافتراضية يوفر السرية فقط."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9676,8 +9832,8 @@
     "text": "الخوارزمية التي تُوقَّع بها رموز SET"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "أي خوارزمية JWS يُوقَّع بها كل Security Event Token. يمر عبر المُوقِّع نفسه الذي يمر به كل JWT آخر هنا، فالجدول كله متاح — RS256 وعائلتا PS/ES، وEdDSA، وخوارزميات ما بعد الكم: ML-DSA-44/65/87 (FIPS 204)، وSLH-DSA (FIPS 205)، وخوارزميات ML-DSA المركّبة الست مع الخوارزميات التقليدية. هذه هي الوثيقة في هذه الخدمة الأجدر بالتوقيع على هذا النحو: يسجّل SET أن شيئًا حدث، ويمنع RFC 8417 section 4.1.4 انتهاء صلاحيته، فيُقرأ بعد كتابته بزمن طويل. لاحظ أن توقيع SLH-DSA يستغرق ثواني — يعمل على تجمع خيوط libuv، فتستمر هذه الخدمة في الإجابة طوال الوقت، لكن المستقبِل ينتظر."
+    "en": "b36bf13baa86a5ab",
+    "text": "أي خوارزمية JWS يُوقَّع بها كل Security Event Token. يمر عبر المُوقِّع نفسه الذي يمر به كل JWT آخر هنا، فالجدول كله متاح — RS256 وعائلتا PS/ES، وEdDSA، وخوارزميات ما بعد الكم: ML-DSA-44/65/87 (FIPS 204)، وSLH-DSA (FIPS 205)، وخوارزميات ML-DSA المركّبة الست مع الخوارزميات التقليدية. هذه هي الوثيقة في هذه الخدمة الأجدر بالتوقيع على هذا النحو: يسجّل SET أن شيئًا حدث، ويمنع RFC 8417 section 4.1.4 انتهاء صلاحيته، فيُقرأ بعد كتابته بزمن طويل. لاحظ أن توقيع SLH-DSA يستغرق ثواني — يعمل على تجمع خيوط libuv، فتستمر هذه الخدمة في الإجابة طوال الوقت، لكن المستقبِل ينتظر. RS256 افتراضيًا، ولم يُنقل عمدًا إلى ES384 مع المُوقِّعات الأخرى في #2529: إذ يُلزم CAEP Interoperability Profile 1.0 المُرسِل بتوقيع كل SET بـ RS256، وترفض مجموعة اختبارات المطابقة OpenID SSF أي خوارزمية أخرى."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -14095,6 +14251,90 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS: قائمة تشفير TLS 1.2"
@@ -14106,6 +14346,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -14119,6 +14443,90 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API: قائمة تشفير TLS 1.2"
@@ -14131,6 +14539,90 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API: قائمة تشفير TLS 1.2"
@@ -14142,6 +14634,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM، شهادة ECDSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM، شهادة RSA · يوصي به BCP 195 · في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305، شهادة ECDSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305، شهادة RSA · يوصي به BCP 195 · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM، شهادة ECDSA · AEAD للأجهزة المقيّدة · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305، تبادل مفاتيح بالحقل المنتهي · يقول عنه BCP 195: SHOULD NOT (DHE)، وهو بطيء · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC مع HMAC-SHA256، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة ECDSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC مع HMAC-SHA384، شهادة RSA · ليس AEAD؛ يوصي BCP 195 بعدم استخدامه · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة ECDSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC مع HMAC-SHA1، شهادة RSA · ليس AEAD؛ للعملاء القدامى فقط · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM، نقل مفتاح RSA · بلا سرية أمامية؛ يقول عنه BCP 195: SHOULD NOT · ليس في قائمة FAPI 2.0"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -14371,6 +14947,70 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS: زمر تبادل مفاتيح TLS"
@@ -14382,6 +15022,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -14395,6 +15099,70 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API: زمر تبادل مفاتيح TLS"
@@ -14406,6 +15174,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -14419,6 +15251,70 @@
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "القناة بين الخلايا: زمر تبادل مفاتيح TLS"
@@ -14430,6 +15326,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "تُبنى سياقات TLS عند إنشاء المستمعين"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع X25519 · ما تعرضه المتصفحات أولًا"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "هجين ما بعد الكم: ML-KEM-768 مع P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "هجين ما بعد الكم: ML-KEM-1024 مع P-384 · مستوى CNSA 2.0"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "منحنى تقليدي · سريع · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "منحنى تقليدي · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "منحنى NIST تقليدي · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "ML-KEM-512 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "ML-KEM-768 خالص، بلا نصف تقليدي · ما بعد الكم · قلة من العملاء يعرضونه"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "ML-KEM-1024 خالص، بلا نصف تقليدي · ما بعد الكم، بمستوى CNSA 2.0 · قلة من العملاء يعرضونه"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "حقل منتهٍ (RFC 7919) · أبطأ بكثير من المنحنى · ليس ما بعد الكم"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

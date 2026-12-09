@@ -344,9 +344,14 @@ class PivAttestation {
     // the wrong comparison: node cannot export an ML-DSA or SLH-DSA key,
     // and a thumbprint helper that catches that and returns '' would
     // treat two different unreadable keys as the same one (#2318).
-    const requestSpki = c.spkiFromPublicKeyPem(String(s.publicKeyPem || ''));
+    // Each in its canonical encoding (`crypto.js`'s `canonicalSpki()`): an
+    // open-source card writes an RSA modulus as a negative INTEGER, the same
+    // key in bytes OpenSC's request does not use, which 1.1.0's thumbprint
+    // comparison accepted and a byte comparison alone refused.
+    const requestSpki = c.canonicalSpki(
+      c.spkiFromPublicKeyPem(String(s.publicKeyPem || '')));
     const slotSpki = statement.slotDer
-      ? p.spkiOf({ der: statement.slotDer }) : null;
+      ? c.canonicalSpki(p.spkiOf({ der: statement.slotDer })) : null;
     if (!requestSpki || !slotSpki ||
         !c.bytesEqualConstantTime(requestSpki, slotSpki)) {
       log.debug("Leaving PivAttestation.verify(). Another key.");

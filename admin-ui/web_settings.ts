@@ -271,11 +271,24 @@ class SettingsForms {
     // value, so `foldOrderedChoices()` joins the choice back the same way
     // without a second reading of the row.
     const separator = SettingsForms.separatorOf(setting);
-    const chosen = String(setting.text || '').split(separator)
+    // A COLON LIST IS SPLIT ON "/" TOO (#2546, 2026-12-09): `tls.groups`
+    // holds OpenSSL's tuples (`X25519MLKEM768:… / X25519:P-256`), and the
+    // picker draws their order, not their boundaries.
+    const text = String(setting.text || '');
+    const entries = text.split(separator === ':' ? /[:\/]/ : separator)
       .map(function (one) { return one.trim(); })
-      .filter(function (one) {
-        return one !== '' && setting.csvValues.indexOf(one) >= 0;
-      });
+      .filter(function (one) { return one !== ''; });
+    const chosen = entries.filter(function (one) {
+      return setting.csvValues.indexOf(one) >= 0;
+    });
+    // WHAT THE BOXES CANNOT SHOW IS SAID, NEVER DROPPED (#2546): an entry
+    // outside the list (an OpenSSL keyword such as HIGH, an exclusion such
+    // as !aNULL, a group the list does not offer) or the tuples of a group
+    // list. The value is drawn as it is set, beside the boxes. Such a row
+    // is restart-only (`tls.ciphers`, `tls.groups`), so its boxes post
+    // nothing and a Save cannot replace the value with what they show.
+    const asSet = text.trim() !== '' &&
+      text.replace(/\s+/g, '') !== chosen.join(separator);
     const rest = setting.csvValues.filter(function (one) {
       return chosen.indexOf(one) < 0;
     });
@@ -328,6 +341,13 @@ class SettingsForms {
       t.html('consoleSettings.ordered.order') + '</th>' +
       '<th>' + t.html('consoleSettings.ordered.value') + '</th><th></th></tr>' +
       rows + '</table>' +
+      // A paragraph of its own rather than `kit.note()`, which folds a long
+      // line and would hide the value inside the fold.
+      (asSet
+        ? '<p class="note cfg-ordered-as-set">' +
+            kit.esc(t.text('consoleSettings.ordered.asSet')) +
+            ' <code>' + kit.esc(text) + '</code></p>'
+        : '') +
       // THE NOTE SAYS WHAT THE ORDER IS FOR: an authenticator's choice on
       // `webauthn.algorithms`, a preference on every other row.
       kit.note(t.html(key === 'webauthn.algorithms'

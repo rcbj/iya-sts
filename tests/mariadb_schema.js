@@ -211,6 +211,26 @@ function checkTheScopeUpgrade(t) {
           'G2c. transactions.enforce is kept at warn only where no row is ' +
           'stored, with a change-log row when it wrote (#2491)',
           txn.join('\n---\n'));
+  // #2529: the ten 1.1.x signing algorithms, kept where no row is stored.
+  const algs = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /'INSERT /.test(one.split(';')[0]) &&
+      /@sts_upgrade_alg_/.test(one.split(';')[0]);
+  });
+  t.check(algs.length === 2 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_alg_tables = 2/
+            .test(algs[0]) &&
+          /INSERT IGNORE INTO sts_appconfig/.test(algs[0]) &&
+          /''oauth2\.accessTokenSigningAlg'', JSON_OBJECT\(''raw'', ''default''\)/
+            .test(algs[0]) &&
+          /''krb5\.pkinitKdcKeyAlgorithm'', JSON_OBJECT\(''raw'', ''ec-p256''\)/
+            .test(algs[0]) &&
+          (algs[0].match(/JSON_OBJECT\(''raw''/g) || []).length === 10 &&
+          !/pki\.keyAlgorithm/.test(algs[0]) &&
+          /@sts_upgrade_alg_written > 0/.test(algs[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(algs[1]),
+          'G2d. the ten 1.1.x signing algorithms are kept only where no ' +
+          'row is stored, with a change-log row when it wrote, and ' +
+          'pki.keyAlgorithm is not (#2529)', algs.join('\n---\n'));
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
   // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's

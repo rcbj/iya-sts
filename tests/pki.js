@@ -188,9 +188,12 @@ async function run(t) {
           'issued that this module keeps: it holds no register, because ' +
           'ou=applications is the register');
 
-  t.equal(leaf.jwsAlg, 'RS256',
-          'an RSA leaf under a SHA-256 chain signs RS256 — the JWS algorithm ' +
-          'is derived from the key and the digest rather than assumed');
+  // An EC P-384 leaf under the ec-p384 chain a new install builds since
+  // #2529; an upgraded install's RSA leaf under a SHA-256 chain signs RS256.
+  t.equal(leaf.jwsAlg, leaf.keyAlg === 'ec-p384' ? 'ES384' : 'RS256',
+          'the JWS algorithm is derived from the key and the digest rather ' +
+          'than assumed — ES384 for an EC P-384 leaf, RS256 for an RSA one ' +
+          'under a SHA-256 chain', leaf.keyAlg);
   t.check(leaf.publicJwk.kid === leaf.kid && /^app-/.test(leaf.kid),
           'the kid is derived from the KEY MATERIAL (RFC 7638), which is the ' +
           'rule every kid in this service follows: two instances must not ' +

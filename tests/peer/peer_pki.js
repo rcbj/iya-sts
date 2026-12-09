@@ -38,10 +38,15 @@ const util = require("./peer_util.js");
 const log = util.logger("peer_pki");
 
 // A fresh RSA pair as PEM, made by node (forge's own generator is slow and
-// draws on its own PRNG).
+// draws on its own PRNG). 3072 bits, not 2048: a tenant's signing
+// certificate is registered as `samlSigningCertificate`, and product mode
+// refuses to register an RSA key under `saml.xmlSignatureMinRsaBits`
+// (3072 by default) for a key that signs XML — `sts_saml11.js`'s peer set-up
+// failed on that in every product mode. The CA and the listener take the
+// same size, so no certificate here is under a floor the service holds.
 function rsaPair() {
   log.debug("Entering rsaPair().");
-  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   log.debug("Leaving rsaPair().");
   return {
     privateKeyPem: pair.privateKey.export({ type: "pkcs8", format: "pem" }),

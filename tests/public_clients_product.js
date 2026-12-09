@@ -223,6 +223,7 @@ function childMain() {
 
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     try {
       // =====================================================================
       // 0. THE PREMISE: the BCP is on with its own settings off.
@@ -498,6 +499,7 @@ function childMain() {
       // whatever runs next in this process.
       config.clearOverride('global.mode');
       config.clearOverride('authn.allowOptionalSecondFactor');
+      config.clearOverride('authn.allowOptionalAttestedHardware');
       config.clearOverride('oauth2.consentRequired');
     }
 

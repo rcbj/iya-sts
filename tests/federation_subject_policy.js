@@ -416,6 +416,7 @@ function childMain() {
         config.setOverride('global.mode', 'product');
         config.setOverride('security.allowUnscopedPeople', 'true');
         config.setOverride('authn.allowOptionalSecondFactor', 'true');
+        config.setOverride('authn.allowOptionalAttestedHardware', 'true');
         config.setOverride('totp.window', '1');
       }
     });

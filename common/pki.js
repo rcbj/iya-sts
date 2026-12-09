@@ -294,8 +294,17 @@ const USE_CASES = [
           '7523 — a client assertion, or a JWT bearer authorization grant. ' +
           'This is the Issuing CA this module had before the hierarchy grew ' +
           'the others, under a name that says which of the five it is.' },
+  // **RSA BY PREFERENCE UNTIL THE LISTENER ITSELF MOVES (#2529).** A TLS
+  // 1.2 or 1.3 server offers a certificate only if the signature ON it is
+  // one the client listed in signature_algorithms (OpenSSL's
+  // check_cert_usable()), and this listener's key is RSA. Under an
+  // ec-p384 Issuing CA its RSA leaf was ECDSA-signed, and every client
+  // that lists RSA alone (tlsfuzzer's scripts, older stacks) got
+  // handshake_failure. Moving the listener to EC P-384 is its own change,
+  // with an upgrade pin; until then this CA stays RSA-3072 out of the box.
   { id: 'tls', scope: 'process', label: 'TLS listeners',
     cn: 'TLS Issuing CA',
+    keyAlg: 'rsa-3072', signatureAlg: 'sha256-rsa',
     what: 'The certificate served on LDAPS 636, on the main port when ' +
           'global.https is on, and on the embedded debugger\'s listener — ' +
           'the 8443 and 9443 listeners this use case is still named for ' +
@@ -339,7 +348,8 @@ const USE_CASES = [
   // (see `intermediatePathLen()`). Without both numbers the downstream CA
   // encodes perfectly and every path builder refuses the chain with a message
   // about path length that names neither certificate.
-  // **AND THE ONE USE CASE WITH A KEY ALGORITHM OF ITS OWN**, for the reason
+  // **AND A USE CASE WITH A KEY ALGORITHM OF ITS OWN** (the TLS listeners'
+  // and SCEP's are the others, since #2529), for the reason
   // `spiffe/spiffe_ca.ts`'s header gives at length and which is why the
   // vendored encoder is here at all: EC P-256 is what SPIRE issues and what
   // the X509-SVID specification recommends, and `node-forge` — what this
@@ -435,8 +445,16 @@ const USE_CASES = [
           'certificate authenticated, or — for an administrator — to the ' +
           'entry the request names. The one enrollment path on which this ' +
           'service may generate the key pair (/serverkeygen).' },
+  // **AN RSA PREFERENCE, SPIFFE'S MECHANISM THE OTHER WAY ROUND (#2529).**
+  // SCEP is RSA from end to end in the clients that speak it: the request
+  // is enveloped to an RSA RA certificate, and a client renewing checks its
+  // own certificate against this CA with whatever its provider holds —
+  // jscep's could not identify an EC key once ec-p384 became the branch
+  // default, and refused every renewal. So out of the box this one Issuing
+  // CA stays RSA-3072; an operator who names an algorithm still gets it.
   { id: 'scep', scope: 'realm', label: 'SCEP enrollment',
     cn: 'SCEP Issuing CA',
+    keyAlg: 'rsa-3072', signatureAlg: 'sha256-rsa',
     what: 'Certificates issued over SCEP (RFC 8894) at /enroll/scep, to the ' +
           'entry a single-use challenge password was issued for. The RA ' +
           'certificate SCEP encrypts requests to is a leaf of this CA too, ' +
@@ -591,14 +609,15 @@ function intermediatePathLen(kind) {
 // the way down — including the SPIFFE authority, which is what choosing one
 // algorithm for your certificate authority means. `pki.keyAlgorithm` is the
 // other way to say it, and it cannot be tested for presence: it has a non-empty
-// DEFAULT (`rsa-2048`, beside `pki.signatureAlgorithm`, which is `""`), so
+// DEFAULT (`ec-p384` since #2529, `rsa-2048` before; beside
+// `pki.signatureAlgorithm`, which is `""`), so
 // `config.value()` is never falsy and a presence test would make this branch
 // unreachable — which is exactly what the first version of this function did,
 // silently, and it took an `openssl x509 -text` on a leaf to notice.
 //
 // So it is compared with `DEFAULT_KEY_ALG`, which is the same string the
 // setting defaults to. The consequence is one stated edge: an operator who
-// sets `pki.keyAlgorithm` to `rsa-2048` EXPLICITLY is indistinguishable from
+// sets `pki.keyAlgorithm` to `ec-p384` EXPLICITLY is indistinguishable from
 // one who left it alone, and gets an EC SPIFFE authority. Naming the algorithm
 // in the build is how to say it unambiguously, and that is the door the
 // console uses.
@@ -665,13 +684,17 @@ function scopeKindOf(scopeId) {
 
 
 // The default key algorithm and signature algorithm for a hierarchy nobody
-// chose one for. RSA-2048 with SHA-256 because it is what every JWS verifier in
-// existence can read, and because the leaf this chain is FOR signs a client
-// assertion that somebody else's OAuth library has to check.
+// chose one for. EC P-384 since #2529 (2026-12-08, rcbj: NSA's CNSA 1.0 names
+// ECDSA P-384 as the classical signature), with the curve's own digest; it is
+// `pki.keyAlgorithm`'s default, and must stay the same string (see
+// `algorithmsForUseCase()`). It was RSA-2048 with SHA-256, because the leaf
+// this chain is FOR signs a client assertion that somebody else's OAuth library
+// has to check, and every one of them reads ES384 too. The SHA-256 RSA
+// signature below is only the answer for a key algorithm nobody knows.
 /**
  * The key algorithm of a hierarchy nobody chose one for.
  */
-const DEFAULT_KEY_ALG = 'rsa-2048';
+const DEFAULT_KEY_ALG = 'ec-p384';
 /**
  * The signature algorithm of a hierarchy nobody chose one for.
  */
@@ -3962,6 +3985,49 @@ async function issueFederationClientKeyPair(realmId, opts) {
  *   answered with an empty `privateKeyPem`
  * @returns a promise of `{ ok: true, issued }` or `{ ok: false, errors }`
  */
+/**
+ * Why a signing key of this algorithm would be refused by the realm's own
+ * floor wherever it is used (#2543), or '' when it would not.
+ *
+ * @param realmId - the realm the key pair is issued in
+ * @param purposeId - `jwt` or `saml`
+ * @param keyDesc - `keyMaterial.keyAlg()`'s descriptor
+ * @returns the sentence, or ''
+ */
+function signingKeyFloorProblem(realmId, purposeId, keyDesc) {
+  log.debug('Entering signingKeyFloorProblem(). ' + keyDesc.id);
+  if (keyDesc.kind !== 'rsa') {
+    log.debug('Leaving signingKeyFloorProblem(). Not RSA.');
+    return '';
+  }
+  const bits = Number(keyDesc.bits || 0);
+  const ask = function () {
+    // The verifier holds a key to these floors only where broken algorithms
+    // are not used (crypto.js's rsaKeyProblem()), so issuing does the same.
+    if (mode.usesBrokenAlgorithms()) {
+      return '';
+    }
+    /** @type {{ name: string, bits: number }[]} */
+    const floors = [{ name: 'keys.peerRsaMinBits',
+                      bits: Number(config.value('keys.peerRsaMinBits')) || 0 }];
+    if (purposeId === 'saml') {
+      floors.push({ name: 'saml.xmlSignatureMinRsaBits',
+        bits: Number(config.value('saml.xmlSignatureMinRsaBits')) || 0 });
+    }
+    const over = floors.filter(function (one) {
+      return bits < one.bits;
+    })[0];
+    return over ? 'A ' + keyDesc.id + ' key is not issued: this realm ' +
+      'refuses an RSA signature under ' + over.bits + ' bits (' + over.name +
+      '), so every assertion it signed would be refused. Choose rsa-' +
+      over.bits + ' or larger, or an EC key.' : '';
+  };
+  const realm = realms.get(realmIdOf(realmId));
+  const out = realm ? realms.run(realm, ask) : ask();
+  log.debug('Leaving signingKeyFloorProblem(). ' + (out ? 'Refused.' : 'OK.'));
+  return out;
+}
+
 async function issueSigningKeyPair(realmId, opts) {
   log.debug('Entering issueSigningKeyPair().');
   const id = realmIdOf(realmId);
@@ -4034,13 +4100,41 @@ async function issueSigningKeyPair(realmId, opts) {
   // The leaf follows the ISSUING CA's key algorithm by default, because a chain
   // whose leaf and issuer are the same family is the one a client library is
   // least likely to surprise anybody with. A caller may name another.
-  const keyAlgId = String(options.keyAlg || chain.keyAlg);
+  let keyAlgId = String(options.keyAlg || chain.keyAlg);
+  // AN UNNAMED SIZE THE REALM WOULD REFUSE IS RAISED, A NAMED ONE IS REFUSED
+  // (#2543): an upgraded realm's Issuing CA may be RSA-2048 under a 3072-bit
+  // floor, and the portal and the console's default ask for "the CA's".
+  // The smallest RSA size the floor admits keeps the family; the CA's key
+  // signs the leaf whatever the leaf's size.
+  if (!options.keyAlg && !encryption) {
+    const asIs = keyMaterial.keyAlg(keyAlgId);
+    if (asIs && signingKeyFloorProblem(id, purpose.id, asIs)) {
+      const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
+        return !signingKeyFloorProblem(id, purpose.id,
+                                       keyMaterial.keyAlg(one));
+      })[0];
+      keyAlgId = raised || keyAlgId;
+    }
+  }
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
   if (!keyDesc) {
     log.debug("Leaving issueSigningKeyPair().");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm this ' +
                       'service can generate.'] }, 'STS-PKI-0002');
+  }
+  // A SIGNING KEY THE REALM WOULD REFUSE IS NOT ISSUED (#2543). An RFC 7523
+  // key signs JWS assertions, held to keys.peerRsaMinBits (3072 by default in
+  // product); an RFC 7522 key signs XML, held to saml.xmlSignatureMinRsaBits
+  // as well. Issuing an RSA-2048 key there handed out a credential every use
+  // of which was refused — sts_roles and sts_user_credentials found it on
+  // #2541. Asked of THIS realm's settings; an encryption leaf signs nothing.
+  const floorProblem = encryption ? '' :
+    signingKeyFloorProblem(id, purpose.id, keyDesc);
+  if (floorProblem) {
+    log.debug("Leaving issueSigningKeyPair(). Under the realm's floor.");
+    return errorCodes.mark({ ok: false, errors: [floorProblem] },
+                           'STS-PKI-0328');
   }
   // The SIGNATURE on the leaf is made by the ISSUING CA's key, so it is the
   // issuer's algorithm that constrains it and not the subject's. Getting this

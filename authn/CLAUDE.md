@@ -272,10 +272,17 @@ completes the pending sign-in on it.
   not-offered sentence, and the session's credential carries `smartCard`
   and `cardAuth`. `authnPolicyRefusal()` asks `smartCard` for such a
   credential (0590), `pkinitSmartCard` for a Kerberos session whose amr has
-  `sc` (0591), and `requireAttestedHardware` last (0592).
+  `sc` (0591), and `requireAttestedHardware` last (0592). Product mode asks
+  for a phishing-resistant hardware factor on a browser sign-in even when
+  that stored value is `no` (`requiresAttestedHardwareOfEveryone()`,
+  STS-AUTHN-0594), unless `authn.allowOptionalAttestedHardware` is on.
+  Federation, the built-in administrator, an exempt service account and a
+  program session are not asked. A WebAuthn ceremony satisfies the product
+  rule. The stored `always` test is unchanged.
 
 **Tests**: `tests/authn_certificate_signin.js`, over a real handshake;
-`tests/authn_policy_smart_card.js` for the rows.
+`tests/authn_policy_smart_card.js` for the rows;
+`tests/attested_hardware_product.js` for the product overlay.
 **Not yet tested**: a second factor after the certificate, and the cell
 restart; both are the paths the emailed first factor already exercises.
 

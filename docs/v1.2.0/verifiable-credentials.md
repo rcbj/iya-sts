@@ -486,7 +486,7 @@ One page with five tabs.
      offered as **Open in the web wallet** beside the wallet-app link.
    * `oid4vci.walletInvocation`: `haip-vci` to hand offers over under
      `haip-vci://`.
-   * `oid4vci.credentialSigningAlgorithm`: RS256 by default; ES256 for HAIP.
+   * `oid4vci.credentialSigningAlgorithm`: ES384 by default; ES256 for HAIP.
    * `oid4vci.batchSize`: copies per issuance (4; 1 turns batches off).
    * `oid4vci.didHolderBinding`: the configurations bound to a proved DID.
    * `oid4vci.keyAttestationTrustedCertificates` and
@@ -875,7 +875,7 @@ profile asks for.
 |---|---|
 | Hand offers over under `haip-vci://` | `oid4vci.walletInvocation=haip-vci` |
 | Hand presentation requests (sign-in link, QR code, a verification's `requestUri`) over under `haip-vp://` | `oid4vp.walletInvocation=haip-vp` (an ID Token alone stays `siopv2://`) |
-| Sign credentials with ES256 | `oid4vci.credentialSigningAlgorithm=ES256` (RS256 is the default) |
+| Sign credentials with ES256 | `oid4vci.credentialSigningAlgorithm=ES256` (ES384 is the default) |
 | Accept Wallet Attestation (`attest_jwt_client_auth`) at the token endpoint | `oauth2.clientAttestationTrustAnchors`, and under a FAPI 2.0 profile `oauth2.fapiAllowClientAttestation` — see [Attestation-based client authentication](oauth-oidc.md#attestation-based-client-authentication-wallet-attestation) |
 | Accept or require key attestations | `oid4vci.keyAttestationTrustedCertificates`, `oid4vci.keyAttestationRequired` |
 | Make an administrator's verification HAIP-shaped | `client_id_prefix: "x509_hash"`, `response_mode: "direct_post.jwt"` and a `redirect_uri` on the start (its default prefix is `pre-registered`, `oid4vp.clientIdPrefix`) |
@@ -995,7 +995,7 @@ runs, per realm, except the two marked *restart*.
 | `oid4vci.txCodeMaxAttempts` | `OID4VCI_TX_CODE_MAX_ATTEMPTS` | `5` | Product mode: wrong codes before the offer is spent |
 | `oid4vci.batchSize` | `OID4VCI_BATCH_SIZE` | `4` | Proofs, and so copies, per request |
 | `oid4vci.credentialLifetimeS` | `OID4VCI_CREDENTIAL_LIFETIME_S` | `2592000` | Credential validity (thirty days) |
-| `oid4vci.credentialSigningAlgorithm` | `OID4VCI_CREDENTIAL_SIGNING_ALGORITHM` | `RS256` | Signs `dc+sd-jwt`, `jwt_vc_json` and the status lists |
+| `oid4vci.credentialSigningAlgorithm` | `OID4VCI_CREDENTIAL_SIGNING_ALGORITHM` | `ES384` | Signs `dc+sd-jwt`, `jwt_vc_json` and the status lists |
 | `oid4vci.credentialCertificateHeader` | `OID4VCI_CREDENTIAL_CERTIFICATE_HEADER` | `x5c` | How a credential carries its chain |
 | `keys.credentialSigner` | `STS_KEYS_CREDENTIAL_SIGNER` | `dedicated` | A key of the credentials' own, whose certificate names the issuer; `realm-key` for 1.0.0's ([The credential-signing certificate](#the-credential-signing-certificate)) |
 | `oid4vci.didHolderBinding` | `OID4VCI_DID_HOLDER_BINDING` | *(empty)* | Configurations bound to a proved `did:jwk` or `did:key` |

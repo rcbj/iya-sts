@@ -133,6 +133,12 @@ function childMain() {
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
     const applications = require(ROOT_DIR + '/common/applications');
     const ssfEvents = require(ROOT_DIR + '/ssf/ssf_events');
+    // RS256, AS BEFORE #2529: this file is about the kid's FORMAT, and every
+    // check below is written around the RSA key (keys[0], helpers.STS),
+    // which a new install no longer signs access tokens or signed_metadata
+    // with by default.
+    config.setOverride('oauth2.accessTokenSigningAlg', 'RS256');
+    config.setOverride('oauth2.signedMetadataAlgorithm', 'RS256');
 
     const REALM = 'jkidrealm';
     const client = { client_id: 'jkid-client',

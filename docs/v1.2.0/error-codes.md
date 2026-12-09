@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6402** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6405** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -58,12 +58,12 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 314
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 315
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
-* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
+* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 466
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 467
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 779
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -1255,6 +1255,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0325` | A revocation this service owes could not be made: a certificate a rotation replaced, or one an issuance made and could not keep (#2373's follow-up). It stays owed, and the pki.tls-owed-revocations job makes it. | recorded only: an error log line |
 | `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled: its host is not in security.outboundAllowedHosts, or, in product mode, it is a literal public IP address, a cloud metadata address, or, when security.blockPrivateAddresses is on, it resolves to a loopback, private, link-local or reserved address and is not named in pki.revocationInternalHosts (#2403). Its status is one this service could not establish, which hard-fail refuses. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
 | `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
+| `STS-PKI-0328` | A signing key pair was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (an RFC 7523 key), and saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543). | HTTP 400 with an errors array |
 
 ## STS-ENROLL
 
@@ -1405,6 +1406,7 @@ Raised from: acme/.
 | `STS-ACME-0099` | An ACME Replay-Nonce or an order's finalize could not be claimed because the cluster store could not be asked, so the request was refused. | HTTP 500, ACME serverInternal problem |
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
+| `STS-ACME-0102` | An ACME JWS was signed with a key the realm does not accept: an RSA key under keys.peerRsaMinBits (3072 by default in product), or one under the RFC 7518 floor, or a key of the wrong kind for the algorithm (#2542). Told apart from a signature that does not verify (STS-ACME-0024), because RFC 8555 section 6.7 names this case. | HTTP 400, ACME badPublicKey problem |
 
 ## STS-EST
 
@@ -1963,6 +1965,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0591` | A session was refused: this realm's authentication policy does not accept Kerberos PKINIT with a smart card (a ticket carrying this realm's pkinit-smartcard indicator; its pkinitSmartCard row, which follows kerberosPrimary while unset) (#2031). | the door's own refusal page |
 | `STS-AUTHN-0592` | A session was refused: this realm's authentication policy requires attested hardware (requireAttestedHardware is always), and the credential that completed the sign-in is on no active hardware token in the register (#2031). | the door's own refusal page |
 | `STS-AUTHN-0593` | The sign-in screen refused a client certificate: the authentication policy takes the other kind of certificate (a smart card, or a certificate that is not one) as a first factor, and not this kind (#2031). | Sign-in screen refusal sentence; /authn-api answers refused |
+| `STS-AUTHN-0594` | A session was refused: product mode requires a phishing-resistant hardware factor the person acts on (a passkey or security key, or a smart card), and this sign-in did not give one. A browser sign-in is held so one can be presented or enrolled. Federation, the built-in administrator, an exempt service account and a program session are not asked. authn.allowOptionalAttestedHardware turns the requirement off (#2547, ASVS 5.0.0 6.3.3 Level 3). | the door's own refusal page |
 | `STS-AUTHN-0600` | The post-login mail-encryption activity refused an S/MIME certificate whose key is not ML-KEM (RFC 9935): the activity asks for a post-quantum certificate, and mail encrypted to an RSA or EC one could be read once that key falls. Nothing was written (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0601` | A post-login mail-encryption act named a kind of key the step does not offer (an OpenPGP act where only S/MIME is offered, or the reverse): the profile's mailPrefer and what the realm can take decide what is offered, not the browser (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0602` | A post-login act was sent to a step asking another activity: a mail-encryption act at a passkey step, a passkey registration at a mail-encryption step. Nothing was done (#2009). | none (HTTP 400 from /authn-api) |

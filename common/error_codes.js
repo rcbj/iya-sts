@@ -6350,6 +6350,12 @@ const CODES = [
       'exempt every host of a top-level domain from the internal-address ' +
       'check (#2403). Such an entry set elsewhere is ignored.',
     spec: 'the setting write\'s refusal' },
+  { code: 'STS-PKI-0328',
+    summary: 'A signing key pair was not issued because its RSA key is ' +
+      'under a floor this realm holds every use of it to: ' +
+      'keys.peerRsaMinBits (an RFC 7523 key), and ' +
+      'saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543).',
+    spec: 'HTTP 400 with an errors array' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -6777,6 +6783,13 @@ const CODES = [
       'sent as it was built; the type is to be declared, with the document ' +
       'that defines it.',
     spec: 'none (recorded only; the problem is unchanged)' },
+  { code: 'STS-ACME-0102',
+    summary: 'An ACME JWS was signed with a key the realm does not accept: ' +
+      'an RSA key under keys.peerRsaMinBits (3072 by default in product), ' +
+      'or one under the RFC 7518 floor, or a key of the wrong kind for the ' +
+      'algorithm (#2542). Told apart from a signature that does not verify ' +
+      '(STS-ACME-0024), because RFC 8555 section 6.7 names this case.',
+    spec: 'HTTP 400, ACME badPublicKey problem' },
   // ===== EST ===============================================================
   { code: 'STS-EST-0001',
     summary: 'An EST request reached a realm whose est.enabled is off.',
@@ -9475,6 +9488,16 @@ const CODES = [
       'card, or a certificate that is not one) as a first factor, and not ' +
       'this kind (#2031).',
     spec: 'Sign-in screen refusal sentence; /authn-api answers refused' },
+  { code: 'STS-AUTHN-0594',
+    summary: 'A session was refused: product mode requires a ' +
+      'phishing-resistant hardware factor the person acts on (a passkey ' +
+      'or security key, or a smart card), and this sign-in did not give ' +
+      'one. A browser sign-in is held so one can be presented or ' +
+      'enrolled. Federation, the built-in administrator, an exempt ' +
+      'service account and a program session are not asked. ' +
+      'authn.allowOptionalAttestedHardware turns the requirement off ' +
+      '(#2547, ASVS 5.0.0 6.3.3 Level 3).',
+    spec: 'the door\'s own refusal page' },
   // #2009 P2: THE MAIL-ENCRYPTION ACTIVITY'S STEP. Numbered from 0600 so
   // the parallel #2031 branch's codes above 0582 cannot meet these.
   { code: 'STS-AUTHN-0600',
