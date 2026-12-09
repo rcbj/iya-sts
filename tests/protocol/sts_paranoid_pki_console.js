@@ -442,14 +442,18 @@ let steps = null;
 // Whether the browser has the answer to this trust action: a response for
 // its path that is not a challenge (`challenge` false), or one that is —
 // a 401 or a 403, which the step after it sends again (`challenge` true).
+// The flag is read into `want` first: inside the `some()` callback
+// `arguments[1]` is the entry's INDEX, so the comparison was never true and
+// every press waited out the steps' quiet period as "no answer yet".
 function answered(driver, action, challenge) {
   log.debug("Entering answered().");
   log.debug("Leaving answered().");
   return driver.executeScript(
     "const path = '/admin-api/pki/trust/' + arguments[0];" +
+    "const want = arguments[1];" +
     "return performance.getEntriesByType('resource')" +
     ".some(function (one) { return one.name.endsWith(path) &&" +
-    " ([401, 403].indexOf(one.responseStatus) >= 0) === arguments[1]; });",
+    " ([401, 403].indexOf(one.responseStatus) >= 0) === want; });",
     action, !!challenge).catch(function (e) {
       log.debug("Caught in answered(): " + ((e && e.message) || e));
       return false;
@@ -572,7 +576,9 @@ async function test() {
   const granted = await api("POST", "/admin-api/rbac/grant",
                             { username: USER, role: "write" });
   assert.strictEqual(granted.status, 200, granted.raw.slice(0, 300));
-  const minted = await credentials.mint({ crlBase: "",
+  // RSA-3072 (#2479): product holds a new truststore anchor to
+  // keys.peerRsaMinBits, and an RSA-2048 Root is refused STS-PKI-0232.
+  const minted = await credentials.mint({ crlBase: "", keyAlg: "rsa-3072",
     rootSubject: "CN=paranoid console " + STAMP + ",O=iya-sts tests",
     subject: "CN=paranoid-console-leaf-" + STAMP + ",O=iya-sts tests" });
   const commonName = "paranoid console " + STAMP;
