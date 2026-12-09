@@ -115,6 +115,7 @@ function childMain() {
     if (process.env.AB_PART === 'configured') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
 
       // WHAT THE PROCESS PRINTED WHILE THE BOOTSTRAP RAN. bunyan writes to
       // stdout, so this is the whole of what an operator would find in
@@ -169,6 +170,7 @@ function childMain() {
     if (process.env.AB_PART === 'hashed') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       const ran = inDefault(function () {
         return credentials.bootstrap({ username: 'admin' });
       });
@@ -195,6 +197,7 @@ function childMain() {
     if (process.env.AB_PART === 'refused') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       let printed = '';
       const realWrite = process.stdout.write.bind(process.stdout);
       process.stdout.write = function (chunk) {
@@ -280,6 +283,7 @@ function childMain() {
                               exists: fs.existsSync(devFile) }));
         config.setOverride('global.mode', 'product');
         config.setOverride('authn.allowOptionalSecondFactor', 'true');
+        config.setOverride('authn.allowOptionalAttestedHardware', 'true');
         bootDir = freshDir();
         const dir = bootDir;
         const file = passwordFile(dir);
@@ -336,6 +340,7 @@ function childMain() {
       }
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       const made = inDefault(function () {
         ldapServer.createUser('someone-ab', { invent: false, attributes: {
           cn: 'someone-ab', givenName: 'Some', sn: 'One',
@@ -550,6 +555,7 @@ function childMain() {
     // ======================================================================
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     const strong = 'Bootstrap-Strong-Pass-9!';
     const set = inDefault(function () {
       return credentials.setPassword('admin', strong, { generated: true });
@@ -695,6 +701,7 @@ function childMain() {
     // so the URI is registered the way the refusal itself says to.
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     config.setOverride('oauth2.redirectUris', ['https://rp.ab.example/cb']);
     inDefault(function () {
       credentials.setPassword('admin', strong, { generated: true });

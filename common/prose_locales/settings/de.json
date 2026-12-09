@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "Nur im Produktmodus. Aus, der Standard, wird von jedem ein zweiter Faktor verlangt, Administratoren eingeschlossen, unabhängig davon, was die Authentifizierungsrichtlinie sagt, und eine Person, die keinen besitzt, richtet bei der Anmeldung einen ein. Ausgenommene Dienstkonten bleiben ausgenommen. An entscheidet die Authentifizierungsrichtlinie. WARNUNG: an ist ASVS 5.0.0 Anforderung 6.3.3 nicht erfüllt, sofern die Richtlinie keinen verlangt."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Anmeldung ohne phishing-resistenten Hardwarefaktor zulassen"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Nur im Produktmodus. Aus, der Standard, braucht eine Browseranmeldung einen phishing-resistenten Hardwarefaktor, auf den die Person einwirkt: einen Passkey oder einen Sicherheitsschlüssel, oder eine Chipkarte. Wer keinen besitzt, richtet bei der Anmeldung einen Sicherheitsschlüssel ein. Eine Verbundanmeldung, der eingebaute Administrator, ein ausgenommenes Dienstkonto und eine Programmsitzung werden nicht gefragt. Eine Tür, die nicht fragen kann, lehnt die Anmeldung ab. An entscheidet die Authentifizierungsrichtlinie. WARNUNG: an ist ASVS 5.0.0 Anforderung 6.3.3 Stufe 3 nicht erfüllt, sofern die Richtlinie keine attestierte Hardware verlangt."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "JWE-Inhaltsverschlüsselung mit CBC-HMAC erlauben"

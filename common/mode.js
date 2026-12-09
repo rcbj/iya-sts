@@ -607,6 +607,22 @@ function requiresSecondFactorOfEveryone() {
   return isProduct() && config.value('authn.allowOptionalSecondFactor') !== true;
 }
 
+// Is a phishing-resistant hardware factor required of a browser sign-in
+// (#2547, ASVS 5.0.0 6.3.3 Level 3)? The stored policy is unchanged. Product
+// asks unless an operator opted out.
+/**
+ * Tells whether a browser sign-in needs a phishing-resistant hardware
+ * factor the person acts on, whatever the stored policy says.
+ *
+ * @returns true in product mode unless an operator opted out
+ */
+function requiresAttestedHardwareOfEveryone() {
+  log.debug("Entering requiresAttestedHardwareOfEveryone().");
+  log.debug("Leaving requiresAttestedHardwareOfEveryone().");
+  return isProduct() &&
+    config.value('authn.allowOptionalAttestedHardware') !== true;
+}
+
 // Must an administrator state how a person was verified before clearing their
 // second factor (#1504, ASVS 5.0.0 6.4.4)?
 /**
@@ -3748,6 +3764,16 @@ const REQUIREMENTS = [
     product: 'Everybody needs a second factor, whatever the policy says, ' +
              'unless authn.allowOptionalSecondFactor is on.',
     where: 'common/authn_policy.ts' },
+  // #2547 (ASVS 5.0.0 6.3.3, Level 3).
+  { id: 'attested-hardware-everyone',
+    what: 'A phishing-resistant hardware factor is required of everybody',
+    development: 'The authentication policy decides, and by default a ' +
+                 'hardware factor is not required.',
+    product: 'A browser sign-in needs a passkey, security key or smart ' +
+             'card the person acts on, unless ' +
+             'authn.allowOptionalAttestedHardware is on. Federation, the ' +
+             'built-in administrator and a program session are not asked.',
+    where: 'authn/authn.ts' },
   // #1504 (ASVS 5.0.0 6.4.4).
   { id: 'factor-clear-evidence',
     what: 'Clearing a second factor needs a stated proof of identity',
@@ -5626,6 +5652,7 @@ module.exports = {
   allowsCbcJwe: allowsCbcJwe,
   requiresPkceOfEveryClient: requiresPkceOfEveryClient,
   requiresSecondFactorOfEveryone: requiresSecondFactorOfEveryone,
+  requiresAttestedHardwareOfEveryone: requiresAttestedHardwareOfEveryone,
   requiresTlsToMalwareScanner: requiresTlsToMalwareScanner,
   minScryptParallelism: minScryptParallelism,
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,

@@ -7731,6 +7731,185 @@ class Authn {
     return out;
   }
 
+  // A PHISHING-RESISTANT HARDWARE FACTOR (#2547, ASVS 5.0.0 6.3.3 Level 3).
+  // A WebAuthn ceremony counts, whether the key was asserted or registered
+  // in this act: the registration is the button press the requirement
+  // names, and counting it is what keeps enrolment from looping. It does
+  // not earn `phr`. An active attested token, a smart card, and Kerberos
+  // PKINIT that carries `sc` count too. A passkey given earlier in the
+  // same sign-in still counts when a later factor completes it, unless
+  // that factor is a wallet (a wallet sets `hwk` and `pop`). A password, a
+  // one-time code, email, a recovery code, a plain Kerberos ticket and a
+  // certificate that is not a smart card do not.
+  /**
+   * Whether this sign-in already includes a phishing-resistant hardware
+   * factor the person acted on.
+   *
+   * @param amr - the authentication methods so far
+   * @param credential - the credential that completed the sign-in
+   * @param username - the person, for the hardware-token register
+   * @returns true where one was given
+   */
+  static hardwareFactorSatisfied(amr: any, credential: any,
+                                 username?: string): boolean {
+    helpers.log.debug("Entering Authn.hardwareFactorSatisfied().");
+    const kind = String((credential && credential.kind) || '');
+    const factors = Array.isArray(amr) ? amr.map(String) : [];
+    const earlier = kind !== 'wallet' && kind !== 'certificate' &&
+      kind !== 'kerberos' && kind !== 'federation' &&
+      factors.indexOf('hwk') >= 0 && factors.indexOf('pop') < 0;
+    const out = kind === 'webauthn' ||
+      (kind === 'certificate' && credential.smartCard === true) ||
+      (kind === 'kerberos' && factors.indexOf('sc') >= 0) ||
+      Authn.attestedHardwareHeld(credential, username) || earlier;
+    helpers.log.debug("Leaving Authn.hardwareFactorSatisfied(). " + out);
+    return out;
+  }
+
+  // Product mode's overlay on the stored `no` (#2547). '' when this
+  // sign-in is not asked, `hold` when the sign-in screen can draw the
+  // step, and STS-AUTHN-0594 when the door cannot. The stored `always`
+  // stays the register test in `authnPolicyRefusal()` and is not asked
+  // again here. A missing credentials answer is not an exemption.
+  /**
+   * Whether product mode still needs a phishing-resistant hardware factor
+   * from this sign-in.
+   *
+   * @param amr - the authentication methods so far
+   * @param extra - the detail the door passed; a hold is written on it
+   * @param username - the person
+   * @param acr - the context class the step holds
+   * @param via - the door, held with the step
+   * @returns '' , `hold` or `STS-AUTHN-0594`
+   */
+  private productHardwareUnmet(amr: any, extra: any, username: string,
+                              acr?: string, via?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Authn.productHardwareUnmet().");
+    const given = extra || {};
+    const credential = given.credential || null;
+    const kind = String((credential && credential.kind) || '');
+    const asked = this.deps.mode.requiresAttestedHardwareOfEveryone() &&
+      this.deps.authnPolicy.requireAttestedHardware() !== 'always' &&
+      given.authenticated !== false && !given.key && !!kind &&
+      kind !== 'federation' && !this.builtInAdministrator(username) &&
+      !Authn.hardwareFactorSatisfied(amr, credential, username);
+    if (!asked) {
+      log.debug("Leaving Authn.productHardwareUnmet(). Not asked.");
+      return '';
+    }
+    let exempt = false;
+    try {
+      const requirement = this.deps.credentials
+        .mfaRequirementFor(username);
+      exempt = !!(requirement && requirement.exemptServiceAccount);
+    } catch (e) {
+      log.debug("Caught in Authn.productHardwareUnmet(): " +
+                ((e && e.message) || e));
+      // A directory that cannot be asked proves no exemption.
+      exempt = false;
+    }
+    if (exempt) {
+      log.debug("Leaving Authn.productHardwareUnmet(). An exempt " +
+                "service account.");
+      return '';
+    }
+    given.refusedWith = 'STS-AUTHN-0594';
+    let out = 'STS-AUTHN-0594';
+    if (given.postLoginHold === true && given.request) {
+      const held = Array.isArray(amr) ? amr.map(String) : [];
+      given.hardwareFactor = { amr: held, acr: String(acr || ''),
+                               via: String(via || '') };
+      out = 'hold';
+    }
+    log.debug("Leaving Authn.productHardwareUnmet(). " + out);
+    return out;
+  }
+
+  // THE STEP THE HOLD DRAWS. An mfa-role key is asserted. A person who
+  // holds only a primary passkey enrols a security key: the assertion page
+  // lists mfa-role keys. `proved` is set on the enrolment, because
+  // `mfaSetupAct()` refuses a person who already holds a second factor
+  // unless the step says the password was the proof. Neither TOTP nor a
+  // recovery code is offered. False where nothing can be asked, and the
+  // caller audits the refusal.
+  /**
+   * Draws the security-key step a product sign-in was held for.
+   *
+   * @param res - the response
+   * @param record - the pending sign-in
+   * @param username - the person
+   * @param said - the detail `startSessionHere()` wrote the hold on
+   * @returns true where a step was drawn
+   */
+  private hardwareFactorStep(res: any, record: any, username: string,
+                             said: any): boolean {
+    const { log, randomId, stsCrypto, audit, credentials } = this.deps;
+    log.debug("Entering Authn.hardwareFactorStep().");
+    if (!record || !record.id) {
+      log.debug("Leaving Authn.hardwareFactorStep(). No pending sign-in.");
+      return false;
+    }
+    const held = (said && said.hardwareFactor) || {};
+    const first = Array.isArray(held.amr) && held.amr.length
+      ? held.amr.map(String) : ['pwd'];
+    let enrolled: any = { mfaKeys: 0 };
+    try {
+      enrolled = credentials.mechanismsFor(username) || enrolled;
+    } catch (e) {
+      log.debug("Caught in Authn.hardwareFactorStep(): " +
+                ((e && e.message) || e));
+      enrolled = { mfaKeys: 0 };
+    }
+    const assertKey = Number(enrolled.mfaKeys) > 0;
+    const offered = assertKey ? null
+      : this.enrolmentOfferedFor(['securityKey']);
+    if (!assertKey && !(offered && offered.webauthn)) {
+      log.debug("Leaving Authn.hardwareFactorStep(). Nothing to ask.");
+      return false;
+    }
+    pending.delete(record.id);
+    const stepId = randomId(24);
+    const step: any = {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: assertKey ? 'webauthn' : 'enrol',
+      alternate: '', email: '', backup: false, passwordless: false,
+      mfaAllowed: ['securityKey'], firstAmr: first, hardwareFactor: true,
+      risk: said && said.risk, riskDecision: said && said.riskDecision,
+      expires: Date.now() + this.mfaStepTtlMs()
+    };
+    if (assertKey) {
+      step.atSignIn = true;
+    } else {
+      step.requiredBy = 'realm';
+      step.proved = true;
+    }
+    pendingMfa.set(stepId, step);
+    if (assertKey) {
+      log.info('authn: "' + username + '" is asked for a security key: ' +
+               'product mode requires a phishing-resistant hardware ' +
+               'factor.');
+    } else {
+      audit.audit({
+        action: 'authn.mfa.enrolment.required', outcome: 'success',
+        actor: username, target: username, channel: 'http',
+        protocol: record.protocol,
+        summary: username + ' holds no security key and product mode ' +
+                 'requires a phishing-resistant hardware factor; asked ' +
+                 'to set one up before signing in',
+        detail: { requiredBy: 'realm' }
+      });
+      log.info('authn: "' + username + '" holds no security key and a ' +
+               'phishing-resistant hardware factor is required; asking ' +
+               'them to set one up.');
+    }
+    this.stepAnswer(res, 'mfa', assertKey ? 'webauthn' : 'enrol', stepId,
+                    assertKey ? WEBAUTHN_PATH : MFA_SETUP_PATH, 'mfa');
+    log.debug("Leaving Authn.hardwareFactorStep().");
+    return true;
+  }
+
   // THE PASSKEY QUESTION AT SIGN-IN (#536): whether the passkey that
   // answered may sign this person in, asked of the issuance policy with the
   // facts this line holds — the credential's BE flag as the door read it
@@ -8467,6 +8646,49 @@ class Authn {
       });
       extra.refusedWith = policyCode;
       log.debug("Leaving Authn.startSessionHere(). The policy refused.");
+      return null;
+    }
+    // -------------------------------------------------------------------------
+    // A PHISHING-RESISTANT HARDWARE FACTOR IN PRODUCT (#2547, ASVS 5.0.0
+    // 6.3.3 Level 3), asked on the line above's reason: every door reaches
+    // it. The stored policy stays `no`. Product asks unless an operator
+    // turned `authn.allowOptionalAttestedHardware` on. A browser sign-in
+    // (`postLoginHold`, with a request) is HELD, not refused, and
+    // `refusedSession()` draws a security-key assertion or enrolment. A
+    // door that cannot draw it is refused (STS-AUTHN-0594). Federation, the
+    // built-in administrator, an exempt service account, a keyed program
+    // session and a door that names no credential are not asked. The stored
+    // `always` already ran above and is not asked again.
+    // -------------------------------------------------------------------------
+    const hardware = this.productHardwareUnmet(amr, extra, username, acr,
+                                               via);
+    if (hardware === 'hold') {
+      log.info('authn: the session for "' + username + '" is HELD at the ' +
+               (via || 'sign-in') + ' door: a phishing-resistant hardware ' +
+               'factor is required.');
+      log.debug("Leaving Authn.startSessionHere(). Held for a hardware " +
+                "factor.");
+      return null;
+    }
+    if (hardware) {
+      log.info(errorCodes.tag('STS-AUTHN-0594') + 'authn: a session for "' +
+               username + '" was REFUSED at the ' + (via || 'sign-in') +
+               ' door: a phishing-resistant hardware factor is required ' +
+               'and this door cannot ask for one.');
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-AUTHN-0594',
+        protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused at the ' +
+                 (via || 'sign-in') + ' door: a phishing-resistant ' +
+                 'hardware factor is required and this door cannot ask',
+        detail: Object.assign(this.attemptFacts(extra.application,
+          attemptMethod), {
+          credential: String(extra.credential && extra.credential.kind)
+        })
+      });
+      log.debug("Leaving Authn.startSessionHere(). A hardware factor this " +
+                "door cannot ask for.");
       return null;
     }
     // -------------------------------------------------------------------------
@@ -13147,7 +13369,7 @@ class Authn {
   }
 
   private refusedSession(res, base, record, username, started, detail) {
-    const { log, accountState, errorCodes } = this.deps;
+    const { log, accountState, errorCodes, audit } = this.deps;
     log.debug("Entering Authn.refusedSession().");
     if (started) {
       this.afterBrowserSignIn(res, record, username, started, detail);
@@ -13186,6 +13408,31 @@ class Authn {
         this.postLoginStep(res, record, username, said)) {
       log.debug("Leaving Authn.refusedSession(). To the post-login step.");
       return true;
+    }
+    // A SESSION HELD FOR A HARDWARE FACTOR (#2547). The step, in place of
+    // the refusal. Where none can be drawn, the refusal is recorded here:
+    // the hold in `startSessionHere()` was not a failure.
+    if (said.hardwareFactor && record &&
+        this.hardwareFactorStep(res, record, username, said)) {
+      log.debug("Leaving Authn.refusedSession(). To the hardware factor.");
+      return true;
+    }
+    if (said.hardwareFactor) {
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-AUTHN-0594',
+        protocol: (said.hardwareFactor && said.hardwareFactor.via) ||
+                  'OAuth 2.0 / OIDC',
+        channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused: a ' +
+                 'phishing-resistant hardware factor is required and ' +
+                 'cannot be asked here',
+        detail: { credential: String(said.credential &&
+                                     said.credential.kind) }
+      });
+      log.info(errorCodes.tag('STS-AUTHN-0594') + 'authn: the session for "' +
+               username + '" was refused: a phishing-resistant hardware ' +
+               'factor cannot be asked at this screen.');
     }
     // A REMEMBERED BROWSER'S COOKIE THAT CAUSED OR SHARED THE REFUSAL (#265)
     // — a copy, somebody else's, or a device since marked compromised — is
