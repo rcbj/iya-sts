@@ -376,8 +376,8 @@
     "text": "Hosts a los que este servicio puede conectarse"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` permite cualquier nombre de host y es el valor predeterminado en desarrollo. El producto empieza vacío. Un nombre exacto, o un punto inicial para todo un dominio, como .example.com, nombra los hosts. Una dirección IP pública o un nombre de dominio se contacta solo cuando está en esta lista. Una entrada `*` no nombra una dirección IP pública; escriba la propia dirección. Los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl` siguen siendo accesibles cuando no están. Una dirección privada se contacta sin estar en la lista, salvo que `security.blockPrivateAddresses` esté activado. Una dirección de metadatos de la nube no se contacta nunca en modo producto."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` permite cualquier nombre de host y es el valor predeterminado en desarrollo. El producto empieza vacío. Un nombre exacto, o un punto inicial para todo un dominio, como .example.com, nombra los hosts. Cada llamada saliente de este servicio consulta la lista: una dirección IP pública o un nombre de dominio se contacta solo cuando está en ella. Una entrada `*` no nombra una dirección IP pública; escriba la propia dirección. Los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl` siguen siendo accesibles cuando no están. Una dirección privada se contacta sin estar en la lista. `security.blockPrivateAddresses` la rechaza solo donde la nombró quien llama o un documento publicado, nunca en una dirección que configuró un administrador. Una dirección de metadatos de la nube no se contacta nunca en modo producto. El SDK de un proveedor de nube llega a los dominios de servicio propios de ese proveedor sin una entrada. No la rigen: la base de datos y el almacén de secretos desde los que arranca este servicio, los clientes gRPC de Google Cloud, los proveedores de credenciales de la nube, los metadatos de su propia tarea y sus celdas pares."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Bloquear las direcciones privadas"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Desactivado, el valor predeterminado, una solicitud saliente puede alcanzar una dirección privada, de bucle invertido, de enlace local o reservada, y el modo producto fija la conexión a la dirección comprobada. Activado, el modo producto rechaza esas direcciones, excepto los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`. Una dirección de metadatos de la nube se rechaza en ambos casos. Una dirección IP pública literal se contacta en modo producto solo cuando esa dirección está en `security.outboundAllowedHosts`. El modo de desarrollo contacta una dirección privada diga lo que diga este ajuste, y una dirección que la lista permite, sin fijar."
+    "en": "0a564ab8158ec398",
+    "text": "Desactivado, el valor predeterminado, una solicitud saliente puede alcanzar una dirección privada, de bucle invertido, de enlace local o reservada, y el modo producto fija la conexión a la dirección comprobada. Activado, el modo producto rechaza esas direcciones cuando las nombró quien llama o un documento publicado, excepto los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`. Una dirección que configuró un administrador, como un socio de federación, un relé de correo o una base de datos, se sigue contactando. Una dirección de metadatos de la nube se rechaza en ambos casos. Una dirección IP pública literal se contacta en modo producto solo cuando esa dirección está en `security.outboundAllowedHosts`. El modo de desarrollo contacta una dirección privada diga lo que diga este ajuste, y una dirección que la lista permite, sin fijar."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -8298,6 +8298,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "los tipos de cifrado admitidos de cada principal se fijan al arrancar. Un DOMINIO DE CONFIANZA puede tenerlo de todos modos: la base de principales de un dominio se construye cuando se activa su Kerberos y se reconstruye cuando esto cambia, así que nada del valor del dominio se consumió al arrancar"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 con HMAC-SHA1 (RFC 3962); en producción solo con krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 con HMAC-SHA1 (RFC 3962); en producción solo con krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 con HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 con HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · desaconsejado por la RFC 8429; solo en modo de desarrollo"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",

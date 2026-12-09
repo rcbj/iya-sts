@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). Emite un identificador para una operación de administración protegida. Queda vinculado a la sesión de inicio de sesión del token que lo creó y a esa sola operación. Aquí no se consume nada. admin:write. Ninguna página de la consola lo refleja."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). El estado de un identificador, nombrado por el handle de estado. La consulta no lo consume. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). Revoca un identificador emitido de esta parte llamadora, nombrado por el handle de estado. Un identificador ya usado sigue usado. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). La sonda api. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). La sonda de navegación. Un solo uso, para esta operación y esta sesión de inicio de sesión. No cambia nada más. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). status lee el estado de un identificador, nombrado por el handle de estado, sin canjearlo (admin:read). revoke revoca un identificador emitido de este llamante; un identificador ya usado sigue usado. probe y probe-navigation canjean uno, para esta operación y esta sesión de inicio de sesión único, y no cambian nada más. Los tres últimos requieren admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

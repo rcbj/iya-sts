@@ -6017,23 +6017,14 @@ const ENDPOINTS: EndpointEntry[] = [
           'management operation. It is bound to the sign-on session of the ' +
           'token that created it and to that one operation. Nothing here is ' +
           'redeemed. admin:write. No console page mirrors it.' },
-  { path: '/admin-api/transactions/status', group: 'Management API',
-    name: 'Read a transaction identifier', specs: [],
-    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
-          'status handle. The question does not redeem it. admin:read.' },
-  { path: '/admin-api/transactions/revoke', group: 'Management API',
-    name: 'Revoke a transaction identifier', specs: [],
-    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
-          'named by the status handle. An identifier already used stays ' +
-          'used. admin:write.' },
-  { path: '/admin-api/transactions/probe', group: 'Management API',
-    name: 'Redeem a transaction identifier', specs: [],
-    what: 'NON-SPEC (#2447). The api probe. One use, for this operation ' +
-          'and this sign-on session. It changes nothing else. admin:write.' },
-  { path: '/admin-api/transactions/probe-navigation', group: 'Management API',
-    name: 'Redeem a navigation transaction identifier', specs: [],
-    what: 'NON-SPEC (#2447). The navigation probe. One use, for this ' +
-          'operation and this sign-on session. It changes nothing else. ' +
+  { path: '/admin-api/transactions/:action', group: 'Management API',
+    name: 'Read, revoke or redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). status reads the state of one identifier, ' +
+          'named by the status handle, without redeeming it (admin:read). ' +
+          'revoke revokes one issued identifier of this caller; an ' +
+          'identifier already used stays used. probe and ' +
+          'probe-navigation redeem one, for this operation and this ' +
+          'sign-on session, and change nothing else. The last three take ' +
           'admin:write.' },
   { path: '/admin-api/logout', group: 'Management API', name: 'Live ' +
       'sessions, and ending them',

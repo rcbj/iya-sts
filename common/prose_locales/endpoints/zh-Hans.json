@@ -795,21 +795,9 @@
     "en": "0127908fe0e767b0",
     "text": "创建事务标识"
   },
-  "endpoints.route./admin-api/transactions/status.name": {
-    "en": "2f15f0afa76ea635",
-    "text": "读取事务标识"
-  },
-  "endpoints.route./admin-api/transactions/revoke.name": {
-    "en": "db844d58531420a6",
-    "text": "撤销事务标识"
-  },
-  "endpoints.route./admin-api/transactions/probe.name": {
-    "en": "885d003747b342df",
-    "text": "核销事务标识"
-  },
-  "endpoints.route./admin-api/transactions/probe-navigation.name": {
-    "en": "a0bf38d5443bc5bd",
-    "text": "核销导航事务标识"
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "读取、撤销或兑换交易标识符"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",

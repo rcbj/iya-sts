@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). एक संरक्षित प्रबंधन कार्रवाई के लिए एक पहचान जारी करता है। यह उस टोकन के साइन-ऑन सत्र से बंधी है जिसने इसे बनाया, और उसी एक कार्रवाई से। यहाँ कुछ नहीं भुनाया जाता। admin:write। कोई कंसोल पृष्ठ इसे प्रतिबिंबित नहीं करता।"
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). स्थिति हैंडल द्वारा नामित एक पहचान की स्थिति। यह प्रश्न उसे नहीं भुनाता। admin:read।"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). स्थिति हैंडल द्वारा नामित, इस कॉलर की एक जारी पहचान को निरस्त करता है। जो पहचान पहले ही उपयोग हो चुकी है, वह उपयोग की हुई ही रहती है। admin:write।"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). api जाँच। एक उपयोग, इस कार्रवाई और इस साइन-ऑन सत्र के लिए। यह और कुछ नहीं बदलता। admin:write।"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). नेविगेशन जाँच। एक उपयोग, इस कार्रवाई और इस साइन-ऑन सत्र के लिए। यह और कुछ नहीं बदलता। admin:write।"
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447)। status स्टेटस हैंडल द्वारा नामित एक पहचानकर्ता की स्थिति पढ़ता है, उसे भुनाए बिना (admin:read)। revoke इस कॉलर का एक जारी पहचानकर्ता निरस्त करता है; पहले से उपयोग किया गया पहचानकर्ता उपयोग किया हुआ ही रहता है। probe और probe-navigation इस ऑपरेशन और इस साइन-ऑन सत्र के लिए एक को भुनाते हैं, और कुछ और नहीं बदलते। अंतिम तीन के लिए admin:write आवश्यक है।"
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

@@ -376,8 +376,8 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` 允許任何主機名稱，並且是開發模式的預設值。產品模式預設為空。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。公用 IP 位址或網域名稱只有出現在此清單中才會被連線。`*` 項目並不表示公用 IP 位址；請寫上位址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。除非開啟 `security.blockPrivateAddresses`，否則私人位址無需列出也會被連線。產品模式下從不連線雲端中繼資料位址。"
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` 允許任何主機名稱，並且是開發模式的預設值。產品模式預設為空。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機。本服務發出的每一個傳出呼叫都會查詢此清單：公用 IP 位址或網域名稱只有出現在其中才會被連線。`*` 項目並不表示公用 IP 位址；請寫上位址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。私人位址無需列出也會被連線。`security.blockPrivateAddresses` 只在呼叫端或已發布的文件給出該位址時拒絕它，從不拒絕管理員設定的位址。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "封鎖私人位址"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址只有寫入 `security.outboundAllowedHosts` 時才會在產品模式下被連線。開發模式無論此項如何設定都會連線私人位址，並連線清單允許的位址且不固定。"
+    "en": "0a564ab8158ec398",
+    "text": "關閉（預設）時，傳出要求可以連線私人、回送、鏈路本地或保留位址，並且產品模式會把連線固定到已檢查的位址。開啟時，產品模式拒絕由呼叫端或已發布的文件給出的這些位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外。管理員設定的位址，例如同盟夥伴、郵件轉送伺服器或資料庫，仍會被連線。雲端中繼資料位址無論開關如何都會被拒絕。字面公用 IP 位址只有寫入 `security.outboundAllowedHosts` 時才會在產品模式下被連線。開發模式無論此項如何設定都會連線私人位址，並連線清單允許的位址且不固定。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -8298,6 +8298,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "每個主體支援的加密類型在啟動時固定。即便如此，「信任領域」仍可設定它：領域的主體資料庫在其 Kerberos 開啟時建構，並在此值變更時重建，因此領域的值在啟動時並未被使用"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 搭配 HMAC-SHA1（RFC 3962）；在生產模式下僅當開啟 krb5.allowSha1Enctypes 時使用"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 搭配 HMAC-SHA1（RFC 3962）；在生產模式下僅當開啟 krb5.allowSha1Enctypes 時使用"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 搭配 HMAC-SHA-256（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 搭配 HMAC-SHA-384（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · 已被 RFC 8429 棄用；僅限開發模式"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",

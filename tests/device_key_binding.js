@@ -13,8 +13,8 @@
 //      the interval grown by five, answered once, redeemed once, another
 //      client's poll finding nothing, expiry, and the sweep;
 //   2. DPoP: a server nonce held under its digest (#614), an ML-DSA-44
-//      proof verified and bound to its AKP thumbprint, an
-//      SLH-DSA proof refused, an AKP key carrying `priv` refused, and an AKP
+//      proof verified and bound to its AKP thumbprint, and so every SLH-DSA
+//      and composite one, an AKP key carrying `priv` refused, and an AKP
 //      key naming another parameter set refused;
 //   3. Key Binding: c_s256 required where bound_key was granted and ignored
 //      where it was not, and a bound ID Token presented without a proof from
@@ -29,6 +29,7 @@ const realms = require('../common/realms');
 const stsCrypto = require('../common/crypto');
 const device = require('../oauth-oidc/device_authorization');
 const dpop = require('../oauth-oidc/dpop');
+const pqJose = require('../common/pq_jose');
 const oauth2 = require('../oauth-oidc/oauth2');
 const scopePolicy = require('../common/scope_policy');
 
@@ -60,12 +61,12 @@ function instance(clock) {
 
 function proof(alg, extra, jwkOver) {
   log.debug("Entering proof().");
-  const pq = /^(ML|SLH)-DSA/.test(alg);
+  const pq = pqJose.isPqAlg(alg);
   const pair = pq ? null :
     crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   let jwk;
   let sign;
-  if (/^ML-DSA/.test(alg)) {
+  if (/^ML-DSA-(44|65|87)$/.test(alg)) {
     const k = crypto.generateKeyPairSync(alg.toLowerCase());
     jwk = { kty: 'AKP', alg: alg, pub: k.publicKey.export({ format: 'jwk' })
       .pub };
@@ -73,9 +74,12 @@ function proof(alg, extra, jwkOver) {
       return crypto.sign(null, input, k.privateKey);
     };
   } else if (pq) {
-    jwk = { kty: 'AKP', alg: alg, pub: 'AAAA' };
-    sign = function () {
-      return Buffer.alloc(32);
+    // SLH-DSA and the composites: node has no key type for a composite, so
+    // the pair and the signature are `pq_jose.js`'s.
+    const k = pqJose.generate(alg);
+    jwk = { kty: 'AKP', alg: alg, pub: k.pub.toString('base64url') };
+    sign = function (input) {
+      return pqJose.sign(alg, k.priv, input);
     };
   } else {
     const j = pair.publicKey.export({ format: 'jwk' });
@@ -171,10 +175,22 @@ async function body(t) {
           dpop.SIGNING_ALGS.indexOf('ML-DSA-87') >= 0,
           '2a. an ML-DSA-44 proof verifies and binds to its AKP thumbprint',
           JSON.stringify(mlChecked).slice(0, 300));
-  const slh = dpop.verifyProof(proof('SLH-DSA-SHA2-128s').jwt,
-                               { htm: 'POST', htu: HTU });
-  t.check(!slh.ok && dpop.SIGNING_ALGS.indexOf('SLH-DSA-SHA2-128s') < 0,
-          '2b. SLH-DSA is not a DPoP algorithm');
+  // Every post-quantum algorithm since 2026-12-08, not ML-DSA alone: each
+  // is an AKP key, so each binds to its RFC 9964 thumbprint.
+  const morePq = ['SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s',
+                  'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-87-ES384',
+                  'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
+                  'ML-DSA-87-Ed448'];
+  const pqRefused = morePq.filter(function (alg) {
+    const made = proof(alg);
+    const checked = dpop.verifyProof(made.jwt, { htm: 'POST', htu: HTU });
+    return !(checked.ok &&
+             checked.jkt === stsCrypto.jwkThumbprint(made.jwk) &&
+             dpop.SIGNING_ALGS.indexOf(alg) >= 0);
+  });
+  t.check(pqRefused.length === 0,
+          '2b. an SLH-DSA or composite proof verifies and binds to its AKP ' +
+          'thumbprint', JSON.stringify(pqRefused));
   const priv = dpop.verifyProof(proof('ML-DSA-44', null, { priv: 'AAAA' })
     .jwt, { htm: 'POST', htu: HTU });
   const other = dpop.verifyProof(proof('ML-DSA-44', null,

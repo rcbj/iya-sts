@@ -247,7 +247,9 @@ and `error` otherwise.
 and `POST /admin-api/transactions/probe-navigation` are the same five
 doors on the management API. Create, revoke and the probes need
 `admin:write`. Status needs `admin:read`. The management gate refuses a
-token that lacks that scope before any identifier is created.
+token that lacks that scope before any identifier is created. Any other
+action under `POST /admin-api/transactions/` is refused `400` with the four
+named, as on every action resource of the management API.
 
 `GET /admin-api` and `GET /admin-api/console/operations` both carry
 `transaction` on every operation, set on the marked ones (see *What is

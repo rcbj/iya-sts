@@ -923,7 +923,12 @@ async function theBrowserLogIsClean(driver) {
     // whatever the page does with it, and each section drives a page of its
     // own, so each steps up again. That the write then went through is what
     // the sections above assert, the half this log cannot show.
-    return !(/\/account-api\/(devices|keys)\b/.test(message) &&
+    // SINCE #2447 A MARKED WRITE ASKS FIRST AT `/account-api/transactions`:
+    // the runtime creates the write's identifier before it sends the
+    // write, and the create answers the same challenge
+    // (`web_portal_runtime.ts`'s `sendProtected()`), so the 403 is logged
+    // there instead.
+    return !(/\/account-api\/(devices|keys|transactions)\b/.test(message) &&
              /status of 403/.test(message));
   }).filter(function (message) {
     // And the autofill's (`signIn()`, THE SCREEN SETTLES FIRST): with

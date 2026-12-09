@@ -157,6 +157,7 @@ import path = require('path');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
+import CloudMetadata = require('../common/cloud_metadata');
 import InstanceSlot = require('../common/instance_slot');
 import nodeSnapshots = require('../cluster/node_snapshots');
 // A leaf requiring only node's `v8` and `vm` (#611): the front process's own
@@ -1420,8 +1421,17 @@ class NodeHealthAdmin {
       return { available: false,
                unavailableText: say('ecsNotSet') };
     }
+    // The agent's own address and nothing else link-local (#2481,
+    // `CloudMetadata.ecsTaskEndpoint()`): a refused address is said on the
+    // page as an endpoint that did not answer, and recorded as
+    // STS-CORE-0189 rather than STS-CORE-0125.
+    const endpoint = CloudMetadata.ecsTaskEndpoint(base);
     const ask = function (suffix: string): Promise<Json> {
       log.debug("Entering ask(). " + (suffix || '/'));
+      if (!endpoint.ok) {
+        log.debug("Leaving ask(). Refused.");
+        return Promise.resolve({ body: null, why: endpoint.why });
+      }
       log.debug("Leaving ask().");
       return fetchJson(base + suffix, ECS_TIMEOUT_MS).then(
         function (body: Json): Json {
@@ -1442,7 +1452,8 @@ class NodeHealthAdmin {
       return !one.body;
     });
     if (failed.length && !self.ecsFailing) {
-      log.warn(errorCodes.tag('STS-CORE-0125') + 'The ECS task metadata ' +
+      log.warn(errorCodes.tag(endpoint.ok ? 'STS-CORE-0125' :
+                              'STS-CORE-0189') + 'The ECS task metadata ' +
                'endpoint did not answer Monitoring → Node Health: ' +
                failed.map(function (one: Json): string {
                  return one.why;

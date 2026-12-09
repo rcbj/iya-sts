@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447)。为一项受保护的管理操作签发一个标识。它绑定到创建它的令牌的登录会话，并绑定到那一项操作。这里不核销任何标识。admin:write。没有控制台页面与之对应。"
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447)。由状态句柄指名的一个标识的状态。这次查询不核销它。admin:read。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447)。撤销此调用方的一个已签发标识，由状态句柄指名。已经使用过的标识仍然是已使用。admin:write。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447)。api 探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。admin:write。"
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447)。导航探测。仅一次，用于此操作和此登录会话。除此之外不做任何更改。admin:write。"
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447)。status 读取由状态句柄指定的一个标识符的状态，但不兑换它（admin:read）。revoke 撤销此调用方已签发的一个标识符；已使用的标识符仍为已使用。probe 和 probe-navigation 为此操作和此登录会话兑换一个标识符，不更改其他任何内容。后三者需要 admin:write。"
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). Utfärdar en identifierare för en skyddad hanteringsoperation. Den är bunden till inloggningssessionen för den token som skapade den och till den enda operationen. Ingenting löses in här. admin:write. Ingen konsolsida speglar den."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). Tillståndet för en identifierare, namngiven av statushandtaget. Frågan löser inte in den. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). Återkallar en utfärdad identifierare för denna anropare, namngiven av statushandtaget. En identifierare som redan använts förblir använd. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). api-sonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). Navigationssonden. En användning, för denna operation och denna inloggningssession. Den ändrar inget annat. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). status läser tillståndet för en identifierare, namngiven av statushandtaget, utan att lösa in den (admin:read). revoke återkallar en utfärdad identifierare för den här anroparen; en identifierare som redan använts förblir använd. probe och probe-navigation löser in en, för den här åtgärden och den här inloggningssessionen, och ändrar inget annat. De tre sista kräver admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

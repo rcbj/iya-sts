@@ -376,8 +376,8 @@
     "text": "Hosts, die dieser Dienst anwählen darf"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` erlaubt jeden Hostnamen und ist der Standard in der Entwicklung. Das Produkt beginnt leer. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt die Hosts. Eine öffentliche IP-Adresse oder ein Domänenname wird nur angewählt, wenn er auf dieser Liste steht. Ein `*` Eintrag nennt keine öffentliche IP-Adresse; schreiben Sie die Adresse selbst. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine private Adresse wird angewählt, ohne auf der Liste zu stehen, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` erlaubt jeden Hostnamen und ist der Standard in der Entwicklung. Das Produkt beginnt leer. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt die Hosts. Jeder ausgehende Aufruf dieses Dienstes fragt diese Liste: Eine öffentliche IP-Adresse oder ein Domänenname wird nur angewählt, wenn er auf ihr steht. Ein `*` Eintrag nennt keine öffentliche IP-Adresse; schreiben Sie die Adresse selbst. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine private Adresse wird angewählt, ohne auf der Liste zu stehen. `security.blockPrivateAddresses` lehnt eine nur ab, wo ein Aufrufer oder ein veröffentlichtes Dokument sie nannte, nie bei einer Adresse, die ein Administrator konfiguriert hat. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt. Das SDK eines Cloud-Anbieters erreicht die eigenen Dienstdomänen dieses Anbieters ohne Eintrag. Nicht erfasst: die Datenbank und der Geheimnisspeicher, aus denen dieser Dienst startet, die gRPC-Clients von Google Cloud, die Anmeldedatenanbieter der Cloud, die Metadaten seiner eigenen Task und seine Partnerzellen."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Private Adressen sperren"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Aus, der Standard, darf eine ausgehende Anfrage eine private, Loopback-, Link-Local- oder reservierte Adresse erreichen, und der Produktmodus bindet die Verbindung an die geprüfte Adresse. Eingeschaltet lehnt der Produktmodus diese Adressen ab, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Eine wörtliche öffentliche IP-Adresse wird im Produktmodus nur angewählt, wenn diese Adresse in `security.outboundAllowedHosts` steht. Der Entwicklungsmodus wählt eine private Adresse an, gleich was hier steht, und eine Adresse, die die Liste erlaubt, ohne Bindung."
+    "en": "0a564ab8158ec398",
+    "text": "Aus, der Standard, darf eine ausgehende Anfrage eine private, Loopback-, Link-Local- oder reservierte Adresse erreichen, und der Produktmodus bindet die Verbindung an die geprüfte Adresse. Eingeschaltet lehnt der Produktmodus diese Adressen ab, wo ein Aufrufer oder ein veröffentlichtes Dokument sie nannte, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Adresse, die ein Administrator konfiguriert hat, etwa ein Föderationspartner, ein Mail-Relay oder eine Datenbank, wird weiterhin angewählt. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Eine wörtliche öffentliche IP-Adresse wird im Produktmodus nur angewählt, wenn diese Adresse in `security.outboundAllowedHosts` steht. Der Entwicklungsmodus wählt eine private Adresse an, gleich was hier steht, und eine Adresse, die die Liste erlaubt, ohne Bindung."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -8298,6 +8298,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "die unterstützten Verschlüsselungstypen jedes Principals stehen beim Start fest. Ein VERTRAUENSBEREICH darf ihn trotzdem tragen: Die Principal-Datenbank eines Bereichs wird gebaut, wenn sein Kerberos eingeschaltet wird, und neu gebaut, wenn sich dies ändert, sodass beim Start nichts über den Wert des Bereichs verbraucht wurde"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 mit HMAC-SHA1 (RFC 3962); in Produktion nur mit krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 mit HMAC-SHA1 (RFC 3962); in Produktion nur mit krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 mit HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 mit HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · von RFC 8429 als veraltet erklärt; nur im Entwicklungsmodus"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",

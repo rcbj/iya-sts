@@ -96,6 +96,17 @@
 // row in `xmldsig.js` and no verifier in node. The URIs must equal `xmldsig.js`'s
 // and the test holds them to it, so the two cannot disagree about an identifier.
 //
+// **The composite rows name the REVISION they implement** (2026-12-08,
+// #2524): a composite's bytes (the `CompositeAlgorithmSignatures2025`
+// prefix, its label, how the traditional key is laid out) have changed
+// between revisions, so an unpinned name could not tell a reader which one a
+// signature was made under. Since #2545 that is
+// draft-ietf-jose-pq-composite-sigs-07 for the JOSE composites it defines
+// (-03's bytes still verified, for tokens signed before), -03 for the two -07
+// dropped (ML-DSA-65-Ed25519, ML-DSA-87-Ed448), and RFC 10073 for X.509 (it
+// was draft-ietf-lamps-pq-composite-sigs-19). A move to a later revision changes
+// these strings in the same commit as the code.
+//
 // **`ownSigner`** marks a JOSE row `jsonwebtoken` cannot sign: ES256K (RFC 8812),
 // EdDSA (RFC 8037; Ed25519 hashes internally, so there is no digest to name) and
 // everything post-quantum, which `pq_jose.js` performs. That is what makes those

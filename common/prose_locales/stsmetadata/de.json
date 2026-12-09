@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). Stellt eine Kennung für eine geschützte Verwaltungsoperation aus. Sie ist an die Anmeldesitzung des Tokens gebunden, das sie erstellt hat, und an diese eine Operation. Hier wird nichts eingelöst. admin:write. Keine Konsolenseite spiegelt sie."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). Der Zustand einer Kennung, benannt durch das Status-Handle. Die Abfrage löst sie nicht ein. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). Widerruft eine ausgestellte Kennung dieses Aufrufers, benannt durch das Status-Handle. Eine bereits verwendete Kennung bleibt verwendet. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). Die api-Sonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). Die Navigationssonde. Eine Verwendung, für diese Operation und diese Anmeldesitzung. Sie ändert nichts anderes. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). status liest den Zustand einer Kennung, benannt durch das Status-Handle, ohne sie einzulösen (admin:read). revoke widerruft eine ausgegebene Kennung dieses Aufrufers; eine bereits verwendete Kennung bleibt verwendet. probe und probe-navigation lösen eine ein, für diese Operation und diese Single-Sign-on-Sitzung, und ändern sonst nichts. Die letzten drei verlangen admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). Délivre un identifiant pour une opération de gestion protégée. Il est lié à la session de connexion du jeton qui l’a créé et à cette seule opération. Rien n’est consommé ici. admin:write. Aucune page de la console ne le reflète."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). L’état d’un identifiant, nommé par le handle de statut. La question ne le consomme pas. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). Révoque un identifiant émis de cet appelant, nommé par le handle de statut. Un identifiant déjà utilisé le reste. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). La sonde api. Un seul usage, pour cette opération et cette session de connexion. Elle ne change rien d’autre. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). La sonde de navigation. Un seul usage, pour cette opération et cette session de connexion. Elle ne change rien d’autre. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). status lit l’état d’un identifiant, nommé par le handle de statut, sans le consommer (admin:read). revoke révoque un identifiant émis de cet appelant ; un identifiant déjà utilisé reste utilisé. probe et probe-navigation en consomment un, pour cette opération et cette session d’authentification unique, et ne changent rien d’autre. Les trois derniers exigent admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
