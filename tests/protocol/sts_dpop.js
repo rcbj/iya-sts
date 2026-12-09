@@ -36,6 +36,10 @@
 var authnSignin = require("./authn_signin");
 const assert = require("assert");
 const crypto = require("crypto");
+// SLH-DSA and the composites (#2524): node's OpenSSL generates neither, so
+// those keys come from this suite's own post-quantum module, never from
+// anything in the service under test.
+const pqc = require("./pqc.js");
 const registry = require("./sts_applications.js");
 const { mustBeAbleTo } = require("./expectation.js");
 // The mock consent screen, which stands between a signed-in person and an
@@ -116,6 +120,17 @@ function newKey(type) {
   assert.ok(spec, "newKey(): " + alg + " is not an algorithm this test can " +
     "sign with. Add it to DPOP_ALGS — a server advertising an algorithm this " +
     "file cannot produce is one the file cannot vouch for.");
+  if (spec.pq) {
+    var akp = pqc.generateAkpKeyPair(alg);
+    log.debug("Leaving newKey(). " + alg + " (pqc.js)");
+    return {
+      alg: alg,
+      spec: spec,
+      privateKey: akp.priv,
+      publicJwk: { kty: "AKP", alg: alg,
+                   pub: Buffer.from(akp.pub).toString("base64url") }
+    };
+  }
   var pair = spec.gen[1]
     ? crypto.generateKeyPairSync(spec.gen[0], spec.gen[1])
     : crypto.generateKeyPairSync(spec.gen[0]);
@@ -138,23 +153,25 @@ function newKey(type) {
 }
 
 // The node parameters for each algorithm the server may advertise for DPoP,
-// written from the RFCs rather than taken from anything under test.
+// written from the RFCs rather than taken from anything under test. RSA at
+// 3072: product holds a new peer key to keys.peerRsaMinBits (3072, #2479),
+// and an advertised algorithm must be accepted with a key the floor admits.
 var DPOP_ALGS = {
-  RS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256", options: {},
-           sigBytes: 256 },
-  RS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384", options: {},
-           sigBytes: 256 },
-  RS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512", options: {},
-           sigBytes: 256 },
-  PS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256",
+  RS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256", options: {},
+           sigBytes: 384 },
+  RS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384", options: {},
+           sigBytes: 384 },
+  RS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512", options: {},
+           sigBytes: 384 },
+  PS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 32 }, sigBytes: 256 },
-  PS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384",
+                      saltLength: 32 }, sigBytes: 384 },
+  PS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 48 }, sigBytes: 256 },
-  PS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512",
+                      saltLength: 48 }, sigBytes: 384 },
+  PS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 64 }, sigBytes: 256 },
+                      saltLength: 64 }, sigBytes: 384 },
   ES256: { gen: ["ec", { namedCurve: "P-256" }], hash: "sha256",
            options: { dsaEncoding: "ieee-p1363" }, sigBytes: 64 },
   ES384: { gen: ["ec", { namedCurve: "secp384r1" }], hash: "sha384",
@@ -174,7 +191,19 @@ var DPOP_ALGS = {
   "ML-DSA-65": { gen: ["ml-dsa-65", null], hash: null, options: {},
                  sigBytes: 3309 },
   "ML-DSA-87": { gen: ["ml-dsa-87", null], hash: null, options: {},
-                 sigBytes: 4627 }
+                 sigBytes: 4627 },
+  // FIPS 205 SLH-DSA, the two small-signature sets the JOSE draft names, and
+  // the composite ML-DSA drafts (#2524): signed through pqc.js, whose `priv`
+  // is the AKP private value. A composite's signature is the ML-DSA one
+  // followed by the traditional one (R || S, or Ed25519/Ed448's).
+  "SLH-DSA-SHA2-128s": { pq: true, sigBytes: 7856 },
+  "SLH-DSA-SHAKE-128s": { pq: true, sigBytes: 7856 },
+  "ML-DSA-44-ES256": { pq: true, sigBytes: 2420 + 64 },
+  "ML-DSA-65-ES256": { pq: true, sigBytes: 3309 + 64 },
+  "ML-DSA-87-ES384": { pq: true, sigBytes: 4627 + 96 },
+  "ML-DSA-44-Ed25519": { pq: true, sigBytes: 2420 + 64 },
+  "ML-DSA-65-Ed25519": { pq: true, sigBytes: 3309 + 64 },
+  "ML-DSA-87-Ed448": { pq: true, sigBytes: 4627 + 114 }
 };
 
 function jkt(key) {
@@ -229,8 +258,12 @@ function makeProof(key, opts) {
     // "sha256" and branched on RS256 alone, which was right while two
     // algorithms were offered and would have verified an RS384 proof against
     // the wrong digest the moment a third was.
-    signature = crypto.sign(key.spec.hash, Buffer.from(signingInput, "ascii"),
-      Object.assign({ key: key.privateKey }, key.spec.options));
+    signature = key.spec.pq
+      ? Buffer.from(pqc.signWithPriv(key.alg,
+                                     Buffer.from(signingInput, "ascii"),
+                                     key.privateKey))
+      : crypto.sign(key.spec.hash, Buffer.from(signingInput, "ascii"),
+                    Object.assign({ key: key.privateKey }, key.spec.options));
   }
   log.debug("Leaving makeProof().");
   return signingInput + "." + b64u(signature);
