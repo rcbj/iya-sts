@@ -1060,14 +1060,20 @@ class CertificateHandoff {
       log.debug("Leaving CertificateHandoff.accept(). Not this browser.");
       return;
     }
+    // The sign-in answers once it has taken over, sometimes after this
+    // await settles (`completeCertificateHandoff()`'s header), so
+    // `headersSent` alone is not the question: a 400 here is for a
+    // sign-in that never took the answer, or one that threw.
+    let answering = false;
     try {
-      await this.deps.loadAuthn().completeCertificateHandoff(
-        req, res, String(row.pendingId));
+      answering = await this.deps.loadAuthn().completeCertificateHandoff(
+        req, res, String(row.pendingId)) === true;
     } catch (e) {
       log.debug("Caught in CertificateHandoff.accept(): " +
                 ((e && e.message) || e));
+      answering = false;
     }
-    if (!res.headersSent) {
+    if (!answering && !res.headersSent) {
       codes.mark(res, 'STS-TLS-0074');
       res.status(400).type('application/json')
          .send(JSON.stringify({ ok: false }));

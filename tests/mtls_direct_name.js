@@ -577,8 +577,14 @@ function handoffUnder(store) {
           res.adopted = true;
           return true;
         },
+        // Answers a moment AFTER it settles, as the real sign-in does when
+        // it leaves through afterSignIn()'s callback (develop run
+        // 48407862533, sts_mtls_direct_name F3), and says it took over.
         completeCertificateHandoff: async function (req, res) {
-          res.status(200).send('{"ok":true}');
+          setImmediate(function () {
+            res.status(200).send('{"ok":true}');
+          });
+          return true;
         }
       };
     },
@@ -682,6 +688,7 @@ async function handoffs(t) {
     res = fakeRes();
     await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
     t.equal(res.statusCode, 303, 'the proof and a certificate continue');
+    const continued = String(res.location);
     t.check(String(res.location).indexOf(PUBLIC + '/authn/login') === 0 &&
             /#certcont=[^&]+&h=/.test(res.location),
             'to the pinned screen with certcont and h', res.location);
@@ -705,6 +712,20 @@ async function handoffs(t) {
     t.check(own && own.ok && own.username === 'holder-one',
             'Flow A: this browser and this sign-in read the holder',
             JSON.stringify(own));
+    // FLOW A's accept: the sign-in answers after its promise settles, and
+    // the door must not answer first (develop run 48407862533 F3: a 400
+    // from the door, then ERR_HTTP_HEADERS_SENT from the sign-in).
+    const certcont = new URLSearchParams(continued.replace(/^[^#]*#/, ''))
+      .get('certcont');
+    const late = fakeRes();
+    await handoff.accept(publicReq('arrive', stamped,
+                                   { continuation: certcont }), late);
+    t.equal(late.headersSent, false,
+            'Flow A: the door leaves the answer to a sign-in that took it');
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
+    });
+    t.equal(late.statusCode, 200, 'and the sign-in\'s own answer is sent');
 
     // FLOW B: THE TRANSFER IS THE ARRIVAL BROWSER'S.
     const arrival = handoff.navigationArrival(

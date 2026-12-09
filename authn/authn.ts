@@ -15878,11 +15878,21 @@ class Authn {
    * (#1342). The accept door has already checked the continuation and the
    * browser; this is `certificateSignIn()`, which consumes the handoff.
    *
+   * **IT ANSWERS, BUT NOT ALWAYS BY THE TIME ITS PROMISE SETTLES.** A
+   * success leaves through `returnToCaller()`, which answers from
+   * `afterSignIn()`'s callback once the attribute sources are read, so
+   * `res.headersSent` can still be false here. The accept door asked
+   * exactly that, sent its own 400 first, and the sign-in's answer met
+   * ERR_HTTP_HEADERS_SENT (develop run 48407862533, sts_mtls_direct_name
+   * F3). So this says whether the answer is this function's to give.
+   *
    * @param req - the request
    * @param res - the response
    * @param pendingId - the pending sign-in
+   * @returns true where the sign-in took the answer over (it is sent now
+   *   or will be); false where nothing was pending and the caller answers
    */
-  async completeCertificateHandoff(req, res, pendingId): Promise<void> {
+  async completeCertificateHandoff(req, res, pendingId): Promise<boolean> {
     const { log, errorCodes } = this.deps;
     log.debug("Entering Authn.completeCertificateHandoff().");
     const record = this.pendingFor(String(pendingId || ''));
@@ -15890,10 +15900,11 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0003');
       log.debug("Leaving Authn.completeCertificateHandoff(). " +
                 "Nothing pending.");
-      return;
+      return false;
     }
     await this.certificateSignIn(req, res, '', record);
     log.debug("Leaving Authn.completeCertificateHandoff().");
+    return true;
   }
 
   /**
