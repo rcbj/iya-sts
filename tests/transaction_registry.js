@@ -567,6 +567,7 @@ async function run(t) {
   await checkTheEnforcement(t);
   await checkTheCookieRace(t);
   await checkTheMarkedOperation(t);
+  await checkTheIssuingRealm(t);
   log.debug("Leaving run().");
 }
 
@@ -957,6 +958,77 @@ async function checkTheMarkedOperation(t) {
     '21h. a second changePassword with it is refused');
   t.equal(replay.code, 'STS-TXN-0010', '21i. as a replay');
   log.debug("Leaving checkTheMarkedOperation().");
+}
+
+// 22. THE SESSION IS LOOKED UP IN THE REALM THAT ISSUED THE TOKEN. A
+// service administrator signed in through the default realm writes to a
+// trust realm's management API with the default realm's token; the token
+// register is per realm, and asked in the trust realm it holds nothing.
+// Until this was fixed every marked console write in a trust realm was
+// 403 STS-TXN-0004 "That operation cannot be started."
+async function checkTheIssuingRealm(t) {
+  log.debug("Entering checkTheIssuingRealm().");
+  let ambient = 'trust';
+  const deps = memoryDeps({ 'transactions.enforce': 'on' });
+  deps.realms = function () {
+    return {
+      current: function () {
+        return { id: ambient };
+      },
+      currentId: function () {
+        return ambient;
+      },
+      bind: function (realm, fn) {
+        return fn;
+      },
+      get: function (id) {
+        return id ? { id: String(id) } : null;
+      },
+      run: function (realm, fn) {
+        const was = ambient;
+        ambient = realm.id;
+        try {
+          return fn();
+        } finally {
+          ambient = was;
+        }
+      }
+    };
+  };
+  // Only the default realm's register holds the token.
+  deps.stats = function () {
+    return {
+      sessionIdOfJti: function (jti) {
+        return jti && ambient === 'default' ? ('sid-' + String(jti)) : '';
+      }
+    };
+  };
+  const reg = new Transactions(deps);
+  const sub = 'urn:uuid:txn-issuing-realm';
+  const op = 'regenerateApplicationClientSecret';
+  const admin = {
+    sub: sub, realm: 'default', clientId: 'sts-admin-console',
+    scopes: ['admin:read', 'admin:write'], jti: 'jti-' + sub
+  };
+  const made = await reg.create({
+    document: 'management', caller: admin,
+    body: { operation: op, type: 'api' }, req: request(),
+    requiredScopes: ['admin:write']
+  });
+  t.check(made.ok === true,
+    '22a. a default-realm token in a trust realm gets an identifier',
+    JSON.stringify(made));
+  t.equal(ambient, 'trust', '22b. the ambient realm is restored');
+  const res = response();
+  const box = capture();
+  const won = made.ok ? await reg.enforce({
+    document: 'management', operationId: op, method: 'POST',
+    req: request(made.body.transactionId), res: res, caller: admin,
+    refuse: refuseOf(box)
+  }) : false;
+  t.check(won === true, '22c. and the marked write redeems it there',
+    JSON.stringify(box));
+  log.debug("Leaving checkTheIssuingRealm().");
 }
 
 module.exports = {

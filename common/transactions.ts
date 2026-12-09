@@ -965,10 +965,27 @@ class Transactions {
       log.debug("Leaving Transactions.sessionOf(). The cookie's session.");
       return String(caller.sid);
     }
+    // IN THE REALM THAT ISSUED THE TOKEN, not the one the request is in.
+    // The token register is per realm, and a service administrator signed
+    // in through the default realm administers a trust realm with a token
+    // the default realm issued: asked in the trust realm, the lookup found
+    // nothing and every marked console write there was refused
+    // STS-TXN-0004. The management API's gate asks the same register the
+    // same way (`AdminApi.endedSessionOf()`), and the caller's `realm` is
+    // the token's realm wherever it is set.
+    const jti = caller && caller.jti;
+    const tokenRealm = String((caller && caller.realm) || '');
     let sid = '';
     try {
-      sid = String(this.deps.stats().sessionIdOfJti(caller && caller.jti) ||
-                   '');
+      const stats = this.deps.stats();
+      const realms = this.deps.realms();
+      const issuer = tokenRealm && typeof realms.get === 'function' &&
+        typeof realms.run === 'function' ? realms.get(tokenRealm) : null;
+      sid = String((issuer
+        ? realms.run(issuer, function (): string {
+          return stats.sessionIdOfJti(jti);
+        })
+        : stats.sessionIdOfJti(jti)) || '');
     } catch (err) {
       // An empty lookup refuses a session-bound create. It does not invent
       // a session.
