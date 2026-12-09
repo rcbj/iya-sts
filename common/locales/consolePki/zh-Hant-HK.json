@@ -82,7 +82,7 @@
   "certificatePemOptional": "證書（PEM，選填）",
   "certificatePemLabel": "證書（PEM）",
   "importRootNote": "貼上一個 CA 證書及其私密金鑰，本服務會把每個中繼 CA 掛在它下面而不是自行建立 &mdash; 這樣整棵樹都鏈結到您自己的企業授權單位，已經信任它的信賴方不需要任何新東西。<strong>該金鑰的儲存方式與本服務儲存自己的金鑰完全相同</strong>：在領域金鑰儲存區列中，只要金鑰加密金鑰的生命週期長於程序，就用它封裝；在開發模式下（並非如此時）以明文保存。",
-  "coverageEvery": "<strong>本服務產生的每個簽章金鑰對都是這棵樹的葉子，包括後量子金鑰</strong>（2026-09-13）。一個領域的十一個後量子簽章金鑰 &mdash; ML-DSA、SLH-DSA 與六個複合演算法 &mdash; 在產生時由該領域自己的 <code>JOSE signing</code> 簽發 CA 簽發，並且受這裡每個葉子都要遵守的中繼 CA 邊界約束，在其他任何領域都會被拒絕。這些金鑰仍由 <code>common/pq_jose.js</code> 產生並用於簽章，這是本服務對這些建構的獨立實作：只有公開金鑰會進入證書編碼器，並且會檢查一種實作產生的簽章能否依據證書被另一種實作驗證。JWKS 不變 &mdash; 它們仍以 AKP JWK 形式發布。ML-DSA 監聽器證書（<code>tls.certificateAlgorithms</code>）是 <code>TLS listeners</code> 簽發 CA 的葉子，與 RSA 證書並列。",
+  "coverageEvery": "<strong>本服務產生的每個簽章金鑰對都是這棵樹的葉子，包括後量子金鑰</strong>（2026-09-13）。一個領域的十二個後量子簽章金鑰 &mdash; ML-DSA、SLH-DSA 與七個複合演算法 &mdash; 在產生時由該領域自己的 <code>JOSE signing</code> 簽發 CA 簽發，並且受這裡每個葉子都要遵守的中繼 CA 邊界約束，在其他任何領域都會被拒絕。這些金鑰仍由 <code>common/pq_jose.js</code> 產生並用於簽章，這是本服務對這些建構的獨立實作：只有公開金鑰會進入證書編碼器，並且會檢查一種實作產生的簽章能否依據證書被另一種實作驗證。JWKS 不變 &mdash; 它們仍以 AKP JWK 形式發布。ML-DSA 監聽器證書（<code>tls.certificateAlgorithms</code>）是 <code>TLS listeners</code> 簽發 CA 的葉子，與 RSA 證書並列。",
   "coverageOutside": "<strong>有兩把金鑰因其性質而留在樹外。</strong>SPIFFE <em>JWT</em> 授權單位沒有要簽發的證書 &mdash; JWT-SVID 是依據 bundle 中的裸金鑰驗證的 &mdash; 而 OpenID4VCI 要求加密金鑰只用於解密，之所以被信任，是因為錢包是從簽發者自己的元數據中讀到它的。",
   "issuedNoMatch": "此授權單位簽發的證書中沒有與上方搜尋相符的。",
   "orphansNote": "<strong>此清單上有 {n} 個序號所指的證書，此程序已不再保有其記錄。</strong>這是常見情況而不是錯誤：被輪替取代的證書會先被撤銷，然後在登錄中被取代，因此舊序號留在清單上，卻已沒有可指向的東西。RFC 5280 並不要求 CA 為了撤銷而仍保留它簽過的內容 &mdash; 檢查其中之一的驗證程式檢查的正是它應該檢查的那個證書。",

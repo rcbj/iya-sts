@@ -129,7 +129,7 @@ signing one (with `CKF_SIGN`, from `C_GetMechanismList` and
 `C_GetMechanismInfo`); otherwise that key is made in software, and a
 generation the module refuses for want of the mechanism is logged with
 `STS-KEYS-0207`. A module without them (SoftHSM 2.6, the YubiHSM 2) leaves
-all five in software, as before. The six composites (ML-DSA with ECDSA or
+all five in software, as before. The seven composites (ML-DSA with ECDSA or
 EdDSA) are always made in software: no PKCS#11 mechanism signs one. A
 rotation makes the next key the same way. The console's **Encryption** page
 (`/admin/encryption`) and `GET /admin-api/encryption`'s `signingKeys` member

@@ -18,7 +18,7 @@
   "state": "狀態",
   "offered": "已提供",
   "notOffered": "「未」提供",
-  "signing": "每個 SET 都以 <code>{alg}</code>（<code>ssf.signingAlgorithm</code>）簽署，透過與此處所有其他 JWT 相同的簽署器——因此可使用後量子演算法：三種大小的 ML-DSA、兩種大小的 SLH-DSA，以及六種 ML-DSA + 傳統演算法的複合組合。這是最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 第 4.1.4 節禁止它過期，因此它會在寫入後很久仍被讀取。",
+  "signing": "每個 SET 都以 <code>{alg}</code>（<code>ssf.signingAlgorithm</code>）簽署，透過與此處所有其他 JWT 相同的簽署器——因此可使用後量子演算法：三種大小的 ML-DSA、兩種大小的 SLH-DSA，以及七種 ML-DSA + 傳統演算法的複合組合。這是最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 第 4.1.4 節禁止它過期，因此它會在寫入後很久仍被讀取。",
   "formats": "主體識別碼格式（RFC 9493）",
   "format": "format",
   "members": "成員",

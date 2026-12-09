@@ -192,6 +192,7 @@ const JWKS_SHAPE = [
   ["AKP", "SLH-DSA-SHAKE-128s", "sig", ""],
   ["AKP", "ML-DSA-44-ES256", "sig", ""],
   ["AKP", "ML-DSA-65-ES256", "sig", ""],
+  ["AKP", "ML-DSA-65-ES384", "sig", ""],
   ["AKP", "ML-DSA-87-ES384", "sig", ""],
   ["AKP", "ML-DSA-44-Ed25519", "sig", ""],
   ["AKP", "ML-DSA-65-Ed25519", "sig", ""],

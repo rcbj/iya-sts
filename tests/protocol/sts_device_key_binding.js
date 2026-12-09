@@ -430,7 +430,7 @@ async function test() {
     // Every post-quantum JWS algorithm since 2026-12-08, not ML-DSA alone.
     ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-128s",
      "SLH-DSA-SHAKE-128s", "ML-DSA-44-ES256", "ML-DSA-65-ES256",
-     "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519",
+     "ML-DSA-65-ES384", "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519",
      "ML-DSA-87-Ed448"].forEach(function (alg) {
       assert.ok(as.dpop_signing_alg_values_supported.indexOf(alg) >= 0, alg);
     });

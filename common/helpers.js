@@ -8280,7 +8280,7 @@ function oauthError(res, status, error, description) {
 // SLH-DSA-SHA2-128s and -SHAKE-128s — is made in the token when it lists
 // PKCS#11 3.2's generation mechanism and CKM_ML_DSA or CKM_SLH_DSA with
 // CKF_SIGN (`Pkcs11Token.canGenerate()`), and in software only when it does
-// not; the six composites stay in software, because no PKCS#11 mechanism
+// not; the seven composites stay in software, because no PKCS#11 mechanism
 // signs one. `hsmKeyReport()` says which went where, per key.
 //
 // The private key of a key made in the token is its REFERENCE (a string,

@@ -2296,8 +2296,8 @@
     "text": "此服務傳送之每個 SET 以及傳送端組態元數據的 `iss`。「留空」表示「此領域的基底 URL」，這幾乎總是正確答案，也是它成為預設值的原因——接收端會將抵達之 SET 的 `iss` 與其發現的簽發者比對，因此兩者必須是相同字串，而兩者都從要求衍生，正是讓它們保持一致的方式。若此服務位於它看不到的名稱之後，請設定此值。"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "b36bf13baa86a5ab",
-    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的線程池上執行，因此此服務期間仍持續回應，但接收端必須等待。預設為 RS256，並且刻意沒有在 #2529 中隨其他簽署器改為 ES384：CAEP Interoperability Profile 1.0 要求傳送端以 RS256 簽署每個 SET，而 OpenID SSF 一致性測試套件會拒絕任何其他演算法。"
+    "en": "8ea12f946334d99e",
+    "text": "每個 Security Event Token 以哪種 JWS 演算法簽署。它經過與這裡其他每個 JWT 相同的簽署器，因此整張表都可用——RS256 與 PS/ES 系列、EdDSA，以及「後量子」演算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及七種 ML-DSA + 傳統演算法的複合演算法。這是此服務中最值得以此方式簽署的文件：SET 記錄某件事已發生，而 RFC 8417 section 4.1.4 禁止它到期，因此它會在寫成很久之後才被讀取。請注意 SLH-DSA 簽章需要數秒——它在 libuv 的線程池上執行，因此此服務期間仍持續回應，但接收端必須等待。預設為 RS256，並且刻意沒有在 #2529 中隨其他簽署器改為 ES384：CAEP Interoperability Profile 1.0 要求傳送端以 RS256 簽署每個 SET，而 OpenID SSF 一致性測試套件會拒絕任何其他演算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

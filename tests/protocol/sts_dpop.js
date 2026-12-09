@@ -195,12 +195,15 @@ var DPOP_ALGS = {
   // FIPS 205 SLH-DSA, the two small-signature sets the JOSE draft names, and
   // the composite ML-DSA drafts (#2524): signed through pqc.js, whose `priv`
   // is the AKP private value. A composite's signature is the ML-DSA one
-  // followed by the traditional one (R || S, or Ed25519/Ed448's).
+  // followed by the traditional one (Ed25519/Ed448's; ECDSA's DER since
+  // draft -07, R || S before, so its length here is only nominal: it sizes
+  // the forged signature below). #2545 adds ML-DSA-65-ES384, new in -07.
   "SLH-DSA-SHA2-128s": { pq: true, sigBytes: 7856 },
   "SLH-DSA-SHAKE-128s": { pq: true, sigBytes: 7856 },
   "ML-DSA-44-ES256": { pq: true, sigBytes: 2420 + 64 },
   "ML-DSA-65-ES256": { pq: true, sigBytes: 3309 + 64 },
   "ML-DSA-87-ES384": { pq: true, sigBytes: 4627 + 96 },
+  "ML-DSA-65-ES384": { pq: true, sigBytes: 3309 + 96 },
   "ML-DSA-44-Ed25519": { pq: true, sigBytes: 2420 + 64 },
   "ML-DSA-65-Ed25519": { pq: true, sigBytes: 3309 + 64 },
   "ML-DSA-87-Ed448": { pq: true, sigBytes: 4627 + 114 }

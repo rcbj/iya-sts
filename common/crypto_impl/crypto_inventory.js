@@ -769,6 +769,8 @@ const SITES = {
     ['certificates', { createPublicKey: 1 }],
   'common/crypto_impl/pqc_x509.js#verifyComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.verify': 1 }],
+  'common/crypto_impl/pqc_x509.js#verifyEcdsaOnNode':
+    ['certificates', { createPublicKey: 1, verify: 1 }],
   'common/crypto_impl/x509.js#certificationRequest':
     ['certificates', { 'subtle.sign': 1 }],
   'common/crypto_impl/x509.js#fingerprintsOf':
@@ -809,7 +811,9 @@ const SITES = {
     ['standalone-tools', { X509Certificate: 1 }],
   'common/pq_jose.js#ecPrivateFromScalar':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
-  'common/pq_jose.js#ecPublicFromXY':
+  'common/pq_jose.js#ecPrivateKeyOf':
+    ['post-quantum-primitives', { createPrivateKey: 1 }],
+  'common/pq_jose.js#ecPublicFromPoint':
     ['post-quantum-primitives', { createPublicKey: 1 }],
   'common/pq_jose.js#edPrivateFromSeed':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
@@ -821,7 +825,7 @@ const SITES = {
   'common/pq_jose.js#tradPublicKey':
     ['post-quantum-primitives', { createPublicKey: 2 }],
   'common/pq_jose.js#tradSign': ['post-quantum-primitives', { sign: 2 }],
-  'common/pq_jose.js#tradVerify': ['post-quantum-primitives', { verify: 2 }],
+  'common/pq_jose.js#tradVerify': ['post-quantum-primitives', { verify: 3 }],
   'common/pq_native.js#decapsulate':
     ['post-quantum-primitives', { decapsulate: 1 }],
   'common/pq_native.js#encapsulate':

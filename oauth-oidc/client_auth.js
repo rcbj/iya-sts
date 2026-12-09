@@ -307,7 +307,7 @@ function keysFrom(jwksText) {
 // has to agree with it rather than establish it.
 // ---------------------------------------------------------------------------
 // ASYNCHRONOUS SINCE THE WORKER POOL EXISTED, and this is one of the three
-// surfaces that take a JWS the CLIENT signed. All eleven post-quantum and
+// surfaces that take a JWS the CLIENT signed. All twelve post-quantum and
 // composite algorithms are advertised in
 // `token_endpoint_auth_signing_alg_values_supported`, and verifying a composite
 // ML-DSA assertion took 17.8 and 23.3 seconds on 2026-08-29 — on the one thread

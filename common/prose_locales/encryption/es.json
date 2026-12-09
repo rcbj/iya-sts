@@ -192,8 +192,8 @@
     "text": "En claro solo donde el proceso no tiene una clave de cifrado de claves duradera — el modo de desarrollo, o un dominio en modo producto en un contenedor de desarrollo — porque sellar con una clave efímera dejaría una credencial que no se abre con nada tras un reinicio. Con una clave duradera los tres se sellan: vea sus filas arriba."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Las once claves poscuánticas por dominio, el certificado de servidor TLS y las autoridades SPIFFE"
+    "en": "a361dd5841f3a5f5",
+    "text": "Las claves poscuánticas por dominio, el certificado de servidor TLS y las autoridades SPIFFE"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",

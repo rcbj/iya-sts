@@ -266,7 +266,7 @@ function announce() {
   // THE DEFAULT REALM'S POST-QUANTUM KEYS, WARMED ONCE THE PORT IS OPEN.
   //
   // `helpers.js` watches `realms.onChange(… 'create')` and warms a realm's
-  // eleven post-quantum keys as it is made — which was `5d9b51b`'s whole
+  // twelve post-quantum keys as it is made — which was `5d9b51b`'s whole
   // point, that a realm should not pay for its keys inside the first request
   // that needs them. **THE DEFAULT REALM IS NEVER CREATED**: it exists
   // implicitly, so it never fired that watcher and kept the lazy behaviour
@@ -283,7 +283,7 @@ function announce() {
   //
   // IT IS HERE AND NOT AT REQUIRE TIME, so that the parent project's
   // in-process Kerberos jobs, this repository's own `npm test` and
-  // `node env/generate_defaults.js` never pay for eleven key generations they
+  // `node env/generate_defaults.js` never pay for twelve key generations they
   // will not use. A process that has bound a socket is a SERVICE, and a
   // service is exactly the thing that will be asked for a JWKS.
   //

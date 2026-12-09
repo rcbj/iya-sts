@@ -192,8 +192,8 @@
     "text": "Nasa clear lang kung saan walang hawak na durable na key-encryption key ang process — development mode, o isang product-mode realm sa development container — dahil ang pag-seal sa ilalim ng ephemeral na key ay mag-iiwan ng credential na walang mabubuksan pagkatapos ng restart. Kapag may durable na key, naka-seal ang tatlo: tingnan ang mga row nila sa itaas."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Ang labing-isang post-quantum key bawat realm, ang TLS server certificate, at ang mga SPIFFE authority"
+    "en": "a361dd5841f3a5f5",
+    "text": "Ang mga post-quantum key bawat realm, ang TLS server certificate, at ang mga SPIFFE authority"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",

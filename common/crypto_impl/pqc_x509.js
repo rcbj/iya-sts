@@ -12,7 +12,7 @@
 // no wrapping at all. Nothing about ML-DSA changes between them, and every
 // byte around it does.
 //
-// FOUR DOCUMENTS DEFINE WHAT IS IN HERE, AND THREE OF THEM ARE PUBLISHED:
+// FOUR DOCUMENTS DEFINE WHAT IS IN HERE, AND ALL FOUR ARE PUBLISHED RFCs:
 //
 //   * RFC 9881 — ML-DSA in X.509. Three signature algorithms, three public key
 //     algorithms, one private key CHOICE with three arms (below).
@@ -21,11 +21,11 @@
 //   * RFC 9935 — ML-KEM in X.509. A KEM has no signature, so these appear here
 //     only as a SUBJECT key: a certificate that certifies a key-establishment
 //     key, which is what a post-quantum encryption certificate is.
-//   * draft-ietf-lamps-pq-composite-sigs-19 — Composite ML-DSA. STILL A DRAFT,
-//     in the RFC Editor queue at the time of writing, and every label this
-//     module produces for one says so with the revision number, because
-//     "implements the composite draft" without a revision is the claim that
-//     ages worst.
+//   * RFC 10073 — Composite ML-DSA, eighteen algorithms (OIDs .37 to .54).
+//     It was draft-ietf-lamps-pq-composite-sigs-19 until #2545 (2026-12-08),
+//     and the RFC changed nothing technical: the Prefix, M', the OIDs, the
+//     Labels and the pre-hashes are -19's, so a key or certificate made
+//     under the draft is one the RFC reads.
 //
 // ---------------------------------------------------------------------------
 // THE PRIVATE KEY IS A CHOICE, AND WHICH ARM YOU WRITE IS INTEROPERABILITY
@@ -81,12 +81,13 @@
 // asserting that a composite certificate verifies with OpenSSL 3.5 while the
 // JOSE encoding of the same key does not appear anywhere in it.
 //
-// TWO COMPOSITE ALGORITHMS ARE DELIBERATELY ABSENT and it is the same rule the
-// rest of this tree follows: id-MLDSA65-ECDSA-brainpoolP256r1-SHA512 and
-// id-MLDSA87-ECDSA-brainpoolP384r1-SHA512 need the brainpool curves, which are
-// in no library in this dependency tree and in no browser. Implementing them
-// from the parameters would mean writing a curve, and a curve that is wrong is
-// wrong silently. The other sixteen are all here.
+// ALL EIGHTEEN ARE HERE SINCE #2545 (2026-12-08). The two brainpool
+// composites (id-MLDSA65-ECDSA-brainpoolP256r1-SHA512 and
+// id-MLDSA87-ECDSA-brainpoolP384r1-SHA512) were left out while the classical
+// half ran on @noble/curves, which has no brainpool and would have meant
+// writing a curve. Node's OpenSSL has both RFC 5639 curves, so they sign AND
+// verify there (`verifyEcdsaOnNode()`); the strict DER reading of the
+// signature is the same as every other ECDSA half's.
 //
 // NO DOM, and no Web Crypto except where an RSA composite forces it — which is
 // why every pure post-quantum path in this file works on a plain-HTTP origin
@@ -185,20 +186,34 @@ var KEM_SIZES = {
 var EC_CURVE_OIDS = {
   'P-256': '1.2.840.10045.3.1.7',
   'P-384': '1.3.132.0.34',
-  'P-521': '1.3.132.0.35'
+  'P-521': '1.3.132.0.35',
+  // RFC 5639's curves, by the OIDs RFC 10073's Appendix B names (#2545).
+  'brainpoolP256r1': '1.3.36.3.3.2.8.1.1.7',
+  'brainpoolP384r1': '1.3.36.3.3.2.8.1.1.11'
 };
 
 // Node's name for each curve, which tradPrivateKey() holds a key to.
 var NODE_CURVES = {
   'P-256': 'prime256v1',
   'P-384': 'secp384r1',
-  'P-521': 'secp521r1'
+  'P-521': 'secp521r1',
+  'brainpoolP256r1': 'brainpoolP256r1',
+  'brainpoolP384r1': 'brainpoolP384r1'
 };
 
 var TRAD_EC = {
   'P-256': { curve: p256, oid: EC_CURVE_OIDS['P-256'], fieldLen: 32 },
   'P-384': { curve: p384, oid: EC_CURVE_OIDS['P-384'], fieldLen: 48 },
-  'P-521': { curve: p521, oid: EC_CURVE_OIDS['P-521'], fieldLen: 66 }
+  'P-521': { curve: p521, oid: EC_CURVE_OIDS['P-521'], fieldLen: 66 },
+  // NO @noble CURVE FOR BRAINPOOL (`curve: null`), so the ECDSA half of the
+  // two brainpool composites is VERIFIED by node's OpenSSL too
+  // (`verifyEcdsaOnNode()`), after the same strict DER reading the others
+  // get. The second, independent reading the NIST curves have is the one
+  // thing these two lack, and that is said here rather than discovered.
+  'brainpoolP256r1': { curve: null, oid: EC_CURVE_OIDS.brainpoolP256r1,
+                       fieldLen: 32 },
+  'brainpoolP384r1': { curve: null, oid: EC_CURVE_OIDS.brainpoolP384r1,
+                       fieldLen: 48 }
 };
 
 var ED25519_OID = '1.3.101.112';
@@ -301,6 +316,13 @@ var COMPOSITE_ALGS = {
     mldsa: 'ML-DSA-65', ph: 'SHA-512',
     trad: { kind: 'ec', curve: 'P-384', sigHash: 'SHA-384' }
   },
+  'mldsa65-ecdsa-brainpoolp256r1-sha512': {
+    name: 'id-MLDSA65-ECDSA-brainpoolP256r1-SHA512',
+    oid: '1.3.6.1.5.5.7.6.47',
+    label: 'COMPSIG-MLDSA65-ECDSA-BP256-SHA512',
+    mldsa: 'ML-DSA-65', ph: 'SHA-512',
+    trad: { kind: 'ec', curve: 'brainpoolP256r1', sigHash: 'SHA-256' }
+  },
   'mldsa65-ed25519-sha512': {
     name: 'id-MLDSA65-Ed25519-SHA512',
     oid: '1.3.6.1.5.5.7.6.48',
@@ -314,6 +336,13 @@ var COMPOSITE_ALGS = {
     label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512',
     mldsa: 'ML-DSA-87', ph: 'SHA-512',
     trad: { kind: 'ec', curve: 'P-384', sigHash: 'SHA-384' }
+  },
+  'mldsa87-ecdsa-brainpoolp384r1-sha512': {
+    name: 'id-MLDSA87-ECDSA-brainpoolP384r1-SHA512',
+    oid: '1.3.6.1.5.5.7.6.50',
+    label: 'COMPSIG-MLDSA87-ECDSA-BP384-SHA512',
+    mldsa: 'ML-DSA-87', ph: 'SHA-512',
+    trad: { kind: 'ec', curve: 'brainpoolP384r1', sigHash: 'SHA-384' }
   },
   'mldsa87-ed448-shake256': {
     name: 'id-MLDSA87-Ed448-SHAKE256',
@@ -347,21 +376,13 @@ var COMPOSITE_ALGS = {
   }
 };
 
-// The two the draft defines and this build does not implement, recorded the
-// way pqc.js records HQC: absent WITH A REASON is a fact a reader can act on,
-// and a silently missing algorithm is one they have to rediscover.
-var COMPOSITE_MISSING = {
-  'id-MLDSA65-ECDSA-brainpoolP256r1-SHA512': {
-    oid: '1.3.6.1.5.5.7.6.47',
-    why: 'brainpoolP256r1 is in no library in this dependency tree and in ' +
-         'no browser. Writing the curve here to fill the gap would be ' +
-         'inventing cryptography, which this project does not do.'
-  },
-  'id-MLDSA87-ECDSA-brainpoolP384r1-SHA512': {
-    oid: '1.3.6.1.5.5.7.6.50',
-    why: 'brainpoolP384r1, for the same reason as brainpoolP256r1 above.'
-  }
-};
+// NOTHING RFC 10073 DEFINES IS MISSING ANY MORE (#2545, 2026-12-08). The two
+// brainpool composites were recorded here as absent, "in no library in this
+// dependency tree", which stopped being true when the classical half moved
+// to node's OpenSSL (2026-11-30): OpenSSL has both RFC 5639 curves. The
+// table stays, empty, so that an algorithm a later revision defines and this
+// build cannot run has the same place to be recorded WITH ITS REASON.
+var COMPOSITE_MISSING = {};
 
 var COMPOSITE_PREFIX = strBytes('CompositeAlgorithmSignatures2025');
 
@@ -399,7 +420,7 @@ var ALGS = {};
       family: 'Composite ML-DSA',
       use: 'sig',
       oid: cfg.oid,
-      spec: 'I-D.lamps-composite-sigs',
+      spec: 'RFC.10073',
       composite: cfg
     };
   });
@@ -853,18 +874,59 @@ function tradPrivateKey(trad, der) {
 // the raw key for EdDSA.
 function tradPublicBytes(trad, keyObject) {
   log.debug("Entering tradPublicBytes(). kind=" + trad.kind);
-  var jwk = nodeCrypto.createPublicKey(keyObject).export({ format: 'jwk' });
+  var publicKey = nodeCrypto.createPublicKey(keyObject);
   var out;
   if (trad.kind === 'ec') {
+    // From the SubjectPublicKeyInfo, whose BIT STRING ends in the
+    // uncompressed point, and not from a JWK: node writes no JWK for a
+    // brainpool key ("Unsupported JWK EC curve"), and the SPKI is the same
+    // 0x04 || x || y for every curve (#2545).
     var fieldLen = TRAD_EC[trad.curve].fieldLen;
-    out = concatBytes(new Uint8Array([0x04]),
-        fixedWidth(Buffer.from(jwk.x, 'base64url'), fieldLen),
-        fixedWidth(Buffer.from(jwk.y, 'base64url'), fieldLen));
+    var spki = publicKey.export({ type: 'spki', format: 'der' });
+    out = new Uint8Array(spki.subarray(spki.length - (1 + 2 * fieldLen)));
   } else {
+    var jwk = publicKey.export({ format: 'jwk' });
     out = new Uint8Array(Buffer.from(jwk.x, 'base64url'));
   }
   log.debug("Leaving tradPublicBytes().");
   return out;
+}
+
+// An EC private key's scalar, read out of its SEC 1 ECPrivateKey (the
+// privateKey OCTET STRING, the second element) rather than a JWK's `d`,
+// which node does not write for a brainpool key (#2545).
+function ecScalarOf(keyObject) {
+  log.debug("Entering ecScalarOf().");
+  var sec1 = keyObject.export({ type: 'sec1', format: 'der' });
+  var out = innerOctets(new Uint8Array(sec1), 1);
+  log.debug("Leaving ecScalarOf().");
+  return out;
+}
+
+// The ECDSA half of a composite whose curve has no @noble implementation
+// (the two brainpool ones), checked by node's OpenSSL against an SPKI built
+// from the point the composite carries. `der` has already passed
+// `ecdsaRsFromDer()`'s strict reading, so what OpenSSL is handed is the
+// minimal DER this file accepts from every curve.
+function verifyEcdsaOnNode(trad, point, mPrime, der) {
+  log.debug("Entering verifyEcdsaOnNode(). curve=" + trad.curve);
+  var spki = derOf(new asn1js.Sequence({
+    value: [
+      new asn1js.Sequence({
+        value: [new asn1js.ObjectIdentifier({ value: '1.2.840.10045.2.1' }),
+                new asn1js.ObjectIdentifier({
+                  value: TRAD_EC[trad.curve].oid })]
+      }),
+      new asn1js.BitString({ valueHex: bufferOf(asBytes(point)) })
+    ]
+  }));
+  var key = nodeCrypto.createPublicKey({ key: Buffer.from(spki),
+                                         format: 'der', type: 'spki' });
+  var ok = nodeCrypto.verify(nodeHashOf(trad.sigHash),
+      Buffer.from(asBytes(mPrime)), { key: key, dsaEncoding: 'der' },
+      Buffer.from(asBytes(der)));
+  log.debug("Leaving verifyEcdsaOnNode(). " + ok);
+  return ok;
 }
 
 // A JWK coordinate or scalar is the field's width already (RFC 7518 section
@@ -995,11 +1057,11 @@ async function generateCompositeKeyPair(cfg) {
     // OpenSSL makes the pair (ASVS 5.0.0 11.2.4); the composite keeps the
     // scalar, or the EdDSA key, in its own encoding.
     var made = await generateTradKey(cfg.trad);
-    var secret = Buffer.from(made.export({ format: 'jwk' }).d, 'base64url');
     tradSk = cfg.trad.kind === 'ec'
-      ? ecPrivateKeyDer(cfg.trad, fixedWidth(secret,
+      ? ecPrivateKeyDer(cfg.trad, fixedWidth(ecScalarOf(made),
           TRAD_EC[cfg.trad.curve].fieldLen))
-      : new Uint8Array(secret);
+      : new Uint8Array(Buffer.from(made.export({ format: 'jwk' }).d,
+                                   'base64url'));
     tradPub = tradPublicBytes(cfg.trad, made);
   } else {
     var pair = await crypto.subtle.generateKey({
@@ -1249,8 +1311,10 @@ async function verifyComposite(cfg, sig, message, pub) {
     var digest = hashFn(cfg.trad.sigHash)(mPrime);
     try {
       var rs = ecdsaRsFromDer(sigHalves.trad, info.fieldLen);
-      tradOk = !!rs && info.curve.verify(
-          { r: rs.r, s: rs.s }, digest, pubHalves.trad);
+      tradOk = !!rs && (info.curve
+        ? info.curve.verify({ r: rs.r, s: rs.s }, digest, pubHalves.trad)
+        : verifyEcdsaOnNode(cfg.trad, pubHalves.trad, mPrime,
+                            sigHalves.trad));
     } catch (e) {
       // A point or a component the curve library refuses is a failed
       // verification, which is the answer a bad signature already gets.
@@ -1425,7 +1489,7 @@ var FAMILY_SPECS = {
   'ML-DSA': 'RFC.9881',
   'SLH-DSA': 'RFC.9909',
   'ML-KEM': 'RFC.9935',
-  'Composite ML-DSA': 'I-D.lamps-composite-sigs'
+  'Composite ML-DSA': 'RFC.10073'
 };
 
 // The sentence a pane renders beside a draft algorithm, from pqc.js's one
@@ -1447,7 +1511,7 @@ function labelFor(algId) {
   }
   var label;
   if (entry.family === 'Composite ML-DSA') {
-    label = entry.composite.name.replace(/^id-/, '') + ' (composite, draft)';
+    label = entry.composite.name.replace(/^id-/, '') + ' (composite)';
   } else if (entry.family === 'ML-KEM') {
     label = entry.name + ' (key establishment)';
   } else {

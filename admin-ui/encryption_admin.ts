@@ -488,7 +488,7 @@ const DATA_CLASSES = [
   },
   {
     label: null,
-    what: 'The eleven post-quantum keys per realm, the TLS server ' +
+    what: 'The post-quantum keys per realm, the TLS server ' +
           'certificate, and the SPIFFE authorities',
     where: 'memory, for the life of the process',
     sealed: false,

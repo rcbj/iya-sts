@@ -25,7 +25,7 @@
 //     in use: OpenID4VC HAIP 1.0 has a wallet accept ES256 and names nothing
 //     post-quantum;
 //   * SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s (draft-ietf-cose-sphincs-plus)
-//     and the six composite ML-DSA algorithms
+//     and the seven composite ML-DSA algorithms
 //     (draft-ietf-jose-pq-composite-sigs) are Internet-Drafts, so neither
 //     test passes.
 //

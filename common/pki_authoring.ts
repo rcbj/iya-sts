@@ -159,11 +159,11 @@ const PQ_MODES = [
     classical: false, families: ['Composite ML-DSA'],
     note: 'One OID naming an ML-DSA key AND a traditional key, with two ' +
           'signatures concatenated inside the one signatureValue ' +
-          '(draft-ietf-lamps-pq-composite-sigs-19). A verifier either checks ' +
-          'both halves or understands neither, which is what makes it a ' +
-          'single algorithm rather than a pair. STILL A DRAFT: no released ' +
-          'OpenSSL implements it, so certificates issued here are test ' +
-          'artifacts.' },
+          '(RFC 10073, all eighteen of its algorithms). A verifier either ' +
+          'checks both halves or understands neither, which is what makes ' +
+          'it a single algorithm rather than a pair. No released OpenSSL ' +
+          'implements it yet, so few verifiers outside this service read ' +
+          'the certificates issued here.' },
   { id: 'hybrid', label: 'Hybrid (alternative-signature extensions)',
     classical: true, families: [],
     note: 'A second key and a second signature carried in three NON-CRITICAL ' +

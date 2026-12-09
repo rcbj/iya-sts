@@ -189,6 +189,8 @@ const ALG_NOTES: Json = {
                       'draft-ietf-jose-pq-composite-sigs'],
   'ML-DSA-65-ES256': ['composite post-quantum',
                       'draft-ietf-jose-pq-composite-sigs'],
+  'ML-DSA-65-ES384': ['composite post-quantum',
+                      'draft-ietf-jose-pq-composite-sigs'],
   'ML-DSA-87-ES384': ['composite post-quantum',
                       'draft-ietf-jose-pq-composite-sigs'],
   'ML-DSA-44-Ed25519': ['composite post-quantum',

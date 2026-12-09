@@ -33,7 +33,10 @@ const nodeCrypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 
 const PINS = {
-  joseTable: '1738c651c7a317b863a2fb3472da33e6',
+  // Moved on 2026-12-08 (#2545), deliberately: ML-DSA-65-ES384, from
+  // draft-ietf-jose-pq-composite-sigs-07.
+  // It was '1738c651c7a317b863a2fb3472da33e6'.
+  joseTable: '8c856f1616290f29ee959e1e00d5da60',
   // Moved on 2026-12-02, deliberately: ES256, ES384 and ES512 carry the
   // curve WebAuthn requires of each (P-256, P-384, P-521). It was
   // 'd74511c3a94532e3077a963cee5feeb1'.
@@ -51,10 +54,22 @@ const PINS = {
   dkimAlgorithms: '0824b7f8b92696968882d606083a5c95',
   mlDsaOids: 'b4ad87c0795b89c6e4aa167e160a7f76',
   rawFamilies: '8b386ee676352efa9c9864447424ac04',
-  asymmetricJoseNames: '2ca9aff27012da1fe74756af81cc477c',
-  postQuantumJoseNames: 'b88d5d40ea12feb4621587e4cc05ecdd',
-  pkiSignatureAlgorithms: '54514332a08071aa3757e83e3a603029',
-  pkiKeyAlgorithms: '8151f8f7dfd775d0dc9b55cfda36e3b8'
+  // Moved on 2026-12-08 (#2545), deliberately: ML-DSA-65-ES384, from
+  // draft-ietf-jose-pq-composite-sigs-07.
+  // It was '2ca9aff27012da1fe74756af81cc477c'.
+  asymmetricJoseNames: '4f73b132ebf59f0734eac9dac289e335',
+  // Moved on 2026-12-08 (#2545), deliberately: ML-DSA-65-ES384, from
+  // draft-ietf-jose-pq-composite-sigs-07.
+  // It was 'b88d5d40ea12feb4621587e4cc05ecdd'.
+  postQuantumJoseNames: '4642516135ee79b8b717564dd565ed4a',
+  // Moved on 2026-12-08 (#2545), deliberately: RFC 10073's two brainpool
+  // composites.
+  // It was '54514332a08071aa3757e83e3a603029'.
+  pkiSignatureAlgorithms: '162cf292917293fe85e50eec54615782',
+  // Moved on 2026-12-08 (#2545), deliberately: RFC 10073's two brainpool
+  // composites.
+  // It was '8151f8f7dfd775d0dc9b55cfda36e3b8'.
+  pkiKeyAlgorithms: 'e0a667bc6d885226fc2ca46f7fda9832'
 };
 
 // The settings that name JOSE algorithms in a list of their own.

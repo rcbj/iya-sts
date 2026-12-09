@@ -324,7 +324,7 @@ vouching for all the others.
 
 ### Nothing about key generation changed
 
-The same RSA key, the same six curve keys, the same eleven post-quantum keys
+The same RSA key, the same six curve keys, the same twelve post-quantum keys
 made lazily on first use, the same algorithms, in the same order, at the same
 moment. `pki.autoBuild` is on by default and builds the tree before the
 listener binds; what it adds happens afterwards and only ever adds a
@@ -341,8 +341,8 @@ certificate it was born with.
 
 ### The post-quantum keys are leaves of it too
 
-A realm's eleven post-quantum signing keys — ML-DSA
-at three sizes, SLH-DSA at two and the six composite ML-DSA + traditional
+A realm's twelve post-quantum signing keys — ML-DSA
+at three sizes, SLH-DSA at two and the seven composite ML-DSA + traditional
 algorithms — are issued from that realm's own **JOSE signing** Issuing CA as
 they are made, one certificate per algorithm, and each is refused in any other
 realm by the same Intermediate boundary every leaf here is held to.
@@ -462,7 +462,7 @@ no protection.
 ### Signer groups: a key pair per use, in a chosen set of algorithms
 
 A realm normally signs with **one key per algorithm**: an RSA key, six curve
-keys and eleven post-quantum keys, shared by every kind of JWT. Setting
+keys and twelve post-quantum keys, shared by every kind of JWT. Setting
 `keys.signerModel` to `hybrid-groups` changes that for the realm. Each of five
 **signer groups** gets keys of its own:
 
@@ -1945,7 +1945,7 @@ validator that has never heard of ML-DSA*, plus the two that do not ask.
 |---|---|
 | **Classical** | RSA, ECDSA, Ed25519 — what a certificate has carried since RFC 5280. |
 | **Pure post-quantum** | One key and one signature, both post-quantum: ML-DSA (RFC 9881), SLH-DSA (RFC 9909) and, as a subject key only, ML-KEM (RFC 9935). Anything older than OpenSSL 3.5 refuses the certificate outright, which is the trade. |
-| **Composite** | One OID naming an ML-DSA key **and** a traditional key, two signatures inside one `signatureValue` (draft-ietf-lamps-pq-composite-sigs). A verifier checks both halves or understands neither. Still a draft. |
+| **Composite** | One OID naming an ML-DSA key **and** a traditional key, two signatures inside one `signatureValue` (RFC 10073; all eighteen of its algorithms, the two brainpool ones included). A verifier checks both halves or understands neither. |
 | **Hybrid** | A second key and signature in three **non-critical** extensions — `subjectAltPublicKeyInfo` (2.5.29.72), `altSignatureAlgorithm` (2.5.29.73), `altSignatureValue` (2.5.29.74), ITU-T X.509 (2019) clause 9.8 — so a validator that has never heard of them sees an ordinary certificate and accepts it. That is the entire point. |
 | **Any** | Every algorithm this build has, listed together. |
 

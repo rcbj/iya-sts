@@ -2830,7 +2830,7 @@ function credentialOnFile(registered, asked) {
 }
 
 // ASYNCHRONOUS BECAUSE clientAuth.verify() IS, which is because a
-// `private_key_jwt` assertion may be signed with one of the eleven
+// `private_key_jwt` assertion may be signed with one of the twelve
 // post-quantum algorithms this service advertises for client authentication —
 // seconds of computation on the thread that owns every listener here. See
 // common/pq_native.js. What this function DECIDES is unchanged: the policy is

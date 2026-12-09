@@ -1157,12 +1157,13 @@ DPoP key, in every mode:
 
 DPoP keys may be any post-quantum JWS algorithm this service supports, all
 `kty: AKP`, as well as RSA, EC and OKP: ML-DSA-44, ML-DSA-65 and ML-DSA-87
-(RFC 9964), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s, and the six composites
-of draft-ietf-jose-pq-composite-sigs-03 (ML-DSA-44-ES256, ML-DSA-65-ES256,
-ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448). Only
-the three ML-DSA names are in the JOSE registry; the other eight are draft
-names, so a proof made with one works with this service but may not work
-with other servers. `keys.postQuantumSigning` off removes all eleven.
+(RFC 9964), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s, the five composites
+of draft-ietf-jose-pq-composite-sigs-07 (ML-DSA-44-ES256, ML-DSA-65-ES256,
+ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519), and the two composites
+-03 defined and -07 dropped (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). Only the
+three ML-DSA names are in the JOSE registry; the other nine are draft names,
+so a proof made with one works with this service but may not work with
+other servers. `keys.postQuantumSigning` off removes all twelve.
 
 **Turning it off (`oauth2.keyBinding`, #315).** Key Binding is on by
 default. Because `bound_key` is advertised in `scopes_supported`, a relying
@@ -1318,7 +1319,7 @@ the client registered (RFC 7591, OpenID Connect Core section 5.3.2):
   other client would also believe. Every signing algorithm in this service's
   table is offered: the fourteen of the JWS registry (RS, PS and ES at 256, 384
   and 512, ES256K, EdDSA, and HS256/384/512 keyed by the client's own secret)
-  and the eleven post-quantum ones.
+  and the twelve post-quantum ones.
 * `userinfo_encrypted_response_alg` gives a JWE (ML-KEM and the HPKE
   suites too, X-Wing among them — see
   [Post-quantum key establishment](post-quantum-encryption.md)): RSA-OAEP, RSA-OAEP-256,
@@ -1357,9 +1358,10 @@ derived from the same table, so what is advertised is what is accepted.
   ES256K offered, only where `keys.signingAlgorithms` lists it (see
   [Limiting a realm to named signing algorithms](#limiting-a-realm-to-named-signing-algorithms)). ES256K's signature is the R‖S concatenation RFC 7518
   section 3.4 requires, not OpenSSL's DER.
-* **Eleven post-quantum algorithms**: ML-DSA at three parameter sets (FIPS 204,
-  RFC 9964), SLH-DSA at two (FIPS 205), and the six composite ML-DSA +
-  traditional algorithms of draft-ietf-jose-pq-composite-sigs, published as
+* **Twelve post-quantum algorithms**: ML-DSA at three parameter sets (FIPS 204,
+  RFC 9964), SLH-DSA at two (FIPS 205), and the seven composite ML-DSA +
+  traditional algorithms of draft-ietf-jose-pq-composite-sigs (-07's five,
+  and two -03 defined), published as
   `kty: "AKP"` JWKs. The JOSE framing is written independently of the parent
   debugger's, so a misunderstanding cannot be shared by both ends; the
   traditional half of a composite runs on node's OpenSSL.
@@ -1374,7 +1376,7 @@ derived from the same table, so what is advertised is what is accepted.
 #### Post-quantum signing, switched off
 
 **`keys.postQuantumSigning`** (Key material, per realm, **on by default**)
-turns the eleven post-quantum algorithms off in one realm, for a client whose
+turns the twelve post-quantum algorithms off in one realm, for a client whose
 JOSE library rejects a JWK Set containing an `AKP` key or a metadata list
 naming an algorithm it does not know. With it off, the realm is a classical
 JOSE issuer and verifier:

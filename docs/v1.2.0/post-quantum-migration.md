@@ -56,7 +56,7 @@ so the result is secure while either half holds:
 |---|---|---|
 | TLS key exchange | X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024 | **On**: first in `tls.groups` |
 | JWE key establishment | X-Wing (`HPKE-10`, ML-KEM-768 + X25519) and the other HPKE hybrids | Off (`keys.offerKemEncryption`, `keys.encryptionKemAlgs`); on for OpenID4VP responses |
-| JWS signatures | Six composite ML-DSA + ECDSA or EdDSA algorithms (draft-ietf-jose-pq-composite-sigs) | Published and accepted while `keys.postQuantumSigning` is on; no client gets one unless it asks |
+| JWS signatures | Seven composite ML-DSA + ECDSA or EdDSA algorithms (draft-ietf-jose-pq-composite-sigs-07, and two from -03) | Published and accepted while `keys.postQuantumSigning` is on; no client gets one unless it asks |
 | X.509 certificate authorities | A second, ML-DSA key and signature in each certificate (ITU-T X.509 clause 9.8) | Off (`pki.alternativeKeyAlgorithm` `none`) |
 | A realm's signing keys | Each classical key certified together with an ML-DSA key (`keys.signerModel` `hybrid-groups`) | Off (`per-algorithm`) |
 | OpenPGP | RFC 9980 composites: ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519, ML-KEM-1024+X448 | All allowed (`openpgp.algorithms`) |
@@ -108,12 +108,16 @@ settings that sign a realm's access tokens and an application's ID tokens
 with ML-DSA, in a video where both are verified on idptools.com.
 
 **Today.** A realm holds one key per JWS algorithm (`keys.signerModel`
-`per-algorithm`): an RSA key, six curve keys and eleven post-quantum keys.
+`per-algorithm`): an RSA key, six curve keys and twelve post-quantum keys.
 The post-quantum keys are ML-DSA-44, -65 and -87 (RFC 9964 for JOSE, FIPS
-204), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s (FIPS 205), and the six
-composites `ML-DSA-44-ES256`, `ML-DSA-65-ES256`, `ML-DSA-87-ES384`,
-`ML-DSA-44-Ed25519`, `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448`
-(`common/pq_jose.js`). Tokens are signed RS256 by default.
+204), SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s (FIPS 205), and the seven
+composites `ML-DSA-44-ES256`, `ML-DSA-65-ES256`, `ML-DSA-65-ES384`,
+`ML-DSA-87-ES384` and `ML-DSA-44-Ed25519` (draft-ietf-jose-pq-composite-sigs-07)
+and `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448` (-03, which -07 dropped)
+(`common/pq_jose.js`). A composite key made since 1.2.0 writes its ECDSA half
+as -07 and RFC 10073 do (`0x04 || x || y`, an ECPrivateKey, a DER signature);
+one kept from before signs in -03's raw form under the key it published, and
+both forms are accepted from a client. Tokens are signed RS256 by default.
 `keys.postQuantumSigning` is **on by default**: the post-quantum keys are in
 `/oauth2/jwks`, their algorithms are in the discovery lists, a client may
 register one, and the realm verifies them. Each is also certified by the
@@ -279,7 +283,8 @@ know the extensions sees an ordinary chain.
    make that key leaves the activity due. The rest of the smart-card
    migration is still open (#2009).
 4. *Future*: composite-keyed authorities. **Trigger**:
-   draft-ietf-lamps-pq-composite-sigs published as an RFC **and** an OpenSSL
+   draft-ietf-lamps-pq-composite-sigs published as an RFC (it has been, as
+   RFC 10073) **and** an OpenSSL
    release whose default provider loads a composite ML-DSA key from a
    certificate on a TLS chain (OpenSSL 3.5 and 3.6 do not), shipped in the
    node release the image uses. **Then** `STS-PKI-0272` and `STS-PKI-0274`
@@ -602,7 +607,7 @@ What the plan cannot do yet, and what would close each one.
 
 | Gap | Where | What would close it |
 |---|---|---|
-| No composite-keyed certificate authority | `common/config.js` (`pki.keyAlgorithm`), `STS-PKI-0272`–`0275` | draft-ietf-lamps-pq-composite-sigs as an RFC, and an OpenSSL release (with the node release that links it) that loads a composite ML-DSA key from a certificate on a TLS chain; OpenSSL 3.5 and 3.6 do not |
+| No composite-keyed certificate authority | `common/config.js` (`pki.keyAlgorithm`), `STS-PKI-0272`–`0275` | RFC 10073 (published), and an OpenSSL release (with the node release that links it) that loads a composite ML-DSA key from a certificate on a TLS chain; OpenSSL 3.5 and 3.6 do not |
 | A hybrid hierarchy's CRLs and OCSP responses carry the classical signature only | [PKI](pki.md) | An IETF RFC profiling ITU-T X.509 (10/2019) clause 9.8's `altSignatureAlgorithm` and `altSignatureValue` for CRLs, or defining a second signature for RFC 6960 OCSP responses, and a verifier that checks it |
 | PKINIT follows the editor's copy of draft-ietf-kitten-pkinit-pqc, not a published RFC, and no shipping client sends it | `common/config.js` (`krb5.pkinitKdcKeyAlgorithm`) | The published RFC, if an OID or tag moved, and a PKINIT client (MIT Kerberos, Heimdal, Windows) that sends it; then set the KDC key to an ML-DSA id |
 | No post-quantum XML Encryption | [Post-quantum key establishment](post-quantum-encryption.md) | A W3C Recommendation or IETF RFC (a successor of RFC 9231) defining an ML-KEM key transport for XML Encryption 1.1, and xmlsec1 or Apache Santuario implementing it |

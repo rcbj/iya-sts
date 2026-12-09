@@ -18,7 +18,7 @@
   "state": "Estado",
   "offered": "ofrecido",
   "notOffered": "NO ofrecido",
-  "signing": "Cada SET se firma con <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), mediante el mismo firmante por el que pasan todos los demás JWT de aquí, así que los algoritmos poscuánticos están disponibles: ML-DSA en tres tamaños, SLH-DSA en dos y los seis compuestos ML-DSA + tradicional. Este es el documento que más vale la pena firmar así: un SET registra que algo ocurrió y la sección 4.1.4 de RFC 8417 le prohíbe expirar, así que se lee mucho después de haberse escrito.",
+  "signing": "Cada SET se firma con <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), mediante el mismo firmante por el que pasan todos los demás JWT de aquí, así que los algoritmos poscuánticos están disponibles: ML-DSA en tres tamaños, SLH-DSA en dos y los siete compuestos ML-DSA + tradicional. Este es el documento que más vale la pena firmar así: un SET registra que algo ocurrió y la sección 4.1.4 de RFC 8417 le prohíbe expirar, así que se lee mucho después de haberse escrito.",
   "formats": "Formatos de identificador de sujeto (RFC 9493)",
   "format": "format",
   "members": "Miembros",

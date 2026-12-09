@@ -10312,15 +10312,15 @@ function joseSlotsOf(keys) {
 // public key crosses** — out of the AKP JWK `/oauth2/jwks` already publishes,
 // into a SubjectPublicKeyInfo.
 //
-// **THE ONE PLACE THE TWO READINGS DIFFER IS WRITTEN OUT HERE, NOT INFERRED.**
-// For ML-DSA and SLH-DSA the JOSE `pub` and the X.509 BIT STRING are the same
-// octets. For a composite with an ECDSA half they are not: JOSE carries the
-// point as `x || y` (draft-ietf-jose-pq-composite-sigs) and X.509 keeps the
-// 0x04 uncompressed prefix (draft-ietf-lamps-pq-composite-sigs section 4) —
-// `pqc_x509.js`'s header lists it as the first of three one-line differences
-// that "produce a signature nothing else will verify". So the translation is
-// one explicit step, and a key whose traditional half is not the length that
-// step expects is REFUSED rather than guessed at.
+// **THE ONE PLACE THE TWO READINGS DIFFERED IS WRITTEN OUT HERE, NOT
+// INFERRED.** For ML-DSA and SLH-DSA the JOSE `pub` and the X.509 BIT STRING
+// are the same octets. For a composite with an ECDSA half, a key made under
+// draft-ietf-jose-pq-composite-sigs-03 carries the point as `x || y`, where
+// X.509 (RFC 10073 section 5.1) keeps the 0x04 uncompressed prefix. Since
+// #2545 (2026-12-08) this service makes -07 keys, whose `pub` IS the X.509
+// form, so a new key crosses unchanged; a -03 key kept from before still
+// gets its prefix here. A traditional half of neither length is REFUSED
+// rather than guessed at.
 //
 // **AND THE CROSSING IS WHERE THE TWO READINGS ARE CHECKED AGAINST EACH OTHER,
 // WHICH IS THE INDEPENDENCE BEING USED RATHER THAN SPENT.** A signature made by
@@ -10365,6 +10365,7 @@ const PQ_JOSE_IN_X509 = {
   'SLH-DSA-SHAKE-128s': { id: 'SLH-DSA-SHAKE-128s' },
   'ML-DSA-44-ES256': { id: 'mldsa44-ecdsa-p256-sha256', ecField: 32 },
   'ML-DSA-65-ES256': { id: 'mldsa65-ecdsa-p256-sha512', ecField: 32 },
+  'ML-DSA-65-ES384': { id: 'mldsa65-ecdsa-p384-sha512', ecField: 48 },
   'ML-DSA-87-ES384': { id: 'mldsa87-ecdsa-p384-sha512', ecField: 48 },
   'ML-DSA-44-Ed25519': { id: 'mldsa44-ed25519-sha512' },
   'ML-DSA-65-Ed25519': { id: 'mldsa65-ed25519-sha512' },
@@ -10403,15 +10404,19 @@ function pqSubjectPublicKeyPem(alg, publicJwk) {
   if (composite) {
     const mlLength = pqc.SIGNATURE_ALGS[composite.mldsa].lengths.publicKey;
     const trad = pub.subarray(mlLength);
-    if (entry.ecField) {
-      // THE ONE TRANSLATION. `x || y` in JOSE, `0x04 || x || y` in X.509.
+    if (entry.ecField &&
+        !(trad.length === 1 + 2 * entry.ecField && trad[0] === 0x04)) {
+      // A -07 key is already `0x04 || x || y`. A -03 key's `x || y` takes
+      // the prefix: the one translation.
       if (trad.length !== 2 * entry.ecField) {
         log.debug("Leaving pqSubjectPublicKeyPem(). EC half is the wrong " +
                   "length.");
         throw new Error('the ' + alg + ' key\'s ECDSA half is ' +
-                        trad.length + ' bytes and a JOSE composite carries ' +
-                        'x || y, which is ' + (2 * entry.ecField) +
-                        ' for this curve. Refused rather than guessed at.');
+                        trad.length + ' bytes, and a JOSE composite carries ' +
+                        '0x04 || x || y (' + (1 + 2 * entry.ecField) +
+                        ') or, from draft -03, x || y (' +
+                        (2 * entry.ecField) + ') for this curve. Refused ' +
+                        'rather than guessed at.');
       }
       pub = Buffer.concat([pub.subarray(0, mlLength), Buffer.from([0x04]),
                            trad]);
@@ -10425,9 +10430,10 @@ function pqSubjectPublicKeyPem(alg, publicJwk) {
 // THE OTHER DIRECTION (#657): the AKP JWK of a post-quantum key a CERTIFICATE
 // holds, for a key somebody else certified — `oid4vp.trustedIssuerCertificates`
 // — so the Verifier can check a credential and a status list that issuer
-// signed with it. `PQ_JOSE_IN_X509` read backwards, and the one translation
-// undone: an ECDSA composite's X.509 point loses its 0x04 prefix, because
-// JOSE carries `x || y`. Answers null for a classical key (node reads that
+// signed with it. `PQ_JOSE_IN_X509` read backwards. An ECDSA composite's
+// point keeps its 0x04 prefix since #2545, because draft -07 carries it as
+// X.509 does; it is still checked to be an uncompressed point on the
+// curve's field. Answers null for a classical key (node reads that
 // one), `{ alg, publicJwk }` for a post-quantum one with a JOSE name, and
 // THROWS for a post-quantum key with none (an SLH-DSA parameter set this
 // service does not speak in JOSE), naming it.
@@ -10471,7 +10477,6 @@ function pqJwkFromCertificate(certificatePem) {
       throw new Error('the certificate\'s ' + alg + ' key\'s ECDSA half is ' +
                       'not an uncompressed point on its curve.');
     }
-    pub = Buffer.concat([pub.subarray(0, mlLength), trad.subarray(1)]);
   }
   log.debug("Leaving pqJwkFromCertificate(). " + alg);
   return { alg: alg,

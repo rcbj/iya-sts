@@ -4133,6 +4133,7 @@ const PQ_ID_TOKEN_HASH = {
   'ML-DSA-44': 'sha256', 'ML-DSA-65': 'sha384', 'ML-DSA-87': 'sha512',
   'SLH-DSA-SHA2-128s': 'sha256', 'SLH-DSA-SHAKE-128s': 'sha256',
   'ML-DSA-44-ES256': 'sha256', 'ML-DSA-65-ES256': 'sha256',
+  'ML-DSA-65-ES384': 'sha384',
   'ML-DSA-87-ES384': 'sha384', 'ML-DSA-44-Ed25519': 'sha512',
   'ML-DSA-65-Ed25519': 'sha512', 'ML-DSA-87-Ed448': 'shake256-114'
 };

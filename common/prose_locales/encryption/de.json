@@ -192,8 +192,8 @@
     "text": "Im Klartext nur dort, wo der Prozess keinen dauerhaften Schlüsselverschlüsselungsschlüssel hält — Entwicklungsmodus oder ein Vertrauensbereich im Produktmodus auf einem Entwicklungscontainer — weil das Versiegeln unter einem flüchtigen Schlüssel Anmeldedaten hinterließe, die sich nach einem Neustart zu nichts öffnen. Mit einem dauerhaften Schlüssel sind alle drei versiegelt: siehe ihre Zeilen oben."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Die elf Post-Quantum-Schlüssel je Vertrauensbereich, das TLS-Serverzertifikat und die SPIFFE-Autoritäten"
+    "en": "a361dd5841f3a5f5",
+    "text": "Die Post-Quantum-Schlüssel je Vertrauensbereich, das TLS-Serverzertifikat und die SPIFFE-Autoritäten"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",

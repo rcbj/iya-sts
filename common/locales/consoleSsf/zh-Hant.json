@@ -16,7 +16,7 @@
   "pipe.after": "統計關於誰說了什麼。RISC 是第三部分，尚未在此提供。CAEP 帶來的變化是此頁面接下來原本要說的那句話：此服務現在確實會在工作階段開始、被出示或結束時自行產生事件。<code>caep.autoEmit</code> 可恢復舊的行為。",
   "discovery.heading": "探索",
   "discovery.where": "接收方所需的一切都在 <code>{url}</code>，它<strong>從不受保護</strong>：接收方必須先能讀取端點是什麼，然後才能向其中之一進行驗證。簽發者是 <code>{issuer}</code>，每個 SET 都使用 <code>{alg}</code> 簽署。",
-  "discovery.algorithm": "該演算法是 <code>ssf.signingAlgorithm</code>，它涵蓋整個表格，<strong>包括後量子演算法</strong>&mdash;&mdash;三種規格的 ML-DSA、兩種規格的 SLH-DSA，以及六種 ML-DSA + 傳統演算法的組合&mdash;&mdash;因為 SET 與這裡的其他所有 JWT 使用同一個簽署器簽署。這是最值得以這種方式簽署的文件：它記錄某件事已經發生，RFC 8417 第 4.1.4 節禁止它過期，因此它會在寫成很久之後才被閱讀。",
+  "discovery.algorithm": "該演算法是 <code>ssf.signingAlgorithm</code>，它涵蓋整個表格，<strong>包括後量子演算法</strong>&mdash;&mdash;三種規格的 ML-DSA、兩種規格的 SLH-DSA，以及七種 ML-DSA + 傳統演算法的組合&mdash;&mdash;因為 SET 與這裡的其他所有 JWT 使用同一個簽署器簽署。這是最值得以這種方式簽署的文件：它記錄某件事已經發生，RFC 8417 第 4.1.4 節禁止它過期，因此它會在寫成很久之後才被閱讀。",
   "streams.heading": "串流",
   "streams.none": "沒有串流。接收方透過向 <code>{endpoint}</code> POST 一個 Stream Configuration 來建立串流。這裡刻意沒有「建立串流」表單：串流帶有一個此服務將會主動撥打的傳遞端點，而該 URL 唯一可以來自的地方，是一個已經驗證並提出請求的接收方&mdash;&mdash;請參閱 <code>ssf/ssf_http.ts</code>。",
   "streams.all": "所有串流",

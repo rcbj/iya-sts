@@ -18,7 +18,7 @@
   "state": "State",
   "offered": "offered",
   "notOffered": "NOT offered",
-  "signing": "Every SET is signed with <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), through the same signer every other JWT here goes through — so the post-quantum algorithms are available: ML-DSA at three sizes, SLH-DSA at two, and the six composite ML-DSA + traditional ones. This is the document most worth signing that way: a SET records that something happened and RFC 8417 section 4.1.4 forbids it to expire, so it is read long after it was written.",
+  "signing": "Every SET is signed with <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), through the same signer every other JWT here goes through — so the post-quantum algorithms are available: ML-DSA at three sizes, SLH-DSA at two, and the seven composite ML-DSA + traditional ones. This is the document most worth signing that way: a SET records that something happened and RFC 8417 section 4.1.4 forbids it to expire, so it is read long after it was written.",
   "formats": "Subject identifier formats (RFC 9493)",
   "format": "format",
   "members": "Members",

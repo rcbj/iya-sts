@@ -9832,8 +9832,8 @@
     "text": "SET 签名算法"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "b36bf13baa86a5ab",
-    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。默认为 RS256，并且有意没有在 #2529 中随其他签名器改为 ES384：CAEP Interoperability Profile 1.0 要求发送方以 RS256 签署每个 SET，而 OpenID SSF 一致性测试套件会拒绝任何其他算法。"
+    "en": "8ea12f946334d99e",
+    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及七种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。默认为 RS256，并且有意没有在 #2529 中随其他签名器改为 ES384：CAEP Interoperability Profile 1.0 要求发送方以 RS256 签署每个 SET，而 OpenID SSF 一致性测试套件会拒绝任何其他算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

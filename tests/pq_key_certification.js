@@ -107,22 +107,15 @@ function spkiOf(certificatePem) {
   return new Uint8Array(cert.subjectPublicKeyInfo.toSchema().toBER(false));
 }
 
-// A composite's JOSE signature in X.509's form: the ECDSA half is R||S in JOSE
-// and a DER Ecdsa-Sig-Value in X.509. The EdDSA halves are the same octets.
+// A composite's JOSE signature in X.509's form — THE SAME BYTES since #2545.
+// Draft -03 wrote an ECDSA half as R||S, and this function used to rewrite it
+// as the DER Ecdsa-Sig-Value X.509 has; draft -07, which the realm's keys
+// follow since then, writes the DER itself (RFC 10073's encodings), so a
+// signature that needed rewriting here would now be the defect.
 function x509SignatureOf(pqJose, alg, signature) {
-  log.debug("Entering x509SignatureOf().");
-  const x509 = require('../common/crypto_impl/x509');
-  const cfg = pqJose.COMPOSITES[alg];
-  if (!cfg || pqJose.TRAD[cfg.trad].kind !== 'ec') {
-    log.debug("Leaving x509SignatureOf().");
-    return Buffer.from(signature);
-  }
-  const tradLength = pqJose.TRAD[cfg.trad].sigLen;
-  const mlPart = signature.subarray(0, signature.length - tradLength);
-  const tradPart = signature.subarray(signature.length - tradLength);
+  log.debug("Entering x509SignatureOf(). " + alg);
   log.debug("Leaving x509SignatureOf().");
-  return Buffer.concat([mlPart,
-                        Buffer.from(x509.ecdsaRawToDer(tradPart))]);
+  return Buffer.from(signature);
 }
 
 async function waitFor(predicate, ms) {
@@ -334,25 +327,42 @@ async function inProcess(t) {
           'makes the certificate true rather than merely well formed',
           crossFailures.join('; '));
 
-  // The translation matters: the JOSE bytes of an ECDSA composite, written
-  // into a certificate as they are, name a key no X.509 verifier accepts.
+  // Since #2545 a realm's ECDSA composite is a draft -07 key, whose JOSE
+  // `pub` IS the X.509 form (0x04 || x || y): its bytes, written into a
+  // certificate as they are, verify the signature. A draft -03 key's `pub`
+  // is x || y, and for that one the translation still matters: the same
+  // point WITHOUT the 0x04 names a key no X.509 verifier accepts, and
+  // `pqSubjectPublicKeyPem()` adds it.
   const ecAlg = 'ML-DSA-44-ES256';
   const ecId = pki.PQ_JOSE_IN_X509[ecAlg].id;
   const joseBytes = Buffer.from(jwkByAlg[ecAlg].publicJwk.pub, 'base64url');
+  const ecSignature = pqJose.sign(ecAlg, jwkByAlg[ecAlg].privateKey,
+                                  message);
+  const mlPub = 1312;
+  const asIs = await pqcX509.verify(ecId, ecSignature, message, joseBytes);
+  t.check(asIs && joseBytes.length === mlPub + 65 &&
+          joseBytes[mlPub] === 0x04,
+          'a draft -07 key\'s JOSE bytes are the X.509 bytes: ' +
+          '0x04 || x || y, and the signature verifies against them ' +
+          'unchanged');
+  const xyOnly = Buffer.concat([joseBytes.subarray(0, mlPub),
+                                joseBytes.subarray(mlPub + 1)]);
   let untranslated = false;
   try {
-    untranslated = await pqcX509.verify(ecId,
-      x509SignatureOf(pqJose, ecAlg,
-                      pqJose.sign(ecAlg, jwkByAlg[ecAlg].privateKey, message)),
-      message, joseBytes);
+    untranslated = await pqcX509.verify(ecId, ecSignature, message, xyOnly);
   } catch (e) {
     log.debug("Caught in inProcess(): " + ((e && e.message) || e));
     untranslated = false;
   }
-  t.check(!untranslated,
-          'and WITHOUT the 0x04 the same signature does not verify — which ' +
-          'is why the one translation is written out rather than left to the ' +
-          'encoder to guess');
+  const translated = pqcX509.decodeSpki(new Uint8Array(Buffer.from(
+    pki.pqSubjectPublicKeyPem(ecAlg, { kty: 'AKP', alg: ecAlg,
+      pub: xyOnly.toString('base64url') })
+      .replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')));
+  t.check(!untranslated && translated &&
+          Buffer.from(translated.pub).equals(joseBytes),
+          'and a draft -03 key\'s x || y does not verify WITHOUT the 0x04, ' +
+          'which pqSubjectPublicKeyPem() adds — the one translation, ' +
+          'written out rather than left to the encoder to guess');
 
   // -------------------------------------------------------------------------
   t.log.info('=== D. realm isolation: the Intermediate is the boundary ===');
@@ -461,11 +471,13 @@ async function inProcess(t) {
   const refused = await pki.certifyPqKeys(REALM_A, [{
     alg: 'ML-DSA-44-ES256',
     publicJwk: { kty: 'AKP', alg: 'ML-DSA-44-ES256',
-                 pub: Buffer.alloc(1312 + 65, 4).toString('base64url') }
+                 pub: Buffer.alloc(1312 + 66, 4).toString('base64url') }
   }]);
+  // 66 is neither -07's 0x04 || x || y (65) nor -03's x || y (64).
   t.check(!refused.ok && /x \|\| y/.test((refused.failed || []).join(' ')),
-          'an ECDSA half that is not the JOSE x || y length is REFUSED by ' +
-          'name rather than guessed at', JSON.stringify(refused.failed));
+          'an ECDSA half of neither JOSE length (0x04 || x || y, or -03\'s ' +
+          'x || y) is REFUSED by name rather than guessed at',
+          JSON.stringify(refused.failed));
 
   const withSet = await pki.certifyKeySet(REALM_A, keys);
   t.check(withSet.ok,
