@@ -8594,6 +8594,16 @@ every Save of its section would be refused (STS-ADMIN-0840).
 and `<key>.chosen` carrying the empty word), folded in the browser by
 `ConsoleRuntime.foldChosenLists()` before the form is read, because a
 policy's empty list is legal and its operation's schema is closed.
+**The encryption lists followed (#2546)**: the test found a list of
+algorithms by its NAME, so `krb5.enctypes` and the OpenID4VCI
+`…EncryptionEncValues` rows stayed text boxes. It now finds one by its name
+or by its values, and fails on any OPEN list of algorithms but `tls.ciphers`
+and `tls.groups` (OpenSSL grammar no box can draw: `HIGH:!aNULL`, tuples
+split by `/`). A list whose values are numbers or codes carries
+`csvValueNotes` naming each (`krb5.enctypes`: 20 is
+aes256-cts-hmac-sha384-192). An application's or a relationship's single
+algorithm is a choice from a closed set (`ATTRIBUTE_CHOICES`, an override's
+enum, the model's `allowed`), held by the same test.
 
 **THE BLOCK SAID THREE THINGS ABOUT THE PROCESS, AND THEY ARE IN THE VIEW
 NOW**, because a browser has no process:

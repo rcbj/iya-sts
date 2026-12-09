@@ -90,7 +90,8 @@ public IP address and a cloud metadata address are refused.
 
 These requests follow the same rules in product mode: no redirects, a private
 address dialled and the connection pinned unless `security.blockPrivateAddresses`
-is on, a public IP address or a domain name dialled only when
+is on (an address an administrator configured stays diallable, see
+[Every outbound call asks the list](#every-outbound-call-asks-the-list)), a public IP address or a domain name dialled only when
 `security.outboundAllowedHosts` names it, a cloud metadata address refused, a response size cap
 (`federation.maxResponseBytes`) and a timeout (`federation.outboundTimeoutMs`).
 Each is https with verified TLS, except SPIFFE's `http_challenge`, which fetches
@@ -230,6 +231,76 @@ The private-address switch is `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES`. Collect
 the names from the federation relationships, the clients' registered
 callbacks, the Shared Signals streams and the claims providers, then watch
 the log for refusals.
+
+### Every outbound call asks the list
+
+Every outbound call this service makes asks `security.outboundAllowedHosts`
+before it dials. That includes the calls an administrator configures, not only
+those a caller or a published document names:
+
+| Call | Code when the list refuses it |
+|---|---|
+| A federation partner's token, UserInfo, key set and discovery addresses | `STS-FED-0255` |
+| SPIFFE's Kubernetes, kubelet, GCP, Azure and Sigstore requests, claims providers, the AuthZEN external PDP and the CSP report forwarder | The caller's own failure code |
+| An outbound SCIM client's base URI and token endpoint | `STS-SCIMC-0036` |
+| An XACML PEP's notify URL, on top of `xacml.pepNotifyAllowedHosts` | `STS-XACML-0066` |
+| An audit export destination, at the save and at every delivery | `STS-AUDIT-0005` |
+| The SMTP relay (`mail.smtpHost`) | `STS-MAIL-0250` |
+| The ICAP malware scanner (`malwareScan.url`) | `STS-CORE-0187` |
+| A HashiCorp Vault or OpenBao secret destination | `STS-SECDEST-0019` |
+| An attribute source's database | `STS-ATTR-0016` |
+| A cloud provider's SDK: AWS KMS, Secrets Manager and SES, Azure Key Vault and Communication Services, Gmail, and the SPIFFE AWS and Azure attestors' and the ECS target reconcile's look-ups | `STS-CORE-0188` |
+
+**A cloud provider's own service domains need no entry, for that provider's
+SDK only.** Each SDK that accepts a connection agent is given one that asks
+the list before it connects, and pins the connection to the address checked.
+The provider's own domains pass without an entry:
+
+| Provider | Implied domains |
+|---|---|
+| AWS | `*.amazonaws.com` |
+| Google Cloud | `*.googleapis.com` |
+| Azure | `*.vault.azure.net`, `*.communication.azure.com`, `login.microsoftonline.com`, `management.azure.com` |
+
+They are implied only for the provider whose SDK makes the call, and that SDK
+runs only where you configured the provider: an Azure client still needs an
+entry to reach `*.amazonaws.com`. Any other host must be on the list. That
+includes an endpoint override such as `AWS_ENDPOINT_URL` or
+`spiffe.awsIidEndpoint`, a private endpoint name, AWS China regions
+(`*.amazonaws.com.cn`) and Azure's national clouds. In product a cloud
+metadata address is refused even under a provider's own domain.
+
+An address an administrator configured, which every row above is, stays
+diallable when it is private, whatever `security.blockPrivateAddresses` says.
+These destinations had no address rule before, and a relay, a scanner or a
+directory server usually lives on a private network. The list, the product
+refusal of a [cloud metadata address](#cloud-metadata-addresses) and the
+pinned connection apply to each. The relay, the scanner and the database are
+checked when the connection or pool is built, and the connection is pinned to
+the checked address while the certificate is still checked against the name.
+
+**What the list does not govern.** These connections cannot be held to it:
+
+| Connection | Why |
+|---|---|
+| The database store (`persistence.*`) and the secret store that holds the key-encryption key and the database password | They are opened before any setting is read, and the list is itself stored in the database. A Vault or OpenBao secret destination on the same origin as that secret store is exempt for the same reason: the database password's rotation pushes back to the store it is read from |
+| Google Cloud's Secret Manager and Cloud KMS clients, and the SPIFFE GCP attestor's Compute client | They speak gRPC, or Google's REST fallback, and take no connection hook. Their endpoint is always Google's own `*.googleapis.com` |
+| The cloud credential providers: the AWS default credential chain, Azure's `DefaultAzureCredential` and Google's application default credentials | They reach the platform's own identity endpoint, which is a metadata address by design |
+| The container's own task metadata (`ECS_CONTAINER_METADATA_URI_V4`) and the cluster's node snapshot of it | The platform supplies the address to the process. It is held to a narrower rule instead: plain http to an IP address that is either the ECS agent's own `169.254.170.2` or not link-local. Any other link-local or cloud metadata address is not read (`STS-CORE-0189`) |
+| A peer cell (`cells.*`) | The cells of one deployment are one service, reached over mutual TLS with this service's own certificate. A list edit must not split it. In product a peer is still not dialled at a cloud metadata address or by a name that did not resolve, and every connection is pinned to the address resolved (`STS-CELL-0070`) |
+| Unix sockets: the request workers, the Docker Engine API | Nothing leaves the host |
+| A hardware security module | The PKCS#11 library opens its own connection |
+| The embedded debugger | It has its own guard, `debugger.allowedDestinations` |
+| `risk/risk_install.js` and `spiffe/workload_agent.js` | Separate processes an operator runs, not this service. The risk downloads are already exempt |
+| The healthcheck probe | It dials loopback only |
+
+The database, the secret store, the module, the unix sockets, the debugger
+and the separate processes do not take the metadata refusal either. The
+first two are opened before the stored settings are read, the next two never
+leave the host, the debugger has its own guard, and the processes are not
+this service.
+
+ACME validation dials nothing. See [ACME](acme.md).
 
 With `security.leavingNoticeTrustsOutboundHosts` on, a `*` entry trusts every
 outside host name on the portal, the front page, the reports application and

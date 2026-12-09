@@ -94,7 +94,11 @@ async function certbot(args, secrets) {
   log.debug("Entering certbot().");
   runs += 1;
   const logs = path.join(work, "logs-" + runs);
+  // --rsa-key-size 3072: certbot makes its RSA account key that size, and
+  // product holds a new peer key to keys.peerRsaMinBits (3072, #2479); its
+  // default, 2048, was refused at registration.
   const r = await K.run("certbot", args.concat([
+    "--rsa-key-size", "3072",
     "--server", directory, "--non-interactive",
     "--config-dir", path.join(work, "config"),
     "--work-dir", path.join(work, "work"),
