@@ -285,22 +285,31 @@ async function pushToTheTestPeer(issuer) {
     assert.strictEqual(r.json.delivery.method, PUSH, r.text.slice(0, 300));
     assert.strictEqual(r.json.aud, CAROL, r.text.slice(0, 300));
   });
-  const since = await testPeer.mark(view.tenant);
-  r = await carol.send("POST", "/ssf/verify", { stream_id: stream,
-                                                state: "push-state" });
-  check("7b. a verification request answers 204", function () {
-    assert.strictEqual(r.status, 204, r.text);
-  });
-  if (await serviceFacts.isProduct(realmApi)) {
+  const product = await serviceFacts.isProduct(realmApi);
+  if (product) {
     // WITH security.blockPrivateAddresses, PRODUCT DOES NOT DIAL A PRIVATE
     // ADDRESS (#1492, ASVS 5.0.0 1.3.6), and every test stack keeps the
     // peer on one, so what is asserted there is the refusal (rcbj,
     // 2026-11-10; sts_backchannel_logout.js's product realm makes the same
     // argument): the push lands on the stream's dead-letter queue under
     // STS-SSF-0158 and nothing reaches the peer. The default would dial it.
+    //
+    // SET BEFORE THE VERIFICATION REQUEST, whose SET is the push (#2481).
+    // It was set after it, and the push raced it: while a product stack's
+    // outbound list was empty the peer was refused as unlisted under the
+    // same code, which hid the order, and once the stacks named
+    // `test-peer` the verification went out before the block landed.
     await ok(realmApi + "/config/set",
              { key: "security.blockPrivateAddresses", value: "true" },
              "blocked private addresses for the product push");
+  }
+  const since = await testPeer.mark(view.tenant);
+  r = await carol.send("POST", "/ssf/verify", { stream_id: stream,
+                                                state: "push-state" });
+  check("7b. a verification request answers 204", function () {
+    assert.strictEqual(r.status, 204, r.text);
+  });
+  if (product) {
     let letter = null;
     for (let i = 0; i < 60 && !letter; i += 1) {
       const d = await call("GET", realmApi + "/ssf/dead-letters?dlstream=" +

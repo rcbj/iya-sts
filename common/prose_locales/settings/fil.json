@@ -376,8 +376,8 @@
     "text": "Mga host na maaaring tawagan ng service na ito"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` ay nagpapahintulot ng anumang pangalan ng host at ang default sa development. Ang product ay nagsisimula nang walang laman. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Ang public IP address o domain name ay tinatawagan lamang kapag nasa listahang ito. Ang isang `*` entry ay hindi nagtatalaga ng public IP address; isulat ang address mismo. Ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl` ay nananatiling matawagan kapag wala sila roon. Ang pribadong address ay tinatawagan nang hindi nakalista, maliban kung naka-on ang `security.blockPrivateAddresses`. Hindi kailanman tinatawagan ang cloud metadata address sa product mode."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` ay nagpapahintulot ng anumang pangalan ng host at ang default sa development. Ang product ay nagsisimula nang walang laman. Ang eksaktong pangalan, o tuldok sa unahan para sa buong domain gaya ng .example.com, ang nagpapangalan sa mga host. Tinatanong ito ng bawat outbound na tawag ng serbisyong ito: ang public IP address o domain name ay tinatawagan lamang kapag nasa listahang ito. Ang isang `*` entry ay hindi nagtatalaga ng public IP address; isulat ang address mismo. Ang mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl` ay nananatiling matawagan kapag wala sila roon. Ang pribadong address ay tinatawagan nang hindi nakalista. Tinatanggihan lamang ito ng `security.blockPrivateAddresses` kapag pinangalanan ito ng tumatawag o ng isang nalathalang dokumento, hindi kailanman sa address na kinumpigura ng administrator. Hindi kailanman tinatawagan ang cloud metadata address sa product mode. Naaabot ng SDK ng isang cloud provider ang sariling mga service domain ng provider na iyon nang walang entry. Hindi saklaw: ang database at secret store na pinagmumulan ng pagsisimula ng serbisyong ito, ang mga gRPC client ng Google Cloud, ang mga cloud credential provider, ang sarili nitong task metadata, at ang mga kapwa cell nito."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Harangan ang mga pribadong address"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Tinatanggihan ang cloud metadata address sa alinmang kaso. Ang literal na public IP address ay tinatawagan sa product mode lamang kapag ang address na iyon ay nasa `security.outboundAllowedHosts`. Tinatawagan ng development mode ang pribadong address anuman ang sabihin nito, at ang address na pinapayagan ng listahan, nang hindi naka-pin."
+    "en": "0a564ab8158ec398",
+    "text": "Naka-off, ang default, maaaring abutin ng outbound request ang pribado, loopback, link-local o nakareserbang address, at ini-pin ng product mode ang connection sa address na sinuri. Naka-on, tinatanggihan ng product mode ang mga address na iyon kapag pinangalanan ng tumatawag o ng isang nalathalang dokumento, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`. Ang address na kinumpigura ng administrator, gaya ng federation partner, mail relay o database, ay tinatawagan pa rin. Tinatanggihan ang cloud metadata address sa alinmang kaso. Ang literal na public IP address ay tinatawagan sa product mode lamang kapag ang address na iyon ay nasa `security.outboundAllowedHosts`. Tinatawagan ng development mode ang pribadong address anuman ang sabihin nito, at ang address na pinapayagan ng listahan, nang hindi naka-pin."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",

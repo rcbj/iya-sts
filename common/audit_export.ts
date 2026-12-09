@@ -199,6 +199,13 @@ class AuditExport {
       errorCodes: errorCodes,
       keystore: keystore,
       outbound: OutboundTls,
+      // `security.outboundAllowedHosts` (#2481), asked of the federation
+      // module that owns it. Lazily: it requires `helpers`, and this
+      // module is built long before the outbound policy is needed.
+      outboundList: function (host: string): Json {
+        return require('../federation/federation_http')
+          .outboundListPermits(host);
+      },
       version: version,
       scheduler: function (): Json {
         return require('../cluster/scheduler');
@@ -3090,6 +3097,19 @@ class AuditExport {
       logger.debug("Leaving AuditExport.screenHost(). Metadata.");
       return { ok: false, code: 'STS-AUDIT-0005',
                why: 'Cloud metadata addresses are refused.', addresses: [] };
+    }
+    // THE HOSTS THIS SERVICE MAY DIAL (#2481, rcbj: every outbound call
+    // checks the list), at the save and at every delivery, before the name
+    // is resolved. A private address needs no entry, as everywhere; this
+    // module's own `auditExport.allowPrivateDestinations` still decides it
+    // below.
+    const permit = this.deps.outboundList
+      ? this.deps.outboundList(bare) : { ok: true };
+    if (!permit.ok) {
+      logger.debug("Leaving AuditExport.screenHost(). Not on the list.");
+      return { ok: false, code: 'STS-AUDIT-0005',
+               why: permit.why || 'The host is not in ' +
+                    'security.outboundAllowedHosts.', addresses: [] };
     }
     let addresses: string[] = [];
     let looked = false;

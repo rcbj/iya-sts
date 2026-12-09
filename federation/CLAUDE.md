@@ -878,6 +878,61 @@ list as `*` and warns once per realm (`STS-FED-0254`); a list naming anything
 is used as written. It is a marker rather than a stored `*` because a stored
 list is a runtime override and would replace a narrower list from the
 environment or a file.
+
+**EVERY OUTBOUND CALL ASKS THE LIST (#2481, rcbj, 2026-12-08).** Until then
+`dial()` (`fetchJson()`, `fetchDiscovery()`) and `requestConfigured()` did
+nothing about addresses, and five dialers outside this module asked nothing
+of the list. Each now calls `vetHost(host, { internalAllowed: true })` and
+pins the connection to the answer: `internalAllowed` keeps a private address
+diallable whatever `security.blockPrivateAddresses` says, because each of
+these destinations was configured by an administrator and had no address
+rule before, and refusing a private one would refuse the place a Kubernetes
+API server, a relay or a directory lives. The list, the product metadata
+refusal and the pin are what is new. `docs/v1.2.0/communications.md`,
+*Every outbound call asks the list*, is the user's copy of both tables.
+
+| Dialer | Where it is vetted | Code |
+|---|---|---|
+| `dial()`: a relationship's token, UserInfo, JWKS, discovery | here, before the request | `STS-FED-0255` |
+| `requestConfigured()`: SPIFFE attestors and Sigstore, claims providers, the AuthZEN external PDP, the CSP report forwarder | here, before `exchange()` | the caller's own |
+| `scim/scim_client.ts` `exchange()` | before `send()`; the vetted address as `lookup` | `STS-SCIMC-0036` |
+| `xacml/xacml_pep_http.ts` `nudge()`, and `urlVerdict()` without resolving | after the signature, before the dial | `STS-XACML-0066` |
+| `common/audit_export.ts` `screenHost()` | the list through `outboundList`; its own private and metadata rules kept | `STS-AUDIT-0005` |
+| `common/mail_transports.ts` `smtp()` | when the transport is built; `host` the vetted address, `servername` the name | `STS-MAIL-0250` |
+| `common/malware_scan.ts` `converse()` | before the socket; connected to the vetted address | `STS-CORE-0187` |
+| `common/secrets.js` `vaultRequest()` | before the request, except this service's own Vault origin | `STS-SECDEST-0019` |
+| `attribute-sources/attribute_source_drivers.ts` `pool()` | when the pool is built; `host` the vetted address | `STS-ATTR-0016` |
+| the cloud SDKs that take an agent (`common/cloud_agent.ts`): AWS KMS, Secrets Manager, SES, the SPIFFE IID attestor and target reconcile; Azure Key Vault, Communication Services, Resource Manager, a destination's client-secret sign-in; Gmail | the agent's `createConnection()`, before the socket; pinned. The provider's own domains (`CloudAgent.SUFFIXES`) pass unlisted for that provider's SDK only, through `vetHost()`'s `implicitSuffixes` | `STS-CORE-0188` |
+
+**A cloud provider's own domains are implicit, and only for its own SDK**
+(rcbj on #2515, "do what can be done reasonably"): an agent is made per
+provider at the call that uses the provider an operator configured, so
+`.amazonaws.com` passes for the AWS clients and nothing else, and an
+endpoint override (`AWS_ENDPOINT_URL`, `spiffe.awsIidEndpoint`) must be
+listed. China regions and Azure's national clouds are not implied. Two
+narrower rules replace the list where it cannot apply:
+`CloudMetadata.ecsTaskEndpoint()` lets the three ECS readers dial only an
+http IP literal that is the agent's `169.254.170.2` or not link-local
+(`STS-CORE-0189`), and `CellChannel.peerAddressProblem()` refuses, in
+product, a peer cell that is or resolves to a metadata address or did not
+resolve here (`STS-CELL-0070`); every address a cell dials was resolved here.
+
+| Not held to the list | Why |
+|---|---|
+| the persistence database, and the secret store holding the key-encryption key and the database password (and a Vault destination on that origin) | opened before any setting is read; the list is itself in the database, and the database login's push returns to the store it reads |
+| Google Cloud's gRPC clients: Secret Manager, KMS (and the SPIFFE GCP attestor's Compute client) | `@grpc/grpc-js` and google-gax's REST fallback take no node agent; the endpoint is the SDK's own `*.googleapis.com`, which no setting changes |
+| the credential providers: the AWS default chain, `DefaultAzureCredential`, Google's application default credentials | they reach the platform's identity endpoint, a metadata address by design |
+| ECS task metadata (`common/process_memory.ts`, `cluster/spiffe_targets.js`, `admin-ui/node_health_admin.ts`) | an address the platform hands the process; held to `ecsTaskEndpoint()` instead |
+| `common/cell_channel.ts` | the cells of one deployment are one service over mutual TLS; a list edit must not split it. Held to `peerAddressProblem()` and pinned instead |
+| unix sockets (`common/request_pool.js`, `requestLocalSocket()`), the PKCS#11 library | nothing leaves the host, or the library dials |
+| `debugger/` | its own guard, `debugger.allowedDestinations` |
+| `risk/risk_install.ts`, `spiffe/workload_agent.ts`, `common/healthcheck_probe.js` | separate processes, or loopback only |
+
+None of the last five takes the metadata refusal: the database and the
+startup secret store are opened before the stored settings are read, the
+module and the socket never leave the host, the debugger has its own guard,
+and the processes are not this service.
+
 Callers that classify
 `public-ip` and `metadata` with `internal` mark them with the same code.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses

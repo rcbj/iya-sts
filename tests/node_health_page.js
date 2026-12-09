@@ -409,6 +409,21 @@ async function checkUnavailable(t) {
           'an ECS endpoint that does not answer is said, and its code ' +
           '(STS-CORE-0125, logged) is not in the answer',
           JSON.stringify(view.ecs));
+  // #2481: the agent's own address and nothing else link-local.
+  let fetched = 0;
+  view = await anInstance(aCgroup(), {
+    ecsUri: function () {
+      return 'http://169.254.169.254/latest';
+    },
+    fetchJson: function () {
+      fetched += 1;
+      return Promise.resolve({});
+    } }).instance.nodeHealthView();
+  t.check(view.ecs.available === false && fetched === 0 &&
+          /did not answer/.test(view.ecs.unavailableText),
+          'an ECS variable naming another metadata address is not read ' +
+          '(STS-CORE-0189, logged), and is said as no answer',
+          JSON.stringify({ fetched: fetched, ecs: view.ecs }));
   t.check(view.machine && /NOT the container/.test(view.machine.text),
           'the machine\'s own figures are labelled as not the container\'s',
           view.machine && view.machine.text);

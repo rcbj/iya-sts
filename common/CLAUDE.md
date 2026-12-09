@@ -12141,6 +12141,24 @@ connection to the address it checked (`federation/CLAUDE.md`, `vetHost()`
 and `vetExemptHost()`). A leaf and a static utility class: `net` and
 `bunyan`, no state.
 
+**`ecsTaskEndpoint()` is the one metadata address a reader may dial** (#2481):
+the three ECS task metadata readers accept only plain http to an IP literal
+that is the agent's own `169.254.170.2` or not link-local (`STS-CORE-0189`).
+
+## `cloud_agent.ts`: A CLOUD SDK'S CONNECTION ASKS THE OUTBOUND LIST (#2481, 2026-12-08)
+
+**Every cloud SDK that accepts a node agent is given
+`CloudAgent.forProvider()`'s** (AWS through `requestHandler`'s
+`httpAgent`/`httpsAgent`, Azure through the pipeline's `agent`, Gmail through
+gaxios's `agent` and the JWT's `transporterOptions`), whose
+`createConnection()` asks `vetHost()` before the socket opens and pins it.
+**A provider's own domains (`SUFFIXES`) pass unlisted for that provider's
+agent only**, through `vetHost()`'s `implicitSuffixes`; anything else, an
+endpoint override included, must be listed (`STS-CORE-0188`). Google's gRPC
+clients and the credential providers take no agent and are exempt: the
+header and `federation/CLAUDE.md` say why. A new SDK client is constructed
+with its provider's agent, or the exemption is argued there.
+
 ## ALL FIVE GATED SURFACES ASK THE POLICY, AND THEY ALL SIGN IN THROUGH ONE STORE (2026-09-06)
 
 `common/access_gate.ts` declared five resources from the day it was written and

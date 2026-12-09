@@ -270,8 +270,24 @@ class AttributeSourceDrivers {
                                   { systemRoots: !!source.trustPublicRoots }),
                               { servername: String(source.serverName ||
                                                    source.host) });
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), with the product metadata refusal, and the
+    // pool's connections opened to the vetted address while the
+    // certificate is still checked against the name (`servername` above).
+    // An operator's database usually sits on a private network, so a
+    // private address stays diallable as before (`internalAllowed`).
+    // Vetted when the pool is built. Lazily: the federation module
+    // requires `helpers`.
+    const vetted = await require('../federation/federation_http')
+      .vetHost(String(source.host), { internalAllowed: true });
+    if (!vetted || !vetted.ok) {
+      throw this.failure('STS-ATTR-0016', 'attribute source ' + source.id +
+        ' cannot be dialled: ' + String((vetted && vetted.why) ||
+                                        'its host was refused'));
+    }
     const connection: Json = {
-      host: String(source.host), port: Number(source.port) ||
+      host: String(vetted.address || source.host),
+      port: Number(source.port) ||
         dialect.port,
       database: String(source.database), user: String(source.user),
       ssl: tls

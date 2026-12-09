@@ -376,8 +376,8 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. En publik IP-adress eller ett domännamn anropas bara när det står på listan. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan, om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. Varje utgående anrop som tjänsten gör frågar listan: en publik IP-adress eller ett domännamn anropas bara när det står på den. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan. `security.blockPrivateAddresses` avvisar en bara där en anropare eller ett publicerat dokument namngav den, aldrig vid en adress som en administratör har konfigurerat. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Blockera privata adresser"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
+    "en": "0a564ab8158ec398",
+    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna där en anropare eller ett publicerat dokument namngav dem, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En adress som en administratör har konfigurerat, till exempel en federationspartner, ett e-postrelä eller en databas, anropas ändå. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
