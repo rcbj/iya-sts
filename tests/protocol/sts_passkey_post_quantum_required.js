@@ -450,16 +450,18 @@ async function test() {
   const p = await enrol(client, postQuantum, "");
   let page = await client.api("GET", "/account-api/keys");
   check("(AN ES256 KEY AND AN ML-DSA-65 KEY ARE REGISTERED WITH THE LANES " +
-        "OFF: one lane, every row classical by the lane)", function () {
+        "OFF: one lane, every row in the primary lane)", function () {
     assert.ok(c.done && p.done && c.done.status === 200 &&
               p.done.status === 200,
       "a registration answered " + JSON.stringify([c.begun.json,
         c.done && c.done.json, p.begun.json, p.done && p.done.json])
         .slice(0, 500));
     assert.deepStrictEqual(page.json.enrol.lanes, ["primary"]);
+    // The person's own lane is `primary` since #2444 (it was `classical`);
+    // a stored row records no lane, and `keyLane()` names it.
     assert.deepStrictEqual((page.json.keys || []).map(function (one) {
       return one.lane;
-    }), ["classical", "classical"]);
+    }), ["primary", "primary"]);
   });
 
   // A. The save.
