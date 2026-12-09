@@ -14984,8 +14984,11 @@ const SETTINGS = [
     label: 'Request encryption: enc values',
     env: 'OID4VCI_REQUEST_ENCRYPTION_ENC_VALUES', type: 'csv',
     dflt: 'A128GCM,A256GCM', runtime: true,
-    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES.
+    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES. Ordered, so the
+    // console draws a box and an order number per value rather than a box
+    // to type identifiers into (#2546); the order is the order advertised.
     csvValues: OID4VCI_ENC_VALUES,
+    ordered: true,
     description: 'The content encryption algorithms ' +
                  'credential_request_encryption advertises and accepts. Only ' +
                  'A128GCM and A256GCM are implemented; anything else named ' +
@@ -14997,8 +15000,11 @@ const SETTINGS = [
     label: 'Response encryption: enc values',
     env: 'OID4VCI_RESPONSE_ENCRYPTION_ENC_VALUES', type: 'csv',
     dflt: 'A128GCM,A256GCM', runtime: true,
-    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES.
+    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES. Ordered, so the
+    // console draws a box and an order number per value rather than a box
+    // to type identifiers into (#2546); the order is the order advertised.
     csvValues: OID4VCI_ENC_VALUES,
+    ordered: true,
     description: 'The content encryption algorithms ' +
                  'credential_response_encryption advertises and accepts. ' +
                  'Same rule as the request row: A128GCM and A256GCM are ' +
@@ -16442,6 +16448,24 @@ const SETTINGS = [
                    REALM_BUILDS_ITS_OWN,
     // Mirrors kerberos/krb5_crypto.js's ETYPES, the ones parseEtypes() accepts.
     csvValues: ['17', '18', '19', '20', '23'],
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, rcbj: nobody
+    // should have to know an algorithm's identifier — and an RFC 3961
+    // number is one nobody knows). The order is the preference, strongest
+    // first, as it always was; each number is drawn with its name. Select
+    // all ticks all five; a product write naming 23, or 17 and 18 without
+    // krb5.allowSha1Enctypes, is refused by `onlyWhile` above as before.
+    ordered: true,
+    csvValueNotes: {
+      '17': 'aes128-cts-hmac-sha1-96 · AES-128 with HMAC-SHA1 (RFC 3962); ' +
+          'in product only with krb5.allowSha1Enctypes',
+      '18': 'aes256-cts-hmac-sha1-96 · AES-256 with HMAC-SHA1 (RFC 3962); ' +
+          'in product only with krb5.allowSha1Enctypes',
+      '19': 'aes128-cts-hmac-sha256-128 · AES-128 with HMAC-SHA-256 ' +
+          '(RFC 8009)',
+      '20': 'aes256-cts-hmac-sha384-192 · AES-256 with HMAC-SHA-384 ' +
+          '(RFC 8009)',
+      '23': 'rc4-hmac · deprecated by RFC 8429; development mode only'
+    },
     description: 'The encryption types this KDC and acceptor use at all, as ' +
                  'RFC 3961 numbers, strongest first: 18 ' +
                  'aes256-cts-hmac-sha1-96, 17 aes128-cts-hmac-sha1-96, 20 ' +

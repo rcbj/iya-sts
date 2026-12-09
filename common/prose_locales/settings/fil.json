@@ -8299,6 +8299,26 @@
     "en": "e4e644fe32284ba4",
     "text": "naka-fix sa startup ang mga sinusuportahang encryption type ng bawat principal. Maaari pa rin itong dalhin ng isang TRUST REALM: binubuo ang principal database ng realm kapag ino-on ang Kerberos nito at binubuo ulit kapag nagbago ito, kaya walang bahagi ng value ng realm ang nagamit sa startup"
   },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 na may HMAC-SHA1 (RFC 3962); sa product, kapag naka-on lang ang krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 na may HMAC-SHA1 (RFC 3962); sa product, kapag naka-on lang ang krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 na may HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 na may HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · hindi na inirerekomenda ng RFC 8429; sa development mode lamang"
+  },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
     "text": "Key version number"

@@ -422,7 +422,10 @@ api config/set '{"key":"oid4vci.responseEncryptionRequired","value":true}'
 `oid4vci.requestEncryptionKeyBits` (2048) sets the size of the realm's
 RSA-OAEP-256 key. It applies to keys made after the change.
 `oid4vci.requestEncryptionEncValues` and `…responseEncryptionEncValues`
-(`A128GCM,A256GCM`) list the content encryption algorithms offered. No test
+(`A128GCM,A256GCM`) list the content encryption algorithms offered. In the
+console each is a table: tick the algorithms to offer and number them in
+the order they are advertised, 1 first. The API takes the comma-separated
+list, as before. No test
 job turns the two `…Required` settings on; `vci_request_encryption_key.js`
 covers the realm's key.
 
