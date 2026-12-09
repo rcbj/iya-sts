@@ -1478,6 +1478,29 @@ const CODES = [
       'makes the set with `ShellDocument.scripts()` and hands the same ' +
       'object to the drawing and to the policy.',
     spec: 'an error log line' },
+  { code: 'STS-CORE-0187',
+    summary: 'A malware scan was not made because the ICAP scanner named by ' +
+      'malwareScan.url cannot be dialled under the outbound policy: its ' +
+      'host is not in security.outboundAllowedHosts, or, in product mode, ' +
+      'it is a cloud metadata address or could not be resolved (#2481). ' +
+      'The upload is refused as unscanned.',
+    spec: 'none — handled as an unreachable scanner' },
+  { code: 'STS-CORE-0188',
+    summary: 'A cloud provider SDK (AWS, Google or Azure) was not allowed to ' +
+      'open a connection under the outbound policy: its host is neither ' +
+      'one of that provider\'s own service domains nor in ' +
+      'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
+      'metadata address or could not be resolved (#2481). The SDK call ' +
+      'fails, and its caller reports it. Recorded once per provider and ' +
+      'host per process.',
+    spec: 'none — the SDK call fails' },
+  { code: 'STS-CORE-0189',
+    summary: 'The ECS task metadata endpoint was not read because ' +
+      'ECS_CONTAINER_METADATA_URI_V4 does not name the ECS agent the way ' +
+      'it may: plain http to an IP address that is not link-local or a ' +
+      'cloud metadata address other than the agent\'s own 169.254.170.2 ' +
+      '(#2481). The reader behaves as if the endpoint did not answer.',
+    spec: 'none — handled as an endpoint that did not answer' },
   { code: 'STS-WORKER-0001',
     summary: 'The IPC channel to a post-quantum worker process failed, so a ' +
       'job sent to it may not arrive or its answer may not come back.' +
@@ -2882,6 +2905,12 @@ const CODES = [
   { code: 'STS-CELL-0069',
     summary: 'An inter-cell dead letter could not be retried.',
     spec: '' },
+  { code: 'STS-CELL-0070',
+    summary: 'A peer cell was not dialled because, in product mode, its ' +
+      'host is or resolves to a cloud metadata address, or could not be ' +
+      'resolved here and would have been resolved again by the connection ' +
+      '(#2481). The inter-cell call fails as an unreachable peer.',
+    spec: 'none — handled as an unreachable peer' },
   { code: 'STS-CELL-0100',
     summary: 'An ACME request naming its account only by key (a newAccount ' +
       'with no External Account Binding) or an RFC 9773 renewal-info ' +
@@ -15758,6 +15787,13 @@ const CODES = [
       'Name the hosts this service dials, or turn the marker off, to ' +
       'tighten it.',
     spec: 'none — a warning; the request is dialled' },
+  { code: 'STS-FED-0255',
+    summary: 'A back-channel request to a federation partner (a token, ' +
+      'UserInfo, JWKS or discovery address a relationship names) was not ' +
+      'made under the outbound policy: its host is not in ' +
+      'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
+      'metadata address or could not be resolved (#2481).',
+    spec: 'HTTP 502 or 500 page for the federated sign-in it was part of' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18367,6 +18403,12 @@ const CODES = [
       'not yet valid, or it is longer than 64 KiB (#94).',
     spec: 'HTTP 400 (console and API)' },
   // ===== SECDEST ===========================================================
+  { code: 'STS-ATTR-0016',
+    summary: 'An attribute source\'s database was not dialled under the ' +
+      'outbound policy: its host is not in security.outboundAllowedHosts, ' +
+      'or, in product mode, it is a cloud metadata address or could not be ' +
+      'resolved (#2481).',
+    spec: 'none — the claims it would supply are left out' },
   { code: 'STS-SECDEST-0001',
     summary: 'A secret destination\'s provider SDK is not installed: ' +
       'each is an optional package, installed into the image with ' +
@@ -18457,6 +18499,12 @@ const CODES = [
     spec: 'none — a warning in the log' },
   // ===== SCIM ==============================================================
   // ===== SCIMC =============================================================
+  { code: 'STS-SECDEST-0019',
+    summary: 'A push to a HashiCorp Vault or OpenBao secret destination was ' +
+      'not made under the outbound policy: its host is not in ' +
+      'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
+      'metadata address or could not be resolved (#2481).',
+    spec: 'none — the push fails and the rotation says so' },
   { code: 'STS-SCIMC-0001',
     summary: 'A queued change for an outbound SCIM client whose application entry is gone, is no longer declared for scim-client, or is disabled was dead-lettered (#552).',
     spec: 'none — nothing is sent' },
@@ -18563,6 +18611,12 @@ const CODES = [
   { code: 'STS-SCIMC-0035',
     summary: 'A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person\'s User that deprovisioning left there, or another client\'s — so it was not adopted (a person made again under a deleted person\'s name inherits nothing, #1612); dead-lettered for an operator.',
     spec: 'none' },
+  { code: 'STS-SCIMC-0036',
+    summary: 'An outbound SCIM client\'s base URI or token endpoint was not ' +
+      'dialled under the outbound policy: its host is not in ' +
+      'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
+      'metadata address or could not be resolved (#2481).',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -20265,6 +20319,12 @@ const CODES = [
       'navigation token claimed by the request is released.',
     spec: 'HTTP 500 { signedIn: false, error: server_error }; the code is ' +
       'not in the body' },
+  { code: 'STS-TLS-0102',
+    summary: 'global.mtlsBaseUrl was set or cleared while a trust realm ' +
+      'other than the default was ambient. It is the service\'s, never ' +
+      'one realm\'s (#2478), and only a service administrator in the ' +
+      'default realm may change it.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -22479,6 +22539,12 @@ const CODES = [
       'letter until the transport can be built.',
     spec: 'none — logged at every start' },
   // ===== I18N ==============================================================
+  { code: 'STS-MAIL-0250',
+    summary: 'The SMTP relay (mail.smtpHost) cannot be dialled under the ' +
+      'outbound policy: its host is not in security.outboundAllowedHosts, ' +
+      'or, in product mode, it is a cloud metadata address or could not be ' +
+      'resolved (#2481). Nothing is sent until the list names it.',
+    spec: 'none — the message is dead-lettered' },
   { code: 'STS-I18N-0001',
     summary: 'A catalog file under common/locales or a built-in mail ' +
       'translation under common/mail_locales could not be read or parsed ' +
@@ -26138,7 +26204,8 @@ const CODES = [
   { code: 'STS-XACML-0066',
     summary: 'A change nudge was not sent because the PEP\'s notify URL is ' +
       'outside the outbound bounds (not a URL, a scheme other than https, ' +
-      'or a host not in xacml.pepNotifyAllowedHosts). Plain http has its ' +
+      'a host not in xacml.pepNotifyAllowedHosts, or, since #2481, one ' +
+      'security.outboundAllowedHosts refuses). Plain http has its ' +
       'own code since 2026-11-14, STS-XACML-0259.',
     spec: '' },
   { code: 'STS-XACML-0067',
@@ -33765,9 +33832,10 @@ const CODES = [
     spec: 'invalid_request (the act is refused); none (a delivery failure)' },
   { code: 'STS-AUDIT-0005',
     summary: 'An audit export URL or host was refused: a scheme other than ' +
-      'http or https, userinfo, a private or loopback address the settings ' +
-      'do not allow, or a cloud metadata address, which is never allowed ' +
-      '(#641).',
+      'http or https, userinfo, a public IP address or domain name ' +
+      'security.outboundAllowedHosts does not name (#2481), a private or ' +
+      'loopback address the settings do not allow, or a cloud metadata ' +
+      'address, which is never allowed (#641).',
     spec: 'invalid_request (the act is refused); none (a delivery failure)' },
   { code: 'STS-AUDIT-0006',
     summary: 'A syslog audit export could not be sent: the socket would ' +
@@ -34037,7 +34105,11 @@ const CODES = [
       'refused; the audit row names the operation so the caller sending ' +
       'no Iya-Transaction-ID can be found before the realm is set to on ' +
       '(#2491).',
-    spec: 'Audit row' }
+    spec: 'Audit row' },
+  { code: 'STS-TXN-0028',
+    summary: 'A POST under /admin-api/transactions named an action other ' +
+      'than status, revoke, probe or probe-navigation.',
+    spec: 'HTTP 400 { ok: false, errors }' }
   // ===== END ===============================================================
 ];
 

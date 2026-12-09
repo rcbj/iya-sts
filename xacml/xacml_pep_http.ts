@@ -690,6 +690,18 @@ class PepNotifier {
                'xacml.pepNotifyAllowedHosts (' + list.join(', ') + ').',
                errorCode: '' };
     }
+    // `security.outboundAllowedHosts` (#2481), asked without resolving the
+    // name, so the console draws the refusal the nudge would get. Lazily:
+    // the federation module requires `helpers`.
+    const permit = require('../federation/federation_http')
+      .outboundListPermits(parsed.hostname);
+    if (permit && !permit.ok) {
+      log.debug('Leaving PepNotifier.urlVerdict(). Not on the outbound ' +
+                'list.');
+      return { why: String(permit.why || 'The host is not in ' +
+                           'security.outboundAllowedHosts.'),
+               errorCode: '' };
+    }
     log.debug('Leaving PepNotifier.urlVerdict(). None.');
     return { why: '', errorCode: '' };
   }
@@ -850,7 +862,30 @@ class PepNotifier {
       }
       signing.then(function (jws: string) {
         fields.jws = jws;
-        dial(JSON.stringify(fields));
+        // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every
+        // outbound call checks the list), on top of this file's own
+        // `xacml.pepNotifyAllowedHosts`. A PEP commonly sits on a private
+        // network, so a private address stays diallable as before
+        // (`internalAllowed`); the list, the product metadata refusal and
+        // the pin to the vetted address are what is new.
+        const fedHttp = require('../federation/federation_http');
+        return Promise.resolve(fedHttp.vetHost(parsed.hostname,
+                                               { internalAllowed: true }))
+          .then(function (vetted: any) {
+            if (!vetted || !vetted.ok) {
+              log.debug('Leaving nudge(). Host refused.');
+              self.recordUndelivered('STS-XACML-0066', parsed.origin,
+                                     'A change nudge was not sent: the ' +
+                                     'notify URL\'s host is outside ' +
+                                     'security.outboundAllowedHosts.');
+              resolve({ ok: false, status: 0,
+                        why: String((vetted && vetted.why) ||
+                                    'its host was refused') });
+              return;
+            }
+            dial(JSON.stringify(fields),
+                 vetted.address ? fedHttp.pinnedLookup(vetted) : null);
+          });
       }, function (e: unknown) {
         log.debug('Leaving nudge(). Not signed.');
         const why = (e && (e as Error).message) || String(e);
@@ -878,7 +913,8 @@ class PepNotifier {
       });
 
       // The request itself, once the body is signed.
-      function dial(body: string): void {
+      function dial(body: string,
+                    lookup: ((...args: any[]) => void) | null): void {
         log.debug('Entering PepNotifier.nudge().dial().');
         const transport = https;
         const request = transport.request(Object.assign({
@@ -899,7 +935,7 @@ class PepNotifier {
           timeout: self.timeoutMs()
         // Verification ON, the anchors above beside node's store, the RFC 9525
         // host check with the path rules (#201), and the pin.
-        }, policy.options),
+        }, policy.options, lookup ? { lookup: lookup } : {}),
         function (response) {
           let received = 0;
           const chunks: Buffer[] = [];

@@ -569,9 +569,14 @@ async function theDocumentDescribesTheGate() {
         const post = method.toUpperCase() === "POST";
         const feed = post && path === "/admin-api/device-compliance";
         const pepFeed = post && path === "/admin-api/pep-audit";
+        // AND A POST THAT ONLY READS (#2447): the transaction status is
+        // asked for admin:read, the route table's `readsOnly` the gate
+        // reads, because the question redeems nothing.
+        const readingPost = post && path === "/admin-api/transactions/status";
         const wanted = feed ? "device:compliance"
           : pepFeed ? "xacml:pep-audit"
-          : (method.toUpperCase() === "GET" ? "admin:read" : "admin:write");
+          : (method.toUpperCase() === "GET" || readingPost ? "admin:read"
+                                                           : "admin:write");
         const security = document.paths[path][method].security || [];
         const named = (security[0] || {}).oauth2 || [];
         if (named.length !== 1 || named[0] !== wanted) {
@@ -584,7 +589,8 @@ async function theDocumentDescribesTheGate() {
       wrong.length + " operation(s) declare a scope the gate would not ask " +
       "for. A GET needs admin:read and everything else needs admin:write " +
       "(but the MDM feed, which needs device:compliance, and a remote " +
-      "PEP's decision records, xacml:pep-audit), which is the " +
+      "PEP's decision records, xacml:pep-audit, and the transaction " +
+      "status, a read: admin:read), which is the " +
       "rule in the middleware this file drives:\n  " +
       wrong.slice(0, 5).join("\n  "));
   });

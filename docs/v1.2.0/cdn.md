@@ -58,7 +58,9 @@ deployment lists no `global.edgeProxies`, so an empty base keeps today's
 self-alias: the mutual-TLS aliases equal the canonical endpoints.
 
 The base is the service's, never one realm's: every realm's aliases move
-with it, and a realm override is refused (`STS-CORE-0015`). A realm
+with it, and a realm override is refused (`STS-CORE-0015`). It is set
+and reset only in the default realm: `POST /admin-api/config/set` through a
+realm's prefix is refused (`STS-TLS-0102`), whoever asks. A realm
 override written by an earlier 1.2.0 development build stays in the store
 and is not read (`STS-CORE-0008` at the start). While the base is set,
 `global.publicBaseUrl` and `oauth2.issuer` cannot be emptied so that

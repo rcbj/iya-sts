@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). يُصدر معرّفاً لعملية إدارة محمية. وهو مرتبط بجلسة تسجيل الدخول للرمز الذي أنشأه وبتلك العملية وحدها. لا يُستهلك شيء هنا. admin:write. لا تعكسه أي صفحة من وحدة التحكم."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). حالة معرّف واحد، المسمّى بمقبض الحالة. لا يستهلكه السؤال. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). يُبطل معرّفاً مُصدَراً لهذا المستدعي، المسمّى بمقبض الحالة. المعرّف المستخدم من قبل يبقى مستخدماً. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). مسبار api. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). مسبار التنقّل. استخدام واحد، لهذه العملية وجلسة تسجيل الدخول هذه. لا يغيّر شيئاً آخر. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). يقرأ status حالة معرّف واحد يحدده مقبض الحالة، دون استرداده (admin:read). يبطل revoke معرّفًا صادرًا واحدًا لهذا المستدعي؛ ويبقى المعرّف المستخدم مستخدمًا. يسترد probe وprobe-navigation معرّفًا واحدًا لهذه العملية ولجلسة تسجيل الدخول هذه، ولا يغيّران شيئًا آخر. تتطلب الثلاثة الأخيرة admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

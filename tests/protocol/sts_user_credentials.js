@@ -280,12 +280,15 @@ async function externalHierarchy() {
   const lists = require("./test_crl_host.js");
   const rootList = await lists.reserve("external-root");
   const interList = await lists.reserve("external-intermediate");
-  const rootPair = await keys.generateKeyPair("rsa-2048");
+  // RSA-3072 throughout: product holds a new peer certificate, and a key
+  // that signs XML, to 3072 (keys.peerRsaMinBits, saml.xmlSignatureMinRsaBits;
+  // #2479).
+  const rootPair = await keys.generateKeyPair("rsa-3072");
   const root = await x509.issueCertificate({
     subject: [{ name: "CN", value: "Usercreds External Root" }],
     subjectPublicKey: rootPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "root-ca",
-    issuer: { privateKeyPem: rootPair.privatePem, keyAlg: "rsa-2048" },
+    issuer: { privateKeyPem: rootPair.privatePem, keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: null },
@@ -293,13 +296,13 @@ async function externalHierarchy() {
                   usages: ["keyCertSign", "cRLSign"] }
     }
   });
-  const interPair = await keys.generateKeyPair("rsa-2048");
+  const interPair = await keys.generateKeyPair("rsa-3072");
   const inter = await x509.issueCertificate({
     subject: [{ name: "CN", value: "Usercreds External Intermediate" }],
     subjectPublicKey: interPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "intermediate-ca",
     issuer: { certificatePem: root.pem, privateKeyPem: rootPair.privatePem,
-              keyAlg: "rsa-2048" },
+              keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: 0 },
@@ -309,13 +312,13 @@ async function externalHierarchy() {
                                urls: [rootList.url] }
     }
   });
-  const leafPair = await keys.generateKeyPair("rsa-2048");
+  const leafPair = await keys.generateKeyPair("rsa-3072");
   const leaf = await x509.issueCertificate({
     subject: [{ name: "CN", value: PERSON }],
     subjectPublicKey: leafPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "digital-signature",
     issuer: { certificatePem: inter.pem,
-              privateKeyPem: interPair.privatePem, keyAlg: "rsa-2048" },
+              privateKeyPem: interPair.privatePem, keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: false },
       keyUsage: { present: true, critical: true,
@@ -401,9 +404,11 @@ async function test() {
 
   // -------------------------------------------------------------------------
   log.info("=== 1. an RFC 7522 key pair issued to a person ===");
+  // 3072: product holds a key that signs XML to
+  // saml.xmlSignatureMinRsaBits (#2479).
   const samlIssued = await ok(realmApi + "/pki/issue",
     { identifier: PERSON, target: "person", purpose: "saml",
-      keyAlg: "rsa-2048" }, "issued an RFC 7522 key pair to a PERSON");
+      keyAlg: "rsa-3072" }, "issued an RFC 7522 key pair to a PERSON");
   check("the reply carries the private key once, a thumbprint and no JWKS",
         function () {
           assert.ok(/PRIVATE KEY/.test(samlIssued.privateKeyPem || ""),
@@ -445,7 +450,7 @@ async function test() {
   log.info("=== 2. the RFC 7523 key pair beside it ===");
   const jwtIssued = await ok(realmApi + "/pki/issue",
     { identifier: PERSON, target: "person", purpose: "jwt",
-      keyAlg: "rsa-2048" }, "issued an RFC 7523 key pair to the person");
+      keyAlg: "rsa-3072" }, "issued an RFC 7523 key pair to the person");
   const jwtSelf = await jwtGrant(PERSON, PERSON, jwtIssued.kid,
                                  jwtIssued.privateKeyPem);
   check("a JWT the person signed about themselves is accepted", function () {
