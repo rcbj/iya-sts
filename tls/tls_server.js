@@ -7733,7 +7733,8 @@ app.post('/tls/sign-in', function (req, res) {
     log.debug('Leaving POST /tls/sign-in. An edge.');
     return;
   }
-  const token = String((req.body && req.body.navigationToken) || '');
+  // Decoded here: the body arrives as text, a form or JSON (#1342).
+  const token = String(helpers.parseBody(req).navigationToken || '');
   const handoff = require('./certificate_handoff');
   if (!handoff.navigationLive(token)) {
     errorCodes.mark(res, 'STS-TLS-0095');
