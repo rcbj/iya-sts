@@ -1978,9 +1978,14 @@ class ScimClients {
 
   // One HTTP exchange. Answers `{ ok, status, kind, why, json, text,
   // headers }` and never rejects; `kind` is the queue's: url, build,
-  // timeout, network or status.
+  // timeout, network or status. `pace`, when given, is the request rate's
+  // wait, taken AFTER the host is vetted and just before the send: vetting
+  // resolves the name, and a slot taken before it let a slow first lookup
+  // push one request late and the next out right behind it (15 ms apart at
+  // 4 a second, tests/scim_client.js S3, #2481).
   private exchange(target: string, method: string, headers: Json,
-                   body: string | null, tls: Json): Promise<Json> {
+                   body: string | null, tls: Json,
+                   pace?: () => Promise<void>): Promise<Json> {
     const { log, config, transport } = this.deps;
     log.debug("Entering ScimClients.exchange(). " + method);
     let parsed: URL;
@@ -2034,7 +2039,10 @@ class ScimClients {
         if (vetted.address) {
           options.lookup = fedHttp.pinnedLookup(vetted);
         }
-        return send(options, body);
+        return Promise.resolve(pace ? pace() : undefined)
+          .then(function (): Json {
+            return send(options, body);
+          });
       }).then(function (answer: Json): Json {
       if (answer.kind) {
         return answer;
@@ -2229,8 +2237,12 @@ class ScimClients {
     for (let round = 0; round < 2; round++) {
       // THE REQUEST RATE: every request to the service provider — a
       // delivery, a lookup, discovery, a reconciliation's page — waits for
-      // its slot rather than failing.
-      await this.throttle(c);
+      // its slot rather than failing. The wait is inside exchange(), after
+      // the host is vetted, so the slot is the moment the request leaves.
+      const self = this;
+      const pace = function (): Promise<void> {
+        return self.throttle(c);
+      };
       if (c.authMethod === 'basic') {
         const password = applications().scimClientCredentialOf(
           c.identifier, 'scimClientPassword');
@@ -2248,7 +2260,8 @@ class ScimClients {
         }
         headers.Authorization = 'Bearer ' + token.token;
       }
-      const answer = await this.exchange(target, method, headers, text, tls);
+      const answer = await this.exchange(target, method, headers, text, tls,
+                                         pace);
       if (answer.status === 401 && c.authMethod === 'oauth2' && round === 0) {
         log.debug("ScimClients.request(): 401 on a cached token; once more " +
                   "with a fresh one.");
