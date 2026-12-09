@@ -8153,15 +8153,21 @@ const SETTINGS = [
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
-    enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
+    // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
+    // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']),
     dflt: 'RS256', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. The post-quantum algorithms are deliberately ' +
-                 'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA ' +
+                 'and the composites are not, because some signed metadata ' +
+                 'is signed on the request thread. A value the realm may not ' +
+                 'sign with (RS256 under keys.pqcOnly, one ' +
+                 'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
+                 'default algorithm instead.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',

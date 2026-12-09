@@ -9648,9 +9648,9 @@ function stripPem(pem) {
 // required members of an ML-DSA key's thumbprint, which is what the
 // eleven post-quantum and composite keys here are. `alg` is a member for AKP
 // where it is not for the other four, because the key bytes alone do not say
-// which algorithm they are for. Adding the row changes nothing for DPoP or
-// ACME: both refuse a post-quantum algorithm by NAME before a thumbprint is
-// asked for, though their comments still give the missing row as the reason.
+// which algorithm they are for. DPoP binds an ML-DSA-44, -65 or -87 key with
+// it since #150 (`oauth-oidc/dpop.ts`, `DPOP_PQ_ALGS`); ACME still refuses a
+// post-quantum algorithm by NAME before a thumbprint is asked for.
 // ---------------------------------------------------------------------------
 const THUMBPRINT_MEMBERS = {
   AKP: ['alg', 'kty', 'pub'],
