@@ -286,6 +286,28 @@ async function d12Sections() {
         function () {
     assert.strictEqual(pqList, "ML-DSA-87");
   });
+  // #2531: signed_metadata went on being RS256 under keys.pqcOnly, and
+  // oauth2.signedMetadataAlgorithm could not name a post-quantum algorithm.
+  const asMeta = await send(realmBase +
+    "/.well-known/oauth-authorization-server");
+  check("H6a. under keys.pqcOnly signed_metadata is the realm's default, " +
+        "ML-DSA-87", function () {
+    assert.strictEqual(asMeta.status, 200);
+    assert.strictEqual(algOf(asMeta.json.signed_metadata), "ML-DSA-87");
+  });
+  await setting("oauth2.signedMetadataAlgorithm", "ML-DSA-65");
+  const asMeta65 = await send(realmBase +
+    "/.well-known/oauth-authorization-server");
+  const vciMeta65 = await send(realmBase +
+    "/.well-known/openid-credential-issuer");
+  check("H6b. and oauth2.signedMetadataAlgorithm may name ML-DSA-65, which " +
+        "signs the authorization server and credential issuer metadata",
+        function () {
+    assert.strictEqual(algOf(asMeta65.json.signed_metadata), "ML-DSA-65");
+    assert.strictEqual(vciMeta65.status, 200);
+    assert.strictEqual(algOf(vciMeta65.json.signed_metadata), "ML-DSA-65");
+  });
+  await reset("oauth2.signedMetadataAlgorithm");
   await reset("keys.signingAlgorithms");
   await reset("keys.pqcOnly");
   const h7 = await post(realmApi + "/applications/create", {
