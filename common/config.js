@@ -6804,10 +6804,12 @@ const SETTINGS = [
     env: 'STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG', type: 'enum',
     enumValues: ['default'].concat(
       algorithmRegistry.classicalAsymmetricJoseNames()),
-    dflt: 'default', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm access tokens (and refresh tokens) are ' +
                  'signed with, by this realm\'s key for it — every one is ' +
-                 'published in the JWKS. default is RS256, and PS256 under ' +
+                 'published in the JWKS. ES384 by default (#2529, CNSA 1.0\'s ' +
+                 'classical signature; an install upgraded from 1.1 ' +
+                 'keeps default). default is RS256, and PS256 under ' +
                  'FAPI 1.0 Advanced, which also refuses anything but PS256 ' +
                  'or ES256. A named authorization server may carry its own ' +
                  '(access_token_signing_alg).' },
@@ -8129,14 +8131,15 @@ const SETTINGS = [
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
     enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
                  'its own kid. The post-quantum algorithms are deliberately ' +
                  'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'and is signed on the request thread. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',
@@ -9310,7 +9313,7 @@ const SETTINGS = [
   // ---------------------------------------------------------------------
   { key: 'pki.keyAlgorithm', group: 'PKI',
     label: 'Default CA key algorithm',
-    env: 'STS_PKI_KEY_ALGORITHM', type: 'enum', dflt: strongerInProduct('rsa-3072', 'rsa-2048'), derived: true,
+    env: 'STS_PKI_KEY_ALGORITHM', type: 'enum', dflt: 'ec-p384',
     enumValues: PKI_KEY_ALGORITHMS,
     runtime: true,
     description: 'Which key algorithm a new certificate authority is built ' +
@@ -9322,7 +9325,10 @@ const SETTINGS = [
                  'cannot read a composite key on a TLS listener\'s chain, ' +
                  'so the Root, the process branch and each realm\'s branch ' +
                  'are built with a classical key instead (STS-PKI-0273, ' +
-                 'STS-PKI-0275). RSA is the default because the ' +
+                 'STS-PKI-0275). ec-p384 is the default since #2529 (CNSA ' +
+                 '1.0\'s classical signature; an install upgraded ' +
+                 'from 1.1 keeps rsa-3072 in product). RSA was the ' +
+                 'default because the ' +
                  'LEAF this hierarchy exists to issue signs a client ' +
                  'assertion that somebody else\'s OAuth library has to ' +
                  'verify, and RS256 is the one algorithm every such library ' +
@@ -10576,13 +10582,14 @@ const SETTINGS = [
     env: 'STS_PKI_POLICY_EXPORT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA',
                  'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a policy export from Directory → ' +
                  'Policies is signed with (#1713). Each export is signed ' +
                  'by a fresh key of this algorithm, certified by this ' +
                  'realm\'s Policy Export Signing CA, and the document ' +
                  'carries that certificate and its whole chain in the x5c. ' +
-                 'RS256 by default: the algorithm of the realm\'s own JOSE ' +
+                 'ES384 by default since #2529 (RS256 kept on an upgraded ' +
+                 'install): the algorithm of the realm\'s own JOSE ' +
                  'signing key. An RSA key is 3072 bits. A change applies ' +
                  'to the next export; an export already made keeps the ' +
                  'algorithm it was signed with.' },
@@ -13694,7 +13701,7 @@ const SETTINGS = [
     env: 'STS_WSTRUST_JWT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                  'ES256', 'ES384', 'ES512', 'EdDSA'],
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The alg of the JWT this STS returns for TokenType ' +
                  'urn:ietf:params:oauth:token-type:jwt, signed with this ' +
                  'realm\'s key for that algorithm and published in ' +
@@ -13702,7 +13709,8 @@ const SETTINGS = [
                  'classical only: an HMAC would need a secret this exchange ' +
                  'does not have, and a post-quantum signature is computed on ' +
                  'libuv\'s thread pool, which this synchronous endpoint does ' +
-                 'not reach.' },
+                 'not reach. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   certificateHeaderSetting('wstrust.jwtCertificateHeader', 'WS-Trust',
     'STS_WSTRUST_JWT_CERTIFICATE_HEADER', 'JWT certificate header',
@@ -14974,7 +14982,7 @@ const SETTINGS = [
     // signature is made on libuv's thread pool, and the Verifier accepts one as
     // this realm's (vc_verifier.ts, verifyIssuerSignatureAsync()).
     enumValues: algorithmRegistry.asymmetricJoseNames(),
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm dc+sd-jwt and jwt_vc_json credentials ' +
                  'are signed with — post-quantum ones included — and the ' +
                  'one this realm\'s status lists are signed with, and the ' +
@@ -14987,7 +14995,8 @@ const SETTINGS = [
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
                  'composite one here. An mso_mdoc is signed with COSE ' +
-                 'ES256 (-7) or ESP256 (-9), not with this algorithm.' },
+                 'ES256 (-7) or ESP256 (-9), not with this algorithm. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   // AN mdoc's DOCUMENT TYPE AND NAMESPACE (#1862). The same values the
   // verifier accepts by default, so a realm that changes neither issues
@@ -15366,7 +15375,7 @@ const SETTINGS = [
     enumValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                  'ES256', 'ES384', 'ES512', 'EdDSA']
       .concat(VC_PQ_SIGNING_ALGS),
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a signed Request Object is signed with ' +
                  'under the pre-registered, decentralized_identifier, ' +
                  'verifier_attestation and openid_federation Client ' +
@@ -15375,8 +15384,9 @@ const SETTINGS = [
                  'one the request names: in /oauth2/jwks, in the DID ' +
                  'document, in a self-issued Verifier Attestation\'s cnf ' +
                  'and in the Entity Configuration\'s ' +
-                 'openid_credential_verifier jwks. RS256 by default, which ' +
-                 'is what every signed request used before this setting. ' +
+                 'openid_credential_verifier jwks. ES384 by default since ' +
+                 '#2529 (CNSA 1.0); RS256, what every signed request ' +
+                 'used before, on an install upgraded from 1.1. ' +
                  'The post-quantum and composite algorithms are offered ' +
                  'for a wallet that accepts them; ' +
                  'oid4vc.walletCompatibility refuses them, and so does ' +
@@ -15458,13 +15468,16 @@ const SETTINGS = [
     env: 'STS_OIDFED_SIGNING_ALG', type: 'enum',
     enumValues: ['ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
                  'ML-DSA-87'],
-    dflt: 'ES256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The algorithm of the key each realm signs its federation ' +
                  'statements with (OpenID Federation 1.1 section 3.1.1), ' +
                  'kept apart from the protocol signing keys. A change takes ' +
                  'effect at the next key minted; a rotation by hand makes it ' +
-                 'at once. ES256 by default because every federation ' +
-                 'implementation verifies it; the ML-DSA keys are post-' +
+                 'at once. ES384 by default since #2529 (CNSA 1.0; ES256 ' +
+                 'kept on an install upgraded from 1.1). ES256 is the one ' +
+                 'every federation implementation verifies, so set it for ' +
+                 'a federation whose members verify nothing else; the ' +
+                 'ML-DSA keys are post-' +
                  'quantum, and a federation whose members verify them is ' +
                  'one that can choose them.' },
 
@@ -16197,13 +16210,14 @@ const SETTINGS = [
   { key: 'did.personKeyAlgorithm', group: 'Person DIDs',
     label: 'Key algorithm of a realm-generated DID key',
     env: 'STS_DID_PERSON_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ES256', 'ES384', 'EdDSA'], dflt: 'ES256',
+    enumValues: ['ES256', 'ES384', 'EdDSA'], dflt: 'ES384',
     runtime: true,
     description: 'The algorithm of a key the realm generates for a ' +
                  'person\'s DID, in the `realm` and `download` custody ' +
                  'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519). A ' +
                  'wallet chooses its own key in `wallet` custody. A key ' +
-                 'already published keeps its algorithm.' },
+                 'already published keeps its algorithm. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps ES256, written by the upgrade script.' },
 
   // --- The W3C VC API (#598) ------------------------------------------------
   //
@@ -16923,12 +16937,14 @@ const SETTINGS = [
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
                  'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
-    dflt: 'ec-p256', runtime: true,
+    dflt: 'ec-p384', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
                  'effect when a process next makes its KDC certificate — ' +
                  'on its next start, or a day before the current one ' +
-                 'expires. The default stays ec-p256: no shipping PKINIT ' +
+                 'expires. ec-p384 by default since #2529 (CNSA 1.0; ec-p256 ' +
+                 'on an install upgraded from 1.1), a classical key ' +
+                 'because no shipping PKINIT ' +
                  'client verifies an ML-DSA signature yet, and an ML-KEM ' +
                  'exchange under that default is confidentiality only.' },
 
@@ -18631,7 +18647,7 @@ const SETTINGS = [
 
   { key: 'ssf.signingAlgorithm', group: 'SSF',
     label: 'Algorithm SETs are signed with',
-    env: 'STS_SSF_SIGNING_ALGORITHM', type: 'enum', dflt: 'RS256',
+    env: 'STS_SSF_SIGNING_ALGORITHM', type: 'enum', dflt: 'ES384',
     enumValues: SET_SIGNING_ALGORITHMS,
     runtime: true,
     description: 'Which JWS algorithm every Security Event Token is signed ' +
@@ -18645,7 +18661,8 @@ const SETTINGS = [
                  'section 4.1.4 forbids it to expire, so it is read long ' +
                  'after it was written. Note an SLH-DSA signature takes ' +
                  'seconds — it runs on libuv\'s thread pool, so this service ' +
-                 'answers throughout, but the receiver waits.' },
+                 'answers throughout, but the receiver waits. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   certificateHeaderSetting('ssf.setCertificateHeader', 'SSF',
     'STS_SSF_SET_CERTIFICATE_HEADER', 'SET certificate header',

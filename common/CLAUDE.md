@@ -844,6 +844,36 @@ them by default would refuse conforming clients for nothing.
 
 `tests/oidcc_conformance_defaults.js` section E holds it.
 
+## ES384 IS THE DEFAULT CLASSICAL SIGNATURE (#2529, 2026-12-08)
+
+**rcbj: ES384 "in alignment with recent NSA announcements"** — CNSA 1.0's
+classical signature is ECDSA P-384. Ten single-algorithm settings default to
+ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
+(with `pki.js`'s `DEFAULT_KEY_ALG`, which must stay the same string) to
+`ec-p384`. Four decisions, each the one somebody will want to undo:
+
+* **New installs only** (rcbj). `postgres/upgrade-1.1.0.sql` and its MariaDB
+  twin store each of the ten at its 1.1.x value where no row exists, the
+  `keys.peerRsaMinBits` pattern; `tests/postgres_schema.js` and
+  `tests/mariadb_schema.js` hold the list. **`pki.keyAlgorithm` is not
+  stored**: it is read only at a build, and a stored value reads as an
+  operator's choice and switches off each use case's preference
+  (`algorithmsForUseCase()`).
+* **What a specification fixes stays.** An ID Token without a registered
+  `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
+  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
+  has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
+  has no ECDSA.
+* **A list wins.** A realm whose `keys.signingAlgorithms` leaves ES384 out
+  signs each of these with its first usable algorithm (`usableSigningAlg()`,
+  `STS-KEYS-0178` once); FAPI 1.0 Advanced still replaces it with PS256.
+* **SAML and the TLS listener certificate are NOT in this change**: under
+  the default `per-algorithm` signer model `ecdsa-sha384` falls back to
+  rsa-sha256, and `tls.certificateAlgorithms` has no ECDSA value. Both need
+  key code of their own (the follow-up on #2529).
+
 ## A REALM'S SIGNING ALGORITHMS, NAMED ONE BY ONE (#1348, 2026-11-05)
 
 **`keys.signingAlgorithms`, EMPTY BY DEFAULT.** rcbj: the OpenID Connect

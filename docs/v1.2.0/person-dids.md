@@ -177,7 +177,7 @@ These are rows of `common/config.js`. The live source is the console's
 | `did.personPublishing` | `STS_DID_PERSON_PUBLISHING` | `false` | yes | Lets a person have this realm publish a `did:web` for them. Off, nothing new is published, and those already published are still served. |
 | `did.personCustody` | `STS_DID_PERSON_CUSTODY` | `wallet` | yes | `wallet`, `realm` or `download`, as above. |
 | `did.personMaxPerPerson` | `STS_DID_PERSON_MAX_PER_PERSON` | `3` | yes | How many active published DIDs one person may hold. Deactivated ones do not count. |
-| `did.personKeyAlgorithm` | `STS_DID_PERSON_KEY_ALGORITHM` | `ES256` | yes | The algorithm of a key the realm generates (`realm` and `download` custody): `ES256`, `ES384` or `EdDSA`. |
+| `did.personKeyAlgorithm` | `STS_DID_PERSON_KEY_ALGORITHM` | `ES384` | yes | The algorithm of a key the realm generates (`realm` and `download` custody): `ES256`, `ES384` or `EdDSA`. |
 
 ## Design decisions
 

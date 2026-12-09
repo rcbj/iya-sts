@@ -591,14 +591,15 @@ function intermediatePathLen(kind) {
 // the way down — including the SPIFFE authority, which is what choosing one
 // algorithm for your certificate authority means. `pki.keyAlgorithm` is the
 // other way to say it, and it cannot be tested for presence: it has a non-empty
-// DEFAULT (`rsa-2048`, beside `pki.signatureAlgorithm`, which is `""`), so
+// DEFAULT (`ec-p384` since #2529, `rsa-2048` before; beside
+// `pki.signatureAlgorithm`, which is `""`), so
 // `config.value()` is never falsy and a presence test would make this branch
 // unreachable — which is exactly what the first version of this function did,
 // silently, and it took an `openssl x509 -text` on a leaf to notice.
 //
 // So it is compared with `DEFAULT_KEY_ALG`, which is the same string the
 // setting defaults to. The consequence is one stated edge: an operator who
-// sets `pki.keyAlgorithm` to `rsa-2048` EXPLICITLY is indistinguishable from
+// sets `pki.keyAlgorithm` to `ec-p384` EXPLICITLY is indistinguishable from
 // one who left it alone, and gets an EC SPIFFE authority. Naming the algorithm
 // in the build is how to say it unambiguously, and that is the door the
 // console uses.
@@ -665,13 +666,17 @@ function scopeKindOf(scopeId) {
 
 
 // The default key algorithm and signature algorithm for a hierarchy nobody
-// chose one for. RSA-2048 with SHA-256 because it is what every JWS verifier in
-// existence can read, and because the leaf this chain is FOR signs a client
-// assertion that somebody else's OAuth library has to check.
+// chose one for. EC P-384 since #2529 (2026-12-08, rcbj: NSA's CNSA 1.0 names
+// ECDSA P-384 as the classical signature), with the curve's own digest; it is
+// `pki.keyAlgorithm`'s default, and must stay the same string (see
+// `algorithmsForUseCase()`). It was RSA-2048 with SHA-256, because the leaf
+// this chain is FOR signs a client assertion that somebody else's OAuth library
+// has to check, and every one of them reads ES384 too. The SHA-256 RSA
+// signature below is only the answer for a key algorithm nobody knows.
 /**
  * The key algorithm of a hierarchy nobody chose one for.
  */
-const DEFAULT_KEY_ALG = 'rsa-2048';
+const DEFAULT_KEY_ALG = 'ec-p384';
 /**
  * The signature algorithm of a hierarchy nobody chose one for.
  */

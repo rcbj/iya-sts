@@ -365,7 +365,8 @@ function childMain() {
 
     // --- D ----------------------------------------------------------------
     const server = new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps());
-    eq(server.accessTokenAlg(), 'RS256', 'D. RS256 by default');
+    // ES384 by default since #2529 (CNSA 1.0).
+    eq(server.accessTokenAlg(), 'ES384', 'D. ES384 by default');
     config.setOverride('oauth2.accessTokenSigningAlg', 'ES256');
     eq(server.accessTokenAlg(), 'ES256', 'D. the setting chooses');
     eq(adv(function () {

@@ -536,9 +536,13 @@ function childMain() {
          'product: the plain LDAP listener is off by default');
     note(config.value('authn.sessionIdleTimeoutS') === 1800,
          'product: sessions have a 30-minute idle timeout by default');
-    note(config.value('pki.keyAlgorithm') === 'rsa-3072' &&
+    // A new authority is EC P-384 since #2529 (CNSA 1.0), which meets
+    // ASVS 5.0.0 11.2.3 as RSA-3072 does.
+    note(config.value('pki.keyAlgorithm') === 'ec-p384' &&
          config.value('tls.selfSignedKeyBits') === 3072 &&
-         mode.defaultRsaBits() === 3072, 'product: new RSA keys are 3072 bits');
+         mode.defaultRsaBits() === 3072,
+         'product: new RSA keys are 3072 bits, and a new authority is ' +
+         'EC P-384');
     const bootDir = fs.mkdtempSync(require('os').tmpdir() + '/pl-boot-');
     const bootValue = config.value;
     let bootLog = false;
