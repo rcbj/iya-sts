@@ -64,12 +64,16 @@ function run(t) {
   t.check(commentLines.length === 2,
           'docker-compose.yml still carries only its two SPDX lines',
           commentLines.join(' | '));
-  t.check(/AUDIT_EXPORT_ALLOW_NONE=\$\{AUDIT_EXPORT_ALLOW_NONE:-false\}/
-            .test(main) &&
-          /AUDIT_EXPORT_ALLOW_NONE: "\$\{AUDIT_EXPORT_ALLOW_NONE:-false\}"/
-            .test(quick) &&
-          !/AUDIT_EXPORT_ALLOW_NONE:-true/.test(main + quick),
-          '5: a shipped stack does not waive the audit export destination');
+  // PASSED ONLY WHEN THE HOST SETS IT (#2510 follow-up): a value written
+  // here, even `false`, is the environment, which is above an appconfig
+  // file, so an operator's `auditExport.allowNone` in a mounted env/ file
+  // was overridden without a word. Unset, the default (off) holds.
+  t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(main) &&
+          /^\s+AUDIT_EXPORT_ALLOW_NONE:\s*$/m.test(quick) &&
+          !/AUDIT_EXPORT_ALLOW_NONE[=:]\s*"?\$?\{?[A-Z_]*:?-?true/
+            .test(main + quick),
+          '5: a shipped stack does not waive the audit export destination, ' +
+          'and passes the waiver only when the host sets it');
   t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(tests),
           '5: the test stack passes the waiver only when the launcher ' +
           'sets it');

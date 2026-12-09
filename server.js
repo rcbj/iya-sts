@@ -1075,6 +1075,20 @@ serviceState.start({
       log.fatal(mailProblem + ' The service is NOT STARTING.');
       process.exit(1);
     }
+    // A PRODUCT REALM WITH NOWHERE TO SEND ITS AUDIT LOG DOES NOT START
+    // (ASVS 5.0.0 16.4.3, #2510). Asked here, beside the mail channel's
+    // check: the destinations are minted rows, restored above, and nothing
+    // has taken the scheduler's lease, started a cluster job or bound a
+    // port yet, so a refused start leaves nothing held behind it. It was in
+    // bind(), after the scheduler had started. Development, and a product
+    // realm with auditExport.allowNone, answer ''.
+    const auditProblem = require('./common/audit_export').startupProblem();
+    if (auditProblem) {
+      // error-code: none — the problem's own STS-AUDIT-0025 leads the
+      // message
+      log.fatal(auditProblem + ' The service is NOT STARTING.');
+      process.exit(1);
+    }
     const pooled = earlyPool
       ? requestPool.confirmCoordination().then(function () {
         return earlyPool;
@@ -1243,15 +1257,6 @@ if (listenerProblem) {
             'custom listeners and their applications this process was ' +
             'given are refused: ' + listenerProblem.message + ' (' +
             listenerProblem.code + ').');
-  process.exit(1);
-}
-// A PRODUCT REALM WITH NOWHERE TO SEND ITS AUDIT LOG DOES NOT START
-// (ASVS 5.0.0 16.4.3, #2510). Destinations are already in the store.
-// Development, and a product realm with auditExport.allowNone, answer ''.
-const auditProblem = require('./common/audit_export').startupProblem();
-if (auditProblem) {
-  // error-code: none — the problem's own STS-AUDIT-0025 leads the message
-  log.fatal(auditProblem + ' The service is NOT STARTING.');
   process.exit(1);
 }
 if (useHttps) {

@@ -1575,8 +1575,12 @@ async function noDestination(AuditExport, base, t) {
           'W1b. development starts with no destination');
   const serverJs = require('fs').readFileSync(
     require('path').join(__dirname, '..', 'server.js'), 'utf8');
-  t.check(/startupProblem\(\)[\s\S]{0,240}process\.exit\(1\)/.test(serverJs),
-          'W1c. server.js stops when startupProblem refuses');
+  t.check(/audit_export'\)\.startupProblem\(\)[\s\S]{0,320}process\.exit\(1\)/
+            .test(serverJs) &&
+          serverJs.indexOf("require('./common/audit_export').startupProblem") <
+            serverJs.indexOf("require('./cluster/scheduler').start('front')"),
+          'W1c. server.js stops when startupProblem refuses, before the ' +
+          'scheduler starts');
   const devRow = base.mode.report().requirements.filter(function (row) {
     return row.id === 'audit-export-destination';
   })[0];
