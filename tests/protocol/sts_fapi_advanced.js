@@ -916,8 +916,9 @@ async function test() {
 
   // AN RS256 CLIENT ASSERTION (8.6): a client whose key is RSA, signing
   // RS256 where the profile allows PS256.
+  // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
   const rsaPair = nodeCrypto.generateKeyPairSync("rsa",
-                                                 { modulusLength: 2048 });
+                                                 { modulusLength: 3072 });
   const rsaPub = rsaPair.publicKey.export({ format: "jwk" });
   rsaPub.kid = "adv-rsa-" + STAMP;
   rsaPub.use = "sig";
@@ -997,8 +998,9 @@ async function test() {
   // C. AN ENCRYPTED JARM RESPONSE: a client registering an encryption key
   // and RSA-OAEP-256 gets a JWE that opens, with its own key, to the
   // response signed PS256.
+  // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
   const encPair = nodeCrypto.generateKeyPairSync("rsa",
-                                                 { modulusLength: 2048 });
+                                                 { modulusLength: 3072 });
   const encPub = encPair.publicKey.export({ format: "jwk" });
   encPub.kid = "adv-enc-" + STAMP;
   encPub.use = "enc";
