@@ -64,6 +64,7 @@
 import https = require('https');
 import tls = require('tls');
 import dns = require('dns');
+import net = require('net');
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
@@ -73,6 +74,7 @@ import cells = require('./cells');
 import stsCrypto = require('./crypto');
 // The names a leaf gives its holder, defined once (#1827).
 import SubjectUrn = require('./subject_urn');
+import CloudMetadata = require('./cloud_metadata');
 
 const log = bunyan.createLogger({ name: 'sts-cell-channel' });
 
@@ -858,6 +860,39 @@ class CellChannel {
     });
   }
 
+  // WHAT A PEER'S ADDRESSES MAY BE, IN PRODUCT (#2481). A peer cell is not
+  // held to `security.outboundAllowedHosts` — `cells.peers` is the list of
+  // the cells there are, and each is authenticated by its leaf — but no
+  // peer is dialled at a cloud metadata address, and none by a name that
+  // did not resolve here: the connection would resolve it again itself, at
+  // an address nobody checked. Every address dialled is one resolved and
+  // checked here (the pin).
+  /**
+   * Says why a peer's addresses may not be dialled in product, or ''.
+   *
+   * @param host - the peer's host name
+   * @param addresses - what `addressesOf()` answered
+   * @returns the problem, or ''
+   */
+  static peerAddressProblem(host: string, addresses: string[]): string {
+    log.debug("Entering CellChannel.peerAddressProblem().");
+    if (addresses.some(function (one: string): boolean {
+      return net.isIP(one) === 0;
+    })) {
+      log.debug("Leaving CellChannel.peerAddressProblem(). Unresolved.");
+      return '"' + host + '" could not be resolved';
+    }
+    if (CloudMetadata.isMetadata(host) ||
+        addresses.some(function (one: string): boolean {
+          return CloudMetadata.isMetadata(one);
+        })) {
+      log.debug("Leaving CellChannel.peerAddressProblem(). Metadata.");
+      return '"' + host + '" is or resolves to a cloud metadata address';
+    }
+    log.debug("Leaving CellChannel.peerAddressProblem().");
+    return '';
+  }
+
   // One request to a peer, over the first of its addresses that connects.
   // `send(request)` writes the body; the answer is the response, unread.
   private dial(cellId: string, method: string, path: string,
@@ -880,6 +915,15 @@ class CellChannel {
       .then(function (both) {
         const leaf = both[0];
         const addresses = both[1];
+        if (require('./mode').blocksPublicIpEndpoints()) {
+          const problem = CellChannel.peerAddressProblem(target.hostname,
+                                                         addresses);
+          if (problem) {
+            throw new Error(errorCodes.tag('STS-CELL-0070') + 'cells: the ' +
+              'peer cell "' + cellId + '" was not dialled: ' + problem +
+              ', and this service is running as a product.');
+          }
+        }
         const attempt = function (i: number): Promise<any> {
           return new Promise(function (resolve, reject) {
             const request = https.request({

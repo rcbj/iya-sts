@@ -71,6 +71,7 @@
 const http = require('http');
 const bunyan = require('bunyan');
 const errorCodes = require('../common/error_codes');
+const CloudMetadata = require('../common/cloud_metadata');
 
 const log = bunyan.createLogger({ name: 'sts-spiffe-targets' });
 
@@ -594,6 +595,14 @@ class SpiffeTargets {
       return Promise.reject(new Error(
         'the task metadata address is not a URL'));
     }
+    // The agent's own address and nothing else link-local (#2481,
+    // `CloudMetadata.ecsTaskEndpoint()`).
+    const endpoint = CloudMetadata.ecsTaskEndpoint(href);
+    if (!endpoint.ok) {
+      log.debug("Leaving SpiffeTargets.readTask(). Refused.");
+      return Promise.reject(new Error(errorCodes.tag('STS-CORE-0189') +
+        endpoint.why));
+    }
     log.debug("Leaving SpiffeTargets.readTask().");
     return SpiffeTargets.readUrl(href).then(function (text) {
       let body;
@@ -817,8 +826,13 @@ class SpiffeTargets {
    */
   static clientsFromSdk(elbSdk, ecsSdk) {
     log.debug("Entering SpiffeTargets.clientsFromSdk().");
-    const elb = new elbSdk.ElasticLoadBalancingV2Client({});
-    const ecs = new ecsSdk.ECSClient({});
+    // Through the outbound list's agent (#2481, `common/cloud_agent.ts`):
+    // `.amazonaws.com` without an entry, an endpoint override only listed.
+    const agents = require('../common/cloud_agent').forProvider('aws');
+    const handler = { requestHandler: { httpAgent: agents.http,
+                                        httpsAgent: agents.https } };
+    const elb = new elbSdk.ElasticLoadBalancingV2Client(handler);
+    const ecs = new ecsSdk.ECSClient(handler);
     const api = {
       elb: {
         listGroups: function () {
