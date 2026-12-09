@@ -1707,21 +1707,9 @@
     "en": "39c4a0bf840a5437",
     "text": "NON-SPEC (#2447). Naglalabas ng isang identifikador para sa isang protektadong operasyon ng pamamahala. Nakatali ito sa session ng pag-sign in ng token na lumikha nito at sa iisang operasyong iyon. Walang nire-redeem dito. admin:write. Walang pahina ng console na sumasalamin dito."
   },
-  "stsmetadata.endpoints./admin-api/transactions/status.what": {
-    "en": "657681637ad3afeb",
-    "text": "NON-SPEC (#2447). Ang estado ng isang identifikador, pinangalanan ng status handle. Hindi ito nire-redeem ng tanong. admin:read."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/revoke.what": {
-    "en": "1ee0aba0f23a7f11",
-    "text": "NON-SPEC (#2447). Binabawi ang isang inilabas na identifikador ng tumatawag na ito, pinangalanan ng status handle. Ang isang identifikador na nagamit na ay nananatiling nagamit. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe.what": {
-    "en": "830069cb36a334b1",
-    "text": "NON-SPEC (#2447). Ang api probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon. admin:write."
-  },
-  "stsmetadata.endpoints./admin-api/transactions/probe-navigation.what": {
-    "en": "2cc7f46e4862dea4",
-    "text": "NON-SPEC (#2447). Ang navigation probe. Isang paggamit, para sa operasyong ito at sa session ng pag-sign in na ito. Wala itong binabago maliban doon. admin:write."
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). Binabasa ng status ang estado ng isang identifier, na pinangalanan ng status handle, nang hindi ito ginagamit (admin:read). Binabawi ng revoke ang isang inilabas na identifier ng tumatawag na ito; ang identifier na nagamit na ay nananatiling nagamit. Gumagamit ng isa ang probe at probe-navigation, para sa operasyong ito at sa sign-on session na ito, at wala nang iba pang binabago. Ang huling tatlo ay nangangailangan ng admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",

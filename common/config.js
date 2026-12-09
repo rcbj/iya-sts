@@ -1879,6 +1879,29 @@ const SETTINGS = [
                  'defaults the list to empty. Off, the default, every ' +
                  'outside site asks first.' },
 
+  // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
+  // link already asks (`web_leaving.ts`). A redirect a protocol requires
+  // did not. On, a browser document navigation to a registered relying
+  // party or a federation partner stops on a page that shows the address,
+  // with Continue and Cancel (`common/redirect_notice.ts`). Development
+  // stays off. A program that sends no browser navigation headers is sent
+  // on either way, and an address on this service does not ask.
+  { key: 'security.protocolLeavingNotice', group: 'Web security',
+    label: 'Ask before a protocol redirect leaves this service',
+    env: 'STS_SECURITY_PROTOCOL_LEAVING_NOTICE', type: 'bool',
+    dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On, a browser navigation that would leave for a ' +
+                 'registered relying party or a federation partner ' +
+                 'stops on a page that shows the address, with Continue ' +
+                 'and Cancel. That covers an authorization redirect, a ' +
+                 'form post, a SAML or WS-Federation reply, a federation ' +
+                 'hand-off and a post-logout redirect. Off, those hops ' +
+                 'leave at once, which is the development default. A ' +
+                 'program that does not send a browser\'s navigation ' +
+                 'headers is sent on either way, and an address on this ' +
+                 'service does not ask. Product mode defaults to on.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a
@@ -8130,15 +8153,21 @@ const SETTINGS = [
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
-    enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
+    // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
+    // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']),
     dflt: 'RS256', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. The post-quantum algorithms are deliberately ' +
-                 'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA ' +
+                 'and the composites are not, because some signed metadata ' +
+                 'is signed on the request thread. A value the realm may not ' +
+                 'sign with (RS256 under keys.pqcOnly, one ' +
+                 'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
+                 'default algorithm instead.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',
@@ -26729,9 +26758,45 @@ function besideValue(other) {
   return value(other);
 }
 
+// THE FIELDS A SECTION POSTED BACK AS THEY ALREADY STOOD (2026-12-08, #2533).
+// A section's Save posts every field, and a rule between settings judged
+// each one as if it were being chosen now: once `keys.signingAlgorithms` was
+// ML-DSA-65,RS256, every Save of OAuth 2.0's global settings was refused for
+// `oauth2.httpSignatureResponseAlg`, a field nobody touched whose default,
+// ES256, the new list leaves out (the realm signs with its default instead,
+// `usableSigningAlg()`). A rule judges a CHANGE; a value left as it was is
+// not one. `set-many` names the fields it found unchanged for the length of
+// its check and its writes, and only the rules between settings spare them:
+// the type, the bounds and the mode rules still hold every field.
+let rulesSpared = null;
+
+/**
+ * Runs `fn` with the cross-setting write rules sparing `keys`.
+ *
+ * @param {string[]} keys - the settings posted back unchanged
+ * @param {() => any} fn - the check or write to run
+ * @returns {any} what `fn` returns
+ */
+function withRulesSpared(keys, fn) {
+  log.debug("Entering withRulesSpared(). " + keys.length);
+  const before = rulesSpared;
+  rulesSpared = new Set(keys);
+  try {
+    const out = fn();
+    log.debug("Leaving withRulesSpared().");
+    return out;
+  } finally {
+    rulesSpared = before;
+  }
+}
+
 // The first rule's refusal, or null. A rule that throws refuses nothing.
 function writeRuleProblem(key, parsed, inRealm) {
   log.debug("Entering writeRuleProblem(). key=" + key);
+  if (rulesSpared && rulesSpared.has(key)) {
+    log.debug("Leaving writeRuleProblem(). Posted unchanged.");
+    return null;
+  }
   for (const rule of writeRules) {
     let answer = null;
     try {
@@ -28093,6 +28158,7 @@ module.exports = {
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,
+  withRulesSpared: withRulesSpared,
   withWriteBatch: withWriteBatch,
   currentWriteBatch: currentWriteBatch
 };

@@ -11806,6 +11806,12 @@ class AdminActions {
       // `checkWrite()` since #171, so a value the realm's mode does not allow
       // (a TLS-verification skip in product) is refused here, before any.
       const errors = [];
+      // The fields posted back as they already stood are spared the rules
+      // between settings (#2533; `config.withRulesSpared()` argues it), and
+      // still written, so a section's Save keeps what it always kept.
+      const unchanged = wanted.filter(function (key) {
+        return String(body[key]) === String(config.text(key));
+      });
       // The first refusal's own code (#263: STS-PKI-0215 for a pinned
       // signer), as `setOverride()` would have marked it.
       let firstRefusal = '';
@@ -11816,14 +11822,16 @@ class AdminActions {
       wanted.forEach(function (key) {
         batch[key] = body[key];
       });
-      config.withWriteBatch(batch, function () {
-        wanted.forEach(function (key) {
-          const problem = config.checkWrite(key, body[key]);
-          if (problem) {
-            errors.push(problem);
-            firstRefusal = firstRefusal ||
-                           config.checkWriteCode(key, body[key]);
-          }
+      config.withRulesSpared(unchanged, function () {
+        config.withWriteBatch(batch, function () {
+          wanted.forEach(function (key) {
+            const problem = config.checkWrite(key, body[key]);
+            if (problem) {
+              errors.push(problem);
+              firstRefusal = firstRefusal ||
+                             config.checkWriteCode(key, body[key]);
+            }
+          });
         });
       });
       if (errors.length) {
@@ -11835,11 +11843,13 @@ class AdminActions {
                             { ok: false, errors: errors });
       }
       const changed = [];
-      config.withWriteBatch(batch, function () {
-        wanted.forEach(function (key) {
-          const before = config.text(key);
-          config.setOverride(key, body[key]);
-          if (config.text(key) !== before) changed.push(key);
+      config.withRulesSpared(unchanged, function () {
+        config.withWriteBatch(batch, function () {
+          wanted.forEach(function (key) {
+            const before = config.text(key);
+            config.setOverride(key, body[key]);
+            if (config.text(key) !== before) changed.push(key);
+          });
         });
       });
       log.debug("Leaving AdminActions.configAction(). set-many ok, " +

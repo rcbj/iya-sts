@@ -189,22 +189,25 @@ const PROOF_TYP = 'dpop+jwt';
 // key both parties would have to know, and never `none` — which is exactly
 // what `JWS_ASYMMETRIC_ALGS` is.
 //
-// THE THREE ML-DSA ALGORITHMS, AND NO OTHER POST-QUANTUM ONE (#150). DPoP
-// binds a token to a key through `cnf.jkt`, the RFC 7638 JWK Thumbprint, so
-// an algorithm is usable here only where its key type has thumbprint members
-// defined. RFC 9964 defines them for `kty: "AKP"` (`alg`, `kty`, `pub`) and
-// registers ML-DSA-44, ML-DSA-65 and ML-DSA-87 in the JOSE registry, so those
-// three bind exactly as an EC key does. SLH-DSA and the composites are not
-// JOSE-registered algorithms — this service signs them under their draft
-// names — and a proof in one would verify and bind to a name no client could
-// interoperate on, so they stay out until the registry names them. Until
-// #150 every post-quantum algorithm was excluded, for want of a thumbprint.
-const DPOP_PQ_ALGS = Object.freeze(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
-const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.filter(
-  function (alg) {
-    return stsCrypto.JWS_ALGS[alg].family !== 'pq' ||
-      DPOP_PQ_ALGS.indexOf(alg) >= 0;
-  });
+// EVERY POST-QUANTUM ALGORITHM, SINCE 2026-12-08 (rcbj: "accept all PQC
+// algorithms for DPoP proofs"). DPoP binds a token to a key through
+// `cnf.jkt`, the RFC 7638 JWK Thumbprint, so an algorithm is usable here only
+// where its key type has thumbprint members defined. RFC 9964 defines them
+// for `kty: "AKP"` (`alg`, `kty`, `pub`), and every post-quantum JOSE row is
+// an AKP key — the three ML-DSA sets, the two SLH-DSA `128s` sets and the six
+// composites — so each binds exactly as an EC key does, and an AKP key names
+// its one algorithm, which `verifyProof()` holds to the header's `alg`.
+//
+// #150 admitted the three ML-DSA sets only, because they alone are in the
+// JOSE registry: SLH-DSA (draft-ietf-cose-sphincs-plus) and the composites
+// (draft-ietf-jose-pq-composite-sigs-03) are signed under DRAFT names, and a
+// proof in one binds to a name a later revision may change. That is now the
+// stated cost rather than a refusal: the names are the ones the rest of this
+// service and the debugger use, and the composite revision is pinned in
+// `algorithm_registry.js`. `keys.postQuantumSigning` off and
+// `keys.acceptedSigningAlgorithms` still narrow what a proof may use, as for
+// every other JWS this realm checks (`common/signature_policy.ts`).
+const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.slice(0);
 
 // RFC 9449 section 11.1: the acceptable window for a proof's `iat`. Short,
 // because the window is how long a captured proof stays useful for the same

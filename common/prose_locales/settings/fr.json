@@ -379,6 +379,14 @@
     "en": "3023594c33ace5d0",
     "text": "`*` autorise tout nom d’hôte et est la valeur par défaut en développement. Le produit commence vide. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Une adresse IP publique ou un nom de domaine n’est contacté que lorsqu’il figure sur cette liste. Une entrée `*` ne nomme pas d’adresse IP publique ; écrivez l’adresse elle-même. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse privée est contactée sans y figurer, sauf si `security.blockPrivateAddresses` est activé. Une adresse de métadonnées cloud n’est jamais contactée en mode produit."
   },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Lire une liste d'hôtes vide comme n'importe quel hôte"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Activé, une `security.outboundAllowedHosts` vide est lue comme `*`, n'importe quel nom d'hôte, comme la version 1.1.x la lisait, et un avertissement le signale une fois. Les scripts de mise à niveau de 1.1.x l'activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme des hôtes est utilisée telle qu'elle est écrite dans tous les cas. Désactivé, la valeur par défaut, une liste vide refuse toute adresse IP publique et tout nom de domaine. Désactivez-le, ou nommez les hôtes, pour resserrer une installation mise à niveau."
+  },
   "security.blockPrivateAddresses|label": {
     "en": "907f1578a2877feb",
     "text": "Bloquer les adresses privées"
@@ -394,6 +402,14 @@
   "security.leavingNoticeTrustsOutboundHosts|description": {
     "en": "48b8568f7be81d2a",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
+  },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Demander avant qu’une redirection de protocole quitte ce service"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "Activé, une navigation de navigateur qui quitterait vers une partie de confiance enregistrée ou un partenaire de fédération s’arrête sur une page qui montre l’adresse, avec Continuer et Annuler. Cela couvre une redirection d’autorisation, un envoi de formulaire, une réponse SAML ou WS-Federation, un passage à un partenaire et une redirection après la déconnexion. Désactivé, ces sauts partent aussitôt, ce qui est le défaut du développement. Un programme qui n’envoie pas les en-têtes de navigation d’un navigateur est envoyé dans les deux cas, et une adresse sur ce service ne demande pas. Le mode produit est activé par défaut."
   },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
@@ -3584,8 +3600,8 @@
     "text": "Algorithme de signature de signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "9620585b777c5b3f",
-    "text": "L’algorithme JWS du membre `signed_metadata` du document RFC 8414, de l’OpenID Provider Configuration et des métadonnées d’émetteur OID4VCI. Chaque valeur correspond à une clé que détient ce domaine, et chaque clé figure dans /oauth2/jwks sous son propre kid. Les algorithmes post-quantiques ne sont délibérément pas proposés : la découverte est le point de terminaison le plus sollicité ici et elle est signée sur le thread de la requête."
+    "en": "656aed2e9c34ae77",
+    "text": "L’algorithme JWS du membre `signed_metadata` du document RFC 8414, de l’OpenID Provider Configuration et des métadonnées d’émetteur OID4VCI. Chaque valeur correspond à une clé que détient ce domaine, et chaque clé figure dans /oauth2/jwks sous son propre kid. ML-DSA-44, -65 et -87 sont proposés ; SLH-DSA et les composites ne le sont pas, car certaines métadonnées signées le sont sur le thread de la requête. Une valeur avec laquelle le domaine ne peut pas signer (RS256 sous keys.pqcOnly, ou un algorithme que keys.signingAlgorithms omet) signe avec l’algorithme par défaut du domaine."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -6334,6 +6350,14 @@
   "saml.xmlSignatureRsaExemptKeys|description": {
     "en": "4dee9b7ed9d60dd6",
     "text": "Les clés auxquelles saml.xmlSignatureMinRsaBits ne s’applique pas, chacune sous la forme du SHA-256 hexadécimal en minuscules de son SubjectPublicKeyInfo (les deux-points sont ignorés) — la valeur qu’imprime la ligne de journal du refus (STS-KEYS-0255). Une clé est ce que chaque chemin XML a en main : cela couvre donc aussi bien un fournisseur de services, un partenaire de fédération, un signataire WS-Trust ou WS-Federation qu’un émetteur RFC 7522. Une entrée qui n’est l’empreinte d’aucune clé ne correspond à rien. Vide par défaut."
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
   },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
@@ -13555,6 +13579,390 @@
     "en": "dfada581a8c28ca3",
     "text": "Durée pendant laquelle la ligne d’une tâche de rapport terminée reste dans la liste. Une tâche encore en cours n’est pas supprimée."
   },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "Afficher Ressources dont je suis propriétaire"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "Afficher Partage"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "Afficher Comment je me connecte"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "Afficher Vue d’ensemble"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "Mettre à jour les attributs LDAP de base"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les attributs que le compte doit détenir et ne laisse pas la personne les modifier. Activé, la personne peut les modifier, sauf uid, dn et cn, que l'annuaire fixe à sa façon, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "Mettre à jour les attributs LDAP étendus"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "e618d0f91868df13",
+    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les autres attributs qu'elle liste et ne laisse pas la personne les modifier. Activé, la personne peut modifier les coordonnées et les autres attributs texte que cette page montre, sauf les attributs requis, uid, dn et cn, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs : parmi eux employeeType, departmentNumber, ou, o, employeeNumber, title, manager et les données de naissance. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé n'est modifiable que là où sa définition le dit, quoi que dise ce réglage."
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "Afficher Applications"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "Afficher Activité de sécurité"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "Afficher Connexions récentes"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "Afficher Consentements"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "Afficher Autorisations GNAP"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "Afficher E-mail"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "Afficher Noms de connexion"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "Afficher Langues des revendications"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "Afficher Les rôles dont vous êtes propriétaire"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "Afficher Les groupes dont vous êtes propriétaire"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "Afficher Les comptes de service dont vous êtes propriétaire"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "Afficher Les applications dont vous êtes propriétaire"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "Afficher Ce que je partage"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "Afficher Partagé avec moi"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "Afficher Mot de passe"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "Afficher Clés d’accès"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "Afficher Jetons et clés"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "Afficher Application d’authentification"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "Afficher Clés de signature"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "Afficher Certificats"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "Afficher Mots de passe d’application"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "Afficher Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "Afficher Qui peut agir pour vous"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "Afficher Identifiants auto-émis"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "Afficher Ajouter à votre portefeuille"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "Afficher Appareils"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "Afficher Demandes de connexion"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "Afficher Demandes d’accès"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "Afficher Vos demandes d’accès"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "Afficher Connecter un appareil"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "Afficher Sources de revendications"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "Afficher Comptes connectés"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "Durée de vie par défaut d’une transaction (secondes)"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "Durée pendant laquelle un nouvel identifiant de transaction reste utilisable lorsque l’appelant n’en nomme aucune. Une demande plus courte est portée à 60 secondes. Une demande plus longue est ramenée à transactions.maxTtlS."
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "Durée de vie maximale d’une transaction (secondes)"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "La plus longue durée de vie qu’un appelant peut demander pour un identifiant de transaction. Une demande au-dessus est ramenée à cette valeur. La durée de vie par défaut est aussi ramenée à cette valeur."
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "Durée pendant laquelle une transaction terminée conserve son corps (secondes)"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "Durée pendant laquelle une transaction terminée conserve l’opération qu’elle nomme et la personne pour qui elle a été faite. Ensuite la ligne devient une pierre tombale de hachage : l’identifiant ne peut toujours pas être réutilisé, et la poignée de statut ne le retrouve plus. Une consommation encore en attente n’est jamais sélectionnée."
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "Durée de conservation d’une pierre tombale de transaction (secondes)"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "Durée pendant laquelle le hachage d’un identifiant de transaction déjà utilisé est conservé après la disparition de son corps. Ensuite la ligne est supprimée et une présentation ultérieure est inconnue plutôt qu’une relecture. 31622400 secondes font 366 jours."
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "Transactions actives conservées"
+  },
+  "transactions.maxLive|description": {
+    "en": "3fff63e999332b1c",
+    "text": "Le nombre de lignes de transaction actives que chaque domaine peut détenir. Une ligne active est encore émise et non expirée, ou échangée et toujours en attente. Une ligne terminée, échouée ou inconnue n’est pas active. Au-delà, un nouvel identifiant dans ce domaine est refusé avec 503 et Retry-After, et les autres domaines ne sont pas touchés. Un identifiant émis n’est jamais supprimé pour faire de la place."
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "Pierres tombales de transaction conservées"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "4ef5170d8e3162a5",
+    "text": "Le nombre de pierres tombales de transaction que le registre conserve. Le balayage quotidien des pierres tombales supprime les plus anciennes au-delà. Une pierre tombale permet de refuser un identifiant utilisé comme rejeu une fois son corps supprimé. Sans elle, le même identifiant est refusé comme inconnu. Il n’est jamais accepté de nouveau dans un cas comme dans l’autre."
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "Quand un échange non réglé devient inconnu (secondes)"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "Combien de temps une transaction échangée peut rester en attente avant que la tâche de retrait n’enregistre son résultat comme inconnu. Un échange reste en attente quand son processus s’est arrêté avant la fin de la réponse, ou quand le résultat n’a pas pu être écrit. L’identifiant reste utilisé."
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "Application de l’identifiant de transaction"
+  },
+  "transactions.enforce|description": {
+    "en": "adfec4715f12bfdd",
+    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. La valeur par défaut est on en production et warn en développement ; un stockage mis à niveau depuis 1.1.x garde warn jusqu’à ce qu’un administrateur le change. Par domaine."
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "Identifiants de transaction créés par personne et par fenêtre"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "Combien d’identifiants de transaction un sujet peut créer dans une fenêtre transactions.createWindowS, en plus du budget d’écriture du compte. Au-delà, une création est refusée avec 429 et Retry-After. 0 désactive ce budget. Il ne désactive pas la consommation. Compté par domaine de confiance et par sujet."
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "Fenêtre de création de transaction (secondes)"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "La fenêtre dans laquelle transactions.createsPerSubject est compté, en secondes. Une fenêtre fixe, comme chaque limite de débit ici."
+  },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
     "text": "Port principal : version TLS minimale"
@@ -14354,405 +14762,5 @@
   "listenerDebugger.http2MaxConcurrentStreams|description": {
     "en": "94c52205da70930f",
     "text": "Pour l’écouteur du débogueur de protocoles uniquement : http.http2MaxConcurrentStreams. -1, la valeur par défaut, suit http.http2MaxConcurrentStreams ; toute autre valeur ne s’applique qu’à cet écouteur. Combien de requêtes une connexion HTTP/2 peut avoir ouvertes simultanément (SETTINGS_MAX_CONCURRENT_STREAMS) ; un flux au-delà est refusé jusqu’à ce qu’un autre se termine. 100, la valeur par défaut, est la plus petite valeur que recommande la RFC 9113 ; celle de node est illimitée, ce qui permettrait à une seule connexion de porter le travail de milliers. Elle borne le travail d’une connexion comme http.maxConnections borne les connexions. Une nouvelle connexion suit un changement immédiatement, et la nouvelle valeur est envoyée à une connexion ouverte."
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|label": {
-    "en": "8979878a8cc010d4",
-    "text": "Continuer d’accepter les clés RSA enregistrées avant le plancher"
-  },
-  "saml.xmlSignatureRsaHonourGrandfathered|description": {
-    "en": "5589b471486fadf0",
-    "text": "Indique si la clé RSA d’un partenaire inférieure à saml.xmlSignatureMinRsaBits, déjà enregistrée lors du premier démarrage de la 1.2.0 dans ce domaine (droit acquis, STS-SAML-0122), continue de vérifier les signatures XML. Une clé enregistrée ensuite est refusée quoi que dise ce paramètre. Activé par défaut pendant toute la 1.2.x ; la 1.3.0 le désactive : ajoutez donc l’empreinte de chaque clé à droit acquis à saml.xmlSignatureRsaExemptKeys pour la conserver."
-  },
-  "portalPages.section.owned|label": {
-    "en": "b7bb49b885e18d99",
-    "text": "Afficher Ressources dont je suis propriétaire"
-  },
-  "portalPages.section.owned|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
-  },
-  "portalPages.section.sharing|label": {
-    "en": "a83e3142eaec1ca8",
-    "text": "Afficher Partage"
-  },
-  "portalPages.section.sharing|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
-  },
-  "portalPages.section.signIn|label": {
-    "en": "ace564fb194e512a",
-    "text": "Afficher Comment je me connecte"
-  },
-  "portalPages.section.signIn|description": {
-    "en": "aa3410508263a2f8",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette section. Désactivé, chaque page qu’elle contient est absente de la colonne et une visite directe n’en dessine aucune. Désactivé l’emporte sur un interrupteur de page qui est activé et sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée, et masquer la section ne désactive pas un protocole."
-  },
-  "portalPages.overview|label": {
-    "en": "02c1d481f358b114",
-    "text": "Afficher Vue d’ensemble"
-  },
-  "portalPages.overview|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.overview.updateCore|label": {
-    "en": "8026006845278a4c",
-    "text": "Mettre à jour les attributs LDAP de base"
-  },
-  "portalPages.overview.updateCore|description": {
-    "en": "b9c92a9b6d9ef1d1",
-    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les attributs que le compte doit détenir et ne laisse pas la personne les modifier. Activé, la personne peut les modifier, sauf uid, dn et cn, que l'annuaire fixe à sa façon, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Une valeur requise ne peut toujours pas être vidée."
-  },
-  "portalPages.overview.updateExtended|label": {
-    "en": "cd25a077a418a9ae",
-    "text": "Mettre à jour les attributs LDAP étendus"
-  },
-  "portalPages.overview.updateExtended|description": {
-    "en": "e618d0f91868df13",
-    "text": "Désactivé, la valeur par défaut, Vue d'ensemble montre les autres attributs qu'elle liste et ne laisse pas la personne les modifier. Activé, la personne peut modifier les coordonnées et les autres attributs texte que cette page montre, sauf les attributs requis, uid, dn et cn, et sauf un attribut sur lequel s'appuie une politique d'accès, la garantie d'identité ou la politique d'attributs : parmi eux employeeType, departmentNumber, ou, o, employeeNumber, title, manager et les données de naissance. Un mot de passe, une valeur binaire et mail restent sur leurs propres pages. Un attribut personnalisé n'est modifiable que là où sa définition le dit, quoi que dise ce réglage."
-  },
-  "portalPages.applications|label": {
-    "en": "9eb8b9fcbebc5816",
-    "text": "Afficher Applications"
-  },
-  "portalPages.applications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.signals|label": {
-    "en": "931abaf522f298da",
-    "text": "Afficher Activité de sécurité"
-  },
-  "portalPages.signals|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.signIns|label": {
-    "en": "17bff34cc6f1c7c2",
-    "text": "Afficher Connexions récentes"
-  },
-  "portalPages.signIns|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.consents|label": {
-    "en": "f6d17a12dcf295dd",
-    "text": "Afficher Consentements"
-  },
-  "portalPages.consents|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.gnap|label": {
-    "en": "6844cc05e18a770a",
-    "text": "Afficher Autorisations GNAP"
-  },
-  "portalPages.gnap|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.email|label": {
-    "en": "ecfe23634a97747c",
-    "text": "Afficher E-mail"
-  },
-  "portalPages.email|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.pseudonyms|label": {
-    "en": "74ec3bfa39d2c84b",
-    "text": "Afficher Noms de connexion"
-  },
-  "portalPages.pseudonyms|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.claimLanguages|label": {
-    "en": "c00153e19793cbba",
-    "text": "Afficher Langues des revendications"
-  },
-  "portalPages.claimLanguages|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.ownedRoles|label": {
-    "en": "66ac0bc1b4e61507",
-    "text": "Afficher Les rôles dont vous êtes propriétaire"
-  },
-  "portalPages.ownedRoles|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.ownedGroups|label": {
-    "en": "3dd230fb6e8c959c",
-    "text": "Afficher Les groupes dont vous êtes propriétaire"
-  },
-  "portalPages.ownedGroups|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.ownedServiceAccounts|label": {
-    "en": "1771bd81d72be699",
-    "text": "Afficher Les comptes de service dont vous êtes propriétaire"
-  },
-  "portalPages.ownedServiceAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.ownedApplications|label": {
-    "en": "bcb29d38f26f9929",
-    "text": "Afficher Les applications dont vous êtes propriétaire"
-  },
-  "portalPages.ownedApplications|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.shared|label": {
-    "en": "754463f6c1fde2d1",
-    "text": "Afficher Ce que je partage"
-  },
-  "portalPages.shared|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.sharedWithMe|label": {
-    "en": "1ec3b140d56c8973",
-    "text": "Afficher Partagé avec moi"
-  },
-  "portalPages.sharedWithMe|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.password|label": {
-    "en": "81f33754fd8c1c35",
-    "text": "Afficher Mot de passe"
-  },
-  "portalPages.password|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.keys|label": {
-    "en": "c038038ac8985517",
-    "text": "Afficher Clés d’accès"
-  },
-  "portalPages.keys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.tokensAndKeys|label": {
-    "en": "c364d93aefa4f006",
-    "text": "Afficher Jetons et clés"
-  },
-  "portalPages.tokensAndKeys|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.mfa|label": {
-    "en": "c6faa060aaac81b2",
-    "text": "Afficher Application d’authentification"
-  },
-  "portalPages.mfa|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.signingKey|label": {
-    "en": "b9b092662fb92891",
-    "text": "Afficher Clés de signature"
-  },
-  "portalPages.signingKey|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.certificates|label": {
-    "en": "03aaed264004a394",
-    "text": "Afficher Certificats"
-  },
-  "portalPages.certificates|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.appPasswords|label": {
-    "en": "17ba658d2e78fdca",
-    "text": "Afficher Mots de passe d’application"
-  },
-  "portalPages.appPasswords|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.kerberos|label": {
-    "en": "0fda9554659b28e5",
-    "text": "Afficher Kerberos"
-  },
-  "portalPages.kerberos|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.delegate|label": {
-    "en": "23675bbc4fbebb8a",
-    "text": "Afficher Qui peut agir pour vous"
-  },
-  "portalPages.delegate|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.selfIssued|label": {
-    "en": "748b8f4598353138",
-    "text": "Afficher Identifiants auto-émis"
-  },
-  "portalPages.selfIssued|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.wallet|label": {
-    "en": "987161237f17e692",
-    "text": "Afficher Ajouter à votre portefeuille"
-  },
-  "portalPages.wallet|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.devices|label": {
-    "en": "af19a85c1ae0ccbe",
-    "text": "Afficher Appareils"
-  },
-  "portalPages.devices|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.ciba|label": {
-    "en": "0615e6f24c62acc9",
-    "text": "Afficher Demandes de connexion"
-  },
-  "portalPages.ciba|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.accessRequests|label": {
-    "en": "0f3df92018934399",
-    "text": "Afficher Demandes d’accès"
-  },
-  "portalPages.accessRequests|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.accessRequest|label": {
-    "en": "938e53ea54087136",
-    "text": "Afficher Vos demandes d’accès"
-  },
-  "portalPages.accessRequest|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.device|label": {
-    "en": "45d906b970720a6c",
-    "text": "Afficher Connecter un appareil"
-  },
-  "portalPages.device|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.claimSources|label": {
-    "en": "3469799897a51f41",
-    "text": "Afficher Sources de revendications"
-  },
-  "portalPages.claimSources|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "portalPages.connectedAccounts|label": {
-    "en": "a73c4e1a893e44e3",
-    "text": "Afficher Comptes connectés"
-  },
-  "portalPages.connectedAccounts|description": {
-    "en": "807b209cdd2761ef",
-    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
-  },
-  "transactions.defaultTtlS|label": {
-    "en": "f4a77120002feb14",
-    "text": "Durée de vie par défaut d’une transaction (secondes)"
-  },
-  "transactions.defaultTtlS|description": {
-    "en": "901edb7b40476ec7",
-    "text": "Durée pendant laquelle un nouvel identifiant de transaction reste utilisable lorsque l’appelant n’en nomme aucune. Une demande plus courte est portée à 60 secondes. Une demande plus longue est ramenée à transactions.maxTtlS."
-  },
-  "transactions.maxTtlS|label": {
-    "en": "9d7c0bd7550abecc",
-    "text": "Durée de vie maximale d’une transaction (secondes)"
-  },
-  "transactions.maxTtlS|description": {
-    "en": "20b8c6ef20355d29",
-    "text": "La plus longue durée de vie qu’un appelant peut demander pour un identifiant de transaction. Une demande au-dessus est ramenée à cette valeur. La durée de vie par défaut est aussi ramenée à cette valeur."
-  },
-  "transactions.bodyRetentionS|label": {
-    "en": "5814caf5bff29609",
-    "text": "Durée pendant laquelle une transaction terminée conserve son corps (secondes)"
-  },
-  "transactions.bodyRetentionS|description": {
-    "en": "b6e51d43217e1251",
-    "text": "Durée pendant laquelle une transaction terminée conserve l’opération qu’elle nomme et la personne pour qui elle a été faite. Ensuite la ligne devient une pierre tombale de hachage : l’identifiant ne peut toujours pas être réutilisé, et la poignée de statut ne le retrouve plus. Une consommation encore en attente n’est jamais sélectionnée."
-  },
-  "transactions.tombstoneRetentionS|label": {
-    "en": "a2750b043ceb3c72",
-    "text": "Durée de conservation d’une pierre tombale de transaction (secondes)"
-  },
-  "transactions.tombstoneRetentionS|description": {
-    "en": "90726e5c3d54e1e6",
-    "text": "Durée pendant laquelle le hachage d’un identifiant de transaction déjà utilisé est conservé après la disparition de son corps. Ensuite la ligne est supprimée et une présentation ultérieure est inconnue plutôt qu’une relecture. 31622400 secondes font 366 jours."
-  },
-  "transactions.maxLive|label": {
-    "en": "2dd32c6a2f26ea62",
-    "text": "Transactions actives conservées"
-  },
-  "transactions.maxLive|description": {
-    "en": "3fff63e999332b1c",
-    "text": "Le nombre de lignes de transaction actives que chaque domaine peut détenir. Une ligne active est encore émise et non expirée, ou échangée et toujours en attente. Une ligne terminée, échouée ou inconnue n’est pas active. Au-delà, un nouvel identifiant dans ce domaine est refusé avec 503 et Retry-After, et les autres domaines ne sont pas touchés. Un identifiant émis n’est jamais supprimé pour faire de la place."
-  },
-  "transactions.maxTombstones|label": {
-    "en": "9b037b91acdbfc90",
-    "text": "Pierres tombales de transaction conservées"
-  },
-  "transactions.maxTombstones|description": {
-    "en": "4ef5170d8e3162a5",
-    "text": "Le nombre de pierres tombales de transaction que le registre conserve. Le balayage quotidien des pierres tombales supprime les plus anciennes au-delà. Une pierre tombale permet de refuser un identifiant utilisé comme rejeu une fois son corps supprimé. Sans elle, le même identifiant est refusé comme inconnu. Il n’est jamais accepté de nouveau dans un cas comme dans l’autre."
-  },
-  "transactions.pendingRetireS|label": {
-    "en": "af773b31eb95b588",
-    "text": "Quand un échange non réglé devient inconnu (secondes)"
-  },
-  "transactions.pendingRetireS|description": {
-    "en": "b05a5af85aac75c0",
-    "text": "Combien de temps une transaction échangée peut rester en attente avant que la tâche de retrait n’enregistre son résultat comme inconnu. Un échange reste en attente quand son processus s’est arrêté avant la fin de la réponse, ou quand le résultat n’a pas pu être écrit. L’identifiant reste utilisé."
-  },
-  "transactions.enforce|label": {
-    "en": "b6f20d81a8f9c955",
-    "text": "Application de l’identifiant de transaction"
-  },
-  "transactions.enforce|description": {
-    "en": "adfec4715f12bfdd",
-    "text": "Ce que fait une opération marquée lorsque son appel ne porte pas d’Iya-Transaction-ID. on : elle est refusée avec 400. warn : elle s’exécute et le journal d’audit consigne transaction.missing. off : aucun identifiant n’est demandé ni échangé. Avec on et warn, un identifiant envoyé est échangé une fois et une seconde utilisation est refusée. Les pages de ce service en envoient toujours un. La valeur par défaut est on en production et warn en développement ; un stockage mis à niveau depuis 1.1.x garde warn jusqu’à ce qu’un administrateur le change. Par domaine."
-  },
-  "transactions.createsPerSubject|label": {
-    "en": "839e4536bdb8d378",
-    "text": "Identifiants de transaction créés par personne et par fenêtre"
-  },
-  "transactions.createsPerSubject|description": {
-    "en": "997348aedd9b2753",
-    "text": "Combien d’identifiants de transaction un sujet peut créer dans une fenêtre transactions.createWindowS, en plus du budget d’écriture du compte. Au-delà, une création est refusée avec 429 et Retry-After. 0 désactive ce budget. Il ne désactive pas la consommation. Compté par domaine de confiance et par sujet."
-  },
-  "transactions.createWindowS|label": {
-    "en": "e61a27d3a9b00373",
-    "text": "Fenêtre de création de transaction (secondes)"
-  },
-  "transactions.createWindowS|description": {
-    "en": "1dc98b0c8a74b979",
-    "text": "La fenêtre dans laquelle transactions.createsPerSubject est compté, en secondes. Une fenêtre fixe, comme chaque limite de débit ici."
-  },
-  "security.outboundEmptyMeansAny|label": {
-    "en": "df08f0d61302051b",
-    "text": "Lire une liste d'hôtes vide comme n'importe quel hôte"
-  },
-  "security.outboundEmptyMeansAny|description": {
-    "en": "ebb506a1eb3a0599",
-    "text": "Activé, une `security.outboundAllowedHosts` vide est lue comme `*`, n'importe quel nom d'hôte, comme la version 1.1.x la lisait, et un avertissement le signale une fois. Les scripts de mise à niveau de 1.1.x l'activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme des hôtes est utilisée telle qu'elle est écrite dans tous les cas. Désactivé, la valeur par défaut, une liste vide refuse toute adresse IP publique et tout nom de domaine. Désactivez-le, ou nommez les hôtes, pour resserrer une installation mise à niveau."
   }
 }

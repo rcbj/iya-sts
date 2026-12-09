@@ -5443,11 +5443,15 @@ presented.
   CREDENTIAL: the token exchange grant, Native SSO's included (0707).
   `id_token_hint` is a HINT, naming a person who is then asked, and it cannot
   carry a DPoP proof from a browser, so it is not held to the key.
-* **ML-DSA in DPoP**: `dpop.ts`'s `SIGNING_ALGS` takes ML-DSA-44, -65 and -87.
-  RFC 9964 defines the AKP thumbprint members and the JOSE registry names
-  those three. SLH-DSA and the composites stay out: they are signed here
-  under draft names, and a binding to a name no client shares is none. An
-  AKP key's `priv` is refused like `d`, and its `alg` must match the proof's.
+* **Post-quantum in DPoP**: `dpop.ts`'s `SIGNING_ALGS` is every asymmetric
+  JWS algorithm, so all eleven post-quantum ones. #150 took ML-DSA-44, -65
+  and -87 only, the three the JOSE registry names; **rcbj widened it to
+  SLH-DSA and the composites on 2026-12-08** ("accept all PQC algorithms
+  for DPoP proofs"). Each is an AKP key, whose thumbprint members RFC 9964
+  defines, so each binds; the cost, stated in `dpop.ts`, is that eight are
+  draft names (the composite revision pinned in `algorithm_registry.js`).
+  An AKP key's `priv` is refused like `d`, and its `alg` must match the
+  proof's.
 * **`bound_key` is a reserved OpenID scope**, beside the six, in
   `scope_policy.ts`, `jwt_access_token.ts` and `protocolScopes()`.
 * **`oauth2.keyBinding` turns all of it off, per realm (#315).** Advertising
