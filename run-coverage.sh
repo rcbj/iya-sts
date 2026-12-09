@@ -411,8 +411,10 @@ else
     then
       exit 1
     fi
-    # The Maven drivers' deps image (#2264), as ./run-tests.sh takes it.
+    # The Maven drivers' deps image (#2264), and the apt stages' images
+    # (2026-12-09), as ./run-tests.sh takes them.
     mavenDepsEnv
+    aptImagesEnv
     if ! docker_compose -f "${COMPOSE_FILE}" build tests;
     then
       echo "The tests image would not build; nothing was measured." >&2

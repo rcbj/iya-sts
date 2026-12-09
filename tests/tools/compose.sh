@@ -3,8 +3,9 @@
 #
 # tests/tools/compose.sh — how this repository's launchers talk to docker.
 #
-# SOURCED, never run: it defines five functions and sets nothing (the fifth,
-# mavenDepsEnv(), appends to the COMPOSE_ENV its caller owns: #2264).
+# SOURCED, never run: it defines six functions and sets nothing (the fifth
+# and sixth, mavenDepsEnv() (#2264) and aptImagesEnv() (2026-12-09), append to
+# the COMPOSE_ENV its caller owns).
 # ./run-tests.sh (which brings up the service AND the tests container
 # and drives nothing itself) and ./run-coverage.sh (which runs the tests
 # container alone) are its callers now; ./local-run-tests.sh (which brought up
@@ -303,6 +304,41 @@ mavenDepsEnv()
   local here script lines line
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   script="${here}/maven-deps.sh"
+  if [ -n "${DOCKER_SUDO}" ];
+  then
+    lines="$(sudo -n env "IMAGE_MIRROR=${IMAGE_MIRROR:-}" \
+               "${script}" compose-env)" || return 0
+  else
+    lines="$("${script}" compose-env)" || return 0
+  fi
+  while read -r line;
+  do
+    if [ -n "${line}" ];
+    then
+      COMPOSE_ENV+=("${line}")
+    fi
+  done <<< "${lines}"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# THE apt STAGES' IMAGES, FOR A BUILD (2026-12-09). Appends to COMPOSE_ENV the
+# two variables per image of .github/apt-images.txt that
+# docker-compose-run-tests.yml reads: STS_APT_<NAME>_TAG (the hash, or
+# `absent`) for its `apt-<name>` context, and STS_APT_<NAME> for the build's
+# arg (`apt-<name>` when ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash> is
+# there, so the stage is that image and no apt mirror is asked; the `-apt`
+# stage itself when it is not, so it installs in-line, retried).
+# tests/tools/apt-images.sh decides; this only carries its answer, asked
+# through sudo when docker is, for mavenDepsEnv()'s reasons. A probe that
+# fails outright adds nothing, and the compose file's defaults install
+# in-line.
+# ---------------------------------------------------------------------------
+aptImagesEnv()
+{
+  local here script lines line
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  script="${here}/apt-images.sh"
   if [ -n "${DOCKER_SUDO}" ];
   then
     lines="$(sudo -n env "IMAGE_MIRROR=${IMAGE_MIRROR:-}" \

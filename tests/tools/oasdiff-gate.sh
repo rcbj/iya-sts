@@ -24,12 +24,17 @@ curl -fsSL -o "${WORK}/oasdiff.tar.gz" \
 echo "${OASDIFF_SHA256}  ${WORK}/oasdiff.tar.gz" | sha256sum -c -
 tar -xzf "${WORK}/oasdiff.tar.gz" -C "${WORK}" oasdiff
 
-# Writes one tree's generated documents into a directory.
+# Writes one tree's generated documents into a directory. Each tree's apt
+# stages come from their images on ghcr.io when that tree's own
+# tests/tools/apt-images.sh finds them (a base older than it has none, and
+# installs in-line).
 documents_of() {
   local tree="$1" out="$2" tag="$3"
   mkdir -p "${out}"
   # shellcheck disable=SC2046
   (cd "${tree}" && docker build -q $(tests/tools/mirror-contexts.sh) \
+    $(if [ -x tests/tools/apt-images.sh ]; then
+        tests/tools/apt-images.sh build-flags tests/Dockerfile; fi) \
     -f tests/Dockerfile -t "${tag}" . > /dev/null)
   docker run --rm --label com.docker.compose.project=none \
     -v "${out}:/out" --entrypoint bash "${tag}" -c \

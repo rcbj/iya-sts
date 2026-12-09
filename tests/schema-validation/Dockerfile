@@ -9,8 +9,9 @@ ARG STS_SCHEMA_BASE=iya-sts-schema-base:local
 FROM ${STS_SCHEMA_BASE}
 
 # One RUN, for the reason tests/Dockerfile gives: a stale `apt-get update` layer.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends postgresql postgresql-contrib \
+RUN apt-get -o Acquire::Retries=5 update \
+  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+       postgresql postgresql-contrib \
        mariadb-server mariadb-client haproxy iproute2 util-linux openssl \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /openbao/file /openbao/client /openbao/startup /run/secrets \

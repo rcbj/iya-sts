@@ -1730,6 +1730,7 @@ Three rules that are not optional here:
 | `devices_android_recheck.js` | **The Android attestation recheck reads its holders** (#615): over 3,000 people with 6 Android holders in the in-memory directory, the old walk asks `persons()` once and reads 3,006 keys; the holder path asks `persons()` never, reads no person one at a time and gets one holder query of 6 rows; the backfill reads only the key holders and writes exactly the 6 markers; the recheck untrusts exactly what the walk and the same lookup say and the marker goes with them; a scheduled run after a complete one reads nothing and says why, and a registration (through `addKey()` too), a run asked for and a new list each read again; `DirectoryWindow.holdersAsync()` asks `withAttribute` through `queryAsync()` and never `byKeys`. NAMED to sort after `attestation_revocation.js` and `device_enrolment.js`: the list it activates stays active for every later file. |
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, 2026-11-30; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here from the files (the layout number, the Maven image of tests/Dockerfile's three Java stages, `maven-resolve.sh`'s dependency-plugin version, each driver's pom.xml and jars.sha256); the three stages name one Maven image and the deps image is built FROM it; every pom pins the plugin at that version; each build.sh resolves through `maven-resolve.sh` and calls `mvn` nowhere; each stage copies the helper and mounts the selected stage at `/maven-deps` read-write; `STS_MAVEN_DEPS` defaults to an EMPTY stage; the compose context is named what the script selects at the tag it computes, and the tests build passes the arg; `run-tests.sh`, `run-coverage.sh` and `docker-npm-test.sh` ask the script; the workflow publishes on a push touching any input and by hand, never on a pull request; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse. Every one of those fails OPEN — a build that quietly goes back to Central — which is why it is a test |
+| `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (2026-12-09; *THE apt STAGES*, under the image mirror below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is called `<x>-apt`, is FROM a mirrored base, is the default of its `STS_APT_<NAME>` ARG, and is selected by some `FROM ${STS_APT_<NAME>}`; each retries (`Acquire::Retries=5` and the four-attempt loop), copies nothing from the build context and only from the stages the manifest names, whose context files the manifest names too; no `apt-get install` in a Dockerfile compose builds is outside a listed stage (the service's opt-in pkcs11js compiler aside, retried); compose carries every `apt-<name>` context at its tag variable and passes every arg with its stage as the default; the script's `inputs`, `hash` and `ref` are recomputed here with the base digest fixed; in a copy of the tree a changed package moves a tag, a changed comment does not, and a context COPY makes the script refuse; the launchers ask the script; the script builds no label and no attestation into an image others are built FROM; and the workflow publishes on a push touching any input and by hand, never on a pull request. Each of those fails OPEN — a build that quietly goes back to the apt mirror |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
@@ -5526,8 +5527,9 @@ registry.gitlab.com.
   `public.ecr.aws`, and `aws-cluster.yml` pushes them to the account's own
   ECR.
 * **THE MAVEN DRIVERS' DEPENDENCIES ARE AN IMAGE ON THE MIRROR TOO (#2264,
-  2026-11-30)** — the next section. They are the one kind of download
-  inside a build that is.
+  2026-11-30)** — the next section — **and so is the result of every apt
+  install (2026-12-09)**, the section after it. They are the two kinds of
+  download inside a build that are.
 * **Not covered either: source downloads inside a build.** Samba,
   Heimdal, libest, sscep, certmonger, tlsfuzzer and the rest are fetched
   inside `tests/Dockerfile`, and on 2026-09-27 a cold build died on a 504 from
@@ -5603,6 +5605,91 @@ artifact database": ghcr.io.
 * **The portable recipe** — this arrangement for npm, pip, NuGet, Go, cargo,
   Conan and FetchContent, for the client-library repositories — is
   `.github/ci-dependency-mirror.md`.
+
+## THE apt STAGES: EACH INSTALL'S RESULT AN IMAGE ON THE MIRROR (2026-12-09)
+
+CI's image builds (`build`, and `openapi-breaking`'s two tests images) kept
+dying whenever an Ubuntu or Debian mirror was mid-sync: `Packages.gz File
+has unexpected size … Mirror sync in progress?` from security.ubuntu.com, a
+404 for a .deb the index still named. rcbj: "Mirror anything on ubuntu you
+need onto ghcr.io". The base images were mirrored already; what still went
+upstream was `apt-get`.
+
+* **Every `apt-get install` of a Dockerfile the test stack builds is in a
+  stage of its own called `<x>-apt`**, FROM a mirrored base, copying nothing
+  from the build context. `.github/apt-images.txt` lists the fourteen: the
+  service's two (`typescript-apt`, `runtime-apt`), the tests image's five
+  (`oid4vc-wallet-apt`, `enroll-c-apt`, `samba-krb5-apt`, `heimdal-apt`,
+  and `runner-apt`, which holds every install the final stage used to make
+  in ten RUNs down the file), the XACML PEP's, the companion's two, the
+  client lab's two and the two SAML peers' that use apt. The one install
+  left in-line is the service's opt-in pkcs11js compiler in the
+  `dependencies` stage, which no test-stack build asks for.
+* **The stage that needs the packages is `FROM ${STS_APT_<NAME>}`**, an ARG
+  declared before the first FROM whose default IS the `-apt` stage. So a
+  plain `docker build`, a release build (`build-container.yml` passes no
+  such arg), `deploy/aws/run-suite.sh` and a machine without a ghcr.io login
+  install in-line exactly as before. **The service's image is the same
+  either way**: the same packages, the same files; only the layer order of
+  its final stage moved (the apt layer is now below the node binary's), and
+  the `node -v` check went from the apt RUN to the `dpkg-query` one.
+* **The published image** is `ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash>`,
+  the `-apt` stage built by itself (`--target`), linux/amd64 only (the
+  runners, the tests image's certmonger .deb and Chrome are amd64; a docker
+  of another architecture installs in-line). It carries **no label and no
+  attestation**, because it is the BASE of a stage: either would reach the
+  config of every image built FROM it, the service's included.
+* **The tag is a hash and ONE script computes it**: `tests/tools/apt-images.sh`
+  (`list`, `inputs`, `hash`, `ref`, `present`, `build-flags`, `compose-env`,
+  `build`, `publish`). Its inputs are the stage's text without comment or
+  blank lines, the text of any stage it depends on and the files those copy
+  (the manifest's last column — only `runner-apt` has any: it installs what
+  the Samba and Heimdal builds wrote into their RUNTIME_PACKAGES, a list
+  only a build of them can produce), the platform, `LAYOUT`, and **the
+  DIGEST of each such stage's base on the mirror**, so the weekly refresh
+  of `ubuntu:latest` gives a new tag rather than an image on a base the
+  in-line build no longer has. The build pins that base at that digest.
+  `tests/apt_images.js` recomputes the hash with the digest fixed.
+* **How a build takes it**: as the Maven deps image does, an arg and a named
+  context. The launchers set `STS_APT_<NAME>=apt-<name>` only after the
+  script has SEEN the image (local store first, then the registry):
+  `run-tests.sh` and `run-coverage.sh` through `aptImagesEnv()` in
+  `tests/tools/compose.sh` (which fills `STS_APT_<NAME>` and
+  `STS_APT_<NAME>_TAG` for `x-mirror-contexts` and each build's `args`),
+  `docker-npm-test.sh` and `tests/tools/oasdiff-gate.sh` through
+  `build-flags`. The contexts are named `apt-<name>`, never a stage's name,
+  for the reason the Maven section gives.
+* **When an image is absent the build is SLOWER, NEVER BROKEN**, and the
+  in-line install is retried: `Acquire::Retries=5` inside apt, and four
+  whole update-and-install attempts a minute apart around it. The same text
+  is what the workflow builds, so it is retried there too. Absent means: a
+  pull request that changes a package list, the time between such a change
+  (or a base refresh) landing and the workflow pushing, a digest the script
+  could not read (no login), and every machine that is not amd64. The probe
+  costs about two manifest requests per image, some forty seconds for all
+  fourteen.
+* **Publishing** is `.github/workflows/apt-images.yml`: on a push to develop
+  or main that touches an input, when Mirror Images finishes (its refresh
+  moves the digests), daily, and by hand; never on a pull request. It is
+  `apt-images.sh publish`, which builds and pushes only an ABSENT tag, top to
+  bottom so that `tests-runner` builds its Samba and Heimdal stages on their
+  own published `-apt` images. Scheduled and workflow_run runs do develop and
+  main both, since each branch's Dockerfiles name their own tags. It is the
+  only place meant to talk to an apt mirror, and it fails if a package is
+  not private. A workflow of its own, not a step of tests.yml's `mirror`
+  job, for the Maven section's reason.
+* **The cost on a workstation**: the tests image's packages are one stage
+  below everything else now, so a changed package list rebuilds the Chrome
+  and npm layers it used to be placed below. In CI, where nothing is cached,
+  that cost was never paid.
+* **A new apt install** goes in an existing `-apt` stage or a new one: a row
+  in `.github/apt-images.txt`, its ARG before the first FROM, the
+  `FROM ${STS_APT_<NAME>}` that uses it, the retry loop, its context and arg
+  in `docker-compose-run-tests.yml`, and its Dockerfile in the workflow's
+  `paths`. `tests/apt_images.js` fails on any one missing.
+* **By hand**: `tests/tools/apt-images.sh build <name>` builds one into the
+  local image store, where `present` and the launchers find it before the
+  registry; `publish` needs a login that can write packages.
 
 ## CI: `.github/workflows/tests.yml` (2026-11-14)
 

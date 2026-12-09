@@ -204,6 +204,12 @@ jobs:
   #
   # 50 minutes: a cold build took 20-29 on this kind of runner, and the save
   # and the upload of three to four compressed gigabytes about ten more.
+  #
+  # NO apt MIRROR IS ASKED ANYTHING when apt-images.yml has published this
+  # tree's apt stages (2026-12-09): the launcher passes each stage's image
+  # from ghcr.io/rcbj/iya-sts/mirror/apt/ (tests/tools/apt-images.sh), and
+  # installs in-line, retried, only for one that is not there yet.
+  # openapi-breaking's builds take them the same way (oasdiff-gate.sh).
   # ---------------------------------------------------------------------------
   build:
     # Not on a merge group: see *THE MERGE QUEUE ON DEVELOP* above.

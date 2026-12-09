@@ -66,6 +66,10 @@ node-ldapjs/.github
 # AND THE MAVEN DEPS IMAGE'S WORKFLOW (#2264): tests/maven_deps_image.js
 # holds that its paths cover every input of the image's tag.
 !.github/workflows/maven-deps.yml
+# AND THE apt STAGES' MANIFEST AND WORKFLOW (2026-12-09): tests/apt_images.js
+# holds every Dockerfile, compose and the workflow's paths to the manifest.
+!.github/apt-images.txt
+!.github/workflows/apt-images.yml
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md

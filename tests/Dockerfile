@@ -151,6 +151,26 @@
 # arg and the context (`build-flags`, `compose-env`). A context no FROM names
 # is never resolved, so compose can always carry it — the arg decides.
 ARG STS_MAVEN_DEPS=maven-deps-none
+# ---------------------------------------------------------------------------
+# THE apt STAGES, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09). Every
+# `apt-get install` in this file is in a stage called `<name>-apt`, and the
+# stage that needs the packages is `FROM` one of these ARGs. Each defaults to
+# its `-apt` stage, so a plain `docker build` installs from the Ubuntu or
+# Debian mirror in-line, as it always did. A launcher that has SEEN the
+# stage's result published as ghcr.io/rcbj/iya-sts/mirror/apt/tests-<name>:
+# <hash> passes `apt-tests-<name>`, a named context naming that image, and
+# the build reaches no apt mirror — CI's builds kept dying on "Mirror sync
+# in progress?". tests/tools/apt-images.sh computes the hash and decides
+# (`build-flags`, `compose-env`), .github/apt-images.txt lists the stages,
+# tests/CLAUDE.md, *THE apt STAGES*, argues it. Each install is retried:
+# five tries per file inside apt (Acquire::Retries), four whole attempts a
+# minute apart outside it.
+# ---------------------------------------------------------------------------
+ARG STS_APT_TESTS_OID4VC_WALLET=oid4vc-wallet-apt
+ARG STS_APT_TESTS_ENROLL_C=enroll-c-apt
+ARG STS_APT_TESTS_SAMBA_KRB5=samba-krb5-apt
+ARG STS_APT_TESTS_HEIMDAL=heimdal-apt
+ARG STS_APT_TESTS_RUNNER=runner-apt
 ARG STS_CORPORA_IMAGE=ghcr.io/rcbj/iya-sts-test-corpora@sha256:36f60adcffd341180f7a9185712b90e6cc2ac3eb9321e68ca79278db9a8f7d36
 FROM ${STS_CORPORA_IMAGE} AS corpora
 
@@ -220,14 +240,22 @@ RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/eudi-dev.tgz \
 #     image's toolchain and nothing is fetched but the locked crates.
 #   * GIT_COMMIT and BUILD_NUMBER are what build.rs stamps into `--version`
 #     (an archive has no .git to read them from).
-FROM rust:1.97-bookworm AS oid4vc-wallet
+FROM rust:1.97-bookworm AS oid4vc-wallet-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           libudev-dev libpcsclite-dev pkg-config \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_TESTS_OID4VC_WALLET} AS oid4vc-wallet
 ENV OID4VC_WALLET_COMMIT=616d059cb0a6bb19b9a5e9cd64ccc9354286664d
 ENV OID4VC_WALLET_SHA256=f34c36434f1510534a40c09242a345a57e4635b516d69a8a18b6f2c3fbb7bab8
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-      libudev-dev libpcsclite-dev pkg-config \
- && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL --retry 5 --retry-all-errors -o /tmp/oid4vc-wallet.tgz \
+RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/oid4vc-wallet.tgz \
         https://github.com/rcbj/oid4vc-wallet/archive/${OID4VC_WALLET_COMMIT}.tar.gz \
  && echo "${OID4VC_WALLET_SHA256}  /tmp/oid4vc-wallet.tgz" | sha256sum -c - \
  && mkdir -p /usr/src && tar xzf /tmp/oid4vc-wallet.tgz -C /usr/src \
@@ -241,12 +269,20 @@ RUN apt-get update \
  && echo "${OID4VC_WALLET_COMMIT}" > /out/COMMIT \
  && /out/oid4vc-wallet --version
 
-FROM ubuntu:latest AS enroll-c
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        ca-certificates curl gcc make perl autoconf automake libtool \
-        pkg-config libc6-dev liburiparser-dev libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
+FROM ubuntu:latest AS enroll-c-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           ca-certificates curl gcc make perl autoconf automake libtool \
+           pkg-config libc6-dev liburiparser-dev libssl-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_TESTS_ENROLL_C} AS enroll-c
 WORKDIR /build
 ENV OPENSSL_SHA256=cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8
 ENV LIBEST_COMMIT=a464ba8a66717419ba71d289ef82c7b2315b2006
@@ -377,29 +413,45 @@ RUN /usr/src/build-test-suite.sh /opt/scim2-test-suite
 # tests/kerberos-interop/build-*.sh pin, check and build; tests/CLAUDE.md,
 # *The Kerberos interoperability harnesses*, is the provenance. About twenty
 # minutes on a cold build, cached after that.
-FROM ubuntu:latest AS samba-krb5
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        ca-certificates curl gcc g++ make perl bison flex pkg-config python3 \
-        python3-dev libparse-yapp-perl python3-cryptography python3-pyasn1 \
-        python3-dnspython python3-markdown python3-iso8601 libgnutls28-dev \
-        libjansson-dev libarchive-dev libacl1-dev libattr1-dev libblkid-dev \
-        libbsd-dev libcap-dev libldap2-dev liblmdb-dev libpopt-dev \
-        libreadline-dev libtasn1-dev libtasn1-bin libtirpc-dev uuid-dev \
-        zlib1g-dev libicu-dev libdbus-1-dev libkeyutils-dev libutf8proc-dev \
-        libcrypt-dev libevent-dev liburing-dev libncurses-dev \
-    && rm -rf /var/lib/apt/lists/*
+FROM ubuntu:latest AS samba-krb5-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           ca-certificates curl gcc g++ make perl bison flex pkg-config python3 \
+           python3-dev libparse-yapp-perl python3-cryptography python3-pyasn1 \
+           python3-dnspython python3-markdown python3-iso8601 libgnutls28-dev \
+           libjansson-dev libarchive-dev libacl1-dev libattr1-dev libblkid-dev \
+           libbsd-dev libcap-dev libldap2-dev liblmdb-dev libpopt-dev \
+           libreadline-dev libtasn1-dev libtasn1-bin libtirpc-dev uuid-dev \
+           zlib1g-dev libicu-dev libdbus-1-dev libkeyutils-dev libutf8proc-dev \
+           libcrypt-dev libevent-dev liburing-dev libncurses-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_TESTS_SAMBA_KRB5} AS samba-krb5
 COPY tests/kerberos-interop/build-samba.sh /usr/src/build-samba.sh
 RUN /usr/src/build-samba.sh /opt/samba
 
-FROM ubuntu:latest AS heimdal
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        ca-certificates curl gcc g++ make perl python3 autoconf automake \
-        libtool pkg-config bison flex libssl-dev libdb-dev libncurses-dev \
-        libedit-dev libsqlite3-dev libcap-ng-dev xz-utils texinfo \
-        libjson-c-dev libjson-perl comerr-dev ss-dev zlib1g-dev \
-    && rm -rf /var/lib/apt/lists/*
+FROM ubuntu:latest AS heimdal-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           ca-certificates curl gcc g++ make perl python3 autoconf automake \
+           libtool pkg-config bison flex libssl-dev libdb-dev libncurses-dev \
+           libedit-dev libsqlite3-dev libcap-ng-dev xz-utils texinfo \
+           libjson-c-dev libjson-perl comerr-dev ss-dev zlib1g-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_TESTS_HEIMDAL} AS heimdal
 COPY tests/kerberos-interop/build-heimdal.sh /usr/src/build-heimdal.sh
 RUN /usr/src/build-heimdal.sh /opt/heimdal
 
@@ -416,7 +468,27 @@ RUN /usr/src/build-heimdal.sh /opt/heimdal
 FROM node:24.22.1-bookworm AS pkcs11js
 RUN mkdir -p /opt/pkcs11js && cd /opt/pkcs11js  && npm init -y >/dev/null  && npm install --omit=dev pkcs11js@2.1.7  && npm cache clean --force
 
-FROM ubuntu:latest
+# ---------------------------------------------------------------------------
+# THE RUNNER'S PACKAGES, EVERY ONE, IN ONE STAGE BELOW ITS BASE (2026-12-09).
+#
+# The final stage used to install them in ten RUNs spread down the file, each
+# placed so that adding it rebuilt no Chrome or npm layer. They are all here
+# now, in the order they were installed, and the final stage is
+# `FROM ${STS_APT_TESTS_RUNNER}`: this stage in-line by default, or its result
+# from ghcr.io (the header's *THE apt STAGES*), so that a CI build of the
+# runner talks to no Ubuntu mirror at all. The cost is the layer cache on a
+# workstation: a changed package list now rebuilds everything below it,
+# which the published image makes a pull rather than a rebuild in CI. What
+# each group is for is said beside it, and where the files that use it are
+# copied in the final stage.
+#
+# The Samba and Heimdal runtime libraries are the one group that is not a
+# fixed list: each build stage writes the packages its prefix links into
+# RUNTIME_PACKAGES, and only that file is copied here. So this stage's image
+# depends on those two stages' text and scripts, which is why
+# .github/apt-images.txt names them for its hash.
+# ---------------------------------------------------------------------------
+FROM ubuntu:latest AS runner-apt
 
 # replace shell with bash so we can source files (the nvm install below needs it)
 RUN rm /bin/sh && ln -s /bin/bash /bin/sh
@@ -446,19 +518,154 @@ RUN rm /bin/sh && ln -s /bin/bash /bin/sh
 #                       nothing about geometry today, but a headless Chrome
 #                       with NO font package at all renders boxes, and a
 #                       screenshot taken to read a failure is then unreadable.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install curl \
-        wget \
-        unzip \
-        jq \
-        ca-certificates \
-        fonts-liberation \
-        libatomic1 \
-        libasound2t64 \
-        libatk-bridge2.0-0 \
-        libgtk-4-1 \
-        libnss3 \
-        xdg-utils
+#
+# Not --no-install-recommends, as it never was: Chrome's libraries came with
+# their recommends, and nothing has shown which of those it uses.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install \
+           curl \
+           wget \
+           unzip \
+           jq \
+           ca-certificates \
+           fonts-liberation \
+           libatomic1 \
+           libasound2t64 \
+           libatk-bridge2.0-0 \
+           libgtk-4-1 \
+           libnss3 \
+           xdg-utils \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+
+# A C COMPILER FOR build-native.sh (#40, 2026-09-21). See the service
+# Dockerfile. libssl-dev (#2413): tests/biscuit_native_sanitized.js builds the
+# Biscuit engine again as a standalone program under AddressSanitizer and
+# UBSan, with its fuzzer, and a program (unlike the addon, which resolves
+# against node's own OpenSSL) links the system libcrypto. Only this image has
+# it.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           gcc libc6-dev libssl-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+# MIT KERBEROS FOR sts_kerberos_keytab.js (#59, 2026-09-22): `kinit -k -t`
+# and `klist -k` against a keytab the service handed out, so the file is used
+# by the client every other Kerberos deployment uses rather than only by this
+# suite's own. Noninteractive, because the package otherwise asks for a
+# default realm. krb5-pkinit (#179) is MIT's PKINIT plugin, for `kinit -X
+# X509_user_identity=` and `kinit -n` in sts_kerberos_pkinit.js.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           krb5-user krb5-pkinit \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+# THE CERTIFICATE ENROLLMENT CLIENTS (#207-#211): python3 and its venv for
+# certbot (and for the SCIM harness and schemathesis below), liburiparser1,
+# estclient's one shared library beyond libc, and the `openssl` command the
+# jobs make their keys and requests with at run time. sscep links the base's
+# OpenSSL 3, which ca-certificates already brought in.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           python3 python3-venv liburiparser1 openssl \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+# The native OID4VC wallet (#694): the two shared libraries it links beyond
+# libc (its security-key code).
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           libudev1 libpcsclite1 \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+# THE PUBLISHED XML SCHEMAS (#188): libxml2's `xmllint`.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           libxml2-utils \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+# THE KERBEROS INTEROPERABILITY HARNESSES (#204, #205): the shared libraries
+# the Samba and Heimdal prefixes link — the packages each build stage wrote
+# into its prefix's RUNTIME_PACKAGES, so the list is what was linked on this
+# base rather than a hand-kept one — with the three Python modules Samba's
+# tests import. The prefixes themselves are copied in the final stage.
+COPY --from=samba-krb5 /opt/samba/RUNTIME_PACKAGES /tmp/runtime-packages/samba
+COPY --from=heimdal /opt/heimdal/RUNTIME_PACKAGES /tmp/runtime-packages/heimdal
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           $(cat /tmp/runtime-packages/samba /tmp/runtime-packages/heimdal \
+             | sort -u) \
+           python3-cryptography python3-pyasn1 python3-dnspython \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/* /tmp/runtime-packages
+# THE LAST TWO SCEP CLIENTS (#249): certmonger is Ubuntu's own package,
+# pinned by its archive path and sha256 and installed with apt so its
+# libraries come from the same release; its postinst cannot start a service
+# in a container and does not need to — the job runs the daemon.
+ENV CERTMONGER_DEB=certmonger_0.79.21-1_amd64.deb
+ENV CERTMONGER_SHA256=75180fdc2eef1d94f1dfe63703671ed599fe58b654257fb8a792153481ec842e
+RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/${CERTMONGER_DEB} \
+        http://archive.ubuntu.com/ubuntu/pool/universe/c/certmonger/${CERTMONGER_DEB} \
+ && echo "${CERTMONGER_SHA256}  /tmp/${CERTMONGER_DEB}" | sha256sum -c - \
+ && for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           /tmp/${CERTMONGER_DEB} \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/* /tmp/${CERTMONGER_DEB} \
+ && certmonger -v && test -x /usr/lib/certmonger/scep-submit
+# SOFTHSM2 (#1955 P8): a software PKCS#11 token, so the HSM key-encryption key
+# and HSM signing keys are exercised against a real module as well as the
+# fake one. The binding is copied in the final stage.
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           softhsm2 \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_TESTS_RUNNER}
 
 # The same WORKDIR as the service image, so a path read out of a log here means
 # the same thing as one read out of the `sts` container's log.
@@ -533,49 +740,19 @@ RUN wget -q -O chrome-linux64.zip https://storage.googleapis.com/chrome-for-test
 # `main`, and the failure arrives much later as `Cannot find module 'ldapjs'` —
 # a message naming a package rather than a checkout. The guard after the copy
 # is what turns that into a sentence.
-# A C COMPILER FOR build-native.sh (#40, 2026-09-21), in a layer of its own
-# BELOW the source copy and ABOVE nothing that downloads a browser, so that
-# adding it cost no cached Chrome layer. See the service Dockerfile.
-# libssl-dev (#2413): tests/biscuit_native_sanitized.js builds the Biscuit
-# engine again as a standalone program under AddressSanitizer and UBSan,
-# with its fuzzer, and a program (unlike the addon, which resolves against
-# node's own OpenSSL) links the system libcrypto. Only this image has it.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        gcc libc6-dev libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
-# MIT KERBEROS FOR sts_kerberos_keytab.js (#59, 2026-09-22): `kinit -k -t` and
-# `klist -k` against a keytab the service handed out, so the file is used by
-# the client every other Kerberos deployment uses rather than only by this
-# suite's own. Its own layer below the source copy, for the compiler's
-# reason; noninteractive, because the package otherwise asks for a default
-# realm. krb5-pkinit (#179) is MIT's PKINIT plugin, for `kinit -X
-# X509_user_identity=` and `kinit -n` in sts_kerberos_pkinit.js.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        krb5-user krb5-pkinit \
-    && rm -rf /var/lib/apt/lists/*
+# The C compiler for build-native.sh (#40) and MIT Kerberos (#59, #179) are
+# installed in `runner-apt`, above.
 # THE CERTIFICATE ENROLLMENT CLIENTS (#207-#211), from the two stages at the
 # top of this file, and certbot, which is Python and is installed here into
-# a venv of its own from the hash-pinned list. liburiparser1 is estclient's
-# one shared library beyond libc; sscep links the base's OpenSSL 3, which
-# ca-certificates already brought in, and the `openssl` command the jobs
-# make their keys and requests with at run time.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        python3 python3-venv liburiparser1 openssl \
-    && rm -rf /var/lib/apt/lists/*
+# a venv of its own from the hash-pinned list. Their packages (python3,
+# python3-venv, liburiparser1, openssl) are in `runner-apt`.
 COPY --from=enroll-go /out/ /opt/enroll-clients/
 COPY --from=enroll-c /out/ /opt/enroll-clients/
 # The eudi-dev wallet (#668), from its stage at the top of this file.
 COPY --from=eudi-wallet /out/ /opt/eudi-wallet/
 ENV STS_EUDI_WALLET_BIN=/opt/eudi-wallet/eudi
-# The native OID4VC wallet (#694), from its stage at the top of this file,
-# and the two shared libraries it links beyond libc (its security-key code).
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        libudev1 libpcsclite1 \
-    && rm -rf /var/lib/apt/lists/*
+# The native OID4VC wallet (#694), from its stage at the top of this file;
+# the two shared libraries it links beyond libc are in `runner-apt`.
 COPY --from=oid4vc-wallet /out/ /opt/oid4vc-wallet/
 ENV STS_OID4VC_WALLET_BIN=/opt/oid4vc-wallet/oid4vc-wallet
 COPY tests/tools/certbot-requirements.txt /opt/enroll-clients/certbot-requirements.txt
@@ -597,11 +774,8 @@ RUN python3 -m venv /opt/certbot \
 # vendored: the list, the catalogue and the driver schema are this
 # repository's, the schemas are their publishers'. Its own layers below the
 # compiler's, and above the source copy so that editing a test re-fetches
-# nothing; only the two paths the fetch reads are copied first.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        libxml2-utils \
-    && rm -rf /var/lib/apt/lists/*
+# nothing; only the two paths the fetch reads are copied first. `xmllint` is
+# in `runner-apt`.
 COPY --from=corpora /opt/xml-schemas /opt/xml-schemas
 ENV STS_XML_SCHEMA_DIR=/opt/xml-schemas
 # THE FIRST SCIM HARNESS (#206): python-scim's scim2-tester, into a virtual
@@ -609,11 +783,7 @@ ENV STS_XML_SCHEMA_DIR=/opt/xml-schemas
 # (--require-hashes; tests/scim-conformance/requirements.txt says how to
 # re-pin). And the second, compiled in the stage at the top of this file.
 # tests/protocol/sts_scim_conformance.js runs both. Above the source copy,
-# for the schemas' reason.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        python3 python3-venv \
-    && rm -rf /var/lib/apt/lists/*
+# for the schemas' reason. python3 and python3-venv are in `runner-apt`.
 COPY tests/scim-conformance/requirements.txt /usr/src/scim2-tester/requirements.txt
 RUN python3 -m venv /opt/scim2-tester \
     && /opt/scim2-tester/bin/pip install --no-cache-dir --require-hashes \
@@ -625,7 +795,7 @@ ENV STS_SCIM2_TEST_SUITE=/opt/scim2-test-suite/scim-compliance
 # its own, run by tests/protocol/sts_schemathesis.js through the auth proxy in
 # tests/schemathesis/. MIT; fetched from PyPI at build time, never vendored
 # (REUSE.toml records it). python3 and python3-venv are already installed
-# above. The requirements were resolved on this base's Python — re-pin in the
+# (`runner-apt`). The requirements were resolved on this base's Python — re-pin in the
 # new image if it moves (tests/schemathesis/requirements.txt says how).
 COPY tests/schemathesis/requirements.txt /usr/src/schemathesis/requirements.txt
 RUN python3 -m venv /opt/schemathesis \
@@ -633,19 +803,12 @@ RUN python3 -m venv /opt/schemathesis \
         -r /usr/src/schemathesis/requirements.txt
 ENV STS_SCHEMATHESIS_DIR=/opt/schemathesis
 # THE KERBEROS INTEROPERABILITY HARNESSES (#204, #205), from the two stages
-# at the top of this file, and the shared libraries they link — the packages
-# each build stage wrote into its prefix's RUNTIME_PACKAGES, so the list is
-# what was linked on this base rather than a hand-kept one — with the three
-# Python modules Samba's tests import.
+# at the top of this file. The shared libraries they link, and the three
+# Python modules Samba's tests import, are in `runner-apt`, from the same
+# stages' RUNTIME_PACKAGES; this checks that they load.
 COPY --from=samba-krb5 /opt/samba /opt/samba
 COPY --from=heimdal /opt/heimdal /opt/heimdal
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        $(cat /opt/samba/RUNTIME_PACKAGES /opt/heimdal/RUNTIME_PACKAGES \
-          | sort -u) \
-        python3-cryptography python3-pyasn1 python3-dnspython \
-    && rm -rf /var/lib/apt/lists/* \
-    && PYTHONPATH=$(ls -d /opt/samba/lib/python3*/site-packages) \
+RUN PYTHONPATH=$(ls -d /opt/samba/lib/python3*/site-packages) \
        python3 -c 'import samba.tests.krb5.kdc_base_test' \
     && /opt/heimdal/bin/kinit --version \
     && /opt/heimdal/bin/curl --version | grep -q SPNEGO
@@ -724,22 +887,9 @@ ENV STS_VC_SUITES_DIR=/opt/vc-suites
 COPY --from=biscuit-samples /opt/biscuit-samples /opt/biscuit-samples
 ENV STS_BISCUIT_SAMPLES_DIR=/opt/biscuit-samples
 
-# THE LAST TWO SCEP CLIENTS (#249, #250), here rather than beside the other
-# three so that adding them rebuilt no layer above. certmonger is Ubuntu's
-# own package, pinned by its archive path and sha256 and installed with apt
-# so its libraries come from the same release; its postinst cannot start a
-# service in a container and does not need to — the job runs the daemon.
-# jscep is its driver, runtime and licences from the `enroll-java` stage.
-ENV CERTMONGER_DEB=certmonger_0.79.21-1_amd64.deb
-ENV CERTMONGER_SHA256=75180fdc2eef1d94f1dfe63703671ed599fe58b654257fb8a792153481ec842e
-RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/${CERTMONGER_DEB} \
-        http://archive.ubuntu.com/ubuntu/pool/universe/c/certmonger/${CERTMONGER_DEB} \
- && echo "${CERTMONGER_SHA256}  /tmp/${CERTMONGER_DEB}" | sha256sum -c - \
- && apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        /tmp/${CERTMONGER_DEB} \
- && rm -rf /var/lib/apt/lists/* /tmp/${CERTMONGER_DEB} \
- && certmonger -v && test -x /usr/lib/certmonger/scep-submit
+# THE LAST TWO SCEP CLIENTS (#249, #250). certmonger is installed in
+# `runner-apt`; jscep is its driver, runtime and licences from the
+# `enroll-java` stage.
 COPY --from=enroll-java /out/jscep /opt/enroll-clients/jscep
 RUN ln -s /opt/enroll-clients/jscep/jscep-driver /usr/local/bin/jscep-driver \
  && (jscep-driver 2>&1 | head -1)
@@ -756,15 +906,12 @@ RUN ln -s /opt/wss-clients/wss4j/wss4j-driver /usr/local/bin/wss4j-driver \
 # The repository. The root .dockerignore decides what is in it — see the header
 # — and the guard is what a context missing the suite says instead of failing
 # eighty lines later inside node with a message about a module.
-# SOFTHSM2 AND THE BINDING (#1955 P8): a software PKCS#11 token, so the HSM
-# key-encryption key and HSM signing keys are exercised against a real module
-# as well as the fake one. A token is initialised by the test itself, in a
-# directory of its own (SOFTHSM2_CONF), so nothing here holds key material.
+# SOFTHSM2 AND THE BINDING (#1955 P8): a software PKCS#11 token (installed
+# in `runner-apt`), so the HSM key-encryption key and HSM signing keys are
+# exercised against a real module as well as the fake one. A token is
+# initialised by the test itself, in a directory of its own (SOFTHSM2_CONF),
+# so nothing here holds key material.
 COPY --from=pkcs11js /opt/pkcs11js /opt/pkcs11js
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        softhsm2 \
- && rm -rf /var/lib/apt/lists/*
 ENV STS_TEST_PKCS11JS=/opt/pkcs11js/node_modules/pkcs11js
 ENV STS_TEST_SOFTHSM_MODULE=/usr/lib/softhsm/libsofthsm2.so
 COPY . ./

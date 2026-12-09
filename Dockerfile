@@ -54,6 +54,25 @@
 # COPY optional.
 # ---------------------------------------------------------------------------
 ARG DEBUGGER_IMAGE=ghcr.io/rcbj/id-proto-debugger-embedded:0.9.5
+# ---------------------------------------------------------------------------
+# THE TWO apt STAGES, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09).
+#
+# Each stage below that installs Debian packages takes them from a stage of
+# its own, `typescript-apt` and `runtime-apt`, selected by these two ARGs.
+# Their defaults ARE those stages, so a plain `docker build` (and every
+# release build: build-container.yml passes neither) installs from the
+# Debian mirror in-line, exactly as it always did. A test-stack build whose
+# launcher has seen the stage's result published under
+# ghcr.io/rcbj/iya-sts/mirror/apt/sts-<name>:<hash> passes
+# `apt-sts-<name>` and the named context of that image instead, and talks to
+# no apt mirror: CI's builds kept failing whenever deb.debian.org was
+# mid-sync. The packages, and every file of the final image, are the same
+# either way; only where the apt layer comes from differs.
+# tests/tools/apt-images.sh and .github/apt-images.txt, and tests/CLAUDE.md,
+# *THE apt STAGES*.
+# ---------------------------------------------------------------------------
+ARG STS_APT_STS_TYPESCRIPT=typescript-apt
+ARG STS_APT_STS_RUNTIME=runtime-apt
 FROM debian:bookworm-slim AS debugger-none
 RUN mkdir -p /debugger
 FROM ${DEBUGGER_IMAGE} AS debugger
@@ -91,20 +110,31 @@ FROM ${DEBUGGER_IMAGE} AS debugger
 # requires) and `tests/package.json`'s (the compiler, and the parser the
 # comment stripper uses). Both `node_modules` are removed at the end; the
 # final stage takes its own from the `dependencies` stage.
-# ---------------------------------------------------------------------------
-FROM node:24.22.1-bookworm-slim AS typescript
-WORKDIR /usr/src/sts
+#
 # A C COMPILER, IN THIS STAGE ONLY (#40, 2026-09-21): `build-native.sh`
 # compiles the native modules — spiffe/native/peercred.c (SO_PEERCRED and a
 # pidfd, for SPIFFE workload attestation) and, since #2413, the Biscuit
 # engine in common/crypto_impl/biscuit/ (against the OpenSSL headers this
 # node ships, so it signs with node's own libcrypto) — against this image's
 # own Node headers. The final image copies the .node files out and carries
-# no compiler.
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-      gcc libc6-dev \
+# no compiler. Installed in `typescript-apt` (STS_APT_STS_TYPESCRIPT above),
+# retried: five tries per file inside apt, four whole attempts a minute
+# apart outside it, for a mirror caught mid-sync.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm-slim AS typescript-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           gcc libc6-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_STS_TYPESCRIPT} AS typescript
+WORKDIR /usr/src/sts
 COPY package*.json .npmrc ./
 COPY node-ldapjs ./node-ldapjs
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
@@ -363,9 +393,9 @@ ARG STS_CLOUD_SDKS=
 ARG STS_DATABASE_CA_URL=
 RUN if printf '%s\n' ${STS_CLOUD_SDKS} | grep -q '^pkcs11js\(@.*\)\?$'; \
     then \
-      apt-get update \
-      && DEBIAN_FRONTEND=noninteractive apt-get -y install \
-           --no-install-recommends python3 make g++ \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends python3 make g++ \
       && rm -rf /var/lib/apt/lists/*; \
     fi \
     && cd /opt/sts-sdk \
@@ -432,16 +462,18 @@ RUN find /usr/src/sts/node_modules /usr/src/sts/node-ldapjs/node_modules \
 # CURL AND JQ ARE BACK (rcbj, 2026-11-14): operators' utility scripts run them
 # inside the container. ca-certificates comes with them so curl can verify an
 # https URL; the service itself still uses node's root store.
+#
+# THE PACKAGES ARE INSTALLED IN `runtime-apt` AND THE FINAL STAGE IS BUILT
+# FROM IT (STS_APT_STS_RUNTIME, at the top: in-line by default, the same
+# stage's published result in a test-stack build). The package lists are
+# removed in the same layer: nothing reads them after the install. Retried as
+# the `typescript-apt` stage is.
 # ---------------------------------------------------------------------------
-FROM debian:bookworm-slim
-
-ENV NODE_VERSION=24.22.1
-COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
-
-# The package lists are removed in the same layer: nothing reads them after
-# the install.
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
+FROM debian:bookworm-slim AS runtime-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
         # SECONDARY IP ADDRESSES FOR THE PER-REALM SPIFFE LISTENERS (2026-09-12).
         #
         # A realm with SPIFFE turned on binds a Workload API and a SPIRE
@@ -459,8 +491,16 @@ RUN apt-get update \
         curl \
         jq \
         ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && node -v
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_STS_RUNTIME}
+
+ENV NODE_VERSION=24.22.1
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 
 # Create app directory
 WORKDIR /usr/src/sts
@@ -516,7 +556,8 @@ COPY --from=dependencies /usr/src/sts/node-ldapjs/node_modules \
 COPY --from=dependencies /opt/sts-sdk /opt/sts-sdk
 COPY --from=dependencies /out/sbom.cdx.json /out/sbom-sdks.cdx.json ./
 ENV NODE_PATH=/opt/sts-sdk/node_modules
-RUN dpkg-query -W -f='${Package} ${Version}\n' > /usr/src/sts/os-packages.txt
+RUN node -v \
+ && dpkg-query -W -f='${Package} ${Version}\n' > /usr/src/sts/os-packages.txt
 # THE BISCUIT ENGINE IS IN THE IMAGE AND ITS SOURCES ARE NOT (#2413's
 # reviews, 2026-12-01): build-native.sh fails without the addon, and the
 # `typescript` stage removes everything else from its directory. Checked
