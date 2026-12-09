@@ -563,6 +563,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "नीति कुछ भी कहे, सभी को दूसरा कारक चाहिए, जब तक authn.allowOptionalSecondFactor चालू न हो।"
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "सभी से फ़िशिंग-प्रतिरोधी हार्डवेयर कारक आवश्यक है"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "प्रमाणीकरण नीति निर्णय करती है, और डिफ़ॉल्ट रूप से हार्डवेयर कारक आवश्यक नहीं है।"
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "f86da5e5dcf6f503",
+    "text": "ब्राउज़र साइन-इन के लिए पासकी, सुरक्षा कुंजी या स्मार्ट कार्ड चाहिए जिस पर व्यक्ति कार्य करे, जब तक authn.allowOptionalAttestedHardware चालू न हो। फ़ेडरेशन, अंतर्निहित व्यवस्थापक और प्रोग्राम सत्र से नहीं पूछा जाता।"
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "दूसरा कारक साफ़ करने के लिए पहचान का बताया गया प्रमाण चाहिए"

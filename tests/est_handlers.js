@@ -84,7 +84,7 @@ async function childMain() {
   realms.create({ id: A, name: A });
   realms.create({ id: B, name: B });
   realms.create({ id: P, name: P, overrides: { 'global.mode': 'product',
-    'authn.allowOptionalSecondFactor': 'true' } });
+    'authn.allowOptionalSecondFactor': 'true', 'authn.allowOptionalAttestedHardware': 'true' } });
 
   function inRealm(id, fn) {
     log.debug("Entering inRealm().");

@@ -47,6 +47,7 @@ Level 2. Turn one on only for the clients that need it.
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
 | `authn.allowOptionalSecondFactor` | Signing in without a second factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 not being met |
+| `authn.allowOptionalAttestedHardware` | Signing in without a phishing-resistant hardware factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 Level 3 not being met |
 | `oauth2.allowConfidentialWithoutPkce` | A confidential client omitting PKCE | A client that cannot send it |
 | `federation.allowUntypedLogoutToken` | A partner's Logout Token typed `jwt` or carrying no type | A partner that does not send `logout+jwt` |
 | `admin.logBootstrapPassword` | The generated first administrator password in the service log | Never outside a test stack |

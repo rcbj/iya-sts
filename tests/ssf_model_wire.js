@@ -286,7 +286,7 @@ function childMain() {
       { name: 'development', id: null, overrides: null },
       { name: 'product', id: 'wireprod', product: true,
         overrides: { 'global.mode': 'product',
-                     'authn.allowOptionalSecondFactor': true } },
+                     'authn.allowOptionalSecondFactor': true, 'authn.allowOptionalAttestedHardware': true } },
       { name: 'defects', id: 'wiredefect',
         overrides: { 'ssf.legacySubClaim': true,
                      'risc.googleSubjectType': true,

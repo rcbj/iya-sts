@@ -2113,6 +2113,25 @@ const SETTINGS = [
                  '5.0.0 requirement 6.3.3 is not met unless the policy ' +
                  'requires one.' },
 
+  // #2547 (ASVS 5.0.0 6.3.3, Level 3). A plain bool, not a
+  // strongerInProduct default: development and product share the stored
+  // policy, and the mode predicate is what differs. Off means product asks.
+  { key: 'authn.allowOptionalAttestedHardware', group: 'Web security',
+    label: 'Let a person sign in without a phishing-resistant hardware ' +
+           'factor',
+    env: 'STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Product mode only. Off, the default, a browser sign-in ' +
+                 'needs a phishing-resistant hardware factor the person ' +
+                 'acts on: a passkey or security key, or a smart card. ' +
+                 'Somebody who holds none enrols a security key at the ' +
+                 'sign-in screen. A federated sign-in, the built-in ' +
+                 'administrator, an exempt service account and a program ' +
+                 'session are not asked. A door that cannot ask refuses ' +
+                 'the sign-in. On, the authentication policy decides. ' +
+                 'WARNING: on, ASVS 5.0.0 requirement 6.3.3 Level 3 is not ' +
+                 'met unless the policy requires attested hardware.' },
+
   { key: 'crypto.allowCbcJwe', group: 'Web security',
     label: 'Allow JWE CBC-HMAC content encryption',
     env: 'STS_CRYPTO_ALLOW_CBC_JWE', type: 'bool', dflt: false,

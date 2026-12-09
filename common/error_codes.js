@@ -9446,6 +9446,16 @@ const CODES = [
       'card, or a certificate that is not one) as a first factor, and not ' +
       'this kind (#2031).',
     spec: 'Sign-in screen refusal sentence; /authn-api answers refused' },
+  { code: 'STS-AUTHN-0594',
+    summary: 'A session was refused: product mode requires a ' +
+      'phishing-resistant hardware factor the person acts on (a passkey ' +
+      'or security key, or a smart card), and this sign-in did not give ' +
+      'one. A browser sign-in is held so one can be presented or ' +
+      'enrolled. Federation, the built-in administrator, an exempt ' +
+      'service account and a program session are not asked. ' +
+      'authn.allowOptionalAttestedHardware turns the requirement off ' +
+      '(#2547, ASVS 5.0.0 6.3.3 Level 3).',
+    spec: 'the door\'s own refusal page' },
   // #2009 P2: THE MAIL-ENCRYPTION ACTIVITY'S STEP. Numbered from 0600 so
   // the parallel #2031 branch's codes above 0582 cannot meet these.
   { code: 'STS-AUTHN-0600',
