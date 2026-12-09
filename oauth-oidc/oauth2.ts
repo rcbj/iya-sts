@@ -2912,8 +2912,12 @@ class OAuth2Server {
   //
   // It was RS256 unconditionally. `oauth2.signedMetadataAlgorithm` offers every
   // algorithm this realm holds a SYNCHRONOUS key for — the RSA key and the
-  // curve keys — and deliberately none of the post-quantum ones, because
-  // discovery is signed on the request thread. RS256 keeps the exact call that
+  // curve keys — and, since 2026-12-08, the three ML-DSA ones: OpenSSL signs
+  // ML-DSA in a millisecond or two (`pq_native.js`), the discovery documents
+  // are signed off the event loop and cached, and a realm in `keys.pqcOnly`
+  // had no post-quantum choice at all. SLH-DSA stays out: its hundreds of
+  // milliseconds would land on the synchronous callers (AuthZEN's metadata
+  // and access requests). RS256 keeps the exact call that
   // was here, so a service with the setting untouched signs byte-for-byte the
   // way it did; any other algorithm takes its key from
   // `helpers.signingKeyFor()`, which is the one answer to "which key signs
@@ -2985,6 +2989,23 @@ class OAuth2Server {
     return stsCrypto.signJwsOffLoop(plan.payload, plan.key, plan.options);
   }
 
+  // THE ALGORITHM A PUBLISHED DOCUMENT IS SIGNED WITH (2026-12-08): the
+  // setting, unless the realm may not sign with it, when it is the realm's
+  // default instead (`helpers.usableSigningAlg()`, the access token's rule).
+  // Until then the setting was used as read, so a realm with `keys.pqcOnly`
+  // on, where RS256 is refused everywhere but an ID Token, went on signing
+  // its three metadata documents RS256: a setting nobody had changed is not
+  // a choice to sign classically. The cache key reads it too, so a document
+  // signed before the realm switched is not served after.
+  private signedMetadataAlg(config: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.signedMetadataAlg().");
+    const alg = helpers.usableSigningAlg(
+      String(config.value('oauth2.signedMetadataAlgorithm') || 'RS256'));
+    log.debug("Leaving OAuth2Server.signedMetadataAlg(). " + alg + ".");
+    return alg;
+  }
+
   // What a published document is signed as: the algorithm, the key (the use
   // case's signer-group key in a hybrid-groups realm, #68, else the
   // per-algorithm key — `signingKeyFor()` decides both), the payload and
@@ -2995,8 +3016,7 @@ class OAuth2Server {
     const { log, STS, nowSec, signingKeyFor, certificateHeaderFor,
             publishedKidFor, config } = this.deps;
     log.debug("Entering OAuth2Server.publishedDocumentPlan().");
-    const alg = String(config.value('oauth2.signedMetadataAlgorithm') ||
-                       'RS256');
+    const alg = this.signedMetadataAlg(config);
     const signer = signingKeyFor(alg, useCase);
     if (alg === 'RS256' && signer.kid === STS.kid) {
       log.debug("Leaving OAuth2Server.publishedDocumentPlan(). RS256.");
@@ -3076,8 +3096,7 @@ class OAuth2Server {
     // would otherwise go on being served for a minute after the realm switched
     // to the RFC 9278 URI (common/jose_kid.js).
     log.debug("Leaving OAuth2Server.signedMetadataKey().");
-    return String(config.value('oauth2.signedMetadataAlgorithm') ||
-                  'RS256') + ' ' +
+    return this.signedMetadataAlg(config) + ' ' +
            config.value('oauth2.signedMetadataCertificateHeader') + ' ' +
            joseKid.formatFor() + ' ' +
            JSON.stringify(claims);

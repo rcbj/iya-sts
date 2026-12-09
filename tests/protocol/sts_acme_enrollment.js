@@ -454,17 +454,20 @@ async function test() {
   log.info("=== 3. the nine profiles ===");
   const aliceUri = "urn:sts:person:" + ALICE;
   const perm = [{ type: "permanent-identifier", value: ALICE }];
+  // RSA-3072 below: a certificate's own key signs a revokeCert (RFC 8555
+  // section 7.6), and product holds that peer key to keys.peerRsaMinBits
+  // (3072, #2479).
   const permCsr = function (keyAlg) {
     return { keyAlg: keyAlg, cn: ALICE, sans: [{ kind: "uri",
                                                  value: aliceUri }] };
   };
   const issued = {};
   const plan = [
-    ["tls-client", perm, permCsr("rsa-2048"), [EKU.clientAuth]],
-    ["digital-signature", perm, permCsr("rsa-2048"), []],
-    ["code-signing", perm, permCsr("rsa-2048"), [EKU.codeSigning]],
-    ["timestamping", perm, permCsr("rsa-2048"), [EKU.timeStamping]],
-    ["key-encipherment", perm, permCsr("rsa-2048"), []],
+    ["tls-client", perm, permCsr("rsa-3072"), [EKU.clientAuth]],
+    ["digital-signature", perm, permCsr("rsa-3072"), []],
+    ["code-signing", perm, permCsr("rsa-3072"), [EKU.codeSigning]],
+    ["timestamping", perm, permCsr("rsa-3072"), [EKU.timeStamping]],
+    ["key-encipherment", perm, permCsr("rsa-3072"), []],
     ["tls-server", [{ type: "dns", value: "www." + ALICE + ".test" }],
      { keyAlg: "ec-p256", cn: "www." + ALICE + ".test",
        sans: [{ kind: "dns", value: "www." + ALICE + ".test" }] },
@@ -479,7 +482,7 @@ async function test() {
      { keyAlg: "ec-p256", cn: ALICE + "@example.test",
        sans: [{ kind: "email", value: ALICE + "@example.test" }] },
      [EKU.email]],
-    ["smartcard-logon", perm, permCsr("rsa-2048"),
+    ["smartcard-logon", perm, permCsr("rsa-3072"),
      [EKU.smartcard, EKU.clientAuth]]
   ];
   for (const row of plan) {

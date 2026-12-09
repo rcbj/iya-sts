@@ -795,21 +795,9 @@
     "en": "0127908fe0e767b0",
     "text": "एक लेन-देन पहचान बनाएँ"
   },
-  "endpoints.route./admin-api/transactions/status.name": {
-    "en": "2f15f0afa76ea635",
-    "text": "एक लेन-देन पहचान पढ़ें"
-  },
-  "endpoints.route./admin-api/transactions/revoke.name": {
-    "en": "db844d58531420a6",
-    "text": "एक लेन-देन पहचान निरस्त करें"
-  },
-  "endpoints.route./admin-api/transactions/probe.name": {
-    "en": "885d003747b342df",
-    "text": "एक लेन-देन पहचान भुनाएँ"
-  },
-  "endpoints.route./admin-api/transactions/probe-navigation.name": {
-    "en": "a0bf38d5443bc5bd",
-    "text": "एक नेविगेशन लेन-देन पहचान भुनाएँ"
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "किसी ट्रांज़ैक्शन पहचानकर्ता को पढ़ें, निरस्त करें या भुनाएँ"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",

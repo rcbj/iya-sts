@@ -8153,15 +8153,21 @@ const SETTINGS = [
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
-    enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
+    // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
+    // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']),
     dflt: 'RS256', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. The post-quantum algorithms are deliberately ' +
-                 'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'its own kid. ML-DSA-44, -65 and -87 are offered; SLH-DSA ' +
+                 'and the composites are not, because some signed metadata ' +
+                 'is signed on the request thread. A value the realm may not ' +
+                 'sign with (RS256 under keys.pqcOnly, one ' +
+                 'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
+                 'default algorithm instead.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',
@@ -26233,12 +26239,33 @@ function applyLogLevel() {
 // administrator signed in through another realm would otherwise post
 // /realm/<id>/admin-api/config/set and realmFor() would write it for the
 // whole process — the door the other realms.* keys still use, and must.
+//
+// `global.mtlsBaseUrl` has the same lock (2026-12-08). It is `perProcess`
+// since #2478, so realmFor() reads and writes it process-wide, and #2478's
+// rule is that a realm can neither carry nor be written one. A write posted
+// through a realm's prefix landed on the whole service, answered 200: the
+// realm administrator was refused by `admin_scope.ts`, a service
+// administrator in a realm's console was not. The other `perProcess` rows
+// keep today's behaviour; each would need its own argument.
+//
 // The slot is unfilled until realms.js loads; a write before that has no
 // ambient realm and is allowed. A throw from the slot refuses nothing, the
 // same way writeRuleProblem() treats a rule that throws.
+const DEFAULT_REALM_ONLY = {
+  'realms.maxCount': { code: 'STS-CORE-0162',
+    sentence: '"realms.maxCount" can be set only in the default realm, by ' +
+      'a service administrator. Open /admin/realms there, or POST ' +
+      '/admin-api/config/set with no realm prefix.' },
+  'global.mtlsBaseUrl': { code: 'STS-TLS-0102',
+    sentence: '"global.mtlsBaseUrl" is the service\'s, never one ' +
+      'realm\'s, and can be set only in the default realm, by a service ' +
+      'administrator. POST /admin-api/config/set with no realm prefix.' }
+};
+
 function maxCountOutsideDefault(key) {
   log.debug("Entering maxCountOutsideDefault().");
-  if (key !== 'realms.maxCount' || typeof realmContext !== 'function') {
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_REALM_ONLY, key) ||
+      typeof realmContext !== 'function') {
     log.debug("Leaving maxCountOutsideDefault().");
     return false;
   }
@@ -26262,9 +26289,15 @@ function maxCountRealmProblem(key) {
     return '';
   }
   log.debug("Leaving maxCountRealmProblem(). Refused.");
-  return '"realms.maxCount" can be set only in the default realm, by a ' +
-    'service administrator. Open /admin/realms there, or POST ' +
-    '/admin-api/config/set with no realm prefix.';
+  return DEFAULT_REALM_ONLY[key].sentence;
+}
+
+// The code of that refusal, by key.
+function maxCountRealmCode(key) {
+  log.debug("Entering maxCountRealmCode().");
+  log.debug("Leaving maxCountRealmCode().");
+  return DEFAULT_REALM_ONLY[key] ? DEFAULT_REALM_ONLY[key].code
+                                 : 'STS-CORE-0162';
 }
 
 // ---------------------------------------------------------------------------
@@ -26752,9 +26785,45 @@ function besideValue(other) {
   return value(other);
 }
 
+// THE FIELDS A SECTION POSTED BACK AS THEY ALREADY STOOD (2026-12-08, #2533).
+// A section's Save posts every field, and a rule between settings judged
+// each one as if it were being chosen now: once `keys.signingAlgorithms` was
+// ML-DSA-65,RS256, every Save of OAuth 2.0's global settings was refused for
+// `oauth2.httpSignatureResponseAlg`, a field nobody touched whose default,
+// ES256, the new list leaves out (the realm signs with its default instead,
+// `usableSigningAlg()`). A rule judges a CHANGE; a value left as it was is
+// not one. `set-many` names the fields it found unchanged for the length of
+// its check and its writes, and only the rules between settings spare them:
+// the type, the bounds and the mode rules still hold every field.
+let rulesSpared = null;
+
+/**
+ * Runs `fn` with the cross-setting write rules sparing `keys`.
+ *
+ * @param {string[]} keys - the settings posted back unchanged
+ * @param {() => any} fn - the check or write to run
+ * @returns {any} what `fn` returns
+ */
+function withRulesSpared(keys, fn) {
+  log.debug("Entering withRulesSpared(). " + keys.length);
+  const before = rulesSpared;
+  rulesSpared = new Set(keys);
+  try {
+    const out = fn();
+    log.debug("Leaving withRulesSpared().");
+    return out;
+  } finally {
+    rulesSpared = before;
+  }
+}
+
 // The first rule's refusal, or null. A rule that throws refuses nothing.
 function writeRuleProblem(key, parsed, inRealm) {
   log.debug("Entering writeRuleProblem(). key=" + key);
+  if (rulesSpared && rulesSpared.has(key)) {
+    log.debug("Leaving writeRuleProblem(). Posted unchanged.");
+    return null;
+  }
   for (const rule of writeRules) {
     let answer = null;
     try {
@@ -26801,7 +26870,7 @@ function checkOverrideCode(key, raw, forRealm) {
   }
   if (maxCountOutsideDefault(key)) {
     log.debug("Leaving checkOverrideCode().");
-    return 'STS-CORE-0162';
+    return maxCountRealmCode(key);
   }
   if (unstorableText(raw)) {
     log.debug("Leaving checkOverrideCode().");
@@ -27074,7 +27143,7 @@ function clearOverride(key) {
   if (realmLocked) {
     log.debug("Leaving clearOverride(). Refused.");
     return errorCodes.mark({ ok: false, errors: [realmLocked] },
-                           'STS-CORE-0162');
+                           maxCountRealmCode(key));
   }
   // The same rule as setOverride(): a reset undoes the override that was made
   // HERE. In a realm that is the realm's, and the value then falls back to
@@ -28116,6 +28185,7 @@ module.exports = {
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,
+  withRulesSpared: withRulesSpared,
   withWriteBatch: withWriteBatch,
   currentWriteBatch: currentWriteBatch
 };

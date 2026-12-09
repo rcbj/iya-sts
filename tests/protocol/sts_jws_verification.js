@@ -69,15 +69,16 @@ function signerFor(alg) {
     log.debug("Leaving signerFor(). HMAC.");
     return { kind: "hmac", hash: hashes[size] };
   }
+  // RSA at 3072: product holds a new peer key to keys.peerRsaMinBits (#2479).
   if (/^RS(256|384|512)$/.test(alg)) {
     log.debug("Leaving signerFor(). RSASSA-PKCS1.");
     return { kind: "rsa", hash: hashes[size], gen: ["rsa",
-             { modulusLength: 2048 }], options: {} };
+             { modulusLength: 3072 }], options: {} };
   }
   if (/^PS(256|384|512)$/.test(alg)) {
     log.debug("Leaving signerFor(). RSASSA-PSS.");
     return { kind: "rsa", hash: hashes[size], gen: ["rsa",
-             { modulusLength: 2048 }],
+             { modulusLength: 3072 }],
              options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
                         saltLength: Number(size) / 8 } };
   }

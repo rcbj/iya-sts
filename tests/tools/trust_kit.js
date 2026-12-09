@@ -26,12 +26,15 @@ const log = require('bunyan').createLogger({ name: 'trust_kit',
 const DAY = 86400000;
 // One key per run, shared by every certificate that does not ask for its own:
 // RSA generation is the slow part, and no assertion here is about the key.
+// RSA-3072, because product holds a new peer certificate and a key that signs
+// XML to 3072 (keys.peerRsaMinBits, saml.xmlSignatureMinRsaBits; #2479), and
+// a 2048-bit key made every paranoid-PKI job fail its setup there.
 let shared = null;
 
 async function keyPair() {
   log.debug("Entering keyPair().");
   if (!shared) {
-    shared = await keys.generateKeyPair('rsa-2048');
+    shared = await keys.generateKeyPair('rsa-3072');
   }
   log.debug("Leaving keyPair().");
   return shared;

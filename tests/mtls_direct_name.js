@@ -310,6 +310,33 @@ function serviceOnly(t, config, good) {
     t.check(read !== 'https://stale.example.test',
             'and never the stale value', read);
     delete record.overrides['global.mtlsBaseUrl'];
+    // A WRITE POSTED THROUGH THE REALM'S PREFIX (2026-12-08): realmFor()
+    // sends a per-process key to the process, so a service administrator
+    // in the realm's console set it for every realm, answered 200. It is
+    // refused there now, set and reset alike, and the process keeps its
+    // value.
+    const before = String(config.processValue('global.mtlsBaseUrl') || '');
+    let set = null;
+    let cleared = null;
+    let code = '';
+    let described = null;
+    realms.run(record, function () {
+      set = config.setOverride('global.mtlsBaseUrl', good);
+      code = config.checkOverrideCode('global.mtlsBaseUrl', good);
+      cleared = config.clearOverride('global.mtlsBaseUrl');
+      described = config.describeKeys(['global.mtlsBaseUrl'])[0];
+    });
+    const codes = require('../common/error_codes');
+    t.equal(set && set.ok, false, 'set inside a realm is refused: ' +
+            JSON.stringify(set && set.errors));
+    t.equal(code, 'STS-TLS-0102', 'as STS-TLS-0102');
+    t.equal(cleared && cleared.ok, false, 'and so is a reset: ' +
+            JSON.stringify(cleared && cleared.errors));
+    t.equal(codes.codeOf(cleared), 'STS-TLS-0102', 'under the same code');
+    t.equal(String(config.processValue('global.mtlsBaseUrl') || ''), before,
+            'the service\'s value is unchanged');
+    t.equal(described && described.editable, false,
+            'and the realm\'s console draws it read-only');
   } finally {
     realms.remove(id);
   }

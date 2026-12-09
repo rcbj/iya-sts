@@ -20278,6 +20278,12 @@ const CODES = [
       'navigation token claimed by the request is released.',
     spec: 'HTTP 500 { signedIn: false, error: server_error }; the code is ' +
       'not in the body' },
+  { code: 'STS-TLS-0102',
+    summary: 'global.mtlsBaseUrl was set or cleared while a trust realm ' +
+      'other than the default was ambient. It is the service\'s, never ' +
+      'one realm\'s (#2478), and only a service administrator in the ' +
+      'default realm may change it.',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -34050,7 +34056,11 @@ const CODES = [
       'refused; the audit row names the operation so the caller sending ' +
       'no Iya-Transaction-ID can be found before the realm is set to on ' +
       '(#2491).',
-    spec: 'Audit row' }
+    spec: 'Audit row' },
+  { code: 'STS-TXN-0028',
+    summary: 'A POST under /admin-api/transactions named an action other ' +
+      'than status, revoke, probe or probe-navigation.',
+    spec: 'HTTP 400 { ok: false, errors }' }
   // ===== END ===============================================================
 ];
 

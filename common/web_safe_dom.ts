@@ -70,6 +70,18 @@ const CLOBBERING_NAMES = ['forms', 'cookie', 'location', 'fetch',
   'top', 'self', 'frames', 'length', 'opener', 'postmessage',
   'addeventlistener', 'document', 'window'];
 
+// A FORM CONTROL'S `name` THAT NAMES NOTHING GLOBAL (2026-12-08). The
+// HTML standard's named access on Window and on Document reaches embed,
+// form, iframe, img and object by `name`, never an input, select, textarea
+// or button. A control's name is a property of its own form only
+// (`form.document`), which no form has and nothing reads. These two stay
+// on a control's `name` and are removed everywhere else. Removing
+// `name="document"` from SPIFFE's bundle textarea sent the federation form
+// without its bundle ("A bundle is a JSON object"), and the operation's
+// member is `document`.
+const CONTROL_NAMES_KEPT = ['document', 'window'];
+const FORM_CONTROLS = ['input', 'select', 'textarea', 'button'];
+
 // Where the page's realm prefix is read, asked at each draw because a runtime
 // may move between realms (`/report`'s realm switch, the console's back
 // button across realms).
@@ -160,6 +172,8 @@ class WebSafeDom {
         return;
       }
       const attributes = Array.prototype.slice.call(node.attributes);
+      const control = FORM_CONTROLS.indexOf(
+        String(node.localName).toLowerCase()) >= 0;
       const saved = attributes.some(function (a: any): boolean {
         return String(a.name).toLowerCase() === 'download';
       });
@@ -171,7 +185,10 @@ class WebSafeDom {
         if (name.indexOf('on') === 0 || name === 'srcdoc' ||
             (URL_ATTRIBUTES.indexOf(name) >= 0 && !safeUrl) ||
             ((name === 'id' || name === 'name') &&
-             WebSafeDom.clobberingName(a.value))) {
+             WebSafeDom.clobberingName(a.value) &&
+             !(control && name === 'name' &&
+               CONTROL_NAMES_KEPT.indexOf(String(a.value).toLowerCase()) >=
+                 0))) {
           node.removeAttribute(a.name);
         }
       });

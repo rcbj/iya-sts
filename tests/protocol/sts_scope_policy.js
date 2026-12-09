@@ -162,6 +162,30 @@ async function grantAdmin(api, identifier, scope, mode) {
   log.debug("Leaving grantAdmin().");
 }
 
+// A TOKEN CUT OFF, IN EITHER MODE. In development the narrowing is
+// decided at each call: 403, naming what is no longer granted. In product
+// the write that narrows also revokes the tokens that carry what it took
+// (ASVS 5.0.0 8.3.2, #2372, `oauth-oidc/authorization_revocation.ts`), so
+// the same token is answered 401 as revoked before any scope is weighed.
+function cutOff(r, named) {
+  log.debug("Entering cutOff().");
+  if (PRODUCT && r.status === 401) {
+    assert.ok(/revoked/.test(r.text), r.text.slice(0, 300));
+    log.debug("Leaving cutOff(). Revoked.");
+    return;
+  }
+  assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+  assert.ok(named.test(r.text), r.text);
+  log.debug("Leaving cutOff().");
+}
+
+// Whether product revoked the token a narrowing took something from.
+function wasRevoked(r) {
+  log.debug("Entering wasRevoked().");
+  log.debug("Leaving wasRevoked().");
+  return PRODUCT && r.status === 401 && /revoked/.test(r.text);
+}
+
 function refusedInvalidScope(r) {
   log.debug("Entering refusedInvalidScope().");
   assert.strictEqual(r.status, 400, r.text.slice(0, 300));
@@ -194,9 +218,8 @@ async function scim() {
   await declare(realmApi, SCIM_CLIENT, "scim:read", "remove");
   r = await call("GET", realmBase + "/scim/v2/Users?count=1", undefined, auth);
   check("withdrawing scim:read cuts off THE SAME TOKEN: 403 naming the " +
-        "attribute", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
-    assert.ok(/oauthAllowedScope/.test(r.text), r.text);
+        "attribute (product: revoked, 401)", function () {
+    cutOff(r, /oauthAllowedScope/);
   });
   log.debug("Leaving scim().");
 }
@@ -217,22 +240,31 @@ async function sharedSignals() {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "ssf.read ssf.manage", r.text);
   });
-  const auth = { Authorization: "Bearer " + r.json.access_token };
+  let auth = { Authorization: "Bearer " + r.json.access_token };
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
   check("and the transmitter accepts the token", function () {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
   });
   await declare(realmApi, SSF_CLIENT, "ssf.read", "remove");
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
+  if (wasRevoked(r)) {
+    // Product revoked the token, which carried ssf.read. The question is
+    // still whether ssf.manage reads, asked with a token that carries it.
+    const fresh = await token(realmBase, SSF_CLIENT, "ssf.manage");
+    assert.strictEqual(fresh.status, 200, "precondition: ssf.manage is " +
+      "still declared: " + fresh.text.slice(0, 300));
+    auth = { Authorization: "Bearer " + fresh.json.access_token };
+    r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
+  }
   check("withdrawing ssf.read leaves the read: ssf.manage includes it",
         function () {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
   });
   await declare(realmApi, SSF_CLIENT, "ssf.manage", "remove");
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth);
-  check("withdrawing ssf.manage cuts off the same token: 403", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
-    assert.ok(/oauthAllowedScope/.test(r.text), r.text);
+  check("withdrawing ssf.manage cuts off the same token: 403 (product: " +
+        "revoked, 401)", function () {
+    cutOff(r, /oauthAllowedScope/);
   });
   log.debug("Leaving sharedSignals().");
 }
@@ -267,7 +299,7 @@ async function managementApi() {
     assert.ok(r.status === 200 && r.json.access_token,
               "precondition: declared and in ADMIN_READ, the token is " +
               "issued: " + r.status + " " + r.text.slice(0, 300));
-    const auth = { Authorization: "Bearer " + r.json.access_token };
+    let auth = { Authorization: "Bearer " + r.json.access_token };
     r = await call("GET", api + "/status", undefined, auth);
     check("declared by an administrator and holding the role, its token " +
           "reaches the API", function () {
@@ -277,24 +309,33 @@ async function managementApi() {
              { role: "ADMIN_READ", kind: "application", member: ADMIN_CLIENT },
              "took the client out of ADMIN_READ");
     r = await call("GET", api + "/status", undefined, auth);
+    const revoked = wasRevoked(r);
     check("taken out of the role, the token it already holds is refused " +
-          "403 at once (#303, held ∩ carried)", function () {
-      assert.strictEqual(r.status, 403, r.text.slice(0, 300));
-      assert.ok(/no longer holds a role/.test(r.text), r.text);
+          "403 at once (#303, held ∩ carried; product: revoked, 401)",
+          function () {
+      cutOff(r, /no longer holds a role/);
     });
     await ok(api + "/roles/add-member",
              { role: "ADMIN_READ", kind: "application", member: ADMIN_CLIENT },
              "put the client back in ADMIN_READ");
+    if (revoked) {
+      // A revoked token stays revoked; the role given back is asked for
+      // with the next one.
+      r = await token(base, ADMIN_CLIENT, "admin:read", audience);
+      assert.ok(r.status === 200 && r.json.access_token,
+                "precondition: back in ADMIN_READ, a token is issued: " +
+                r.status + " " + r.text.slice(0, 300));
+      auth = { Authorization: "Bearer " + r.json.access_token };
+    }
     r = await call("GET", api + "/status", undefined, auth);
     assert.strictEqual(r.status, 200, "precondition: back in the role, the " +
                        "same token works again: " + r.text.slice(0, 300));
     await grantAdmin(api, ADMIN_CLIENT, "admin:read", "revoke");
     r = await call("GET", api + "/status", undefined, auth);
     check("withdrawn, the token it already holds is refused 403 — the " +
-          "default realm no longer accepts the scope from any client",
-          function () {
-      assert.strictEqual(r.status, 403, r.text.slice(0, 300));
-      assert.ok(/delegated permission grant/.test(r.text), r.text);
+          "default realm no longer accepts the scope from any client " +
+          "(product: revoked, 401)", function () {
+      cutOff(r, /delegated permission grant/);
     });
   } finally {
     // An administrative client is not left behind in the default realm, and

@@ -496,11 +496,27 @@ function authnRequest(application) {
 // signature too.
 let spCredential = null;
 
+// An RSA-3072 key pair as node-forge objects. 3072 because product holds a
+// key that signs XML, and a new peer certificate, to 3072
+// (saml.xmlSignatureMinRsaBits, keys.peerRsaMinBits; #2479); made by node
+// rather than by forge, whose pure-JavaScript generation takes seconds at
+// that size.
+function forgeRsaPair(forge) {
+  log.debug("Entering forgeRsaPair().");
+  const pair = require("crypto").generateKeyPairSync("rsa", {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs1", format: "pem" } });
+  log.debug("Leaving forgeRsaPair().");
+  return { privateKey: forge.pki.privateKeyFromPem(pair.privateKey),
+           publicKey: forge.pki.publicKeyFromPem(pair.publicKey) };
+}
+
 function samlSpCredential() {
   log.debug("Entering samlSpCredential().");
   if (!spCredential) {
     const forge = require("node-forge");
-    const keys = forge.pki.rsa.generateKeyPair(2048);
+    const keys = forgeRsaPair(forge);
     const cert = forge.pki.createCertificate();
     cert.publicKey = keys.publicKey;
     cert.serialNumber = "01" + nodeCryptoHex(8);
@@ -686,7 +702,7 @@ async function makeCertificate(username) {
   log.debug("Entering makeCertificate().");
   const forge = require("node-forge");
   const list = await require("./test_crl_host.js").reserve("ca");
-  const caKeys = forge.pki.rsa.generateKeyPair(2048);
+  const caKeys = forgeRsaPair(forge);
   const ca = forge.pki.createCertificate();
   ca.publicKey = caKeys.publicKey;
   ca.serialNumber = serialFor(username, "01");
@@ -721,7 +737,7 @@ async function makeCertificate(username) {
   ca.setExtensions([{ name: "basicConstraints", cA: true }]);
   ca.sign(caKeys.privateKey, forge.md.sha256.create());
 
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forgeRsaPair(forge);
   const leaf = forge.pki.createCertificate();
   leaf.publicKey = leafKeys.publicKey;
   leaf.serialNumber = serialFor(username, "02");
