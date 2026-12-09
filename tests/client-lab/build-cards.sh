@@ -23,8 +23,7 @@
 #   pivapplet-yubikey/  PivApplet's class files, patched to attest as a
 #                       YubiKey 5 (patches/pivapplet-yubikey-attestation.patch)
 #   pivapplet-stock/    PivApplet's class files as published, but for its
-#                       attestation serial's and RSA modulus's DER (#2265,
-#                       below)
+#                       attestation serial's DER (#2265, below)
 #   PINS                what was built, from which commit
 # ---------------------------------------------------------------------------
 set -euo pipefail
@@ -125,25 +124,6 @@ now='certSerial[0] = (byte)((byte)(certSerial[0] \& (byte)0x3F) | (byte)0x40); /
 sed -i "s@${was}@${now}@" "${pivsrc}"
 grep -q 'MODIFIED (#2265): a minimal DER INTEGER' "${pivsrc}"
 echo "  patched: PivApplet's attestation serial a minimal DER INTEGER" \
-  >> "${OUT}/PINS"
-# A SECOND CHANGE TO BOTH BUILDS: AN RSA ATTESTATION'S MODULUS AS A POSITIVE
-# DER INTEGER. writeAttestationCert() writes getModulus()'s k bytes straight
-# into the INTEGER, and a k-bit modulus always has its top bit set, so the
-# INTEGER is NEGATIVE (X.690 8.3.3) where DER needs a leading 00. OpenSSL
-# and node read it anyway, but the service compares the attested key and
-# the request's key as SubjectPublicKeyInfo BYTES since #2318, and the
-# request's (from OpenSC) carries the 00: every RSA slot's attestation was
-# refused as another key (STS-PIV-0005), sts_piv_card's 9a and
-# sts_piv_smime's 9d, develop run 48257645904. A YubiKey writes the 00; so
-# does this edit, before the modulus. Unconditionally, because
-# getModulus() answers exactly k bytes and the top one is always 80 or
-# above. EC keys and the signature are untouched.
-was='wtlv.push64k(ASN1_INTEGER);'
-now='& wtlv.writeByte((byte)0x00); /* MODIFIED: the RSA modulus a positive DER INTEGER */'
-sed -i "/\/\* Modulus \*\//,/getModulus/ s@${was}@${now}@" "${pivsrc}"
-test "$(grep -c 'MODIFIED: the RSA modulus a positive DER INTEGER' \
-        "${pivsrc}")" = 1
-echo "  patched: PivApplet's RSA attestation modulus a positive DER INTEGER" \
   >> "${OUT}/PINS"
 # Its own build preprocesses the sources (the feature flags in build.xml,
 # YKPIV_ATTESTATION among them, all as shipped) and then converts them to a
