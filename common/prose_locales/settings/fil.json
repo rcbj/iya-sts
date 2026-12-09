@@ -3040,8 +3040,8 @@
     "text": "Signing algorithm ng access token"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "Ang JWS algorithm na ipinipirma sa mga access token (at refresh token), gamit ang key ng realm na ito para rito — bawat isa ay inilalathala sa JWKS. Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Ang pinangalanang authorization server ay puwedeng may sarili (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "Ang JWS algorithm na ipinipirma sa mga access token (at refresh token), gamit ang key ng realm na ito para rito — bawat isa ay inilalathala sa JWKS. ES384 bilang default (#2529, ang classical na pirma ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Ang pinangalanang authorization server ay puwedeng may sarili (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3600,8 @@
     "text": "Algorithm na ipinipirma sa signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87; hindi ang SLH-DSA at ang mga composite, dahil may signed metadata na pinipirmahan sa request thread. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, o isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm."
+    "en": "7e5622173c504403",
+    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87; hindi ang SLH-DSA at ang mga composite, dahil may signed metadata na pinipirmahan sa request thread. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, o isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4464,8 @@
     "text": "Default na key algorithm ng CA"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "Aling key algorithm ang ginagamit sa pagbuo ng bagong certificate authority kapag walang pinapangalanan ang form: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 o ed25519, o ML-DSA o SLH-DSA. Hindi nakakapirma ang ML-KEM, kaya subject key ito at hindi kailanman key ng authority. Tinatanggap ang isang composite ML-DSA id at hindi ito ginagamit para sa certificate ng CA: hindi kayang basahin ng OpenSSL ang composite key sa chain ng isang TLS listener, kaya ang Root, ang process branch at ang bawat realm branch ay binubuo gamit ang isang classical key sa halip (STS-PKI-0273, STS-PKI-0275). RSA ang default dahil ang LEAF na dahilan ng pag-iral ng hierarchy na ito ay pumipirma ng client assertion na kailangang i-verify ng OAuth library ng iba, at RS256 ang iisang algorithm na mayroon ang bawat ganoong library: rsa-2048 sa development mode, rsa-3072 sa product mode (ASVS 5.0.0 11.2.3). Binabasa ang listahan mula sa common/crypto_impl/key_material.js — ang module na bumubuo ng key — kaya ang value na hindi nito kilala ay tinatanggihan sa build kasama ang listahan sa tabi nito."
+    "en": "591a85a626014340",
+    "text": "Aling key algorithm ang ginagamit sa pagbuo ng bagong certificate authority kapag walang pinapangalanan ang form: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 o ed25519, o ML-DSA o SLH-DSA. Hindi nakakapirma ang ML-KEM, kaya subject key ito at hindi kailanman key ng authority. Tinatanggap ang isang composite ML-DSA id at hindi ito ginagamit para sa certificate ng CA: hindi kayang basahin ng OpenSSL ang composite key sa chain ng isang TLS listener, kaya ang Root, ang process branch at ang bawat realm branch ay binubuo gamit ang isang classical key sa halip (STS-PKI-0273, STS-PKI-0275). ec-p384 ang default mula #2529 (ang classical na pirma ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa rsa-3072 sa product mode). RSA ang dating default dahil ang LEAF na dahilan ng pag-iral ng hierarchy na ito ay pumipirma ng client assertion na kailangang i-verify ng OAuth library ng iba, at RS256 ang iisang algorithm na mayroon ang bawat ganoong library: rsa-2048 sa development mode, rsa-3072 sa product mode (ASVS 5.0.0 11.2.3). Binabasa ang listahan mula sa common/crypto_impl/key_material.js — ang module na bumubuo ng key — kaya ang value na hindi nito kilala ay tinatanggihan sa build kasama ang listahan sa tabi nito."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5080,8 @@
     "text": "Algoritmo sa paglagda ng mga export ng patakaran"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. RS256 bilang default: ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
+    "en": "e41696cd89127392",
+    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6724,8 @@
     "text": "JWT signature algorithm"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "Ang alg ng JWT na ibinabalik ng STS na ito para sa TokenType urn:ietf:params:oauth:token-type:jwt, pinirmahan gamit ang key ng realm na ito para sa algorithm na iyon at inilalathala sa /oauth2/jwks sa ilalim ng kid sa header. Asymmetric at classical lang: ang HMAC ay mangangailangan ng secret na wala sa exchange na ito, at kinukwenta ang post-quantum na pirma sa thread pool ng libuv, na hindi naaabot ng synchronous na endpoint na ito."
+    "en": "66d61368bcf46df1",
+    "text": "Ang alg ng JWT na ibinabalik ng STS na ito para sa TokenType urn:ietf:params:oauth:token-type:jwt, pinirmahan gamit ang key ng realm na ito para sa algorithm na iyon at inilalathala sa /oauth2/jwks sa ilalim ng kid sa header. Asymmetric at classical lang: ang HMAC ay mangangailangan ng secret na wala sa exchange na ito, at kinukwenta ang post-quantum na pirma sa thread pool ng libuv, na hindi naaabot ng synchronous na endpoint na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7420,8 +7420,8 @@
     "text": "Algorithm na ipinipirma sa mga credential"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito."
+    "en": "0c7bf351197fe7e1",
+    "text": "Ang JWS algorithm na ipinipirma sa mga dc+sd-jwt at jwt_vc_json credential — kasama ang mga post-quantum — at ang ipinipirma sa mga status list ng realm na ito, at ang ginagamit ng Domain Linkage Credential ng DID Configuration. Pinapangalanan ito ng credential_signing_alg_values_supported ng metadata, inilalathala ng /oauth2/jwks at /.well-known/did.json ang key, at chine-check ito ng Verifier ng serbisyong ito. Ang ldp_vc ay bbs-2023 at hindi apektado. Pinapanatili ng credential na naiisyu na ang algorithm na ipinirma rito. Tinatanggihan dito ng oid4vc.walletCompatibility ang post-quantum o composite. Ang mso_mdoc ay pinipirmahan gamit ang COSE ES256 (-7) o ESP256 (-9), hindi gamit ang algorithm na ito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7676,8 @@
     "text": "Signing algorithm ng naka-sign na request"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "Ang JWS algorithm na ipinapampirma sa naka-sign na Request Object sa ilalim ng mga Client Identifier prefix na pre-registered, decentralized_identifier, verifier_attestation at openid_federation (ginagamit ng mga x509 prefix ang oid4vp.x509SigningAlgorithm). Ang realm key para rito ay ang pinapangalanan ng request: sa /oauth2/jwks, sa DID document, sa cnf ng sariling-isyung Verifier Attestation at sa openid_credential_verifier jwks ng Entity Configuration. RS256 bilang default, na siyang ginamit ng bawat naka-sign na request bago ang setting na ito. Inaalok ang mga post-quantum at composite algorithm para sa wallet na tumatanggap sa mga ito; tinatanggihan sila ng oid4vc.walletCompatibility, at ganoon din kapag naka-off ang keys.postQuantumSigning."
+    "en": "6977db14d3f8e133",
+    "text": "Ang JWS algorithm na ipinapampirma sa naka-sign na Request Object sa ilalim ng mga Client Identifier prefix na pre-registered, decentralized_identifier, verifier_attestation at openid_federation (ginagamit ng mga x509 prefix ang oid4vp.x509SigningAlgorithm). Ang realm key para rito ay ang pinapangalanan ng request: sa /oauth2/jwks, sa DID document, sa cnf ng sariling-isyung Verifier Attestation at sa openid_credential_verifier jwks ng Entity Configuration. ES384 bilang default mula #2529 (CNSA 1.0); RS256, na siyang ginamit ng bawat naka-sign na request dati, sa install na in-upgrade mula 1.1. Inaalok ang mga post-quantum at composite algorithm para sa wallet na tumatanggap sa mga ito; tinatanggihan sila ng oid4vc.walletCompatibility, at ganoon din kapag naka-off ang keys.postQuantumSigning."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7708,8 @@
     "text": "Algorithm ng Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES256 bilang default dahil vine-verify ito ng bawat federation implementation; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
+    "en": "6a94318eca1d17e5",
+    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8188,8 @@
     "text": "Algorithm ng susi ng DID na ginawa ng realm"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519). Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito."
+    "en": "90d814aff5cc57dc",
+    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519). Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa ES256, na isinulat ng upgrade script."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8600,8 +8600,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. Nananatiling ec-p256 ang default: wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
+    "en": "17200e272b45b94f",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9656,8 +9656,8 @@
     "text": "Algorithm na ipinapampirma sa mga SET"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Aling JWS algorithm ang ipinapampirma sa bawat Security Event Token. Dumadaan ito sa parehong signer na dinaraanan ng bawat ibang JWT dito, kaya available ang buong talaan — RS256 at ang mga PS/ES family, EdDSA, at ang mga POST-QUANTUM: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) at ang anim na composite na ML-DSA + traditional na algorithm. Ito ang dokumento sa serbisyong ito na pinakasulit pirmahan sa ganoong paraan: nire-record ng SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal matapos itong isulat. Tandaan na ilang segundo ang inaabot ng SLH-DSA signature — tumatakbo ito sa thread pool ng libuv, kaya sumasagot ang serbisyong ito sa buong panahon, pero naghihintay ang receiver."
+    "en": "b36bf13baa86a5ab",
+    "text": "Aling JWS algorithm ang ipinapampirma sa bawat Security Event Token. Dumadaan ito sa parehong signer na dinaraanan ng bawat ibang JWT dito, kaya available ang buong talaan — RS256 at ang mga PS/ES family, EdDSA, at ang mga POST-QUANTUM: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) at ang anim na composite na ML-DSA + traditional na algorithm. Ito ang dokumento sa serbisyong ito na pinakasulit pirmahan sa ganoong paraan: nire-record ng SET na may nangyari at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal matapos itong isulat. Tandaan na ilang segundo ang inaabot ng SLH-DSA signature — tumatakbo ito sa thread pool ng libuv, kaya sumasagot ang serbisyong ito sa buong panahon, pero naghihintay ang receiver. RS256 bilang default, at sadyang hindi inilipat sa ES384 kasama ng ibang signer sa #2529: ipinapapirma ng CAEP Interoperability Profile 1.0 sa transmitter ang bawat SET gamit ang RS256, at tinatanggihan ng OpenID SSF conformance suite ang anumang iba."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

@@ -109,10 +109,16 @@ async function issue(spec) {
   if (!spec.ca) {
     delete extensions.basicConstraints.pathLen;
   }
+  // The signature follows the issuer's key: a realm's own leaf is EC P-384
+  // on a new install since #2529, and RSA only where a test says so.
+  const signerAlg = String((spec.issuer ? spec.issuer.keyAlg : spec.keyAlg) ||
+                           'rsa-2048');
   const issued = await x509.issueCertificate({
     subject: [{ name: 'CN', value: spec.cn }],
     subjectPublicKey: spec.subject.publicPem,
-    signatureAlg: spec.signatureAlg || 'sha256-rsa',
+    signatureAlg: spec.signatureAlg ||
+      (signerAlg === 'ec-p384' ? 'sha384-ecdsa'
+        : (/^ec-/.test(signerAlg) ? 'sha256-ecdsa' : 'sha256-rsa')),
     profile: spec.profile || (spec.ca ? 'intermediate-ca'
                                       : 'digital-signature'),
     notBefore: spec.notBefore,
@@ -201,7 +207,7 @@ async function runBody(t) {
   const forgedPair = await pairOf('rsa-2048');
   const forged = await issue({
     cn: 'scv-forged', subject: forgedPair,
-    issuer: { pem: person.certificatePem,
+    issuer: { pem: person.certificatePem, keyAlg: person.keyAlg,
               pair: { privatePem: person.privateKeyPem } }
   });
   const forgedVerdict = await pki.verifyLeaf(REALM, forged,
@@ -461,7 +467,7 @@ async function runBody(t) {
       identifier: 'scv-carol', subjectKind: 'person' })).issued;
     const ownForged = await issue({
       cn: 'scv-forged-default', subject: forgedPair,
-      issuer: { pem: ownPerson.certificatePem,
+      issuer: { pem: ownPerson.certificatePem, keyAlg: ownPerson.keyAlg,
                 pair: { privatePem: ownPerson.privateKeyPem } } });
     const forgedHeader = await assertionGrant.verify({
       assertion: jws({ alg: 'RS256', typ: 'JWT',

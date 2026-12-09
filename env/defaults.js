@@ -1456,7 +1456,7 @@ var config = {
   ssf: {
     enabled: true,                                                                                                                                        // SSF enabled
     issuer: "",                                                                                                                                           // Transmitter issuer identifier
-    signingAlgorithm: "ES384",                                                                                                                            // Algorithm SETs are signed with
+    signingAlgorithm: "RS256",                                                                                                                            // Algorithm SETs are signed with
     setCertificateHeader: "x5u",                                                                                                                          // SET certificate header
     deliveryMethods: "urn:ietf:rfc:8935,urn:ietf:rfc:8936",                                                                                               // Delivery methods offered
     defaultSubjects: "ALL",                                                                                                                               // What an empty subject list means

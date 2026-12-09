@@ -18692,7 +18692,7 @@ const SETTINGS = [
 
   { key: 'ssf.signingAlgorithm', group: 'SSF',
     label: 'Algorithm SETs are signed with',
-    env: 'STS_SSF_SIGNING_ALGORITHM', type: 'enum', dflt: 'ES384',
+    env: 'STS_SSF_SIGNING_ALGORITHM', type: 'enum', dflt: 'RS256',
     enumValues: SET_SIGNING_ALGORITHMS,
     runtime: true,
     description: 'Which JWS algorithm every Security Event Token is signed ' +
@@ -18707,7 +18707,11 @@ const SETTINGS = [
                  'after it was written. Note an SLH-DSA signature takes ' +
                  'seconds — it runs on libuv\'s thread pool, so this service ' +
                  'answers throughout, but the receiver waits. ' +
-                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
+                 'RS256 by default, and deliberately not moved to ES384 ' +
+                 'with the other signers in #2529: the CAEP ' +
+                 'Interoperability Profile 1.0 has a transmitter sign every ' +
+                 'SET with RS256, and the OpenID SSF conformance suite ' +
+                 'refuses any other.' },
 
   certificateHeaderSetting('ssf.setCertificateHeader', 'SSF',
     'STS_SSF_SET_CERTIFICATE_HEADER', 'SET certificate header',

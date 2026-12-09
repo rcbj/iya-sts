@@ -38,7 +38,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -62,9 +62,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwire",
+       "iss": "https://<port>/realm/azwire",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwire"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -109,7 +109,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -133,9 +133,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwire",
+       "iss": "https://<port>/realm/azwire",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwire"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -243,7 +243,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -268,9 +268,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwire",
+       "iss": "https://<port>/realm/azwire",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwire"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -530,7 +530,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -570,9 +570,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -1108,7 +1108,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -1148,9 +1148,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -3367,7 +3367,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -3407,9 +3407,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -3856,7 +3856,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -3896,9 +3896,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4165,7 +4165,7 @@
       "state": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>"
         },
@@ -4192,9 +4192,9 @@
          "approver": "azbob",
          "caller": "cn=azapp,ou=applications,dc=azwire,dc=example,dc=com",
          "application": "todo-app",
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4260,7 +4260,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -4300,9 +4300,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4342,7 +4342,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -4382,9 +4382,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4448,7 +4448,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -4488,9 +4488,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4616,7 +4616,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -4656,9 +4656,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4701,7 +4701,7 @@
       "state": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwire/<digest>.pem"
@@ -4729,9 +4729,9 @@
          "approver": "emergency",
          "caller": "uid=azpep,ou=users,dc=azwire,dc=example,dc=com",
          "application": "todo-app",
+         "iss": "https://<port>/realm/azwire",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwire"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -4967,7 +4967,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -4991,9 +4991,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwirep",
+       "iss": "https://<port>/realm/azwirep",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwirep"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -5039,7 +5039,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -5063,9 +5063,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwirep",
+       "iss": "https://<port>/realm/azwirep",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwirep"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -5173,7 +5173,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>",
        "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -5198,9 +5198,9 @@
         "urn:openid:authzen:capability:access-request"
        ],
        "sub": "https://<port>/realm/azwirep",
+       "iss": "https://<port>/realm/azwirep",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "https://<port>/realm/azwirep"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -5471,7 +5471,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -5511,9 +5511,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -6071,7 +6071,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -6111,9 +6111,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -8410,7 +8410,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -8450,9 +8450,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -8917,7 +8917,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -8957,9 +8957,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9235,7 +9235,7 @@
       "state": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>"
         },
@@ -9262,9 +9262,9 @@
          "approver": "azbob",
          "caller": "cn=azapp,ou=applications,dc=azwirep,dc=example,dc=com",
          "application": "todo-app",
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9332,7 +9332,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -9372,9 +9372,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9415,7 +9415,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -9455,9 +9455,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9523,7 +9523,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -9563,9 +9563,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9695,7 +9695,7 @@
       "binding_token": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -9735,9 +9735,9 @@
           "template": "",
           "reason": ""
          },
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }
@@ -9781,7 +9781,7 @@
       "state": {
        "jwt": {
         "header": {
-         "alg": "RS256",
+         "alg": "ES384",
          "typ": "JWT",
          "kid": "<kid>",
          "x5u": "https://<port>/pki/chain/azwirep/<digest>.pem"
@@ -9809,9 +9809,9 @@
          "approver": "emergency",
          "caller": "uid=azpep,ou=users,dc=azwirep,dc=example,dc=com",
          "application": "todo-app",
+         "iss": "https://<port>/realm/azwirep",
          "iat": "<epoch>",
-         "exp": "<epoch>",
-         "iss": "https://<port>/realm/azwirep"
+         "exp": "<epoch>"
         },
         "signed": true
        }

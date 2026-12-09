@@ -320,10 +320,14 @@ async function test() {
   // 1. TWO KEY PAIRS, ONE APPLICATION, AND WHERE EACH ONE LANDS.
   // -------------------------------------------------------------------------
   log.info("=== 1. both profiles' key pairs, on one application ===");
-  const jwtIssued = await ok(realmApi + "/pki/issue", { identifier: CLIENT },
+  // RSA BY NAME throughout: this file signs RS256 and RSA-SHA256, and an
+  // issued key pair follows the Issuing CA, EC P-384 since #2529.
+  const jwtIssued = await ok(realmApi + "/pki/issue",
+                             { identifier: CLIENT, keyAlg: "rsa-3072" },
                              "issued the RFC 7523 key pair");
   const samlIssued = await ok(realmApi + "/pki/issue",
-                              { identifier: CLIENT, purpose: "saml" },
+                              { identifier: CLIENT, purpose: "saml",
+                                keyAlg: "rsa-3072" },
                               "issued the RFC 7522 key pair");
   check("the purpose DEFAULTS to the JWT profile, which is what every caller " +
         "written before this field existed sends", function () {
@@ -792,7 +796,8 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 8. the same document authenticating a client ===");
   const authIssued = await ok(realmApi + "/pki/issue",
-                              { identifier: AUTH_CLIENT, purpose: "saml" },
+                              { identifier: AUTH_CLIENT, purpose: "saml",
+                                keyAlg: "rsa-3072" },
                               "issued the client's SAML key pair");
   assert.ok(authIssued.thumbprint, "no thumbprint on the issue reply");
   const authView = await get(realmApi + "/applications?application=" +

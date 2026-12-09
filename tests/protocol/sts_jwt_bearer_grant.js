@@ -354,7 +354,10 @@ async function test() {
   // 1. ISSUING A KEY PAIR, AND WHERE IT LANDS.
   // -------------------------------------------------------------------------
   log.info("=== 1. a signing key pair, on the application's own entry ===");
-  const issued = await ok(realmApi + "/pki/issue", { identifier: CLIENT },
+  // RSA BY NAME: every assertion below is RS256, and an issued key pair
+  // follows the Issuing CA, EC P-384 on a new install since #2529.
+  const issued = await ok(realmApi + "/pki/issue",
+                          { identifier: CLIENT, keyAlg: "rsa-3072" },
                           "issued a signing key pair");
   check("the reply names the kid and the JWS algorithm the key signs with",
         function () {
@@ -982,7 +985,8 @@ async function test() {
            "created somebody else for them to try to speak for");
 
   const mine = await ok(realmApi + "/pki/issue",
-                        { identifier: SIGNER, target: "person" },
+                        { identifier: SIGNER, target: "person",
+                          keyAlg: "rsa-3072" },
                         "issued a signing key pair to a PERSON");
   check("the same `issue` action takes a `target` — one act, one hierarchy, " +
         "one certificate profile — and the kid says which kind of subject it " +
@@ -1056,7 +1060,7 @@ async function test() {
   // goes on working. That replaced taking the key pair off.
   const second = await ok(realmApi + "/pki/issue",
                           { identifier: SIGNER, target: "person",
-                            label: "second" },
+                            label: "second", keyAlg: "rsa-3072" },
                           "issued the same person a second key pair");
   const revokedFirst = await ok(realmApi + "/pki/revoke",
                                 { identifier: SIGNER, target: "person",
@@ -1150,7 +1154,8 @@ async function test() {
              fields: { oauthClientId: ONCE,
                        oauthTokenEndpointAuthMethod: "private_key_jwt" } },
            "created an application that authenticates with a JWT");
-  const onceIssued = await ok(realmApi + "/pki/issue", { identifier: ONCE },
+  const onceIssued = await ok(realmApi + "/pki/issue",
+                              { identifier: ONCE, keyAlg: "rsa-3072" },
                               "issued it a signing key pair");
   const onceView = await get(realmApi + "/applications?application=" +
                              encodeURIComponent(ONCE));

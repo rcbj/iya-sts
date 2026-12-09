@@ -3040,8 +3040,8 @@
     "text": "Signeringsalgoritm för åtkomsttoken"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "JWS-algoritmen som åtkomsttokener (och uppdateringstokener) signeras med, med den här sfärens nyckel för den — varenda en publiceras i JWKS. default är RS256, och PS256 under FAPI 1.0 Advanced, som också vägrar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan bära sin egen (access_token_signing_alg)."
+    "en": "9aed9ee4d0ed0f16",
+    "text": "JWS-algoritmen som åtkomsttokener (och uppdateringstokener) signeras med, med den här sfärens nyckel för den — varenda en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation som uppgraderats från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också vägrar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan bära sin egen (access_token_signing_alg)."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3600,8 +3600,8 @@
     "text": "Algoritm som signed_metadata signeras med"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "656aed2e9c34ae77",
-    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 erbjuds; SLH-DSA och de sammansatta algoritmerna gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, eller ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm."
+    "en": "7e5622173c504403",
+    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 erbjuds; SLH-DSA och de sammansatta algoritmerna gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, eller ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -4464,8 +4464,8 @@
     "text": "Standardnyckelalgoritm för CA"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "Vilken nyckelalgoritm en ny certifikatutfärdare byggs med när formuläret inte anger någon: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 eller ed25519, eller ML-DSA eller SLH-DSA. ML-KEM kan inte signera, så den är en subjektnyckel och aldrig en utfärdares. Ett sammansatt ML-DSA-id godtas men används inte för ett CA-certifikat: OpenSSL kan inte läsa en sammansatt nyckel i en TLS-lyssnares kedja, så roten, processgrenen och varje domängren byggs med en klassisk nyckel i stället (STS-PKI-0273, STS-PKI-0275). RSA är standard eftersom det LÖV som hierarkin finns till för att utfärda signerar ett klientintyg som någon annans OAuth-bibliotek måste verifiera, och RS256 är den enda algoritm som varje sådant bibliotek har: rsa-2048 i utvecklingsläge, rsa-3072 i produktläge (ASVS 5.0.0 11.2.3). Listan läses från common/crypto_impl/key_material.js — modulen som genererar nyckeln — så ett värde den inte känner till avvisas vid bygget med listan bredvid."
+    "en": "591a85a626014340",
+    "text": "Vilken nyckelalgoritm en ny certifikatutfärdare byggs med när formuläret inte anger någon: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 eller ed25519, eller ML-DSA eller SLH-DSA. ML-KEM kan inte signera, så den är en subjektnyckel och aldrig en utfärdares. Ett sammansatt ML-DSA-id godtas men används inte för ett CA-certifikat: OpenSSL kan inte läsa en sammansatt nyckel i en TLS-lyssnares kedja, så roten, processgrenen och varje domängren byggs med en klassisk nyckel i stället (STS-PKI-0273, STS-PKI-0275). ec-p384 är standard sedan #2529 (CNSA 1.0:s klassiska signatur; en installation som uppgraderats från 1.1 behåller rsa-3072 i produktläge). RSA var standard eftersom det LÖV som hierarkin finns till för att utfärda signerar ett klientintyg som någon annans OAuth-bibliotek måste verifiera, och RS256 är den enda algoritm som varje sådant bibliotek har: rsa-2048 i utvecklingsläge, rsa-3072 i produktläge (ASVS 5.0.0 11.2.3). Listan läses från common/crypto_impl/key_material.js — modulen som genererar nyckeln — så ett värde den inte känner till avvisas vid bygget med listan bredvid."
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -5080,8 +5080,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. RS256 som standard: algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "e41696cd89127392",
+    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6724,8 +6724,8 @@
     "text": "JWT-signaturalgoritm"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "alg för den JWT som den här STS:en returnerar för TokenType urn:ietf:params:oauth:token-type:jwt, signerad med den här sfärens nyckel för den algoritmen och publicerad i /oauth2/jwks under kid i huvudet. Endast asymmetriska och klassiska: en HMAC skulle kräva en hemlighet som det här utbytet inte har, och en postkvantsignatur beräknas på libuvs trådpool, som den här synkrona slutpunkten inte når."
+    "en": "66d61368bcf46df1",
+    "text": "alg för den JWT som den här STS:en returnerar för TokenType urn:ietf:params:oauth:token-type:jwt, signerad med den här sfärens nyckel för den algoritmen och publicerad i /oauth2/jwks under kid i huvudet. Endast asymmetriska och klassiska: en HMAC skulle kräva en hemlighet som det här utbytet inte har, och en postkvantsignatur beräknas på libuvs trådpool, som den här synkrona slutpunkten inte når. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -7420,8 +7420,8 @@
     "text": "Algoritm som autentiseringsuppgifter signeras med"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen."
+    "en": "0c7bf351197fe7e1",
+    "text": "Den JWS-algoritm som dc+sd-jwt- och jwt_vc_json-autentiseringsuppgifter signeras med — postkvantalgoritmer inräknade — och den som den här sfärens statuslistor signeras med, och den som DID Configurations Domain Linkage Credential använder. Metadatans credential_signing_alg_values_supported anger den, /oauth2/jwks och /.well-known/did.json publicerar nyckeln, och den här tjänstens Verifier kontrollerar mot den. ldp_vc är bbs-2023 och påverkas inte. En redan utfärdad autentiseringsuppgift behåller den algoritm den signerades med. oid4vc.walletCompatibility avvisar här en postkvant- eller kompositalgoritm. Ett mso_mdoc signeras med COSE ES256 (-7) eller ESP256 (-9), inte med den här algoritmen. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7676,8 +7676,8 @@
     "text": "Signeringsalgoritm för en signerad begäran"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "Den JWS-algoritm som ett signerat Request Object signeras med under Client Identifier-prefixen pre-registered, decentralized_identifier, verifier_attestation och openid_federation (x509-prefixen använder oid4vp.x509SigningAlgorithm). Sfärnyckeln för den är den som begäran anger: i /oauth2/jwks, i DID-dokumentet, i cnf för en självutfärdad Verifier Attestation och i Entity Configurations openid_credential_verifier-jwks. RS256 som standard, vilket varje signerad begäran använde före den här inställningen. Postkvant- och kompositalgoritmerna erbjuds för en plånbok som accepterar dem; oid4vc.walletCompatibility avvisar dem, och det gör även keys.postQuantumSigning avslaget."
+    "en": "6977db14d3f8e133",
+    "text": "Den JWS-algoritm som ett signerat Request Object signeras med under Client Identifier-prefixen pre-registered, decentralized_identifier, verifier_attestation och openid_federation (x509-prefixen använder oid4vp.x509SigningAlgorithm). Sfärnyckeln för den är den som begäran anger: i /oauth2/jwks, i DID-dokumentet, i cnf för en självutfärdad Verifier Attestation och i Entity Configurations openid_credential_verifier-jwks. ES384 som standard sedan #2529 (CNSA 1.0); RS256, vilket varje signerad begäran använde tidigare, på en installation som uppgraderats från 1.1. Postkvant- och kompositalgoritmerna erbjuds för en plånbok som accepterar dem; oid4vc.walletCompatibility avvisar dem, och det gör även keys.postQuantumSigning avslaget."
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7708,8 +7708,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES256 som standard eftersom varje federationsimplementation verifierar den; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
+    "en": "6a94318eca1d17e5",
+    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8188,8 +8188,8 @@
     "text": "Algoritm för en DID-nyckel som sfären skapar"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519). I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm."
+    "en": "90d814aff5cc57dc",
+    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519). I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller ES256, skrivet av uppgraderingsskriptet."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8600,8 +8600,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "53bfebe41d984e57",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. Standardvärdet förblir ec-p256: ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
+    "en": "17200e272b45b94f",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9656,8 +9656,8 @@
     "text": "Algoritm som SET signeras med"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sex sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar."
+    "en": "b36bf13baa86a5ab",
+    "text": "Vilken JWS-algoritm varje Security Event Token signeras med. Den går genom samma signerare som varje annan JWT här, så hela tabellen är tillgänglig — RS256 och PS/ES-familjerna, EdDSA, och de POSTKVANTSÄKRA: ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) och de sex sammansatta algoritmerna ML-DSA + traditionell. Detta är det dokument i den här tjänsten som är mest värt att signera så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs. Observera att en SLH-DSA-signatur tar sekunder — den körs i libuv:s trådpool, så den här tjänsten svarar hela tiden, men mottagaren väntar. RS256 som standard, och avsiktligt inte flyttad till ES384 med de andra signerarna i #2529: CAEP Interoperability Profile 1.0 låter en sändare signera varje SET med RS256, och OpenID SSF-konformitetssviten avvisar alla andra."
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",

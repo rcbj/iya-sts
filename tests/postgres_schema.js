@@ -775,15 +775,21 @@ function checkTheScopeUpgrade(t) {
           /ON CONFLICT \(key\) DO NOTHING$/.test(keptStep.trim()),
           'each 1.1.x signing algorithm is kept only where no row is ' +
           'stored, and pki.keyAlgorithm is not (#2529)', notKept.join(', '));
+  // SSF's SETs stayed RS256 (the CAEP Interoperability Profile requires it),
+  // so its kept row stores what is now its default anyway — harmless, and
+  // the one exception here.
+  const STAYED = { 'ssf.signingAlgorithm': 'RS256' };
   t.check(Object.keys(KEPT_ALGS).every(function (key) {
     // The row runs from its key to the next row's (a row's enumValues can
     // outrun a fixed window).
     const at = text.indexOf("key: '" + key + "'");
     const next = text.indexOf("key: '", at + 6);
-    return at >= 0 && /dflt: '(ES384|ec-p384)'/.test(
+    const wanted = STAYED[key] ? new RegExp("dflt: '" + STAYED[key] + "'")
+      : /dflt: '(ES384|ec-p384)'/;
+    return at >= 0 && wanted.test(
       text.slice(at, next < 0 ? undefined : next));
   }), 'each of those settings defaults to ES384 (ec-p384) on a new ' +
-      'install (#2529)');
+      'install, SSF\'s RS256 apart (#2529)');
   log.debug("Leaving checkTheScopeUpgrade().");
 }
 
