@@ -15408,6 +15408,44 @@ function spkiFromPublicKeyPem(pem) {
   return described.kind ? der : null;
 }
 
+// THE SAME KEY AS THE SAME BYTES, for comparing two SubjectPublicKeyInfos
+// by value. A classical key node reads is written back out as node writes
+// it, which is DER; a post-quantum key (which node cannot read) is its bytes
+// as given, because those have one encoding. Why it is needed: PivApplet, an
+// open-source PIV card, writes an RSA attestation's modulus with no leading
+// 00, a negative INTEGER where DER wants a positive one. OpenSSL reads it as
+// the modulus it is, and a 1.1.0 service compared JWK thumbprints and took
+// it; #2318 moved the comparison to SPKI bytes (a thumbprint cannot be taken
+// of an ML-DSA key) and so refused every such card's RSA slot as another
+// key (STS-PIV-0005, develop run 48257645904). Comparing the canonical form
+// keeps #2318's reason and what 1.1.0 accepted (backwards compatibility).
+/**
+ * Returns a SubjectPublicKeyInfo in one canonical encoding, so that two
+ * encodings of one key compare equal as bytes.
+ *
+ * @param spkiDer - the DER (or BER) SubjectPublicKeyInfo
+ * @returns node's DER of the key for a key node reads, otherwise (a
+ *   post-quantum key) the bytes as given; null for no input
+ */
+function canonicalSpki(spkiDer) {
+  log.debug("Entering canonicalSpki().");
+  if (!spkiDer) {
+    log.debug("Leaving canonicalSpki(). Nothing.");
+    return null;
+  }
+  const described = publicKeyFromSpki(spkiDer);
+  if (!described.key) {
+    // Post-quantum, or nothing node reads: the bytes as given, which is
+    // what the comparison was before.
+    log.debug("Leaving canonicalSpki(). As given.");
+    return Buffer.from(spkiDer);
+  }
+  const der = Buffer.from(described.key.export({ type: 'spki',
+                                                 format: 'der' }));
+  log.debug("Leaving canonicalSpki(). " + described.kind);
+  return der;
+}
+
 // The PEM of a DER SubjectPublicKeyInfo, as cosign writes one
 // (`cryptoutils.MarshalPublicKeyToPEM`).
 /**
@@ -26033,6 +26071,7 @@ module.exports = {
   olpcCanonicalJson: olpcCanonicalJson,
   jcsCanonicalJson: jcsCanonicalJson,
   spkiFromPublicKeyPem: spkiFromPublicKeyPem,
+  canonicalSpki: canonicalSpki,
   publicKeyPemOfSpki: publicKeyPemOfSpki,
   verifyWithPublicKey: verifyWithPublicKey,
   tufKeySpki: tufKeySpki,
