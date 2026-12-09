@@ -928,8 +928,8 @@
     "text": "Faire tourner automatiquement les mots de passe des comptes de service"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, la tâche service-accounts.rotate donne à chaque compte de service qui nomme une destination de publication un nouveau mot de passe généré à chaque intervalle : publié vers la destination D’ABORD, son hachage enregistré seulement après la réussite de la publication, l’ancien mot de passe étant conservé pendant le chevauchement ci-dessous. Une publication échouée ne change rien. Ne peut pas être activé tant que ce domaine n’a aucune destination de publication."
+    "en": "ccac4335de2dc1b8",
+    "text": "DÉSACTIVÉ PAR DÉFAUT, afin qu’un domaine qui n’a nulle part où publier ne prétende pas que la rotation est configurée. La tâche horaire service-accounts.rotate donne tout de même à chaque compte de service qui nomme une destination de publication un nouveau mot de passe généré à chaque intervalle, que ceci soit activé ou non : publié vers la destination D’ABORD, son hachage enregistré seulement après la réussite de la publication, l’ancien mot de passe étant conservé pendant le chevauchement ci-dessous. Une publication échouée ne change rien. Cet interrupteur ne peut pas être activé tant que ce domaine n’a aucune destination de publication. Effacez la destination d’un compte pour cesser de le faire tourner."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password au point de terminaison de jeton (RFC 6749 section 4.3), là où le domaine autorise cet octroi. Désactivé, le mot de passe correct d’un compte de service y est refusé comme le serait un mot de passe erroné."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, la tâche service-accounts.rotate donne à chaque compte de service qui nomme une destination de publication un nouveau mot de passe généré à chaque intervalle : publié vers la destination D’ABORD, son hachage enregistré seulement après la réussite de la publication, l’ancien mot de passe étant conservé pendant le chevauchement ci-dessous. Une publication échouée ne change rien. Ne peut pas être activé tant que ce domaine n’a aucune destination de publication."
+    "en": "ccac4335de2dc1b8",
+    "text": "DÉSACTIVÉ PAR DÉFAUT, afin qu’un domaine qui n’a nulle part où publier ne prétende pas que la rotation est configurée. La tâche horaire service-accounts.rotate donne tout de même à chaque compte de service qui nomme une destination de publication un nouveau mot de passe généré à chaque intervalle, que ceci soit activé ou non : publié vers la destination D’ABORD, son hachage enregistré seulement après la réussite de la publication, l’ancien mot de passe étant conservé pendant le chevauchement ci-dessous. Une publication échouée ne change rien. Cet interrupteur ne peut pas être activé tant que ce domaine n’a aucune destination de publication. Effacez la destination d’un compte pour cesser de le faire tourner."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "les mots de passe tournent tous les {{days}} jours, l’ancien fonctionnant encore pendant {{minutes}} minutes"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "les mots de passe ne tournent pas automatiquement"
+    "en": "f7967e98086b6a17",
+    "text": "un compte qui nomme une destination de publication tourne tous les {{days}} jours, l’ancien fonctionnant encore pendant {{minutes}} minutes"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",

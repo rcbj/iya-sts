@@ -142,11 +142,16 @@ async function main() {
     assert.ok(dk.lifecycle && typeof dk.lifecycle.on === "boolean",
               JSON.stringify(dk.lifecycle));
   });
+  // THE LIST IS CLOSED ON PURPOSE: a member nobody looked at is how key
+  // material would reach the report. `encryptions` and `maxEncryptions`
+  // (#2321, ASVS 5.0.0 11.3.4) are a count and its bound, null for an
+  // AES-SIV key.
   check("and no key material", function () {
     dk.keys.forEach(function (k) {
       assert.deepStrictEqual(Object.keys(k).sort(),
         ["activateAt", "ageDays", "alg", "cls", "countedAt", "createdAt",
-         "id", "realm", "scope", "state", "values"],
+         "encryptions", "id", "maxEncryptions", "realm", "scope", "state",
+         "values"],
         JSON.stringify(k));
     });
   });

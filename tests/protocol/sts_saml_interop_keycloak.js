@@ -153,6 +153,43 @@ async function waitForKeycloak() {
 // ---------------------------------------------------------------------------
 // ONE REALM OF THIS SERVICE, AND ITS KEYCLOAK REALM
 // ---------------------------------------------------------------------------
+// THE KEYCLOAK REALM'S SIGNING KEY IS 3072 BITS. Keycloak gives a new realm
+// an RSA-2048 `rsa-generated` key, and that key signs the broker's
+// AuthnRequests and LogoutRequests and is the one signing certificate in its
+// SP descriptor. In product mode this service refuses to register an RSA key
+// under `saml.xmlSignatureMinRsaBits` (3072) for a key that signs XML, so
+// the descriptor was consumed with NO signing certificate and every signed
+// AuthnRequest was refused 403 (STS-SAML-0063, "no-certificate"). The floor
+// stays; the peer moves. Keycloak makes a new key pair when a generated
+// provider's `keySize` changes (GeneratedRsaKeyProviderFactory), so the
+// realm's own provider is updated in place rather than a second one added —
+// a second signing certificate in the descriptor would be a 2048-bit key the
+// consumer still refuses.
+async function strengthenSigningKey(w) {
+  log.debug("Entering strengthenSigningKey(). " + w.kcRealm);
+  const listed = await kc("GET", "/realms/" + w.kcRealm +
+                          "/components?type=" +
+                          "org.keycloak.keys.KeyProvider");
+  kit.must(listed.status === 200 && Array.isArray(listed.body),
+           "listing the Keycloak realm's key providers answered " +
+           listed.status + " " + listed.text.slice(0, 400));
+  const signers = listed.body.filter(function (c) {
+    return c.providerId === "rsa-generated";
+  });
+  kit.must(signers.length > 0, "the Keycloak realm " + w.kcRealm +
+           " has no rsa-generated key provider to make 3072 bits: " +
+           listed.text.slice(0, 400));
+  for (const c of signers) {
+    const config = Object.assign({}, c.config, { keySize: ["3072"] });
+    const put = await kc("PUT", "/realms/" + w.kcRealm + "/components/" +
+                         c.id, Object.assign({}, c, { config: config }));
+    kit.must(put.status === 204 || put.status === 200, "making the " +
+             "Keycloak realm's signing key 3072 bits answered " +
+             put.status + " " + put.text.slice(0, 400));
+  }
+  log.debug("Leaving strengthenSigningKey().");
+}
+
 async function makeWorld(realmMode) {
   log.debug("Entering makeWorld(). " + realmMode);
   const tag = realmMode === "product" ? "p" : "d";
@@ -168,6 +205,7 @@ async function makeWorld(realmMode) {
                                              enabled: true });
   kit.must(made.status === 201 || made.status === 409, "creating the " +
            "Keycloak realm answered " + made.status + " " + made.text);
+  await strengthenSigningKey(w);
   // THE SP's ENTITYID is Keycloak's default for a broker: the realm's URL.
   w.sp = KC + "/realms/" + w.kcRealm;
   // Registered first, so the per-SP identity provider document exists for

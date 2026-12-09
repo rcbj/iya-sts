@@ -928,8 +928,8 @@
     "text": "Rotera tjänstekontons lösenord automatiskt"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "AVSTÄNGD SOM STANDARD. Påslagen ger jobbet service-accounts.rotate varje tjänstekonto som anger ett push-mål ett nytt genererat lösenord varje intervall: pushat till målet FÖRST, dess hash sparad först när pushen lyckats, och det föregående lösenordet behållet under överlappningen nedan. En misslyckad push ändrar ingenting. Kan inte slås på så länge den här sfären saknar push-mål."
+    "en": "ccac4335de2dc1b8",
+    "text": "AVSTÄNGD SOM STANDARD, så att en sfär som inte har någonstans att pusha inte påstår att rotationen är konfigurerad. Det timvisa jobbet service-accounts.rotate ger ändå varje tjänstekonto som anger ett push-mål ett nytt genererat lösenord varje intervall, vare sig detta är på eller inte: pushat till målet FÖRST, dess hash sparad först när pushen lyckats, och det föregående lösenordet behållet under överlappningen nedan. En misslyckad push ändrar ingenting. Den här omkopplaren kan inte slås på så länge den här sfären saknar push-mål. Rensa ett kontos mål för att sluta rotera det."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password vid tokenslutpunkten (RFC 6749 avsnitt 4.3), där sfären över huvud taget tillåter beviljandetypen. Avstängd nekas ett tjänstekontos rätta lösenord där på samma sätt som ett felaktigt."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "AVSTÄNGD SOM STANDARD. Påslagen ger jobbet service-accounts.rotate varje tjänstekonto som anger ett push-mål ett nytt genererat lösenord varje intervall: pushat till målet FÖRST, dess hash sparad först när pushen lyckats, och det föregående lösenordet behållet under överlappningen nedan. En misslyckad push ändrar ingenting. Kan inte slås på så länge den här sfären saknar push-mål."
+    "en": "ccac4335de2dc1b8",
+    "text": "AVSTÄNGD SOM STANDARD, så att en sfär som inte har någonstans att pusha inte påstår att rotationen är konfigurerad. Det timvisa jobbet service-accounts.rotate ger ändå varje tjänstekonto som anger ett push-mål ett nytt genererat lösenord varje intervall, vare sig detta är på eller inte: pushat till målet FÖRST, dess hash sparad först när pushen lyckats, och det föregående lösenordet behållet under överlappningen nedan. En misslyckad push ändrar ingenting. Den här omkopplaren kan inte slås på så länge den här sfären saknar push-mål. Rensa ett kontos mål för att sluta rotera det."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "lösenord roteras var {{days}}:e dag, och det föregående fungerar i {{minutes}} minuter"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "lösenord roteras inte automatiskt"
+    "en": "f7967e98086b6a17",
+    "text": "ett konto som anger ett push-mål roteras var {{days}}:e dag, och det föregående fungerar i {{minutes}} minuter"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",

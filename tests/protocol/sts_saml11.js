@@ -1195,9 +1195,14 @@ async function main() {
         res.status === 200 && /saml11-form/.test(res.body), 'status ' + res.status);
   const csp = res.headers['content-security-policy'] || '';
   const scriptSrc = (/script-src ([^;]*)/.exec(csp) || [])[1] || '';
-  // The exception is exactly as wide as one named resource and no wider. The
-  // whole family of reflected-content problems depends on it staying that way.
-  check('script-src is relaxed to \'self\' and no wider', scriptSrc.trim() === "'self'",
+  // The exception is exactly as wide as the scripts the page drew and no
+  // wider. The whole family of reflected-content problems depends on it
+  // staying that way. Since ASVS 5.0.0 3.4.3 (#2402) a scripted page names
+  // its script by the response's nonce and the sha384 hash of its bytes,
+  // never by 'self' (common/script_integrity.ts): nothing else may appear —
+  // no 'self', no 'unsafe-inline', no host or scheme source.
+  check('script-src is the response\'s nonce and sha384 hashes, no wider',
+        /^'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+$/.test(scriptSrc.trim()),
         'script-src ' + scriptSrc);
   // RFC 9700 §4.14, and the clause has no fallback from default-src — a page
   // that sets the whole header can lose it with nothing failing.
