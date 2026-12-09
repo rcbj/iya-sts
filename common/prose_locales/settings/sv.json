@@ -395,6 +395,14 @@
     "en": "48b8568f7be81d2a",
     "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk, som är den listans standardvärde, namnger varje värd, så att slå på detta utan att begränsa listan litar på varje extern webbplats. Av, standard, frågar varje extern webbplats först."
   },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Fråga innan en protokollomdirigering lämnar den här tjänsten"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "På stannar en webbläsarnavigering som skulle lämna mot en registrerad förlitande part eller en federationspartner på en sida som visar adressen, med Fortsätt och Avbryt. Det omfattar en auktoriseringsomdirigering, ett formulär, ett SAML- eller WS-Federation-svar, en federationsöverlämning och en omdirigering efter utloggning. Av lämnar de genast, vilket är standard i utveckling. Ett program som inte skickar en webbläsares navigeringshuvuden skickas vidare i båda fallen, och en adress på den här tjänsten frågar inte. Produktläge är på som standard."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Maskera känsliga värden i konsolen och portalen"

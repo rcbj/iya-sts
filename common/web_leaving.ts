@@ -64,12 +64,13 @@
 // too, and the marked listener stands aside.
 //
 // WHAT IT DOES NOT COVER, SAID HERE SO NOBODY ASSUMES IT: a navigation a
-// protocol specification requires (an authorization response, a SAML or
-// WS-Federation binding, a sign-out fan-out, a federation hop) — those are
-// not links on these surfaces and their behaviour is not touched; a link
-// on a server-drawn page with no script (an error page's footer); and the
-// browser's own "Open link in new tab" from the context menu, which no page
-// can intercept and in which the address is shown before it is chosen.
+// protocol specification requires is not a link on these surfaces, so this
+// listener does not see it. `common/redirect_notice.ts` asks about that
+// hop, and only while `security.protocolLeavingNotice` holds a browser's
+// document navigation. A link on a server-drawn page with no script (an
+// error page's footer) is not asked about here. The browser's own "Open
+// link in new tab" from the context menu cannot be intercepted, and the
+// address is shown before it is chosen.
 //
 // A `web_` MODULE (`common/CLAUDE.md` 3cl): it requires nothing, logs
 // nothing, and reaches the browser only through the objects it is handed.

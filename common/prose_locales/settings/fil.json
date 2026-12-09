@@ -395,6 +395,14 @@
     "en": "48b8568f7be81d2a",
     "text": "Ang isang link sa portal, sa front page, sa reports application o sa console na papunta sa isang site sa labas ng serbisyong ito ay unang nagpapakita kung saan ito pupunta, na may Magpatuloy at Kanselahin. Kapag naka-on, ang link sa isang host na nakapangalan sa Mga host na maaaring tawagan ng serbisyong ito ay nagbubukas nang walang abiso, at ang listahang iyon ay isinusulat sa mga pahinang iyon para mabasa ng browser. Ang isang asterisk, na siyang default ng listahang iyon, ay nagpapangalan sa bawat host, kaya ang pag-on nito nang hindi pinapaliit ang listahan ay nagtitiwala sa bawat site sa labas. Kapag naka-off, ang default, nagtatanong muna ang bawat site sa labas."
   },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Magtanong bago umalis ang isang protocol redirect sa serbisyong ito"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "Naka-on, humihinto ang pag-navigate ng browser na aalis patungo sa rehistradong relying party o kasosyo sa federation sa isang pahina na nagpapakita ng address, na may Magpatuloy at Kanselahin. Saklaw nito ang isang authorization redirect, isang form post, isang sagot na SAML o WS-Federation, isang federation hand-off at isang redirect pagkatapos mag-sign out. Naka-off, umaalis agad ang mga iyon, na siyang default sa development. Ang programang hindi nagpapadala ng navigation header ng browser ay ipinapadala pa rin, at ang address sa serbisyong ito ay hindi nagtatanong. Naka-on ang default sa product mode."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "I-mask ang mga sensitibong halaga sa console at sa portal"

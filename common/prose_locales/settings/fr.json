@@ -395,6 +395,14 @@
     "en": "48b8568f7be81d2a",
     "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "Demander avant qu’une redirection de protocole quitte ce service"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "Activé, une navigation de navigateur qui quitterait vers une partie de confiance enregistrée ou un partenaire de fédération s’arrête sur une page qui montre l’adresse, avec Continuer et Annuler. Cela couvre une redirection d’autorisation, un envoi de formulaire, une réponse SAML ou WS-Federation, un passage à un partenaire et une redirection après la déconnexion. Désactivé, ces sauts partent aussitôt, ce qui est le défaut du développement. Un programme qui n’envoie pas les en-têtes de navigation d’un navigateur est envoyé dans les deux cas, et une adresse sur ce service ne demande pas. Le mode produit est activé par défaut."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Masquer les valeurs sensibles dans la console et le portail"

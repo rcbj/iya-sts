@@ -37,6 +37,7 @@ import applications = require('../common/applications');
 import realms = require('../common/realms');
 import authn = require('../authn/authn');
 import LaunchLinks = require('../common/launch_links');
+import RedirectNotice = require('../common/redirect_notice');
 // The one error page (#1327): a library requiring `audit`, `realms` and the
 // page's language, none of which requires this module.
 import ErrorPage = require('../common/error_page');
@@ -387,8 +388,12 @@ class Launch {
              'authorization request is answered for ' +
              config.value('oauth2.launchWindowS') + ' s.');
     log.debug("Leaving Launch.launchOidc(). To initiate_login_uri.");
-    // ASVS 3.7.3: Core section 4 requires this 303 now. A page that
-    // waited for a click would not be the initiator's redirect.
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops
+    // until Continue. Off, or not a browser, the 303 is Core section 4.
+    // Cancel does not start the client's authorization request.
+    if (RedirectNotice.redirect(res, 303, url)) {
+      return;
+    }
     return res.set('Cache-Control', 'no-store').redirect(303, url);
   }
 }
