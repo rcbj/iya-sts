@@ -5492,6 +5492,25 @@ async function settleThenStatus(previous) {
 // operation that cannot be driven here needs somewhere to say why — and an
 // empty object is a much better prompt for that than no object at all.
 const NOT_DRIVEN_HERE = {
+  // TRANSACTION REPLAY PROTECTION (#2447). Driven by
+  // `transaction_protection.js`, section 7: create, redeem, replay, status
+  // and revoke in a realm that enforces `on`, which a walk from examples
+  // cannot do, since each identifier is single-use and bound to a token.
+  "POST /transactions": "transaction_protection.js section 7 drives it with the run's " +
+    "token; it carries no example, since an identifier is bound to " +
+    "the caller's token and redeemed once (#2447).",
+  "POST /transactions/status": "transaction_protection.js section 7 drives it with the run's " +
+    "token; it carries no example, since an identifier is bound to " +
+    "the caller's token and redeemed once (#2447).",
+  "POST /transactions/revoke": "transaction_protection.js section 7 drives it with the run's " +
+    "token; it carries no example, since an identifier is bound to " +
+    "the caller's token and redeemed once (#2447).",
+  "POST /transactions/probe": "transaction_protection.js section 7 drives it with the run's " +
+    "token; it carries no example, since an identifier is bound to " +
+    "the caller's token and redeemed once (#2447).",
+  "POST /transactions/probe-navigation": "transaction_protection.js section 7 drives it with the run's " +
+    "token; it carries no example, since an identifier is bound to " +
+    "the caller's token and redeemed once (#2447).",
   // NAMED TRUSTSTORES (#2118 phase 4). Driven by `sts_truststores.js`, with
   // the minted certificates, refusals and realm confinement an example walk
   // cannot carry; the service-wide half (the default realm) is

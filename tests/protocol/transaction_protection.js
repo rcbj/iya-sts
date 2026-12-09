@@ -28,6 +28,12 @@
 //      without an identifier under warn and is audited, is
 //      refused without one under on, runs once with one, refuses a replay,
 //      and of eight concurrent submits of one identifier exactly one runs.
+//   7. The same doors on /admin-api (#2447), under the run's own
+//      management token: create, the bare probe refused, the other probe
+//      transaction_type, the redeem and its replay, status COMPLETED,
+//      and revoke then redeem. sts_admin_api_operations.js's walk drives
+//      a POST only from its example, and these carry none, so its
+//      NOT_DRIVEN_HERE names this section.
 //
 // The portal's own runtime is held to sending identifiers by the
 // in-process tests, so this job does not drive the browser. OWNED HERE
@@ -378,6 +384,7 @@ async function test() {
       assert.ok(codeFree(challenged.text));
     });
   await checkTheMarkedOperation(rb, realm, session, password);
+  await checkTheManagementApi(rb);
   log.debug("Leaving test().");
 }
 
@@ -464,6 +471,94 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
   });
   await realmSet(realm, "transactions.enforce", "warn");
   log.debug("Leaving checkTheMarkedOperation().");
+}
+
+// 7. THE MANAGEMENT API'S DOORS (#2447). The run's token is attached to
+// every /admin-api call (tests/tools/attach-admin-token.js), and its `jti`
+// is the context a transaction is bound to; the realm enforces `on`
+// since section 2.
+async function checkTheManagementApi(rb) {
+  log.debug("Entering checkTheManagementApi().");
+  const admin = function (path, body, headers) {
+    return postJson(rb + "/admin-api" + path, body, headers);
+  };
+  const created = await admin("/transactions",
+    { operation: "postAdminTransactionsProbe", type: "api" });
+  check("7a. /admin-api create returns the identifier once", function () {
+    assert.strictEqual(created.status, 200, String(created.raw)
+      .slice(0, 300));
+    assert.ok(/^[A-Za-z0-9_-]{43}$/.test(created.body.transactionId),
+      String(created.raw).slice(0, 300));
+    assert.ok(created.body.statusHandle);
+  });
+  const id = created.body.transactionId;
+  const bare = await admin("/transactions/probe");
+  check("7b. the /admin-api probe without an identifier is 400",
+    function () {
+      assert.strictEqual(bare.status, 400, String(bare.raw).slice(0, 300));
+      assert.strictEqual(bare.body && bare.body.error,
+        "transaction_required");
+      assert.ok(codeFree(bare.raw), String(bare.raw).slice(0, 300));
+    });
+  const otherOp = await admin("/transactions/probe-navigation", undefined,
+    { "Iya-Transaction-ID": id });
+  check("7c. the navigation probe is transaction_type", function () {
+    assert.strictEqual(otherOp.status, 403,
+      String(otherOp.raw).slice(0, 300));
+    assert.strictEqual(otherOp.body && otherOp.body.error,
+      "transaction_type");
+  });
+  const won = await admin("/transactions/probe", undefined,
+    { "Iya-Transaction-ID": id });
+  const again = await admin("/transactions/probe", undefined,
+    { "Iya-Transaction-ID": id });
+  check("7d. the probe redeems it once, and again is transaction_replay",
+    function () {
+      assert.strictEqual(won.status, 200, String(won.raw).slice(0, 300));
+      assert.strictEqual(won.body && won.body.ok, true);
+      assert.strictEqual(again.status, 409, String(again.raw)
+        .slice(0, 300));
+      assert.strictEqual(again.body && again.body.error,
+        "transaction_replay");
+      assert.ok(codeFree(again.raw));
+    });
+  let view = null;
+  for (let i = 0; i < 20; i++) {
+    view = await admin("/transactions/status",
+      { statusHandle: created.body.statusHandle });
+    const outcome = view.body && view.body.outcome;
+    if (view.status === 200 && outcome && outcome !== "PENDING") {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 50);
+    });
+  }
+  check("7e. /admin-api status of the finished redeem is COMPLETED",
+    function () {
+      assert.strictEqual(view.status, 200, String(view.raw).slice(0, 300));
+      assert.strictEqual(view.body.redemption, "REDEEMED");
+      assert.strictEqual(view.body.outcome, "COMPLETED");
+      assert.ok(codeFree(view.raw));
+    });
+  const second = await admin("/transactions",
+    { operation: "postAdminTransactionsProbe", type: "api" });
+  const pulled = await admin("/transactions/revoke",
+    { statusHandle: second.body && second.body.statusHandle });
+  const dead = await admin("/transactions/probe", undefined,
+    { "Iya-Transaction-ID": second.body && second.body.transactionId });
+  check("7f. /admin-api revoke, then redeem, is transaction_revoked",
+    function () {
+      assert.strictEqual(second.status, 200, String(second.raw)
+        .slice(0, 200));
+      assert.strictEqual(pulled.status, 200, String(pulled.raw)
+        .slice(0, 200));
+      assert.strictEqual(dead.status, 400, String(dead.raw).slice(0, 300));
+      assert.strictEqual(dead.body && dead.body.error,
+        "transaction_revoked");
+      assert.ok(codeFree(dead.raw));
+    });
+  log.debug("Leaving checkTheManagementApi().");
 }
 
 async function main() {
