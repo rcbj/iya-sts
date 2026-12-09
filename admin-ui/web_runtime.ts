@@ -2468,6 +2468,57 @@ class ConsoleRuntime extends SpaClient {
     });
   }
 
+  // A POLICY'S ORDERED LIST, PICKED (2026-12-08, rcbj: nobody should have
+  // to know an algorithm's identifier). Directory → Policies draws a list
+  // field from a closed set as a box and an order number per value
+  // (`PoliciesPage.chosenListControl()`): `<key>.choose.<value>` for each
+  // ticked box, `<key>.order.<value>` for each number, and `<key>.chosen`
+  // carrying the row's empty word. They are folded here, before anything
+  // reads the form, into the one comma-separated value the policy's save
+  // takes, so the operation, its model and a refused save's kept draft
+  // all see the shape they always did. Nothing ticked is the empty word
+  // (`none`, or `realm`). The settings pages' ordered choices are folded
+  // on the server instead (`AdminActions.foldOrderedChoices()`), which
+  // refuses an empty one; a policy's empty list is a legal value.
+  /**
+   * Folds a form's picked lists into one value each.
+   *
+   * @param fields - the form's fields, changed in place
+   * @returns the same fields
+   */
+  static foldChosenLists(fields: Json): Json {
+    Object.keys(fields).filter(function (name: string) {
+      return /\.chosen$/.test(name);
+    }).forEach(function (marker: string) {
+      const key = marker.slice(0, -'.chosen'.length);
+      const empty = String([].concat(fields[marker])[0] || 'none');
+      const picks: Json[] = [];
+      Object.keys(fields).forEach(function (name: string, n: number) {
+        if (name.indexOf(key + '.choose.') === 0) {
+          const value = name.slice((key + '.choose.').length);
+          const rank = Number([].concat(fields[key + '.order.' + value])[0]);
+          picks.push({ value: value, n: n,
+                       rank: isFinite(rank) ? rank : Infinity });
+        }
+      });
+      Object.keys(fields).forEach(function (name: string) {
+        if (name === marker || name.indexOf(key + '.choose.') === 0 ||
+            name.indexOf(key + '.order.') === 0) {
+          delete fields[name];
+        }
+      });
+      picks.sort(function (a: Json, b: Json) {
+        return a.rank - b.rank || a.n - b.n;
+      });
+      fields[key] = picks.length
+        ? picks.map(function (one: Json) {
+          return one.value;
+        }).join(',')
+        : empty;
+    });
+    return fields;
+  }
+
   /**
    * Shapes a form's fields to an operation's request schema.
    *
@@ -2669,7 +2720,8 @@ class ConsoleRuntime extends SpaClient {
     // A FIELD THAT CARRIES TWO (#219): `dataset|format` is sent as the
     // operation takes it, `dataset` and `format`.
     ConsoleRuntime.splitJoinedFields(data);
-    const fields = ConsoleRuntime.fieldsOf(data);
+    const fields = ConsoleRuntime.foldChosenLists(
+      ConsoleRuntime.fieldsOf(data));
     const action = Array.isArray(fields.action) ? fields.action[0]
                                                 : String(fields.action || '');
     if (form && form.getAttribute &&

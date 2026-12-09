@@ -20,6 +20,7 @@
   "ordered.order": "Pagkakasunod",
   "ordered.value": "Value",
   "ordered.note": "Lagyan ng tsek ang hinihiling at bigyan ito ng numero: <strong>1 ang pinakagusto</strong>, at ginagamit ng authenticator ang una nitong sinusuportahan. Hindi pinapansin ang numero sa row na walang tsek; ang dalawang row na may parehong numero ay nananatili sa pagkakasunod na ipinapakita.",
+  "ordered.noteList": "Lagyan ng tsek ang ginagamit at bigyan ito ng numero: <strong>1 ang pinakagusto</strong>. Hindi pinapansin ang numero sa hilerang walang tsek; ang dalawang hilerang may parehong numero ay nananatili sa pagkakasunod kung paano sila ipinakita.",
   "ordered.selectAll": "Piliin lahat",
   "ordered.chooseOne": "Pumili ng kahit isa bago mag-save: hindi sine-save ang listahang walang laman.",
   "row.emptyDefault": "(walang laman — ang default)",

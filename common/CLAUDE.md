@@ -11098,7 +11098,10 @@ back where the stored hash is another algorithm, or the same algorithm at a
 strictly lower cost (#847's decision 4, narrowed by #872: a same-algorithm
 hash already at least that cost is left). Compare and set: the entry's
 hash is read again with no await before the write, and a hash changed
-meanwhile is not overwritten. The hash alone is written — no `pwdHistory`, no
+meanwhile is not overwritten; and since #2503 the write is GUARDED on
+`userPassword` (`persistence/CLAUDE.md`, *A guarded directory write*), so a
+hash another worker or node changed first is not overwritten either, and the
+re-stamp and the info line wait until the store says the write held. The hash alone is written — no `pwdHistory`, no
 `pwdChangedTime`, no credential-change signal or mail — and the Kerberos
 password observer is told `rehash`, which re-stamps the stored keys at the
 SAME kvno (`kerberos/krb5_person_keys.ts`). A failure is logged
@@ -15753,7 +15756,7 @@ SCIM client across cells*):
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
 | `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
-| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
+| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
@@ -18648,13 +18651,31 @@ management API (`mgmt-api/CLAUDE.md`), the report API
 the GNAP interaction API (`gnap/CLAUDE.md`).
 Each document marks its sensitive operations as well as its probes
 (#2491), with `@transactionProtection` in `models/api/*.tsp`.
-**`transactions.enforce`** (per realm: `on`, `warn`, `off`; default
-`warn`) decides what a marked call WITHOUT an identifier does: `warn` runs
-it and audits `transaction.missing` (`STS-TXN-0027`), `on` refuses 400,
-`off` asks nothing. A sent identifier is held to every rule in every mode
-but `off`. An unreadable value is `on`. The default is `warn` because the
-marks landed on operations scripts and the protocol suite already call
-bare, and `on` would break each on upgrade (backwards compatibility).
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`) decides what
+a marked call WITHOUT an identifier does: `warn` runs it and audits
+`transaction.missing` (`STS-TXN-0027`), `on` refuses 400, `off` asks
+nothing. A sent identifier is held to every rule in every mode but `off`.
+An unreadable value is `on`. **The default is `on` in product and `warn`
+in development (`strongerInProduct`, rcbj 2026-12-08); an UPGRADED store
+keeps `warn` in either mode**: development is where scripts call marked
+operations bare and its store is always new; both
+`upgrade-1.1.0.sql` files write the default realm's `{"raw": "warn"}`
+where nothing is stored (#1589's mechanism), because no 1.1.x client
+sends the header and `on` would refuse each of their marked calls on the
+day of the upgrade. The documents keep the header `required: false` for
+that reason. The compose test stack runs `warn`
+(`docker-compose-run-tests.yml`), because its product modes call marked
+operations bare; `tests/protocol/transaction_protection.js` sets `on`
+itself. An in-process child that switches to product and drives a marked
+operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in its environment,
+#751's *old default, set explicitly*; a development child needs nothing.
+**A registry refusal is held to the operation's `default` model**
+(`response_models.ts`): `Transactions.sendRefusal()` sets
+`res.locals.transactionRefusal`, because an operation's own closed model
+at 400 (`deleteUser`'s `UserDeleted`) has no `error` and the answer was a
+500. `/report-api`'s refusals are its own `{ error, error_description }`
+(`ReportTransactions.errorBody()`). `tests/transaction_enforce_refusals.js`
+calls every marked operation of the five documents bare under `on`.
 **A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
 GNAP's interaction): `sessionOf()` takes it as the session without the
 `jti` lookup, and `chargeCreate()` counts the budget per `sid`.

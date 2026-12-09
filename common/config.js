@@ -1816,6 +1816,26 @@ const SETTINGS = [
                  'unless `security.blockPrivateAddresses` is on. A cloud ' +
                  'metadata address is never dialled in product mode.' },
 
+  // THE 1.1.x MARKER (#2481). Stored true by postgres/ and
+  // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
+  // empty list as any host. It changes only an EMPTY effective list, read
+  // as `*` (`federation/federation_http.ts`, `emptyMeansAny()`, which warns
+  // once per realm under STS-FED-0254); a list that names anything is used
+  // as written, so a narrow list from the environment or a file is kept.
+  // A new install never stores it and keeps the strict reading.
+  { key: 'security.outboundEmptyMeansAny', group: 'Web security',
+    label: 'Read an empty host list as any host',
+    env: 'STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an empty `security.outboundAllowedHosts` is read as ' +
+                 '`*`, any host name, as release 1.1.x read it, and a ' +
+                 'warning says so once. The 1.1.x upgrade scripts turn it ' +
+                 'on; a new install leaves it off. A list that names hosts ' +
+                 'is used as written either way. Off, the default, an ' +
+                 'empty list refuses every public IP address and domain ' +
+                 'name. Turn it off, or name the hosts, to tighten an ' +
+                 'upgraded install.' },
+
   // Off, product dials a private address and pins it. On, product refuses
   // one, which is what a deployment that must not reach its own network asks
   // for. A public IP is dialled in product only when that address is on
@@ -4710,6 +4730,7 @@ const SETTINGS = [
     label: 'Post-quantum / hybrid decryption keys',
     path: 'keys.encryptionKemAlgs', env: 'STS_KEYS_ENCRYPTION_KEM_ALGS',
     type: 'csv', dflt: '', runtime: true, csvValues: JWE_KEM_ALGS,
+    ordered: true,
     description: 'The ML-KEM and HPKE JWE algorithms this realm holds a ' +
                  'decryption key for — one key pair per algorithm, ' +
                  'published in the realm\'s JWKS (`use: enc`, with `alg`) ' +
@@ -4941,6 +4962,7 @@ const SETTINGS = [
     path: 'keys.signingAlgorithms', env: 'STS_KEYS_SIGNING_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
     csvValues: algorithmRegistry.joseNames(),
+    ordered: true,
     description: 'The JWS algorithms this realm signs with and publishes ' +
                  'keys for. **Empty, the default, leaves every algorithm ' +
                  'the realm otherwise has.** A list must include RS256: ' +
@@ -12690,6 +12712,7 @@ const SETTINGS = [
     // familyAlgorithms().
     csvValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                 'ES256', 'ES384', 'ES512'],
+    ordered: true,
     description: 'The JWS algorithms an ID Token or a JWT access token from ' +
                  'a federation partner may be signed with. It NARROWS rather ' +
                  'than widens: the algorithm family still comes from the ' +
@@ -14172,6 +14195,7 @@ const SETTINGS = [
     // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
     // reader lower-cases).
     csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    ordered: true,
     description: 'Which server certificates the main port and LDAPS present: ' +
                  '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
                  'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
@@ -14322,6 +14346,17 @@ const SETTINGS = [
           'rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:' +
           'rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:' +
           'rsa_pkcs1_sha384:rsa_pkcs1_sha512',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (2026-12-08, rcbj: nobody
+    // should have to know an algorithm's identifier). Every value the
+    // write rule in `common/signature_policy.ts` accepts (STS-KEYS-0194),
+    // the registry's TLS spellings. The row stays a colon-separated
+    // `string`, which is what node's `sigalgs` takes and what
+    // STS_TLS_SIGALGS has always held; `SettingsForms` splits and joins
+    // an ordered `string` row on colons.
+    csvValues: algorithmRegistry.on('tls').map(function (row) {
+      return row.tls;
+    }),
+    ordered: true,
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The signature schemes the main port, LDAPS and the ' +
@@ -15970,6 +16005,7 @@ const SETTINGS = [
     env: 'OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS', type: 'csv',
     dflt: 'HPKE-10-KE,ECDH-ES', runtime: true,
     csvValues: OID4VP_RESPONSE_KEY_ALGS,
+    ordered: true,
     description: 'The ephemeral keys a direct_post.jwt or dc_api.jwt ' +
                  'request offers in `client_metadata.jwks`, in order — one ' +
                  'key per algorithm, made for the one transaction and held ' +
@@ -24928,25 +24964,38 @@ const SETTINGS = [
                  'be written. The identifier stays used.' },
   // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
   // an operator can turn one realm to `on` while another still has scripts
-  // written before 1.2.0 marked their operations. `warn` is the default in
-  // both modes and for both a new and an upgraded store, because the
-  // marks landed on operations that scripts, the protocol suite and
-  // every integration already call without an identifier: `on` by default
-  // would turn each of those calls into a 400 on the day of the upgrade,
-  // which backwards compatibility forbids. Under `warn` an identifier that
-  // IS sent is held to every rule, so the service's own pages — which
-  // always send one — get the whole protection either way.
+  // written before 1.2.0 marked their operations. `on` in PRODUCT, `warn`
+  // in DEVELOPMENT (rcbj, 2026-12-08). A new product store has no script
+  // written against an unmarked operation, and this service's own pages —
+  // the console, the portal, the reports application, the sign-in and
+  // sign-out screens and GNAP's interaction pages — always send an
+  // identifier. Development is where scripts, the protocol suite and
+  // integrations call the marked operations bare, and a development store
+  // (the memory store above all) is always a new one, so `on` there would
+  // refuse every 1.1-era script on its first call. An UPGRADED store keeps
+  // `warn` whatever its mode: postgres/upgrade-1.1.0.sql and
+  // mariadb/upgrade-1.1.0.sql write it as the default realm's stored value
+  // where nothing is stored (the #1589 and #2479 mechanism), because the
+  // marks landed on operations that 1.1.x scripts and integrations already
+  // call without an identifier, and `on` would turn each of those calls
+  // into a 400 on the day of the upgrade, which backwards compatibility
+  // forbids. Under `warn` an identifier that IS sent is held to every rule,
+  // so the service's own pages get the whole protection either way.
+  // `derived`, so env/defaults.js carries no literal that would freeze it.
   { key: 'transactions.enforce', group: 'Transactions',
     label: 'Transaction identifier enforcement',
     env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
-    enumValues: ['on', 'warn', 'off'], dflt: 'warn', runtime: true,
+    enumValues: ['on', 'warn', 'off'],
+    dflt: strongerInProduct('on', 'warn'), derived: true, runtime: true,
     description: 'What a marked operation does when its call carries no ' +
                  'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
                  'runs and the audit log records transaction.missing. off: ' +
                  'no identifier is asked for or redeemed. Under on and ' +
                  'warn an identifier that is sent is redeemed once and a ' +
                  'second use is refused. This service\'s own pages always ' +
-                 'send one. Per realm.' },
+                 'send one. Defaults to on in product and warn in ' +
+                 'development; a store upgraded from 1.1.x keeps warn ' +
+                 'until an administrator changes it. Per realm.' },
   { key: 'transactions.createsPerSubject', group: 'Transactions',
     label: 'Transaction identifiers created per person per window',
     env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,

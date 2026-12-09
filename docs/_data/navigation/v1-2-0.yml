@@ -101,6 +101,7 @@
     - { title: "Configuring WS-Trust", url: /configure-ws-trust.html }
     - { title: WS-Federation, url: /ws-federation.html }
     - { title: "Configuring WS-Federation", url: /configure-ws-federation.html }
+    - { title: "Video: WS-Federation, with idptools.com", url: /ws-federation-video.html }
     - { title: Federation, url: /federation.html }
     - { title: Consumer and social providers, url: /federation-consumer-providers.html }
     - { title: "Configuring federation", url: /configure-federation.html }
@@ -152,6 +153,7 @@
     - { title: "Configuring OpenID4VCI", url: /configure-oid4vci.html }
     - { title: OpenID4VP and wallet sign-in, url: /oid4vp.html }
     - { title: "Configuring OpenID4VP and wallet sign-in", url: /configure-oid4vp.html }
+    - { title: "Videos: issuing and presenting a credential, with idptools.com", url: /verifiable-credential-videos.html }
     - { title: Published DIDs for people, url: /person-dids.html }
     - { title: W3C VC API, url: /vc-api.html }
 

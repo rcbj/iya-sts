@@ -11631,6 +11631,9 @@ class AdminActions {
     let refusal = null;
     markers.forEach(function (marker) {
       const key = marker.slice(0, -'.ordered'.length);
+      // A MARKER OF `:` IS AN OPENSSL COLON LIST (2026-12-08,
+      // `tls.signatureAlgorithms`); every other ordered row is a csv.
+      const separator = String(body[marker]) === ':' ? ':' : ',';
       const picks = [];
       Object.keys(body).forEach(function (name, n) {
         if (name.indexOf(key + '.pick.') === 0) {
@@ -11656,7 +11659,9 @@ class AdminActions {
       picks.sort(function (a, b) {
         return a.rank - b.rank || a.n - b.n;
       });
-      body[key] = picks.map(function (one) { return one.value; }).join(',');
+      body[key] = picks.map(function (one) {
+        return one.value;
+      }).join(separator);
     });
     log.debug("Leaving AdminActions.foldOrderedChoices(). " +
               markers.length + " folded.");
@@ -13939,6 +13944,19 @@ class AdminActions {
         action + '". There are ' +
         numberWord(KERBEROS_PRINCIPAL_ACTIONS.length) +
         ': ' + KERBEROS_PRINCIPAL_ACTIONS.join(', ') + '.'] });
+    }
+    if (result && typeof result.then === 'function') {
+      // A GUARDED DROP (#2503) answers once the store has decided its write,
+      // so this answers a promise too; both callers resolve whatever this
+      // returns, as for `reset-person-keytab`.
+      log.debug("Leaving AdminActions.kerberosPrincipalsAction(). Decided " +
+                "by the store.");
+      return Promise.resolve(result).then(function (answer) {
+        if (answer && answer.ok) {
+          answer.trustRealm = realms.currentId();
+        }
+        return self.refusedBy('STS-ADMIN-0602', answer);
+      });
     }
     if (result && result.ok) {
       result.trustRealm = realms.currentId();

@@ -608,12 +608,14 @@ class Transactions {
       log.debug("Leaving Transactions.enforce(). Safe method.");
       return false;
     }
-    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`
-    // refuses a marked operation sent without an identifier. `warn`, the
-    // default, runs it and records `transaction.missing`, so a script
-    // written before 1.2.0 marked the operation keeps working while its
-    // owner finds it in the audit log; an identifier that IS sent is
-    // redeemed and refused exactly as under `on`. `off` consults nothing.
+    // HOW HARD THIS REALM ENFORCES (#2491, `transactions.enforce`). `on`,
+    // the default in product, refuses a marked operation sent without an
+    // identifier. `warn`, development's default and what a store upgraded
+    // from 1.1.x keeps (upgrade-1.1.0.sql), runs it and records
+    // `transaction.missing`, so a script written before 1.2.0 marked the
+    // operation keeps working while its owner finds it in the audit log;
+    // an identifier that IS sent is redeemed and refused exactly as under
+    // `on`. `off` consults nothing.
     const header = this.headerOf(input.req);
     const mode = this.enforcement();
     if (mode === 'off') {
@@ -1581,14 +1583,34 @@ class Transactions {
       return;
     }
     if (affected > 0) {
-      const marked = this.markedCode(res);
+      // A FAILED SETTLE IS NOT A SECOND FAILURE (rcbj, 2026-12-08: an error
+      // is not counted twice). The operation that failed has recorded its
+      // own row under its own code; this row records only what became of
+      // the identifier. So it carries no `errorCode` — the operation's code
+      // goes in `detail.operationErrorCode`, where a reader of this row
+      // still finds why — and its outcome follows the operation's answer:
+      // `refused` for a 4xx, which is this service saying no, and `error`
+      // only for a 5xx, which is this service failing (`common/audit.js`).
+      // Until then every refused act with an identifier was a second row
+      // under the act's code and a second `error`.
+      const failed = outcome !== 'COMPLETED';
+      const status = Number(res && res.statusCode) || 0;
+      const marked = failed ? this.markedCode(res) : '';
+      const detail: Json = { outcome: outcome, redemptionId: redemptionId };
+      if (failed) {
+        detail.status = status;
+        if (marked) {
+          detail.operationErrorCode = marked;
+        }
+      }
       this.audit({
-        action: outcome === 'COMPLETED' ? 'transaction.completed'
-                                        : 'transaction.failed',
-        outcome: outcome === 'COMPLETED' ? 'success' : 'error',
+        action: failed ? 'transaction.failed' : 'transaction.completed',
+        outcome: !failed ? 'success' :
+          (status >= 400 && status < 500 ? 'refused' : 'error'),
         channel: 'http', target: idHash,
-        errorCode: outcome === 'FAILED' ? marked : '',
-        detail: { outcome: outcome, redemptionId: redemptionId }
+        // error-code: none — the operation's own row carries its code
+        errorCode: '',
+        detail: detail
       });
       log.debug("Leaving Transactions.settle().");
       return;
@@ -1888,6 +1910,13 @@ class Transactions {
     const { log } = this.deps;
     log.debug("Entering Transactions.sendRefusal(). " + code);
     const res = input.res;
+    // THE REFUSAL IS THE REGISTRY'S, NOT THE OPERATION'S (#2491): the
+    // response check holds it to the operation's `default` refusal model
+    // rather than to whatever the operation declares at this status.
+    // Per response, so nothing is shared between requests.
+    if (res && res.locals && typeof res.locals === 'object') {
+      res.locals.transactionRefusal = true;
+    }
     if (typeof input.refuse === 'function') {
       // error-code: none — the code is the registry's, passed in as code
       input.refuse(res, status, code, [sentence], { error: error });

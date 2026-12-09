@@ -14740,8 +14740,8 @@
     "text": "交易識別碼的強制執行"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。依領域設定。"
+    "en": "adfec4715f12bfdd",
+    "text": "當標記的操作的呼叫未攜帶 Iya-Transaction-ID 時該操作的行為。on：以 400 拒絕。warn：照常執行，稽核記錄記下 transaction.missing。off：不要求也不兌換任何識別碼。在 on 和 warn 下，傳送的識別碼只兌換一次，第二次使用會被拒絕。本服務自己的頁面總會傳送一個。預設值在產品模式下為 on，在開發模式下為 warn；從 1.1.x 升級的儲存區保持 warn，直到管理員變更。依領域設定。"
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
@@ -14758,5 +14758,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "transactions.createsPerSubject 的計數視窗，以秒計。固定視窗，與此處的每一個速率限制相同。"
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "將空的主機清單視為任意主機"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "開啟時，空的 `security.outboundAllowedHosts` 會被讀作 `*`，即任意主機名稱，與 1.1.x 版本的讀法相同，並會發出一次警告說明這一點。1.1.x 的升級指令碼會開啟它；新安裝保持關閉。無論哪種情況，列出主機的清單都依原樣使用。關閉（預設）時，空清單會拒絕所有公開 IP 位址與網域名稱。若要收緊已升級的安裝，請將其關閉，或列出主機。"
   }
 }

@@ -20,6 +20,7 @@
   "ordered.order": "Reihenfolge",
   "ordered.value": "Wert",
   "ordered.note": "Haken Sie an, was angefordert wird, und nummerieren Sie es: <strong>1 ist am meisten bevorzugt</strong>, und ein Authentifikator verwendet das erste, das er unterstützt. Eine Zahl in einer nicht angehakten Zeile wird ignoriert; zwei Zeilen mit derselben Zahl behalten die Reihenfolge, in der sie gezeichnet werden.",
+  "ordered.noteList": "Haken Sie an, was verwendet wird, und nummerieren Sie es: <strong>1 ist am meisten bevorzugt</strong>. Eine Nummer in einer nicht angehakten Zeile wird ignoriert; zwei Zeilen mit derselben Nummer behalten die angezeigte Reihenfolge.",
   "ordered.selectAll": "Alle auswählen",
   "ordered.chooseOne": "Wählen Sie vor dem Speichern mindestens eines aus: eine Liste ohne Inhalt wird nicht gespeichert.",
   "row.emptyDefault": "(leer — der Standard)",

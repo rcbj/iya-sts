@@ -1357,6 +1357,8 @@ class AccountApi {
       // closed rather than run a protected operation with nothing redeemed.
       log.debug("Caught in AccountApi.redeemIfProtected(): " +
                 ((err && err.message) || err));
+      // The registry's refusal, held to the `default` model (#2491).
+      res.locals.transactionRefusal = true;
       this.refuse(res, 503, 'STS-TXN-0014',
         'The transaction registry could not be reached. Try the same ' +
         'identifier again.', { error: 'transaction_unavailable' });

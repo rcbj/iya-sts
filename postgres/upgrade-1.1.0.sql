@@ -14,8 +14,11 @@
 --     THAT DECLARES NONE, below (#1589);
 --   * THE PEER RSA FLOOR OF AN UPGRADED STORE: keys.peerRsaMinBits kept at
 --     2048, the floor 1.1.x applied, where nothing is stored (#2479);
---   * THE HOSTS THIS SERVICE MAY DIAL: `*` where 1.1.x stored nothing or
---     an empty list, which meant any public host (#2474, #2481);
+--   * THE HOSTS THIS SERVICE MAY DIAL: the marker
+--     security.outboundEmptyMeansAny, so an empty list still means any
+--     host name, as it did in 1.1.x (#2474, #2481);
+--   * THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE: transactions.enforce
+--     kept at warn, where nothing is stored (#2491);
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
 --     `sts_audit`, its index, the two SECURITY DEFINER functions rows leave
 --     it through, the application role's INSERT and SELECT on it and
@@ -204,81 +207,111 @@ SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
 -- mode, and an empty list dials no public IP address and no domain name
 -- (a private address and the three risk-download hosts still need no
 -- entry). Release 1.1.x read the same setting the other way round: its
--- default was empty, and EMPTY MEANT ANY PUBLIC HOST. So a 1.1.x product
--- deployment that never wrote the setting — or wrote it empty — dialled
--- every partner's jwks_uri, metadata URL, token endpoint and CRL by name,
--- and on the new default it would dial none of them at its first 1.2.0
--- start. `*`, any host name, is what that store meant, so it is written:
+-- default was empty, and EMPTY MEANT ANY PUBLIC HOST. So a 1.1.x deployment
+-- that never wrote the setting — or wrote it empty, in the store, the
+-- environment or an appconfig file (1.1.x's env/defaults.js carries "") —
+-- would dial none of its partners at its first 1.2.0 start.
 --
---   * the default realm's sts_appconfig row {"raw": "*"} (every realm's
---     fallback, as #1589's row above is) where NO value is stored, and in
---     place of a stored value that names nothing — empty, or only spaces,
---     commas, brackets and quotes, which is how 1.1.x stored "any host";
---   * `*` in a realm's own sts_realms.overrides where that realm stores
---     such an empty value; a realm storing nothing inherits the row above.
+-- WHAT IS WRITTEN IS A MARKER, NOT A LIST: the default realm's sts_appconfig
+-- row security.outboundEmptyMeansAny = {"raw": "true"}, every realm's
+-- fallback, only where no value is stored. With it, an EMPTY effective list
+-- — the value after every level config.js resolves, a realm's own included
+-- — is read as `*`, any host name, and the service warns once per realm
+-- (STS-FED-0254). A list that names anything is used exactly as written.
 --
--- A STORED LIST THAT NAMES HOSTS IS LEFT ALONE: it meant those hosts in
--- 1.1.x and means them in 1.2.0. A store that runs this file existed before
--- 1.2.0 by definition; a new install builds its store with schema.sql,
--- never with this file, and keeps the empty default. A STORED VALUE IS A
--- RUNTIME OVERRIDE, the first level common/config.js's resolve() asks, so
--- the `*` written here also wins over STS_SECURITY_OUTBOUND_ALLOWED_HOSTS
--- and over the appconfig files: a 1.1.x env/defaults.js's empty value is
--- hidden by it, and so is a host list set only in the environment or a file
--- (it was never stored, so `*` is written). Only a trust realm's own value
--- is above it. docs/v1.2.0/configuration.md (From 1.1.x: an empty
--- security.outboundAllowedHosts) says what an empty one means where nothing
--- was stored.
--- `*` still does not name a public IP literal (1.1.x refused those in
--- product anyway). An operator who wants the new default sets the list
--- (POST /admin-api/config/set) once the hosts are known; a reset puts the
--- empty default back, and nothing here runs again.
+-- WHY NOT STORE `*` IN THE LIST, as this file did until 2026-12-08: a
+-- stored value is a runtime override, the FIRST level resolve() asks, so a
+-- stored `*` won over STS_SECURITY_OUTBOUND_ALLOWED_HOSTS and the appconfig
+-- files, and widened a narrow list a 1.1.x install took from either of
+-- them to every host. The marker widens only what was empty. A stored list,
+-- empty or naming hosts, and a realm's own value are left as they are.
+--
+-- A new install builds its store with schema.sql, never with this file,
+-- stores no marker and keeps the strict empty reading. `*` still does not
+-- name a public IP literal (1.1.x refused those in product anyway). An
+-- operator tightens an upgraded install by naming the hosts, or by turning
+-- the marker off (POST /admin-api/config/set); a reset of the marker puts
+-- the default, off, back, and nothing here runs again. An install upgraded
+-- on a 1.2.0 development build before 2026-12-08 holds a stored `*` list
+-- instead; 1.2.0 is unreleased, so nothing converts it.
 --
 -- WHY HERE AND NOT AT THE FIRST START: this file is the one step every
 -- database upgrade takes exactly once (the 1.2.0 service refuses to start
 -- without the audit table it creates), it runs before any 1.2.0 process
--- has dialled anything, and the write cannot be repeated by a later start
--- after an operator reset the value. A change-log row (origin
--- `upgrade-1.1.0`) follows each write that changed something, so a running
--- process reads it at its next pull. An ldif store has no upgrade script;
--- its operator sets the value by hand (docs/v1.2.0/release-notes.md).
+-- has dialled anything, and it is the one place that knows the store came
+-- from 1.1.x. A change-log row (origin `upgrade-1.1.0`) follows the write
+-- when it wrote, so a running process reads it at its next pull. An ldif
+-- store has no upgrade script; its operator sets the marker, or the list,
+-- by hand (docs/v1.2.0/configuration.md).
 -- ---------------------------------------------------------------------------
 SELECT (to_regclass('sts_appconfig') IS NOT NULL
-        AND to_regclass('sts_realms') IS NOT NULL
         AND to_regclass('sts_changes') IS NOT NULL)::int
        AS outbound_tables_present
 \gset
 \if :outbound_tables_present
 WITH written AS (
   INSERT INTO sts_appconfig (key, value)
-  VALUES ('security.outboundAllowedHosts', '{"raw": "*"}'::jsonb)
-  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-   WHERE translate(COALESCE(sts_appconfig.value->>'raw', ''),
-                   E' ,[]"\t', '') = ''
+  SELECT 'security.outboundEmptyMeansAny', '{"raw": "true"}'::jsonb
+  ON CONFLICT (key) DO NOTHING
   RETURNING 1)
 INSERT INTO sts_changes (origin, kind)
 SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
 
+SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
+                  WHERE key = 'security.outboundEmptyMeansAny'), '(default)')
+         AS outbound_empty_means_any
+\gset
+\echo 'upgrade-1.1.0: security.outboundEmptyMeansAny stored for the default realm, the fallback of every realm:' :'outbound_empty_means_any'
+\else
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so security.outboundEmptyMeansAny was not written. Set it to true by hand, or set security.outboundAllowedHosts to the hosts this service dials.'
+\endif
+
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE (#2491; rcbj
+-- 2026-12-08: `on` in product and `warn` in development for a new install,
+-- `warn` kept for an upgraded one).
+--
+-- 1.2.0 marks the sensitive operations of /admin-api, /account-api,
+-- /authn-api, /report-api and /gnap-api as redeeming an Iya-Transaction-ID,
+-- and transactions.enforce defaults to `on` in product: a marked call
+-- without one is refused 400. No 1.1.x client sends the header, so every script and
+-- integration a 1.1.x store serves that calls one of those operations
+-- would be refused at its next call. So an upgraded store is given `warn`
+-- — the call runs and the audit log records transaction.missing
+-- (STS-TXN-0027), which is how the operator finds each caller — and the
+-- operator moves it to `on` once they send the header. In development the
+-- write changes nothing, `warn` being that mode's default already, and it
+-- keeps a store that later moves to product at `warn`. A new install gets
+-- the default.
+--
+-- WHAT IS WRITTEN, only where NO value is stored, so a value an operator
+-- set wins and a second run writes nothing: the default realm's
+-- sts_appconfig row {"raw": "warn"}, every realm's fallback. A realm
+-- storing a value of its own keeps it. A change-log row follows when it
+-- wrote, so a running 1.2.0 process reads it at its next pull. A database
+-- without sts_appconfig or sts_changes is skipped, saying so: set the value
+-- by hand there (POST /admin-api/config/set, transactions.enforce = warn).
+-- ---------------------------------------------------------------------------
+SELECT (to_regclass('sts_appconfig') IS NOT NULL
+        AND to_regclass('sts_changes') IS NOT NULL)::int
+       AS txn_tables_present
+\gset
+\if :txn_tables_present
 WITH written AS (
-  UPDATE sts_realms AS r
-     SET overrides = r.overrides ||
-                     '{"security.outboundAllowedHosts": "*"}'::jsonb
-   WHERE r.id <> 'default'
-     AND jsonb_exists(COALESCE(r.overrides, '{}'::jsonb),
-                      'security.outboundAllowedHosts')
-     AND translate(COALESCE(r.overrides->>'security.outboundAllowedHosts',
-                            ''), E' ,[]"\t', '') = ''
+  INSERT INTO sts_appconfig (key, value)
+  SELECT 'transactions.enforce', '{"raw": "warn"}'::jsonb
+  ON CONFLICT (key) DO NOTHING
   RETURNING 1)
 INSERT INTO sts_changes (origin, kind)
-SELECT 'upgrade-1.1.0', 'realms' WHERE EXISTS (SELECT 1 FROM written);
+SELECT 'upgrade-1.1.0', 'appconfig' WHERE EXISTS (SELECT 1 FROM written);
 
 SELECT COALESCE((SELECT value->>'raw' FROM sts_appconfig
-                  WHERE key = 'security.outboundAllowedHosts'), '(default)')
-         AS outbound_allowed_hosts
+                  WHERE key = 'transactions.enforce'), '(default)')
+         AS transactions_enforce
 \gset
-\echo 'upgrade-1.1.0: security.outboundAllowedHosts stored for the default realm, the fallback of every realm:' :'outbound_allowed_hosts'
+\echo 'upgrade-1.1.0: transactions.enforce stored for the default realm, the fallback of every realm:' :'transactions_enforce'
 \else
-\echo 'upgrade-1.1.0: sts_appconfig, sts_realms or sts_changes is not in this database, so security.outboundAllowedHosts was not written. Set it to * by hand, or to the hosts this service dials.'
+\echo 'upgrade-1.1.0: sts_appconfig or sts_changes is not in this database, so transactions.enforce was not written. Set it to warn by hand to keep 1.1.x clients working.'
 \endif
 
 -- ---------------------------------------------------------------------------

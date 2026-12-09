@@ -301,8 +301,20 @@ class ResponseModels {
       return this.undocumentedProblem(installed, name, status, media, body);
     }
     const opName = operation.operationId || name;
-    const declared = operation.responses[status] ||
-      operation.responses.default;
+    // A REFUSAL BY THE TRANSACTION REGISTRY (#2491) is held to the
+    // operation's `default` model, the refusal every operation declares,
+    // whatever its status. The registry refuses before the handler runs,
+    // at 400, 401, 403, 409 or 503 with `{ ok, errors, error }`, and an
+    // operation that declares its own closed model at one of those
+    // statuses (`deleteUser`'s 400 is `UserDeleted`) has no `error`
+    // member: held to that model, a missing Iya-Transaction-ID under
+    // `transactions.enforce=on` was answered 500. The registry marks the
+    // response itself (`Transactions.sendRefusal()`), so no handler's
+    // answer is ever checked this way.
+    const registry = !!(res.locals && res.locals.transactionRefusal) &&
+      Number(status) >= 400 && !!operation.responses.default;
+    const declared = registry ? operation.responses.default :
+      (operation.responses[status] || operation.responses.default);
     if (!declared) {
       log.debug("Leaving ResponseModels.problemOf(). Undeclared status.");
       return { operation: opName, status: status,

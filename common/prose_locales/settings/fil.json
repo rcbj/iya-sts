@@ -14740,8 +14740,8 @@
     "text": "Pagpapatupad ng identifier ng transaksyon"
   },
   "transactions.enforce|description": {
-    "en": "8d14e5119d2349d5",
-    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Bawat realm."
+    "en": "adfec4715f12bfdd",
+    "text": "Ano ang ginagawa ng minarkahang operasyon kapag walang Iya-Transaction-ID ang tawag nito. on: tinatanggihan ito nang may 400. warn: tumatakbo ito at itinatala ng audit log ang transaction.missing. off: walang identifier na hinihingi o nire-redeem. Sa on at warn, ang ipinadalang identifier ay nire-redeem nang isang beses at tinatanggihan ang ikalawang paggamit. Laging nagpapadala ng isa ang sariling mga pahina ng serbisyong ito. Ang default ay on sa product mode at warn sa development mode; ang store na in-upgrade mula 1.1.x ay nananatili sa warn hanggang baguhin ito ng isang administrator. Bawat realm."
   },
   "transactions.createsPerSubject|label": {
     "en": "839e4536bdb8d378",
@@ -14758,5 +14758,13 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Ang bintana kung saan binibilang ang transactions.createsPerSubject, sa segundo. Isang nakapirming bintana, gaya ng bawat hangganan ng bilis dito."
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "Basahin ang walang lamang listahan ng host bilang anumang host"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "ebb506a1eb3a0599",
+    "text": "Kapag naka-on, ang walang lamang `security.outboundAllowedHosts` ay binabasa bilang `*`, anumang pangalan ng host, gaya ng pagbasa ng release 1.1.x, at isang babala ang nagsasabi nito nang isang beses. Ino-on ito ng mga upgrade script ng 1.1.x; iniiwan itong naka-off ng bagong install. Ang listahang nagpapangalan ng mga host ay ginagamit ayon sa pagkakasulat sa alinmang kaso. Kapag naka-off, ang default, tinatanggihan ng walang lamang listahan ang bawat pampublikong IP address at domain name. I-off ito, o pangalanan ang mga host, upang higpitan ang na-upgrade na install."
   }
 }
