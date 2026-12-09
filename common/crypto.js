@@ -4268,13 +4268,31 @@ function protectedHeaderFor(algorithm, options) {
 // SYNCHRONOUS and the ASYNCHRONOUS signer must produce the same bytes, and two
 // copies of a framing is one copy that will drift.
 // ---------------------------------------------------------------------------
+// THE PAYLOAD A FRAMING OF OUR OWN SIGNS (2026-12-09, #2535): the payload
+// copied, with `iat` set when it has none — UNLESS THE CALLER ASKED FOR
+// `noTimestamp`, when jsonwebtoken DELETES the payload's `iat` and this does
+// the same. Until this date the three framings this file writes itself (the
+// post-quantum one, the EdDSA/ES256K one and the HSM's copy of that) always
+// added `iat`, so the one caller that asks for none — the DIF Domain Linkage
+// Credential, whose JWT may carry iss, sub, nbf, exp and vc and nothing else
+// — published a credential every wallet refuses as soon as the realm signed
+// it with ML-DSA.
+function framedBody(payload, options) {
+  log.debug('Entering framedBody().');
+  const body = Object.assign({}, payload);
+  if (options && options.noTimestamp) {
+    delete body.iat;
+  } else if (body.iat === undefined) {
+    body.iat = Math.floor(Date.now() / 1000);
+  }
+  log.debug('Leaving framedBody(). iat=' + (body.iat !== undefined));
+  return body;
+}
+
 function pqSigningInput(payload, algorithm, options) {
   log.debug('Entering pqSigningInput(). alg=' + algorithm);
   const header = protectedHeaderFor(algorithm, options);
-  const body = Object.assign({}, payload);
-  if (body.iat === undefined) {
-    body.iat = Math.floor(Date.now() / 1000);
-  }
+  const body = framedBody(payload, options);
   const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
                 b64u(Buffer.from(JSON.stringify(body), 'utf8'));
   log.debug('Leaving pqSigningInput(). ' + input.length + ' characters.');
@@ -4326,10 +4344,7 @@ function signJws(payload, key, opts) {
     // others so that a token does not gain or lose `iat` depending on which
     // algorithm signed it.
     const header = protectedHeaderFor(algorithm, options);
-    const body = Object.assign({}, payload);
-    if (body.iat === undefined) {
-      body.iat = Math.floor(Date.now() / 1000);
-    }
+    const body = framedBody(payload, options);
     const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
                   b64u(Buffer.from(JSON.stringify(body), 'utf8'));
     const signature = jwsSignatureOver(algorithm, key,
@@ -24055,10 +24070,7 @@ function hsmSigningInput(payload, key, algorithm, spec, options) {
   }
   if (spec.ownSigner) {
     const header = protectedHeaderFor(algorithm, asked);
-    const body = Object.assign({}, payload);
-    if (body.iat === undefined) {
-      body.iat = Math.floor(Date.now() / 1000);
-    }
+    const body = framedBody(payload, asked);
     log.debug('Leaving hsmSigningInput(). signJws()\'s own framing.');
     return b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
            b64u(Buffer.from(JSON.stringify(body), 'utf8'));
