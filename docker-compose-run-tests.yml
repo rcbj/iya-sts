@@ -714,6 +714,10 @@ services:
       # run the development service and been reported as product mode passing.
       # `sts2` in the cluster layer `extends` this service, so it gets it too.
       - STS_MODE=${STS_MODE:-development}
+      # Passed only when the launcher sets it. Product modes of
+      # ./run-tests.sh set it true: the suite has no SIEM, and product
+      # mode does not start without an audit export destination.
+      - AUDIT_EXPORT_ALLOW_NONE
       # AND THE OTHER TWO tests/tools/modes.sh NAMED AND THIS FILE DROPPED
       # (2026-09-21), found the same way: the `product` mode's
       # STS_CLUSTER_MODE=off never arrived, `cluster.mode` stayed `auto`, and

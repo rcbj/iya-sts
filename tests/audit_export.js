@@ -1560,8 +1560,9 @@ async function addresses(AuditExport, base, t) {
   log.debug("Leaving addresses().");
 }
 
-// W. NO DESTINATION IN PRODUCT (#2403, ASVS 5.0.0 16.4.3): a warning on the
-// view, the mode report and the console page, and never a refusal.
+// W. NO DESTINATION IN PRODUCT (#2403, #2510, ASVS 5.0.0 16.4.3): a warning
+// on the view, the mode report and the console page when the process is up,
+// and a refusal to start unless auditExport.allowNone is on.
 async function noDestination(AuditExport, base, t) {
   log.debug("Entering noDestination().");
   const exporter = makeExporter(AuditExport, base, {
@@ -1570,6 +1571,16 @@ async function noDestination(AuditExport, base, t) {
   t.check(exporter.withoutDestination() === false &&
           exporter.view().withoutDestination === false,
           'W1. development says nothing without a destination');
+  t.check(exporter.startupProblem() === '',
+          'W1b. development starts with no destination');
+  const serverJs = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  t.check(/audit_export'\)\.startupProblem\(\)[\s\S]{0,320}process\.exit\(1\)/
+            .test(serverJs) &&
+          serverJs.indexOf("require('./common/audit_export').startupProblem") <
+            serverJs.indexOf("require('./cluster/scheduler').start('front')"),
+          'W1c. server.js stops when startupProblem refuses, before the ' +
+          'scheduler starts');
   const devRow = base.mode.report().requirements.filter(function (row) {
     return row.id === 'audit-export-destination';
   })[0];
@@ -1585,6 +1596,20 @@ async function noDestination(AuditExport, base, t) {
     t.check(exporter.withoutDestination() === true &&
             exporter.view().withoutDestination === true,
             'W3. product with no destination says so on the view');
+    const refused = exporter.startupProblem();
+    t.check(typeof refused === 'string' &&
+            refused.indexOf('[STS-AUDIT-0025]') === 0,
+            'W3b. product with no destination does not start',
+            String(refused).slice(0, 180));
+    process.env.AUDIT_EXPORT_ALLOW_NONE = 'true';
+    t.check(exporter.startupProblem() === '',
+            'W3c. auditExport.allowNone lets that start proceed');
+    delete process.env.AUDIT_EXPORT_ALLOW_NONE;
+    const again = exporter.startupProblem();
+    t.check(typeof again === 'string' &&
+            again.indexOf('[STS-AUDIT-0025]') === 0,
+            'W3d. the refusal returns when the waiver is off',
+            String(again).slice(0, 120));
     const row = base.mode.report().requirements.filter(function (one) {
       return one.id === 'audit-export-destination';
     })[0];
@@ -1619,18 +1644,22 @@ async function noDestination(AuditExport, base, t) {
       transport: 'tls'
     });
     t.check(added.ok === true && exporter.withoutDestination() === false &&
-            exporter.view().withoutDestination === false,
+            exporter.view().withoutDestination === false &&
+            exporter.startupProblem() === '',
             'W6. an enabled destination clears it', JSON.stringify(added));
     await exporter.act({ action: 'disable', id: 'siem' });
-    t.check(exporter.withoutDestination() === true,
+    t.check(exporter.withoutDestination() === true &&
+            exporter.startupProblem().indexOf('[STS-AUDIT-0025]') === 0,
             'W7. a disabled one does not');
     if (applyOverride(base.config, 'auditExport.enabled', false, t,
                       'W8. export can be switched off')) {
       await exporter.act({ action: 'enable', id: 'siem' });
-      t.check(exporter.withoutDestination() === true,
+      t.check(exporter.withoutDestination() === true &&
+              exporter.startupProblem().indexOf('[STS-AUDIT-0025]') === 0,
               'W8. export switched off is nowhere too');
     }
   } finally {
+    delete process.env.AUDIT_EXPORT_ALLOW_NONE;
     clearKeys(base.config, ['global.mode', 'auditExport.enabled']);
   }
   log.debug("Leaving noDestination().");

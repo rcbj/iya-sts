@@ -704,8 +704,8 @@
     "text": "未啟用任何稽核匯出目標時不作提示。"
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "稽核匯出已關閉或沒有已啟用目標的領域，會在此處、稽核匯出頁面以及 GET /admin-api/audit-export（withoutDestination）中報告為未符合，並且每個程序記錄一次日誌（STS-AUDIT-0017）。服務照常執行。"
+    "en": "55cedc534411525b",
+    "text": "稽核匯出已關閉、或沒有已啟用目標的領域不會啟動，除非 auditExport.allowNone 已開啟。有該豁免時，這一缺口會在此處、稽核匯出頁面以及 GET /admin-api/audit-export（withoutDestination）中報告為未滿足，並按處理程序記錄一次（STS-AUDIT-0017）。"
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

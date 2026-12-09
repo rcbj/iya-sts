@@ -704,8 +704,8 @@
     "text": "Inget sägs när ingen mottagare för granskningsexport är aktiverad."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "En sfär vars granskningsexport är av, eller som saknar aktiverad mottagare, rapporteras som ej uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017). Tjänsten körs."
+    "en": "55cedc534411525b",
+    "text": "En sfär vars granskningsexport är av, eller som inte har något aktiverat mål, startar inte om inte auditExport.allowNone är på. Med det undantaget rapporteras luckan som inte uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

@@ -704,8 +704,8 @@
     "text": "未启用任何审计导出目标时不作提示。"
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "审计导出已关闭或没有已启用目标的领域，会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并且每个进程记录一次日志（STS-AUDIT-0017）。服务照常运行。"
+    "en": "55cedc534411525b",
+    "text": "审计导出已关闭、或没有已启用目标的领域不会启动，除非 auditExport.allowNone 已开启。有该豁免时，这一缺口会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并按进程记录一次（STS-AUDIT-0017）。"
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

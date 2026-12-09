@@ -1632,6 +1632,7 @@ var config = {
   // --- Audit export ----------------------------------------------------
   auditExport: {
     enabled: true,                                                                                                 // Audit export
+    allowNone: false,                                                                                              // Allow no audit export destination; restart to apply
     intervalS: 5,                                                                                                  // Delivery interval (seconds)
     batch: 50,                                                                                                     // Events per destination per run
     timeoutMs: 5000,                                                                                               // Delivery timeout (milliseconds)

@@ -12,7 +12,7 @@ the same call on the management API.
 
 What the page draws, and how a failure is retried, is on
 [Admin console → Audit export](admin-console.md#audit-export--adminaudit-export).
-The fourteen settings, with their defaults, are on
+The fifteen settings, with their defaults, are on
 [Configuration → Audit export](configuration.md#audit-export). This page
 covers what to fill in, what the other side receives, and where that other
 side documents the listener.
@@ -22,10 +22,15 @@ side documents the listener.
 
 ## When there is no destination
 
-In product mode, a realm whose audit export is off or has no enabled
-destination keeps its audit log only inside the service, where a compromise
-could change it (ASVS 5.0.0 16.4.3). The service still starts and runs. It
-says so in four places:
+In product mode a realm whose audit export is off, or that has no enabled
+destination, does not start (`STS-AUDIT-0025`, ASVS 5.0.0 16.4.3), unless
+`auditExport.allowNone` is on. A fresh install has no destination. For the
+first start, set `AUDIT_EXPORT_ALLOW_NONE=true`, add and enable a
+destination on **Monitoring → Audit export**, set the waiver back to
+`false`, and restart.
+
+With the waiver on, the service starts and still says the gap is there, in
+four places:
 
 * a warning at the top of **Monitoring → Audit export**;
 * the requirement *A copy of the audit log is sent outside the service*,
@@ -34,8 +39,25 @@ says so in four places:
 * `withoutDestination: true` in `GET /admin-api/audit-export`;
 * one warning in the log per realm and process, `STS-AUDIT-0017`.
 
-Add and enable a destination to clear all four. Development mode says
-nothing.
+Add and enable a destination to clear all four, then turn the waiver off
+and restart. Any enabled destination, including a file on this host, is
+enough for the start. Development mode starts either way and says nothing.
+
+The check is made for every realm, in that realm's own mode, and one realm
+that fails it stops the whole service:
+
+* **A product realm in a development service** is checked too. Give it a
+  destination, or set the waiver, before restarting.
+* **A realm's own administrator** can remove or disable that realm's last
+  destination, or turn `auditExport.enabled` off there. Nothing refuses it
+  at the time. The next start of every node refuses, for every realm.
+* **Destinations are kept only in a PostgreSQL or MariaDB store.** With
+  `STS_PERSISTENCE_MODE=ldif` or `memory` (or `persistence.minted` off) a
+  destination added on the console is gone after a restart, so a product
+  install there starts only with the waiver left on.
+* **An upgrade from 1.1.x** has no destination unless one was added. Add
+  one before upgrading, or start the upgraded service once with the
+  waiver.
 
 ## Before you add one
 
@@ -524,9 +546,9 @@ is delivered to the destinations that are enabled.
 * [Admin console → Audit export](admin-console.md#audit-export--adminaudit-export):
   the page, the counters, and how a failure is retried
 * [Configuration → Audit export](configuration.md#audit-export):
-  the fourteen settings
+  the fifteen settings
 * [Management API](management-api.md): the token, and the operation list
 * [Error codes](error-codes.md#sts-audit): `STS-AUDIT-0001` through
-  `STS-AUDIT-0015`
+  `STS-AUDIT-0025`
 * [Persistence](persistence.md): what the audit log keeps across a restart
 * [The compose stack](docker-compose.md): the `sts-data` volume

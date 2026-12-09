@@ -55,5 +55,5 @@
   "stats.dropped": "Dropped",
   "stats.latency": "Latency (ms)",
   "stats.availability": "Availability",
-  "body.noDestination": "This realm is in product mode and sends its audit log nowhere: audit export is off or no destination is enabled. A copy kept outside this service is what shows a change made by somebody who compromised it. Add and enable a destination below."
+  "body.noDestination": "This realm is in product mode and sends its audit log nowhere: audit export is off or no destination is enabled. The service is up because auditExport.allowNone is on. Without that waiver, product mode does not start. A copy kept outside this service is what shows a change made by somebody who compromised it. Add and enable a destination below, then turn the waiver off and restart."
 }

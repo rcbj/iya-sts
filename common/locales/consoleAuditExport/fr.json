@@ -55,5 +55,5 @@
   "stats.dropped": "Abandonnés",
   "stats.latency": "Latence (ms)",
   "stats.availability": "Disponibilité",
-  "body.noDestination": "Ce domaine est en mode produit et n’envoie son journal d’audit nulle part : l’export d’audit est désactivé ou aucune destination n’est activée. Une copie conservée hors de ce service est ce qui révèle une modification faite par quelqu’un qui l’aurait compromis. Ajoutez et activez une destination ci-dessous."
+  "body.noDestination": "Ce domaine est en mode produit et n’envoie son journal d’audit nulle part : l’export d’audit est désactivé ou aucune destination n’est activée. Le service fonctionne parce que auditExport.allowNone est activé. Sans cette dérogation, le mode produit ne démarre pas. Une copie conservée hors de ce service est ce qui révèle une modification faite par quelqu’un qui l’aurait compromis. Ajoutez et activez une destination ci-dessous, puis désactivez la dérogation et redémarrez."
 }

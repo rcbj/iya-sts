@@ -64,6 +64,19 @@ function run(t) {
   t.check(commentLines.length === 2,
           'docker-compose.yml still carries only its two SPDX lines',
           commentLines.join(' | '));
+  // PASSED ONLY WHEN THE HOST SETS IT (#2510 follow-up): a value written
+  // here, even `false`, is the environment, which is above an appconfig
+  // file, so an operator's `auditExport.allowNone` in a mounted env/ file
+  // was overridden without a word. Unset, the default (off) holds.
+  t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(main) &&
+          /^\s+AUDIT_EXPORT_ALLOW_NONE:\s*$/m.test(quick) &&
+          !/AUDIT_EXPORT_ALLOW_NONE[=:]\s*"?\$?\{?[A-Z_]*:?-?true/
+            .test(main + quick),
+          '5: a shipped stack does not waive the audit export destination, ' +
+          'and passes the waiver only when the host sets it');
+  t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(tests),
+          '5: the test stack passes the waiver only when the launcher ' +
+          'sets it');
   t.check(/STS_PKI_REVOCATION_INTERNAL_HOSTS=\$\{STS_PKI_REVOCATION_INTERNAL_HOSTS:-tests,xacml-pep,/
             .test(tests),
           '3: the test stack names its own CRL hosts for product mode');

@@ -2764,6 +2764,10 @@ do
       "STS_PUBLIC_BASE_URL=$(serviceUrl)"
       "KRB5_KRBTGT_PASSWORD=$(freshSecret)"
       "KRB5_SERVICE_PASSWORD=$(freshSecret)"
+      # The suite has no SIEM. Product mode refuses to start until an
+      # audit export destination is enabled (ASVS 5.0.0 16.4.3). This
+      # waiver is the run's, and a deployment leaves it off.
+      "AUDIT_EXPORT_ALLOW_NONE=true"
       "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
       "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
     )

@@ -18287,6 +18287,16 @@ file's header is the argument; what a maintainer must not undo:
   slot builds the default once `deferToRoot` has not run, and a later
   `installInstance` throws. `tests/audit_export.js` therefore requires it
   only inside a child.
+* **PRODUCT DOES NOT START WITH NOWHERE TO SEND THE LOG** (ASVS 5.0.0
+  16.4.3, #2510). `startupProblem()`, called from `server.js` `bind()`
+  after the listener check and before a socket is bound, refuses when a
+  product realm has audit export off or no enabled destination, unless
+  `auditExport.allowNone` is on (default off, read once). Development is
+  unchanged. With the waiver the #2403 warning stays (`STS-AUDIT-0017`,
+  the mode row, the console, `withoutDestination`). Any enabled
+  destination, including a file, clears the check. A realm created or
+  switched to product after start is only warned until the next start.
+  The suite's product modes set the waiver because they have no SIEM.
 
 ## 3db. `profile_photo.ts`: A PERSON'S PHOTO, KEPT OFF THE ENTRY (#719, 2026-11-05)
 

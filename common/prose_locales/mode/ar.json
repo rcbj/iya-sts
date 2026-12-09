@@ -704,8 +704,8 @@
     "text": "لا يُذكر شيء عندما لا تكون هناك وجهة مفعّلة لتصدير التدقيق."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "91123d75b84d4239",
-    "text": "يُبلَّغ عن النطاق الذي يكون تصدير التدقيق فيه متوقفًا أو ليست له وجهة مفعّلة بأنه غير مستوفٍ هنا وفي صفحة تصدير التدقيق وفي GET /admin-api/audit-export (withoutDestination)، ويُسجَّل مرة واحدة لكل عملية (STS-AUDIT-0017). تستمر الخدمة في العمل."
+    "en": "55cedc534411525b",
+    "text": "النطاق الذي يكون تصدير التدقيق فيه متوقفاً، أو الذي لا يملك وجهة مفعّلة، لا يبدأ إلا إذا كان auditExport.allowNone قيد التشغيل. مع هذا الاستثناء تُبلَّغ الفجوة على أنها غير مستوفاة هنا، وفي صفحة تصدير التدقيق، وفي GET /admin-api/audit-export (withoutDestination)، وتُسجَّل مرة لكل عملية (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

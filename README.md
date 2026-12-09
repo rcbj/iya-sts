@@ -189,7 +189,11 @@ docker build -t iya-sts .
 docker run --rm -p 8081:8081 iya-sts        # add -e VAR=value for any setting
 ```
 
-`docker compose up` starts the service with its PostgreSQL store.
+`docker compose up` starts the service with its PostgreSQL store. In
+product mode, the default, it does not start until an audit export
+destination is enabled; for the first start, set
+`AUDIT_EXPORT_ALLOW_NONE=true` (see
+[Audit export](docs/v1.2.0/audit-export.md#when-there-is-no-destination)).
 
 ### The published image
 

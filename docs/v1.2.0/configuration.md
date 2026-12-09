@@ -2948,11 +2948,12 @@ above.
 
 ### Audit export
 
-The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Examples for each destination are on [Audit export destinations](audit-export.md). Every row takes effect on the next run of `audit.export`. A delivery failure leaves the audited operation's answer as it was.
+The page is [Audit export](admin-console.md#audit-export--adminaudit-export). Examples for each destination are on [Audit export destinations](audit-export.md). Every row but `auditExport.allowNone` takes effect on the next run of `audit.export`. That one is read once, at startup. A delivery failure leaves the audited operation's answer as it was.
 
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
 |---|---|---|---|---|
 | `auditExport.enabled` | `AUDIT_EXPORT_ENABLED` | `true` | yes | Whether this process delivers its own audit events to the destinations configured on Audit export. Off leaves every destination's cursor where it is. A delivery failure never fails the operation that was audited. |
+| `auditExport.allowNone` | `AUDIT_EXPORT_ALLOW_NONE` | `false` | no | Off, the default, product mode does not start when audit export is off or no destination is enabled. On, the service starts and reports that gap. A fresh install has no destination, so the first start sets this on, adds and enables a destination, then sets it off and restarts. Development mode starts either way. Any enabled destination, including a file, is enough. See [When there is no destination](audit-export.md#when-there-is-no-destination). |
 | `auditExport.intervalS` | `AUDIT_EXPORT_INTERVAL_S` | `5` | yes | How often the `audit.export` job delivers this process's new audit events. `0` turns the job off. Each destination has its own queue, so one slow destination does not hold the others. |
 | `auditExport.batch` | `AUDIT_EXPORT_BATCH` | `50` | yes | How many events one destination is offered in one run of `audit.export`. What remains waits for the next run. |
 | `auditExport.timeoutMs` | `AUDIT_EXPORT_TIMEOUT_MS` | `5000` | yes | How long one delivery attempt waits for a destination to accept it. A timeout holds that destination's cursor and retries later. It keeps the event. |

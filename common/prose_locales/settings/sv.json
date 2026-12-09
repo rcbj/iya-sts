@@ -11095,6 +11095,18 @@
     "en": "2e61f36553b98426",
     "text": "Om den här processen levererar sina egna granskningshändelser till de mål som är konfigurerade på Granskningsexport. Av lämnar varje måls markör där den är. Ett leveransfel gör aldrig att den granskade åtgärden misslyckas."
   },
+  "auditExport.allowNone|label": {
+    "en": "eafbec374d04ffc6",
+    "text": "Tillåt att inget granskningsexportmål finns"
+  },
+  "auditExport.allowNone|description": {
+    "en": "83679b14cf5724c8",
+    "text": "Av, standardvärdet: produktläget startar inte när granskningsexporten är av eller inget mål är aktiverat (ASVS 5.0.0 16.4.3). På startar tjänsten och rapporterar den luckan (STS-AUDIT-0017). En ny installation har inget mål, så den första starten sätter på detta, lägger till och aktiverar ett mål, sätter sedan av det och startar om. Utvecklingsläget startar oavsett. Varje aktiverat mål, även en fil, räcker."
+  },
+  "auditExport.allowNone|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "om produktläget får starta utan mål avgörs en gång, vid start"
+  },
   "auditExport.intervalS|label": {
     "en": "6a9505dd2d6963e2",
     "text": "Leveransintervall (sekunder)"
