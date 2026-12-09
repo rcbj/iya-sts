@@ -138,23 +138,25 @@ function newKey(type) {
 }
 
 // The node parameters for each algorithm the server may advertise for DPoP,
-// written from the RFCs rather than taken from anything under test.
+// written from the RFCs rather than taken from anything under test. RSA at
+// 3072: product holds a new peer key to keys.peerRsaMinBits (3072, #2479),
+// and an advertised algorithm must be accepted with a key the floor admits.
 var DPOP_ALGS = {
-  RS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256", options: {},
-           sigBytes: 256 },
-  RS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384", options: {},
-           sigBytes: 256 },
-  RS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512", options: {},
-           sigBytes: 256 },
-  PS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256",
+  RS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256", options: {},
+           sigBytes: 384 },
+  RS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384", options: {},
+           sigBytes: 384 },
+  RS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512", options: {},
+           sigBytes: 384 },
+  PS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 32 }, sigBytes: 256 },
-  PS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384",
+                      saltLength: 32 }, sigBytes: 384 },
+  PS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 48 }, sigBytes: 256 },
-  PS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512",
+                      saltLength: 48 }, sigBytes: 384 },
+  PS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 64 }, sigBytes: 256 },
+                      saltLength: 64 }, sigBytes: 384 },
   ES256: { gen: ["ec", { namedCurve: "P-256" }], hash: "sha256",
            options: { dsaEncoding: "ieee-p1363" }, sigBytes: 64 },
   ES384: { gen: ["ec", { namedCurve: "secp384r1" }], hash: "sha384",
