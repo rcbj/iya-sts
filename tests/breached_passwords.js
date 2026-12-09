@@ -84,6 +84,7 @@ async function run(t) {
   };
   config.setOverride('global.mode', 'product');
   config.setOverride('authn.allowOptionalSecondFactor', 'true');
+  config.setOverride('authn.allowOptionalAttestedHardware', 'true');
   config.setOverride('risk.breachCheck', 'on');
   try {
     // The realm's attribute policy (#396) requires givenName, sn and mail of
@@ -183,6 +184,7 @@ async function run(t) {
     config.clearOverride('ldap.selfWritableAttributes');
     config.clearOverride('global.mode');
     config.clearOverride('authn.allowOptionalSecondFactor');
+    config.clearOverride('authn.allowOptionalAttestedHardware');
     config.clearOverride('risk.breachCheck');
     breached.forget();
   }

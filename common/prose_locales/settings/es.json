@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "Solo en modo producto. Desactivado, el valor predeterminado, se exige un segundo factor a todos, incluidos los administradores, diga lo que diga la política de autenticación, y quien no tenga uno lo registra al iniciar sesión. Las cuentas de servicio exentas siguen exentas. Activado, decide la política de autenticación. ADVERTENCIA: activado, el requisito 6.3.3 de ASVS 5.0.0 solo se cumple si la política lo exige."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Permitir el inicio de sesión sin un factor de hardware resistente al phishing"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Solo en modo producto. Desactivado, el valor predeterminado, un inicio de sesión en el navegador necesita un factor de hardware resistente al phishing sobre el que la persona actúa: una clave de acceso o una clave de seguridad, o una tarjeta inteligente. Quien no tiene ninguna registra una clave de seguridad en la pantalla de inicio de sesión. Un inicio federado, el administrador integrado, una cuenta de servicio exenta y una sesión de programa no se preguntan. Una puerta que no puede preguntar rechaza el inicio. Activado, decide la política de autenticación. ADVERTENCIA: activado, el requisito 6.3.3 nivel 3 de ASVS 5.0.0 no se cumple salvo que la política exija hardware atestiguado."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "Permitir el cifrado de contenido JWE CBC-HMAC"

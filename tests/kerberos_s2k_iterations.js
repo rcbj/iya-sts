@@ -500,7 +500,7 @@ function inAProductChild(t) {
   const run = childProcess.spawnSync(process.execPath, ['-e', script], {
     env: Object.assign(clean, {
       LOG_LEVEL: 'fatal', KS_ROOT: ROOT, KS_OUT: outFile,
-      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true',
+      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true',
       STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true',
       STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true',
       STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true',

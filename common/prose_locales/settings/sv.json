@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "Endast produktläge. Av, standardvärdet, krävs en andra faktor av alla, administratörer inräknade, oavsett autentiseringspolicy, och den som saknar en registrerar en vid inloggning. Undantagna tjänstekonton förblir undantagna. På avgör autentiseringspolicyn. VARNING: på uppfylls krav 6.3.3 i ASVS 5.0.0 bara om policyn kräver det."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Tillåt inloggning utan en nätfiske-resistent hårdvarufaktor"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Endast produktläge. Av, standardvärdet, behöver en inloggning i webbläsaren en nätfiske-resistent hårdvarufaktor som personen agerar på: en passnyckel eller en säkerhetsnyckel, eller ett smartkort. Den som inte har någon registrerar en säkerhetsnyckel vid inloggningen. En federerad inloggning, den inbyggda administratören, ett undantaget tjänstekonto och en programsession tillfrågas inte. En dörr som inte kan fråga avvisar inloggningen. På avgör autentiseringspolicyn. VARNING: på uppfylls krav 6.3.3 nivå 3 i ASVS 5.0.0 bara om policyn kräver attesterad hårdvara."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "Tillåt JWE CBC-HMAC-innehållskryptering"

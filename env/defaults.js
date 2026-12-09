@@ -394,6 +394,7 @@ var config = {
   authn: {
     sessionsEndedBefore: 0,           // Sessions started before this instant have ended (ms)
     allowOptionalSecondFactor: false, // Let a person sign in without a second factor
+    allowOptionalAttestedHardware: false, // Let a person sign in without a phishing-resistant hardware factor
     sessionSweepS: 30,                // How often expired sessions are ended (seconds)
     cookieDomain: "",                 // Sign-on session cookie domain
     sessionLifetimeS: 3600,           // Session lifetime (seconds)

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6404** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6405** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -63,7 +63,7 @@ is an ordinary outcome.
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 466
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 467
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 779
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
@@ -1965,6 +1965,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0591` | A session was refused: this realm's authentication policy does not accept Kerberos PKINIT with a smart card (a ticket carrying this realm's pkinit-smartcard indicator; its pkinitSmartCard row, which follows kerberosPrimary while unset) (#2031). | the door's own refusal page |
 | `STS-AUTHN-0592` | A session was refused: this realm's authentication policy requires attested hardware (requireAttestedHardware is always), and the credential that completed the sign-in is on no active hardware token in the register (#2031). | the door's own refusal page |
 | `STS-AUTHN-0593` | The sign-in screen refused a client certificate: the authentication policy takes the other kind of certificate (a smart card, or a certificate that is not one) as a first factor, and not this kind (#2031). | Sign-in screen refusal sentence; /authn-api answers refused |
+| `STS-AUTHN-0594` | A session was refused: product mode requires a phishing-resistant hardware factor the person acts on (a passkey or security key, or a smart card), and this sign-in did not give one. A browser sign-in is held so one can be presented or enrolled. Federation, the built-in administrator, an exempt service account and a program session are not asked. authn.allowOptionalAttestedHardware turns the requirement off (#2547, ASVS 5.0.0 6.3.3 Level 3). | the door's own refusal page |
 | `STS-AUTHN-0600` | The post-login mail-encryption activity refused an S/MIME certificate whose key is not ML-KEM (RFC 9935): the activity asks for a post-quantum certificate, and mail encrypted to an RSA or EC one could be read once that key falls. Nothing was written (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0601` | A post-login mail-encryption act named a kind of key the step does not offer (an OpenPGP act where only S/MIME is offered, or the reverse): the profile's mailPrefer and what the realm can take decide what is offered, not the browser (#2009). | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0602` | A post-login act was sent to a step asking another activity: a mail-encryption act at a passkey step, a passkey registration at a mail-encryption step. Nothing was done (#2009). | none (HTTP 400 from /authn-api) |

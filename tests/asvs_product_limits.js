@@ -315,6 +315,7 @@ function childMain() {
     const PASS = 'A-long-enough-probe-passphrase-77';
     // These rows are about the role, not the second factor (#1490).
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     ['pl-plain', 'pl-reader', 'pl-writer'].forEach(function (name) {
       // Product's attribute policy (#396) requires these of every person.
       ldap.createUser(name, { invent: false, attributes: { cn: name,
@@ -565,6 +566,7 @@ function childMain() {
     // --- 18. a second factor for everybody, and the doors that cannot ask ----
     // An app password needs no second factor there, deliberately (#1490).
     config.clearOverride('authn.allowOptionalSecondFactor');
+    config.clearOverride('authn.allowOptionalAttestedHardware');
     const appPass = credentials.createAppPassword('pl-plain', {
       name: 'a job', doors: ['scim'], createdBy: 'pl-plain' });
     note(appPass.ok, 'an app password can be made with no second factor held',

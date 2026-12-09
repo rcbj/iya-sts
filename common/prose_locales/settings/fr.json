@@ -555,6 +555,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "Mode produit uniquement. Désactivé, par défaut, un second facteur est exigé de tous, administrateurs compris, quelle que soit la politique d’authentification, et une personne qui n’en a pas en enregistre un à la connexion. Les comptes de service exemptés le restent. Activé, la politique d’authentification décide. AVERTISSEMENT : activé, l’exigence 6.3.3 d’ASVS 5.0.0 n’est respectée que si la politique en exige un."
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "Permettre la connexion sans facteur matériel résistant à l’hameçonnage"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "5954f001e0690272",
+    "text": "Mode produit uniquement. Désactivé, par défaut, une connexion par navigateur exige un facteur matériel résistant à l’hameçonnage sur lequel la personne agit : une clé d’accès ou une clé de sécurité, ou une carte à puce. Une personne qui n’en détient aucune en enregistre une à l’écran de connexion. Une connexion fédérée, l’administrateur intégré, un compte de service exempté et une session de programme ne sont pas sollicités. Une porte qui ne peut pas demander refuse la connexion. Activé, la politique d’authentification décide. AVERTISSEMENT : activé, l’exigence 6.3.3 niveau 3 d’ASVS 5.0.0 n’est respectée que si la politique exige du matériel attesté."
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "Autoriser le chiffrement de contenu JWE CBC-HMAC"
