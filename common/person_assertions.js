@@ -2293,8 +2293,24 @@ function holders() {
                     !record.keys.saml.length && !record.samlIssuers.length)) {
       return;
     }
+    // `listPending` is this module's own bookkeeping (a replaced key pair
+    // whose CRL listing failed and waits on `pki.replaced-key-listing`), and
+    // `keysOf()` keeps it on the rows because `relistPending()` and
+    // `syncListingIndex()` read it there. It is not part of the answer
+    // `/admin-api/pki` publishes, whose model is closed, so a person with
+    // one pending listing turned the whole page into a 500 (STS-API-0139).
+    // The rows leave here without it; `listFor()` keeps it for this
+    // module's callers.
+    const published = function (keys) {
+      return keys.map(function (one) {
+        const row = Object.assign({}, one);
+        delete row.listPending;
+        return row;
+      });
+    };
     const profile = function (keys, declared, effective, has) {
-      return { hasKeyPair: has, keys: keys, declaredIssuers: declared.slice(),
+      return { hasKeyPair: has, keys: published(keys),
+               declaredIssuers: declared.slice(),
                issuers: effective.slice(), declared: declared.length > 0 };
     };
     out.push({ username: record.username,
