@@ -28,15 +28,17 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 
 const PINS = {
+  // #2524 adds every post-quantum JWS algorithm to both documents'
+  // dpop_signing_alg_values_supported, and changes no other list.
   'discovery': {
     'path': '/.well-known/openid-configuration',
     'lists': 16,
-    'pin': 'b10c8804b9157b28e888c7c97be8163d'
+    'pin': '7ee1201af031b9c1d4930f86130fee30'
   },
   'authorizationServer': {
     'path': '/.well-known/oauth-authorization-server',
     'lists': 12,
-    'pin': 'b48c5bfdc4f95de7a137a15c3eab659d'
+    'pin': 'fae34a5d870d32652e6b0985fc50bcdd'
   },
   // #1862 adds IdentityCredentialMdoc: the COSE signing list and the
   // two proof-signing lists, three lists this pin did not count.

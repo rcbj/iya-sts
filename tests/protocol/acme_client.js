@@ -115,8 +115,10 @@ function generateAccountKey(alg, options) {
   const opts = options || {};
   let pair = null;
   if (/^(RS|PS)/.test(alg)) {
+    // 3072 unless asked: product holds a new peer key, an account key among
+    // them, to keys.peerRsaMinBits (3072, #2479).
     pair = nodeCrypto.generateKeyPairSync("rsa",
-      { modulusLength: opts.bits || 2048 });
+      { modulusLength: opts.bits || 3072 });
   } else if (alg === "ES256") {
     pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   } else if (alg === "ES384") {

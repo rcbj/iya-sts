@@ -280,8 +280,9 @@ async function setup() {
            { role: "DELEGATION_ACTOR", kind: "user", member: DAVE },
            "gave " + DAVE + " DELEGATION_ACTOR");
 
-  // The declared JWT issuer, with a key this job made.
-  const jwtKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // The declared JWT issuer, with a key this job made. 3072, because
+  // product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
+  const jwtKey = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const jwk = Object.assign(jwtKey.publicKey.export({ format: "jwk" }),
                             { kid: "txa-jwt-1", alg: "RS256", use: "sig" });
   await app(JWT_IDP, { oauthAssertionIssuer: [JWT_ISS],
@@ -367,7 +368,8 @@ async function pass() {
     return saml.b64u(saml.sign(built, keys.saml.key, keys.saml.cert,
                                { at: "end" }));
   };
-  const stranger = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // 3072, so the refusal is for the unknown key and not the floor.
+  const stranger = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
 
   log.info("=== A. the three types, from declared issuers ===");
   let r = await exchange(CLIENT, jwtAbout(ALICE), T.jwt);
