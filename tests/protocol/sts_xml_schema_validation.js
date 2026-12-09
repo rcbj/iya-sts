@@ -780,7 +780,9 @@ async function createApplication(realm, identifier, protocols, fields) {
 // ---------------------------------------------------------------------------
 function selfSignedPair(cn) {
   log.debug("Entering selfSignedPair(). " + cn);
-  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // 3072: product holds a key that signs XML to
+  // saml.xmlSignatureMinRsaBits (#2479).
+  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const privateKeyPem = pair.privateKey.export({ type: "pkcs8",
                                                  format: "pem" });
   const cert = forge.pki.createCertificate();

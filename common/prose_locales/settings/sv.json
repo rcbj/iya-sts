@@ -376,8 +376,8 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "3023594c33ace5d0",
-    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. En publik IP-adress eller ett domännamn anropas bara när det står på listan. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan, om inte `security.blockPrivateAddresses` är på. En molnmetadataadress anropas aldrig i produktläge."
+    "en": "e06d92d1ec6dfafa",
+    "text": "`*` tillåter alla värdnamn och är standardvärdet i utveckling. Produkten börjar tom. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdarna. Varje utgående anrop som tjänsten gör frågar listan: en publik IP-adress eller ett domännamn anropas bara när det står på den. En `*` post namnger ingen publik IP-adress; skriv själva adressen. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En privat adress anropas utan att stå på listan. `security.blockPrivateAddresses` avvisar en bara där en anropare eller ett publicerat dokument namngav den, aldrig vid en adress som en administratör har konfigurerat. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -392,8 +392,8 @@
     "text": "Blockera privata adresser"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "dae5b6634283f2ec",
-    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
+    "en": "0a564ab8158ec398",
+    "text": "Av, standardvärdet, får en utgående förfrågan nå en privat, loopback-, länklokal eller reserverad adress, och produktläget låser anslutningen till den adress som kontrollerades. På avvisar produktläget de adresserna där en anropare eller ett publicerat dokument namngav dem, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`. En adress som en administratör har konfigurerat, till exempel en federationspartner, ett e-postrelä eller en databas, anropas ändå. En molnmetadataadress avvisas i båda fallen. En bokstavlig publik IP-adress anropas i produktläge bara när den adressen står i `security.outboundAllowedHosts`. Utvecklingsläget anropar en privat adress oavsett vad detta anger, och en adress som listan tillåter, utan låsning."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
@@ -8306,6 +8306,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "varje principals krypteringstyper som stöds fastställs vid start. En FÖRTROENDESFÄR kan ändå bära den: en sfärs principaldatabas byggs när dess Kerberos slås på och byggs om när detta ändras, så inget av sfärens värde förbrukades vid start"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 med HMAC-SHA1 (RFC 3962); i produktion endast med krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 med HMAC-SHA1 (RFC 3962); i produktion endast med krb5.allowSha1Enctypes"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 med HMAC-SHA-256 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 med HMAC-SHA-384 (RFC 8009)"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · föråldrad enligt RFC 8429; endast i utvecklingsläge"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",

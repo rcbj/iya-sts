@@ -839,6 +839,20 @@ async function childBody() {
           'O7. filled again from the register, the counts are the same: a ' +
           'replaced certificate is skipped by the walk',
           JSON.stringify([countsBefore, countsAfter]));
+  // O7b: every key the walk left in the persisted index is one a store
+  // can hold. The walk's marker was `'\u0000backfilled|'`, which no
+  // postgres text column holds, so it was dropped at every flush and,
+  // since #2454, the issuance that wrote it was answered 500
+  // (STS-STORE-0183).
+  const unstorable = realms.handleFor('tls_client_certificates.held')
+    .dump(REALM).map(function (row) {
+      return String(row.key);
+    }).filter(function (key) {
+      return key.indexOf('\u0000') >= 0;
+    });
+  t.check(unstorable.length === 0,
+          'O7b. the index holds no key a store cannot hold (no NUL), the ' +
+          'walk\'s marker included', JSON.stringify(unstorable));
   // O8-O9: a realm whose register is too large to read during a request is
   // refused while its index is filled, and no request walks the register.
   const BIG = 'tlsclient-big';

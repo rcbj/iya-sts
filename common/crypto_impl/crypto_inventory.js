@@ -1209,6 +1209,7 @@ const LIBRARIES = {
     files: [
       'common/audit_export.ts',
       'common/cell_channel.ts',
+      'common/cloud_agent.ts',
       'common/healthcheck_probe.js',
       'common/oidc_rp.ts',
       'common/outbound_limits.ts',

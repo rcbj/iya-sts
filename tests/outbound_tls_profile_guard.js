@@ -28,8 +28,9 @@
 //   S3. No `new tls.TLSSocket(` without `isServer: true`: a CLIENT socket
 //       made that way never calls `tls.connect()`. The gate's own refused
 //       socket, which never connects, is the one exception.
-//   S4. No `createConnection` but the shared agents' check of one: an
-//       agent handed its own connector need not call `tls.connect()`.
+//   S4. No `createConnection` but the shared agents' check of one and the
+//       cloud SDKs' agents' vetting wrapper round node's own connector: an
+//       agent handed any other connector need not call `tls.connect()`.
 //   S5. No client sets its own suites, groups, signature algorithms or
 //       ceiling (`ciphers`, `ecdhCurve`, `sigalgs`, `maxVersion`,
 //       `secureProtocol`): those are the profile's. The listeners' policy
@@ -81,6 +82,9 @@ const INVENTORY = {
   'common/cell_channel.ts': 'https.request() to another cell (its own TLS ' +
     '1.3 floor is kept as the floor); its listener is a server',
   'common/certificate_trust.ts': 'dials nothing: node\'s root store',
+  'common/cloud_agent.ts': 'the cloud SDKs\' agents (#2481): each ' +
+    'connection is vetted against security.outboundAllowedHosts, then ' +
+    'opened by https.Agent\'s own createConnection: tls.connect()',
   'common/healthcheck_probe.js': 'EXEMPT: the container healthcheck, a ' +
     'process of its own dialling this service\'s own loopback listener, ' +
     'not an outbound connection to anybody else',
@@ -131,7 +135,11 @@ const INVENTORY = {
 const GATE = 'common/outbound_tls.ts';
 const SERVER_POLICY = ['tls/tls_server.js',
                        'common/outbound_tls_profiles.ts'];
-const CREATE_CONNECTION = ['common/outbound_limits.ts'];
+// The cloud SDKs' agents (#2481) wrap node's own connector: they vet the
+// host and then call `https.Agent.prototype.createConnection`, which is
+// `tls.connect()`, so the gate and the profile still apply.
+const CREATE_CONNECTION = ['common/outbound_limits.ts',
+                           'common/cloud_agent.ts'];
 
 // Every first-party source file, as `{ rel, text }`, its comment lines
 // dropped so a sentence about `tls.connect` is not a call of it.

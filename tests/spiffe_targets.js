@@ -682,10 +682,19 @@ async function adapters(t) {
   sdkEcs.ECSClient = Client;
   const api = SpiffeTargets.clientsFromSdk(sdkElb, sdkEcs);
   t.equal(built.length, 2, 'both clients are constructed');
-  t.equal(JSON.stringify(built[0]), '{}',
-          'the load-balancing client takes the default chain');
-  t.equal(JSON.stringify(built[1]), '{}',
-          'the ecs client takes the default chain');
+  // The default credential chain (no credentials, no region) and, since
+  // #2481, the AWS agent that holds the connection to the outbound list.
+  const agents = require(ROOT + '/common/cloud_agent').forProvider('aws');
+  const onlyAgents = function (opts) {
+    return Object.keys(opts).join(',') === 'requestHandler' &&
+      opts.requestHandler.httpAgent === agents.http &&
+      opts.requestHandler.httpsAgent === agents.https;
+  };
+  t.check(onlyAgents(built[0]),
+          'the load-balancing client takes the default chain and the AWS ' +
+          'agent');
+  t.check(onlyAgents(built[1]),
+          'the ecs client takes the default chain and the AWS agent');
   t.check(typeof api.tasks === 'function' && !!api.elb,
           'the adapter exposes both');
   log.debug('Leaving adapters().');
