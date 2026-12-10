@@ -21093,20 +21093,41 @@ const SETTINGS = [
                  'the destinations configured on Audit export. Off leaves ' +
                  'every destination\'s cursor where it is. A delivery ' +
                  'failure never fails the operation that was audited.' },
+  // THE LOCAL DATABASE IS A TARGET (rcbj, 2026-12-09, #2572). The audit
+  // log this service keeps in its own store (sts_audit, append-only since
+  // #1616) counts as where the log goes, so a default product install
+  // starts as it did before #2510. Read once, beside allowNone: the start
+  // check is asked once, and the warnings must agree with it.
+  { key: 'auditExport.localDatabase', group: 'Audit export',
+    label: 'Count the local database as an audit export target',
+    env: 'AUDIT_EXPORT_LOCAL_DATABASE', type: 'bool', dflt: true,
+    runtime: false,
+    restartReason: 'whether product mode may start with no destination ' +
+                   'is decided once, at startup',
+    description: 'On, the default, the audit log this service keeps in ' +
+                 'its own store counts as an audit export target, so ' +
+                 'product mode starts with no destination enabled and ' +
+                 'does not report the gap. Only a database store ' +
+                 '(postgres or MariaDB) keeps that log across a restart. ' +
+                 'With persistence.mode ldif or memory it is held in ' +
+                 'memory and is lost when the process stops, and it ' +
+                 'still counts. Off, product mode does not start when ' +
+                 'audit export is off or no destination is enabled, ' +
+                 'unless auditExport.allowNone is on (ASVS 5.0.0 ' +
+                 '16.4.3).' },
   { key: 'auditExport.allowNone', group: 'Audit export',
     label: 'Allow no audit export destination',
     env: 'AUDIT_EXPORT_ALLOW_NONE', type: 'bool', dflt: false,
     runtime: false,
     restartReason: 'whether product mode may start with no destination ' +
                    'is decided once, at startup',
-    description: 'Off, the default, product mode does not start when ' +
+    description: 'Asked only when auditExport.localDatabase is off. Off, ' +
+                 'the default, product mode then does not start when ' +
                  'audit export is off or no destination is enabled ' +
                  '(ASVS 5.0.0 16.4.3). On, the service starts and ' +
-                 'reports that gap (STS-AUDIT-0017). A fresh install ' +
-                 'has no destination, so the first start sets this on, ' +
-                 'adds and enables a destination, then sets it off and ' +
-                 'restarts. Development mode starts either way. Any ' +
-                 'enabled destination, including a file, is enough.' },
+                 'reports that gap (STS-AUDIT-0017). Development mode ' +
+                 'starts either way. Any enabled destination, including ' +
+                 'a file, is enough.' },
   { key: 'auditExport.intervalS', group: 'Audit export',
     label: 'Delivery interval (seconds)',
     env: 'AUDIT_EXPORT_INTERVAL_S', type: 'int',

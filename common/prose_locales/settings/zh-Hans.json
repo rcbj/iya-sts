@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "本进程是否把自身的审计事件投递到审计导出上配置的目标。关闭时，每个目标的游标留在原处。投递失败从不会使被审计的操作失败。"
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "将本地数据库计为审计导出目标"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "开启（默认）时，本服务在其自身存储中保存的审计日志计为审计导出目标，因此产品模式在未启用任何目标时也会启动，且不报告该缺口。只有数据库存储（postgres 或 MariaDB）能在重启后保留该日志。使用 persistence.mode ldif 或 memory 时，日志保存在内存中，进程停止即丢失，但仍然计入。关闭时，如果审计导出已关闭或未启用任何目标，产品模式不会启动，除非开启了 auditExport.allowNone（ASVS 5.0.0 16.4.3）。"
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "产品模式能否在没有目标时启动，只在启动时决定一次"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "允许没有审计导出目标"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "关闭（默认）时，若审计导出已关闭或未启用任何目标，产品模式不会启动（ASVS 5.0.0 16.4.3）。开启时，服务会启动并报告这一缺口（STS-AUDIT-0017）。全新安装没有目标，因此第一次启动先开启此项，添加并启用一个目标，再关闭此项并重新启动。开发模式无论是否有目标都会启动。任何已启用的目标，包括文件，都足够。"
+    "en": "844bde13c9ae1fa2",
+    "text": "仅在 auditExport.localDatabase 关闭时才会考虑。关闭（默认）时，如果审计导出已关闭或未启用任何目标，产品模式不会启动（ASVS 5.0.0 16.4.3）。开启时，服务会启动并报告该缺口（STS-AUDIT-0017）。开发模式在任何情况下都会启动。任何已启用的目标（包括文件）即可。"
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

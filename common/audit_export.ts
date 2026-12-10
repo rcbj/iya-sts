@@ -62,6 +62,15 @@
 // the check. A realm that appears after start is warned until the next
 // start. The argument is common/CLAUDE.md, 3da.
 //
+// THE LOCAL DATABASE IS A TARGET, BY DEFAULT (rcbj, 2026-12-09, #2572).
+// While auditExport.localDatabase is on, the audit log this service keeps
+// in its own store counts as where the log goes: the start check passes,
+// nothing warns, and the view says so (`localDatabase`), with whether the
+// store keeps the log across a restart (`localDatabaseKept`, a postgres or
+// MariaDB store; ldif and memory hold it in memory). Off, every check
+// above is #2510's exactly. The predicates are mode.js's, so the start
+// check, the tick's warning and the console cannot disagree.
+//
 // A LIBRARY (rule 3da). It registers no route. The job is registered when
 // the instance is wired. The console's API is `mgmt-api/audit_export_api.ts`.
 // ===========================================================================
@@ -365,8 +374,9 @@ class AuditExport {
    * Why this process must not start, or ''.
    *
    * Product mode refuses a realm whose audit export is off or that has
-   * no enabled destination, unless auditExport.allowNone is on
-   * (ASVS 5.0.0 16.4.3, #2510). Development starts either way. Asked
+   * no enabled destination, unless auditExport.localDatabase (on by
+   * default, #2572) or auditExport.allowNone is on (ASVS 5.0.0 16.4.3,
+   * #2510). Development starts either way. Asked
    * once, before a socket is bound. A realm that appears after start is
    * still only warned (`offIn`, STS-AUDIT-0017). Any enabled
    * destination, including a file, clears the check.
@@ -393,9 +403,10 @@ class AuditExport {
         const id = realm && realm.id ? String(realm.id) : '';
         found = codes.tag('STS-AUDIT-0025') + 'audit export: realm "' +
           id + '" sends its audit log nowhere (' + why + '). Product ' +
-          'mode does not start until a destination is enabled, or ' +
-          'until auditExport.allowNone is on for this one start. Add ' +
-          'and enable a destination, turn the waiver off and restart.';
+          'mode does not start until a destination is enabled, ' +
+          'auditExport.localDatabase is on, or auditExport.allowNone is ' +
+          'on for this one start. Add and enable a destination, turn ' +
+          'the waiver off and restart.';
       }
     });
     logger.debug("Leaving AuditExport.startupProblem(). " +
@@ -1536,6 +1547,30 @@ class AuditExport {
       request.write(buf);
       request.end();
     });
+  }
+
+  /**
+   * Whether the audit log this service keeps in its own store survives a
+   * restart (#2572): a postgres or MariaDB store writing `sts_audit`.
+   * ldif and memory hold the log in memory. Asked lazily, so this module
+   * never loads the store at require time; a store that cannot answer is
+   * not keeping it.
+   *
+   * @returns true when audit events are written to `sts_audit` now
+   */
+  static localDatabaseKept(): boolean {
+    log.debug("Entering AuditExport.localDatabaseKept().");
+    let kept = false;
+    try {
+      kept = require('../persistence/audit_store').active() === true;
+    } catch (e) {
+      log.debug("Caught in AuditExport.localDatabaseKept(): " +
+                ((e && e.message) || e));
+      // Not loaded (a test of one module): nothing is kept.
+      kept = false;
+    }
+    log.debug("Leaving AuditExport.localDatabaseKept(). " + kept);
+    return kept;
   }
 
   /**
@@ -3000,12 +3035,18 @@ class AuditExport {
         }
       }
     });
+    const local = !!require('./mode').countsLocalAuditDatabase();
+    const kept = AuditExport.localDatabaseKept();
     logger.debug("Leaving AuditExport.view().");
     return {
       thisProcess: true,
       enabled: !!cfg.value('auditExport.enabled'),
       // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
       withoutDestination: this.withoutDestination(),
+      // The local database as the target (#2572), and whether this store
+      // keeps the log across a restart.
+      localDatabase: local,
+      localDatabaseKept: kept,
       job: { id: JOB_ID, kind: 'per-process', scope: 'realm' },
       destinations: destinations,
       stats: {

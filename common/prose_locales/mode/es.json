@@ -708,16 +708,16 @@
     "text": "Cada evento es una fila sellada de sts_audit, donde el rol de base de datos del servicio puede añadir y leer filas y nada más; las filas antiguas salen solo mediante la función de retención del propietario de la tabla, que conserva al menos 1000 en cada dominio. Donde el rol puede modificar la tabla — es su propietario o tiene UPDATE, DELETE o TRUNCATE sobre ella — esto se informa como no cumplido (STS-AUDIT-0019) y el servicio sigue funcionando."
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "Se envía una copia del registro de auditoría fuera del servicio"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "El registro de auditoría tiene un destino: la base de datos propia de este servicio o un destino fuera de él"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "No se indica nada cuando no hay ningún destino de exportación de auditoría habilitado."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "Un dominio cuya exportación de auditoría está desactivada, o que no tiene ningún destino activado, no arranca salvo que auditExport.allowNone esté activado. Con esa excepción, la carencia se señala como no cumplida aquí, en la página Exportación de auditoría y en GET /admin-api/audit-export (withoutDestination), y se registra una vez por proceso (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "El registro de auditoría que este servicio guarda en su propio almacén cuenta como destino mientras auditExport.localDatabase esté activado, el valor predeterminado; solo un almacén postgres o MariaDB lo conserva tras un reinicio. Con ese ajuste desactivado, un dominio cuya exportación de auditoría está desactivada, o que no tiene ningún destino habilitado, no se inicia salvo que auditExport.allowNone esté activado. Con esa exención la carencia se informa como no cumplida aquí, en la página Exportación de auditoría y en GET /admin-api/audit-export (withoutDestination), y se registra una vez por proceso (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

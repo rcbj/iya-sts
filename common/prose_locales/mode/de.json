@@ -708,16 +708,16 @@
     "text": "Jedes Ereignis ist eine versiegelte Zeile von sts_audit, in der die Datenbankrolle des Dienstes Zeilen hinzufügen und lesen darf und sonst nichts; alte Zeilen verlassen die Tabelle nur über die Aufbewahrungsfunktion des Tabelleneigentümers, die in jedem Bereich mindestens 1000 behält. Wo die Rolle die Tabelle ändern kann — sie besitzt sie oder hält UPDATE, DELETE oder TRUNCATE darauf —, wird dies als nicht erfüllt gemeldet (STS-AUDIT-0019), und der Dienst läuft weiter."
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "Eine Kopie des Prüfprotokolls wird außerhalb des Dienstes gesendet"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "Das Prüfprotokoll hat ein Ziel: die eigene Datenbank dieses Dienstes oder ein Ziel außerhalb davon"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "Es wird nichts gemeldet, wenn kein Ziel für den Auditexport aktiviert ist."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "Ein Bereich, dessen Auditexport aus ist oder der kein aktiviertes Ziel hat, startet nicht, es sei denn auditExport.allowNone ist an. Mit diesem Verzicht wird die Lücke hier, auf der Seite Auditexport und in GET /admin-api/audit-export (withoutDestination) als nicht erfüllt gemeldet und einmal je Prozess protokolliert (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "Das Prüfprotokoll, das dieser Dienst in seinem eigenen Speicher führt, zählt als Ziel, solange auditExport.localDatabase an ist, der Standard; nur ein postgres- oder MariaDB-Speicher bewahrt es über einen Neustart hinweg. Ist diese Einstellung aus, startet ein Bereich, dessen Auditexport aus ist oder der kein aktiviertes Ziel hat, nur, wenn auditExport.allowNone an ist. Mit dieser Ausnahme wird die Lücke hier, auf der Seite Auditexport und in GET /admin-api/audit-export (withoutDestination) als nicht erfüllt gemeldet und einmal pro Prozess protokolliert (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

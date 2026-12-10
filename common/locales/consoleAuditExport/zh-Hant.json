@@ -55,5 +55,7 @@
   "stats.dropped": "已捨棄",
   "stats.latency": "延遲（毫秒）",
   "stats.availability": "可用性",
-  "body.noDestination": "此領域處於產品模式，其稽核日誌未傳送到任何地方：稽核匯出已關閉或未啟用任何目標。服務正在執行是因為 auditExport.allowNone 已開啟。沒有該豁免時，產品模式不會啟動。保存在本服務之外的副本，才能揭示入侵者所做的變更。請在下方新增並啟用一個目標，然後關閉豁免並重新啟動。"
+  "body.noDestination": "此領域處於產品模式，其稽核日誌未傳送到任何地方：稽核匯出已關閉或未啟用任何目標。服務正在執行是因為 auditExport.allowNone 已開啟。沒有該豁免時，產品模式不會啟動。保存在本服務之外的副本，才能揭示入侵者所做的變更。請在下方新增並啟用一個目標，然後關閉豁免並重新啟動。",
+  "body.localDatabase": "本服務在其自身資料庫中保存的稽核日誌計為此領域的稽核匯出目標（auditExport.localDatabase，預設開啟）。下方的目的地還會向服務之外傳送一份副本。",
+  "body.localDatabaseMemory": "本服務在其自身儲存中保存的稽核日誌計為此領域的稽核匯出目標（auditExport.localDatabase，預設開啟），但此儲存將其保存在記憶體中，處理程序停止時即遺失。只有 postgres 或 MariaDB 儲存能在重新啟動後保留它。下方的目的地會向服務之外傳送一份副本。"
 }

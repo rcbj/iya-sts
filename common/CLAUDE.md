@@ -18297,6 +18297,19 @@ file's header is the argument; what a maintainer must not undo:
   destination, including a file, clears the check. A realm created or
   switched to product after start is only warned until the next start.
   The suite's product modes set the waiver because they have no SIEM.
+* **THE LOCAL DATABASE IS A TARGET, AND THAT IS THE DEFAULT** (rcbj,
+  2026-12-09, #2572: "count audit export being the local database as a
+  target … nothing changes in terms of the original behavior").
+  `auditExport.localDatabase` (on, read once) makes `mode.js`'s
+  `warnsWithoutAuditDestination()` and `requiresAuditDestination()` both
+  false, so neither the start check, the tick's `STS-AUDIT-0017`, the mode
+  row nor `withoutDestination` fires; off, each is #2510's exactly. It is
+  NOT conditioned on a durable store, on purpose: on `ldif` or `memory`
+  the log is in memory and still counts, because the owner asked that
+  nothing change from the original behaviour. What says so is the view
+  (`localDatabase`, `localDatabaseKept` from `audit_store.active()`), the
+  console's note, the setting's description and `STS-STORE-0012`. A
+  proposal to make an in-memory log not count is a decision for rcbj.
 
 ## 3db. `profile_photo.ts`: A PERSON'S PHOTO, KEPT OFF THE ENTRY (#719, 2026-11-05)
 

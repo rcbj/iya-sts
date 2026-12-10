@@ -55,5 +55,7 @@
   "stats.dropped": "Släppta",
   "stats.latency": "Svarstid (ms)",
   "stats.availability": "Tillgänglighet",
-  "body.noDestination": "Den här sfären är i produktläge och skickar sin granskningslogg ingenstans: granskningsexporten är av eller inget mål är aktiverat. Tjänsten är igång eftersom auditExport.allowNone är på. Utan det undantaget startar inte produktläget. En kopia som hålls utanför tjänsten är det som visar en ändring gjord av någon som har komprometterat den. Lägg till och aktivera ett mål nedan, stäng av undantaget och starta om."
+  "body.noDestination": "Den här sfären är i produktläge och skickar sin granskningslogg ingenstans: granskningsexporten är av eller inget mål är aktiverat. Tjänsten är igång eftersom auditExport.allowNone är på. Utan det undantaget startar inte produktläget. En kopia som hålls utanför tjänsten är det som visar en ändring gjord av någon som har komprometterat den. Lägg till och aktivera ett mål nedan, stäng av undantaget och starta om.",
+  "body.localDatabase": "Granskningsloggen som den här tjänsten för i sin egen databas räknas som den här sfärens mål för granskningsexport (auditExport.localDatabase, på som standard). Ett mål nedan skickar dessutom en kopia utanför tjänsten.",
+  "body.localDatabaseMemory": "Granskningsloggen som den här tjänsten för i sitt eget lager räknas som den här sfärens mål för granskningsexport (auditExport.localDatabase, på som standard), men det här lagret håller den i minnet, så den går förlorad när processen stoppas. Bara ett postgres- eller MariaDB-lager behåller den över en omstart. Ett mål nedan skickar en kopia utanför tjänsten."
 }

@@ -32,7 +32,7 @@ Unless an operation below says otherwise, any status it does not list answers th
 
 **Where this realm's audit events are delivered (#641)**
 
-Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. `withoutDestination` is true in product mode when this realm sends its audit log nowhere (export off, or no destination enabled; ASVS 5.0.0 16.4.3): a warning, not a refusal. Figures are this process. Each process delivers its own events.
+Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. `withoutDestination` is true in product mode when this realm sends its audit log nowhere (export off, or no destination enabled; ASVS 5.0.0 16.4.3) and `auditExport.localDatabase` is off: a warning, not a refusal. `localDatabase` is true while the audit log this service keeps in its own store counts as a target (`auditExport.localDatabase`, the default), and `localDatabaseKept` whether this store keeps that log across a restart (postgres or MariaDB; ldif and memory hold it in memory). Figures are this process. Each process delivers its own events.
 
 **Mirrors** `GET /admin/audit-export` on the admin console.
 
@@ -96,6 +96,8 @@ Scope: `admin:read`.
 | `job.id` | string |  |  |
 | `job.kind` | string |  |  |
 | `job.scope` | string |  |  |
+| `localDatabase` | boolean |  |  |
+| `localDatabaseKept` | boolean |  |  |
 | `settings` | object |  | The settings this page draws, described: the same rows GET /config returns, filtered to the ones this page owns. |
 | `settings.context` | object |  |  |
 | `settings.context.configFile` | string, or null |  |  |

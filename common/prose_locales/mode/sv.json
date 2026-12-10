@@ -708,16 +708,16 @@
     "text": "Varje händelse är en förseglad rad i sts_audit, där tjänstens databasroll får lägga till och läsa rader och inget annat; gamla rader lämnar tabellen bara genom tabellägarens gallringsfunktion, som behåller minst 1000 i varje sfär. Där rollen kan ändra tabellen — den äger den eller har UPDATE, DELETE eller TRUNCATE på den — rapporteras detta som ej uppfyllt (STS-AUDIT-0019) och tjänsten fortsätter köra."
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "En kopia av granskningsloggen skickas utanför tjänsten"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "Granskningsloggen har ett mål: tjänstens egen databas eller ett mål utanför den"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "Inget sägs när ingen mottagare för granskningsexport är aktiverad."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "En sfär vars granskningsexport är av, eller som inte har något aktiverat mål, startar inte om inte auditExport.allowNone är på. Med det undantaget rapporteras luckan som inte uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "Granskningsloggen som den här tjänsten för i sitt eget lager räknas som målet så länge auditExport.localDatabase är på, standardvärdet; bara ett postgres- eller MariaDB-lager behåller den över en omstart. Med den inställningen av startar inte en sfär vars granskningsexport är av, eller som saknar aktiverat mål, om inte auditExport.allowNone är på. Med det undantaget rapporteras bristen som inte uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",

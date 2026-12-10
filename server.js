@@ -1080,8 +1080,10 @@ serviceState.start({
     // check: the destinations are minted rows, restored above, and nothing
     // has taken the scheduler's lease, started a cluster job or bound a
     // port yet, so a refused start leaves nothing held behind it. It was in
-    // bind(), after the scheduler had started. Development, and a product
-    // realm with auditExport.allowNone, answer ''.
+    // bind(), after the scheduler had started. Development, a product realm
+    // with auditExport.allowNone, and every realm while the local database
+    // counts as the target (auditExport.localDatabase, the default, #2572)
+    // answer ''.
     const auditProblem = require('./common/audit_export').startupProblem();
     if (auditProblem) {
       // error-code: none — the problem's own STS-AUDIT-0025 leads the

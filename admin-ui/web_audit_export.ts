@@ -349,7 +349,13 @@ class AuditExportPage {
     // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
     const nowhere = json.withoutDestination
       ? kit.warn(key('body.noDestination')) : '';
-    return nowhere + kit.note(key('body.lead')) +
+    // The local database as the target (#2572), and, where the store
+    // holds the log in memory, that it does not outlive the process.
+    const local = json.localDatabase
+      ? (json.localDatabaseKept
+        ? kit.note(key('body.localDatabase'))
+        : kit.note(key('body.localDatabaseMemory'))) : '';
+    return nowhere + local + kit.note(key('body.lead')) +
       kit.note(key('body.thisProcess')) +
       '<h2 id="destinations" data-tab="destinations">' +
       key('body.destinations') + '</h2>' +

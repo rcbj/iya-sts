@@ -55,5 +55,7 @@
   "stats.dropped": "Verworfen",
   "stats.latency": "Latenz (ms)",
   "stats.availability": "Verfügbarkeit",
-  "body.noDestination": "Dieser Bereich ist im Produktmodus und sendet sein Prüfprotokoll nirgendwohin: Der Auditexport ist aus oder kein Ziel ist aktiviert. Der Dienst läuft, weil auditExport.allowNone an ist. Ohne diesen Verzicht startet der Produktmodus nicht. Eine außerhalb dieses Dienstes aufbewahrte Kopie zeigt eine Änderung durch jemanden, der ihn kompromittiert hat. Fügen Sie unten ein Ziel hinzu und aktivieren Sie es, schalten Sie den Verzicht dann aus und starten Sie neu."
+  "body.noDestination": "Dieser Bereich ist im Produktmodus und sendet sein Prüfprotokoll nirgendwohin: Der Auditexport ist aus oder kein Ziel ist aktiviert. Der Dienst läuft, weil auditExport.allowNone an ist. Ohne diesen Verzicht startet der Produktmodus nicht. Eine außerhalb dieses Dienstes aufbewahrte Kopie zeigt eine Änderung durch jemanden, der ihn kompromittiert hat. Fügen Sie unten ein Ziel hinzu und aktivieren Sie es, schalten Sie den Verzicht dann aus und starten Sie neu.",
+  "body.localDatabase": "Das Prüfprotokoll, das dieser Dienst in seiner eigenen Datenbank führt, zählt als Auditexport-Ziel dieses Bereichs (auditExport.localDatabase, standardmäßig an). Ein Ziel unten sendet zusätzlich eine Kopie außerhalb des Dienstes.",
+  "body.localDatabaseMemory": "Das Prüfprotokoll, das dieser Dienst in seinem eigenen Speicher führt, zählt als Auditexport-Ziel dieses Bereichs (auditExport.localDatabase, standardmäßig an), aber dieser Speicher hält es im Arbeitsspeicher, sodass es verloren geht, wenn der Prozess endet. Nur ein postgres- oder MariaDB-Speicher bewahrt es über einen Neustart hinweg. Ein Ziel unten sendet eine Kopie außerhalb des Dienstes."
 }
