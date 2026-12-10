@@ -2120,16 +2120,16 @@
     "text": "Algorithmes XML acceptés"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "Les SignatureMethod XML que ce domaine accepte, sur les requêtes et métadonnées de SP, les assertions RFC 7522, les assertions de partenaires et WS-Security. **Vide, la valeur par défaut, accepte tout ce qu’il vérifie par ailleurs.** `saml.allowSha1Signatures` décide toujours de SHA-1, et une méthode SHA-1 listée est refusée tant qu’il est désactivé."
+    "en": "f07a60b578ecd560",
+    "text": "Les SignatureMethod XML que ce domaine accepte, sur les requêtes et métadonnées de SP, les assertions RFC 7522, les assertions de partenaires et WS-Security. **Vide, la valeur par défaut, accepte tout ce qu’il vérifie par ailleurs.** En mode produit, toutefois, une méthode faible (RIPEMD-160) est refusée à moins que cette liste ne la nomme. `saml.allowSha1Signatures` décide toujours de SHA-1, et une méthode SHA-1 listée est refusée tant qu’il est désactivé."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Condensats XML acceptés"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "Les DigestMethod XML que ce domaine accepte. **Vide, la valeur par défaut, accepte tous ceux qu’il calcule.** `saml.allowSha1Signatures` décide toujours de SHA-1."
+    "en": "3475a8dc85b29c68",
+    "text": "Les DigestMethod XML que ce domaine accepte. **Vide, la valeur par défaut, accepte tous ceux qu’il calcule.** En mode produit, toutefois, RIPEMD-160 est refusé à moins que cette liste ne le nomme. `saml.allowSha1Signatures` décide toujours de SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",

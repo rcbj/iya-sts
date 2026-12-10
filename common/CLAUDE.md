@@ -373,8 +373,9 @@ will want to undo:
   any cryptography (`STS-KEYS-0062`) — so every XML signature path in the
   service gets one answer: SAML 2.0 requests and metadata, artifact
   resolution, federation, RFC 7522, WS-Trust, WS-Federation, SAML 1.1, GNAP.
-  With it on, SHA-1 verifies and the verdict still says `weak` (RIPEMD-160 is
-  `weak` too and no setting refuses it). A consequence worth knowing: setting
+  With it on, SHA-1 verifies and the verdict still says `weak`. RIPEMD-160 is
+  `weak` too, and since #2584 product refuses it (`STS-KEYS-0275`) unless an
+  accept list names it — 3de. A consequence worth knowing: setting
   `saml.signatureAlgorithm` to `rsa-sha1` makes this service's own verifiers
   refuse what it signs unless the setting is on as well.
 
@@ -10478,6 +10479,23 @@ every door now asks `SignaturePolicy`, and each surface has one chokepoint:
 * **AN EMPTY LIST MEANS TODAY, NOT THE REGISTRY'S ORDER.** Post-quantum signing is on
   by default, so preference order as the default would move every signature to
   ML-DSA and reorder discovery. `crypto_impl/CLAUDE.md` has the two orders.
+
+**A WEAK ROW THAT IS NOT SHA-1 IS PRODUCT'S TO REFUSE (#2584, ASVS 5.0.0
+11.4.1, 11.4.3, 11.6.1).** RIPEMD-160 (three XML SignatureMethods and one
+DigestMethod, the only such rows today) used to be accepted with a `weak` flag
+while SHA-1, the same 160 bits, was refused. `refusesWeak()` now refuses one
+in `acceptCause()` and `acceptXmlDigestCause()` (`STS-KEYS-0275`) unless
+`mode.usesBrokenAlgorithms()` (development) or the surface's accept list names
+the row — the operator's explicit escape, which `xmlAlgorithmVerdict()` warns
+of once per process and label (`STS-KEYS-0276`) and which leaves the verdict
+`weak` for the console to draw. **SHA-1 is not admitted by a list**: it keeps
+`saml.allowSha1Signatures`, which product ignores, so naming RS1 still admits
+nothing there. Every other surface was audited: no `jose`, `httpsig`, `cose`,
+`di` or `x509` row is weak without being SHA-1, so nothing else was open.
+`acceptCause()` asks the rule for every surface it serves, so a new weak row on
+one is refused in product without more code; `acceptX509Cause()` reads OIDs
+and does not ask it, so `tests/weak_xml_algorithms.js` fails if a weak row that
+is not SHA-1 gains an `x509` or `oid` spelling.
 
 **What is published reads the same answers**, through `helpers.narrowSigningAlgs()`
 and `narrowAcceptedLists()`. With nothing configured they leave a document alone,
