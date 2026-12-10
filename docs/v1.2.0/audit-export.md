@@ -23,15 +23,24 @@ side documents the listener.
 ## When there is no destination
 
 **The audit log this service keeps in its own database counts as an audit
-export target**, by the owner's decision of 2026-12-09, and
-`auditExport.localDatabase` (`AUDIT_EXPORT_LOCAL_DATABASE`) is on by
-default. So a fresh product install starts with no destination, as it did
-before 1.2.0, and nothing reports a gap. **Monitoring → Audit export** says
-that the local database is the target, and `GET /admin-api/audit-export`
-answers `localDatabase: true`. This is how ASVS 5.0.0 16.4.3 is met by
-default: the database's audit table is append-only (see
-[`sts_audit`](postgres-schema.md#sts_audit)), and a destination below sends a copy
-outside the service as well.
+export target**, and `auditExport.localDatabase`
+(`AUDIT_EXPORT_LOCAL_DATABASE`) is on by default. So a fresh product
+install starts with no destination, as it did before 1.2.0, and nothing
+reports a gap. **Monitoring → Audit export** says that the local database
+is the target, and `GET /admin-api/audit-export` answers
+`localDatabase: true`. This is the owner's decision (2026-12-09,
+confirmed 2026-12-10): nobody should have to configure an audit
+destination just to start the container.
+
+**That table is not a separate system.** The database's audit table is
+append-only to this service's own database role (see
+[`sts_audit`](postgres-schema.md#sts_audit)), but it is on the same
+database as everything else this service stores. ASVS 5.0.0 16.4.3 asks
+for a copy on a logically separate system, and the default install does
+not have one: for this service it is an accepted shortfall, not a met
+requirement. To meet it, add a destination below that sends a copy outside
+the service, to a system that someone who controls this service and its
+database cannot change.
 
 **Only a PostgreSQL or MariaDB store keeps that log across a restart.**
 With `STS_PERSISTENCE_MODE=ldif` or `memory` (or `persistence.minted`
