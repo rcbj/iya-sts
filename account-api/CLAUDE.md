@@ -214,7 +214,8 @@ POST's answer by these members, and every provider keeps to them:
 | `go` | Another portal page, with the message. |
 | `errors` (with `ok: false`) | The page asked again, with the refusal. |
 | `stepUp` | A sign-in again with `prompt=login` and the `acr_values` or `maxAge` it names, back to the page (CIBA, GNAP, and the recent sign-in above). A GET's view may answer it too. |
-| `location` | Another site (a Claims Provider's sign-in). |
+| `location` | Another site (a Claims Provider's sign-in, a connected account's provider). |
+| `leaving` (with `location`) | The leaving notice's dialog instead of going (#2588, ASVS 5.0.0 3.7.3): set by a provider whose `location` is outside this service while `security.protocolLeavingNotice` holds — `RedirectNotice.enabled()` and `leaves()`, as GNAP's `/gnap-api` does. A new provider that answers an outside `location` sets it too. |
 | `files` | Each saved, `{ name, mime, base64 }`. |
 
 ## WHO CONTRIBUTES OPERATIONS

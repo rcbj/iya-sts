@@ -371,7 +371,13 @@ relying party or a federation partner stops on a page that shows the
 address, with **Continue** and **Cancel**, and nothing is sent until
 Continue. That covers an authorization redirect, a form post, a SAML or
 WS-Federation reply, a federation hand-off, a post-logout redirect, an
-identity-provider-initiated launch and GNAP's finish redirect. An
+identity-provider-initiated launch, GNAP's finish redirect, the OpenID4VP
+and SIOPv2 verifier's return to the completion page a verification named
+(`response_mode=form_post`) and UMA's return to a client's claims
+redirect URI. On the user portal, connecting an account to a sign-in
+provider or linking a claim source shows the same dialog its outside links
+use before the browser goes to that provider. A completion page on this
+service's own address leaves at once. An
 authorization error page waits for the click: its
 `oauth2.errorPageAutoRedirectS` refresh is dropped while the notice would
 ask. Development mode leaves at once, and so does a program that does not
