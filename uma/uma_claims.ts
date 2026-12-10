@@ -61,6 +61,10 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import applications = require('../common/applications');
 import realms = require('../common/realms');
+// The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module.
+import RedirectNotice = require('../common/redirect_notice');
 import umaStore = require('./uma_store');
 import ownerPolicy = require('./uma_owner_policy');
 
@@ -560,8 +564,16 @@ class UmaClaims {
       errorCodes.mark(res, ticket && ticket.client &&
                       ticket.client !== clientId ? 'STS-UMA-0409'
                                                  : 'STS-UMA-0407');
-      res.set('Cache-Control', 'no-store').redirect(302, UmaClaims.back(
-        target, { authorization_state: 'not_authorized', state: state }));
+      const refused = UmaClaims.back(target,
+        { authorization_state: 'not_authorized', state: state });
+      res.set('Cache-Control', 'no-store');
+      // THE CLAIMS REDIRECT URI IS THE CLIENT'S (#2588, ASVS 5.0.0 3.7.3):
+      // a browser document navigation stops on the leaving notice until
+      // Continue, as every other protocol hop does (#2518). Off, or not a
+      // browser, the 302 is UMA 2.0 Grant section 3.3.2's redirect.
+      if (!RedirectNotice.redirect(res, 302, refused)) {
+        res.redirect(302, refused);
+      }
       log.debug("Leaving UmaClaims.interaction(). The ticket is unusable.");
       return;
     }
@@ -593,9 +605,16 @@ class UmaClaims {
                'endpoint for "' + clientId + '".',
       detail: { client: clientId, requestingParty: subject,
                 acr: String(session.acr || '') } });
-    res.set('Cache-Control', 'no-store').redirect(302, UmaClaims.back(target,
+    const back = UmaClaims.back(target,
       { authorization_state: 'claims_submitted', ticket: next.value,
-        state: state }));
+        state: state });
+    res.set('Cache-Control', 'no-store');
+    // The same notice (#2588). The ticket is already rotated and the
+    // gathering recorded, so Cancel only declines the visit: the client
+    // never learns the new ticket, and it lapses at its own lifetime.
+    if (!RedirectNotice.redirect(res, 302, back)) {
+      res.redirect(302, back);
+    }
     log.debug("Leaving UmaClaims.interaction(). Back to the client.");
   }
 

@@ -11,7 +11,9 @@
 // navigation to an address outside this service stops on a page that shows
 // the address, with Continue and Cancel, and nothing is delivered until
 // Continue. A client that sends no browser navigation headers, a same-origin
-// hop and an iframe are sent on.
+// hop and an iframe are sent on. #2588 added the OpenID4VP / SIOPv2
+// verifier's completion page (J), UMA's claims redirect (K) and the
+// portal's provider hops (L).
 
 const fs = require('fs');
 const os = require('os');
@@ -305,6 +307,8 @@ async function checkEndpoints(t, config) {
             r.text.indexOf('http-equiv="refresh"') < 0,
             'H. and does not refresh away while the notice would hold: ' +
             r.status);
+    await checkVerifier(t, base, browser);
+    await checkUma(t, base, browser, config);
   } finally {
     if (realm) {
       require(ROOT + '/common/realms').remove(realm);
@@ -315,6 +319,149 @@ async function checkEndpoints(t, config) {
     });
   }
   log.debug("Leaving checkEndpoints().");
+}
+
+// THE VERIFIER'S COMPLETION PAGE (#2588): a SIOPv2 verification started
+// with `response_mode=form_post` and a completion page, answered through
+// the browser. A refused answer is still sent on to that page (its
+// verdict is the starter's to read), so an ID Token that is not one
+// reaches the hop without a wallet. Outside and a browser's document
+// headers: the notice. The same without the headers: the 303. A page on
+// this service's own origin (`global.publicBaseUrl`): the 303 at once.
+async function checkVerifier(t, base, browser) {
+  log.debug("Entering checkVerifier().");
+  const start = async function (completion) {
+    const r = await fetch(base + '/admin-api/verifications/start', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ response_type: 'id_token',
+                             response_mode: 'form_post',
+                             mode: 'same-device',
+                             redirect_uri: completion }) });
+    const text = await r.text();
+    let json = {};
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      log.debug("Caught in checkVerifier(): " + ((e && e.message) || e));
+      // Reported by the check below, with the text.
+      json = {};
+    }
+    t.check(r.status === 200 && typeof json.state === 'string',
+            'J. a form_post verification naming ' + completion + ': ' +
+            r.status + ' ' + text.slice(0, 200));
+    return String(json.state || '');
+  };
+  const answer = async function (state, headers) {
+    const r = await fetch(base + '/oid4vp/response', {
+      method: 'POST', redirect: 'manual',
+      headers: Object.assign({
+        'content-type': 'application/x-www-form-urlencoded' }, headers),
+      body: 'state=' + encodeURIComponent(state) + '&id_token=not-a-jwt' });
+    return { status: r.status, location: r.headers.get('location') || '',
+             text: await r.text() };
+  };
+  const done = 'https://rp.example/verified';
+  const outside = await start(done);
+  let r = await answer(outside, browser);
+  t.check(r.status === 200 && r.location === '' &&
+          r.text.indexOf('rp.example/verified') >= 0 &&
+          r.text.indexOf('href="/"') >= 0,
+          'J. the verifier\'s outside completion page stops on the notice, ' +
+          'with Cancel at home: ' + r.status + ' ' + r.location);
+  r = await answer(outside, {});
+  t.check(r.status === 303 && r.location === done,
+          'J. without a browser\'s headers it is still the 303: ' +
+          r.status + ' ' + r.location);
+  const own = 'https://sts.example.test/portal';
+  const ownState = await start(own);
+  r = await answer(ownState, browser);
+  t.check(r.status === 303 && r.location === own,
+          'J. a completion page on this service\'s own origin leaves at ' +
+          'once: ' + r.status + ' ' + r.location);
+  log.debug("Leaving checkVerifier().");
+}
+
+// UMA'S CLAIMS INTERACTION (#2588): the claims redirect URI is the
+// client's. A ticket the realm does not hold is sent back as
+// `not_authorized` with no sign-in, so the hop is reached without one.
+async function checkUma(t, base, browser, config) {
+  log.debug("Entering checkUma().");
+  const client = 'rn-uma-' + process.pid;
+  const back = 'https://rp.example/claims';
+  config.setOverride('uma.enabled', true);
+  try {
+    const made = await fetch(base + '/admin-api/applications/create', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ identifier: client, name: client,
+        protocols: ['oauth2'],
+        fields: { oauthClientId: [client],
+                  oauthClaimsRedirectUri: [back] } }) });
+    t.check(made.status === 200 || made.status === 201,
+            'K. a client with an outside claims redirect URI: ' +
+            made.status + ' ' + (await made.text()).slice(0, 200));
+    const where = '/uma/claims?client_id=' + encodeURIComponent(client) +
+      '&claims_redirect_uri=' + encodeURIComponent(back) +
+      '&ticket=no-such-ticket&state=u1';
+    let r = await fetch(base + where, { headers: browser,
+                                        redirect: 'manual' });
+    let text = await r.text();
+    t.check(r.status === 200 && !r.headers.get('location') &&
+            text.indexOf('rp.example/claims') >= 0,
+            'K. UMA\'s claims redirect stops on the notice: ' + r.status);
+    r = await fetch(base + where, { redirect: 'manual' });
+    text = await r.text();
+    t.check(r.status === 302 &&
+            String(r.headers.get('location') || '').indexOf(back) === 0,
+            'K. without a browser\'s headers it is still the 302: ' +
+            r.status + ' ' + r.headers.get('location'));
+  } finally {
+    config.clearOverride('uma.enabled');
+  }
+  log.debug("Leaving checkUma().");
+}
+
+// THE PORTAL'S ANSWER (#2588): a connected account's or a claim source's
+// provider, answered as `location`, asks when marked `leaving`, and goes
+// when not, as GNAP's page does (I).
+async function checkPortalAnswer(t) {
+  log.debug("Entering checkPortalAnswer().");
+  const PortalRuntime = require(ROOT + '/portal/web_portal_runtime');
+  const seen = { assigned: [], asked: [] };
+  const page = Object.create(PortalRuntime.prototype);
+  page.env = {
+    document: {
+      getElementById: function () {
+        return null;
+      },
+      createElement: function () {
+        return {};
+      }
+    },
+    window: {
+      confirm: function (text) {
+        seen.asked.push(text);
+        return false;
+      }
+    },
+    location: {
+      href: 'https://sts.example.test/portal/connected-accounts',
+      assign: function (url) {
+        seen.assigned.push(url);
+      }
+    }
+  };
+  page.t = null;
+  await page.answered(null, { status: 200,
+    json: { ok: true, location: OUTSIDE, leaving: true } });
+  t.check(seen.assigned.length === 0 && seen.asked.length === 1 &&
+          seen.asked[0].indexOf(OUTSIDE) >= 0,
+          'L. the portal asks before a provider marked leaving',
+          JSON.stringify(seen));
+  await page.answered(null, { status: 200,
+    json: { ok: true, location: OUTSIDE } });
+  t.equal(seen.assigned.join(), OUTSIDE,
+          'L. an unmarked answer goes, as before');
+  log.debug("Leaving checkPortalAnswer().");
 }
 
 // THE STATIC PAGE'S ANSWER (#2518 follow-up): GNAP's finish answered as
@@ -367,13 +514,17 @@ function checkSources(t) {
   const files = ['oauth-oidc/oauth2.ts', 'saml/saml2_sso.ts',
                  'saml/saml11_sso.ts', 'ws-federation/wsfed.ts',
                  'federation/federation_sp.ts', 'federation/federation_slo.ts',
-                 'launch/launch.ts', 'gnap/gnap_interact.ts'];
+                 'launch/launch.ts', 'gnap/gnap_interact.ts',
+                 'oid4vc/vc_verifier.ts', 'uma/uma_claims.ts',
+                 'portal/portal_connected_accounts.ts',
+                 'portal/portal_claim_sources.ts'];
   files.forEach(function (rel) {
     const ts = path.join(ROOT, rel);
     const js = ts.replace(/\.ts$/, '.js');
     const text = fs.readFileSync(fs.existsSync(ts) ? ts : js, 'utf8');
     t.check(text.indexOf('RedirectNotice.holds') >= 0 ||
-            text.indexOf('RedirectNotice.redirect') >= 0,
+            text.indexOf('RedirectNotice.redirect') >= 0 ||
+            text.indexOf('RedirectNotice.leaves') >= 0,
             'G. ' + rel + ' asks the notice');
   });
   log.debug("Leaving checkSources().");
@@ -480,6 +631,7 @@ async function run(t) {
     checkSources(t);
     inAChild(t);
     await checkSurfaceAnswer(t);
+    await checkPortalAnswer(t);
   } finally {
     config.clearOverride('security.protocolLeavingNotice');
     config.clearOverride('global.publicBaseUrl');
