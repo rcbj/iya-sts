@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "只有 P-256、P-384、P-521 以及 brainpoolP256r1 及更大的曲线可以验证，secp256k1 仅在 keys.acceptedSigningAlgorithms 或 keys.signingAlgorithms 列出 ES256K 时可以；其他任何曲线都会被拒绝（STS-KEYS-0077），使用这类曲线的证书不会被登记。"
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "小于 3072 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "任何 Kerberos 密钥、票据或交换都不使用 RFC 8429 弃用的加密类型（rc4-hmac）"
@@ -696,16 +708,16 @@
     "text": "每个事件是 sts_audit 中的一个密封行，服务的数据库角色可以添加和读取行，除此之外什么也不能做；旧行只能通过表所有者的保留函数离开，该函数在每个领域中至少保留 1000 行。若该角色能够修改此表——它拥有该表，或对其持有 UPDATE、DELETE 或 TRUNCATE——则报告为未满足（STS-AUDIT-0019），服务仍继续运行。"
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "审计日志的副本会发送到服务之外"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "审计日志有一个目标：本服务自身的数据库或服务之外的目标"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "未启用任何审计导出目标时不作提示。"
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "审计导出已关闭、或没有已启用目标的领域不会启动，除非 auditExport.allowNone 已开启。有该豁免时，这一缺口会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并按进程记录一次（STS-AUDIT-0017）。"
+    "en": "d34f5cf5b385c157",
+    "text": "只要 auditExport.localDatabase 处于开启状态（默认），本服务在其自身存储中保存的审计日志就计为目标；只有 postgres 或 MariaDB 存储能在重启后保留它。关闭该设置后，审计导出已关闭或未启用任何目标的领域不会启动，除非开启了 auditExport.allowNone。在该豁免下，此缺口会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并在每个进程中记录一次日志（STS-AUDIT-0017）。"
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "该设置仅适用于开发模式。"
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "小于 3072 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
   }
 }

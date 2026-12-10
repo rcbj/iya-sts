@@ -7220,7 +7220,7 @@ Raised from: common/audit_export.ts, mgmt-api/audit_export_api.ts.
 | `STS-AUDIT-0022` | sts_audit is there and the two functions rows leave it through are not, so retention cannot remove old rows: the schema script was not run as the table owner (#1616). | — |
 | `STS-AUDIT-0023` | An audit-export file could not be rotated: no destination name could be claimed with an exclusive create. | — |
 | `STS-AUDIT-0024` | The two functions rows leave sts_audit through have no thirty-day floor, so this service's database role could remove recent audit rows: the store ran an earlier copy of upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only requirement as not met; run the upgrade script again as the table owner. The service runs. | — |
-| `STS-AUDIT-0025` | A product realm has audit export off, or no enabled destination, so the service does not start (ASVS 5.0.0 16.4.3). Set auditExport.allowNone for the first start, add and enable a destination, turn the waiver off and restart. Development mode starts either way. | — |
+| `STS-AUDIT-0025` | A product realm has audit export off, or no enabled destination, and auditExport.localDatabase is off, so the service does not start (ASVS 5.0.0 16.4.3). Turn auditExport.localDatabase back on, or set auditExport.allowNone for the first start, add and enable a destination, turn the waiver off and restart. Development mode starts either way. | — |
 
 ## STS-RETAIN
 

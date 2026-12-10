@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "只有 P-256、P-384、P-521 以及 brainpoolP256r1 及更大的曲線可以驗證，secp256k1 僅在 keys.acceptedSigningAlgorithms 或 keys.signingAlgorithms 列出 ES256K 時可以；其他任何曲線都會被拒絕（STS-KEYS-0077），使用這類曲線的憑證不會被登記。"
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "僅使用至少為 saml.xmlSignatureMinRsaBits 的 RSA 金鑰驗證 XML 簽章"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "無下限（saml.xmlSignatureMinRsaBits 為 0），因此可以演練持有 1024 位元金鑰的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "小於 3072 位元的 RSA 金鑰會被拒絕（STS-KEYS-0255），帶有此類金鑰的憑證不予註冊（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前註冊的金鑰在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證；每個都列在下方。"
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "沒有任何 Kerberos 金鑰、票證或交換使用 RFC 8429 已棄用的 enctype（rc4-hmac）"
@@ -696,16 +708,16 @@
     "text": "每個事件是 sts_audit 中的一個密封列，服務的資料庫角色可以新增和讀取列，除此之外什麼也不能做；舊列只能透過資料表擁有者的保留函式離開，該函式在每個領域中至少保留 1000 列。若該角色能夠修改此資料表——它擁有該表，或對其持有 UPDATE、DELETE 或 TRUNCATE——則報告為未滿足（STS-AUDIT-0019），服務仍繼續運行。"
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "稽核日誌的副本會傳送到服務之外"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "稽核日誌有一個目標：本服務自身的資料庫或服務之外的目的地"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "未啟用任何稽核匯出目標時不作提示。"
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "稽核匯出已關閉、或沒有已啟用目標的領域不會啟動，除非 auditExport.allowNone 已開啟。有該豁免時，這一缺口會在此處、稽核匯出頁面以及 GET /admin-api/audit-export（withoutDestination）中報告為未滿足，並按處理程序記錄一次（STS-AUDIT-0017）。"
+    "en": "d34f5cf5b385c157",
+    "text": "只要 auditExport.localDatabase 處於開啟狀態（預設），本服務在其自身儲存中保存的稽核日誌就計為目標；只有 postgres 或 MariaDB 儲存能在重新啟動後保留它。關閉該設定後，稽核匯出已關閉或未啟用任何目的地的領域不會啟動，除非開啟了 auditExport.allowNone。在該豁免下，此缺口會在此處、稽核匯出頁面以及 GET /admin-api/audit-export（withoutDestination）中回報為未滿足，並在每個處理程序中記錄一次日誌（STS-AUDIT-0017）。"
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "此設定僅適用於開發模式。"
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "僅使用至少為 saml.xmlSignatureMinRsaBits 的 RSA 金鑰驗證 XML 簽章"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "無下限（saml.xmlSignatureMinRsaBits 為 0），因此可以演練持有 1024 位元金鑰的合作方。"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "小於 3072 位元的 RSA 金鑰會被拒絕（STS-KEYS-0255），帶有此類金鑰的憑證不予註冊（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前註冊的金鑰在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證；每個都列在下方。"
   }
 }

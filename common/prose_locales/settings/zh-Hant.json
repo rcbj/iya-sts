@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "本處理程序是否把自身的稽核事件投遞到稽核匯出上設定的目的地。關閉時，每個目的地的游標留在原處。投遞失敗從不會使被稽核的操作失敗。"
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "將本機資料庫計為稽核匯出目標"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "開啟（預設）時，本服務在其自身儲存中保存的稽核日誌計為稽核匯出目標，因此產品模式在未啟用任何目的地時也會啟動，且不回報該缺口。只有資料庫儲存（postgres 或 MariaDB）能在重新啟動後保留該日誌。使用 persistence.mode ldif 或 memory 時，日誌保存在記憶體中，處理程序停止即遺失，但仍然計入。關閉時，若稽核匯出已關閉或未啟用任何目的地，產品模式不會啟動，除非開啟了 auditExport.allowNone（ASVS 5.0.0 16.4.3）。"
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "產品模式能否在沒有目標時啟動，只在啟動時決定一次"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "允許沒有稽核匯出目標"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "關閉（預設）時，若稽核匯出已關閉或未啟用任何目標，產品模式不會啟動（ASVS 5.0.0 16.4.3）。開啟時，服務會啟動並報告這一缺口（STS-AUDIT-0017）。全新安裝沒有目標，因此第一次啟動先開啟此項，新增並啟用一個目標，再關閉此項並重新啟動。開發模式無論是否有目標都會啟動。任何已啟用的目標，包括檔案，都足夠。"
+    "en": "844bde13c9ae1fa2",
+    "text": "僅在 auditExport.localDatabase 關閉時才會考慮。關閉（預設）時，若稽核匯出已關閉或未啟用任何目的地，產品模式不會啟動（ASVS 5.0.0 16.4.3）。開啟時，服務會啟動並回報該缺口（STS-AUDIT-0017）。開發模式在任何情況下都會啟動。任何已啟用的目的地（包括檔案）即可。"
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

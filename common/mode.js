@@ -768,23 +768,43 @@ function omitsUnapprovedSigningCurves() {
   return isProduct();
 }
 
+// THE LOCAL DATABASE IS AN AUDIT EXPORT TARGET (rcbj, 2026-12-09, #2572).
+// While auditExport.localDatabase is on, the default, the log this service
+// keeps in its own store counts as where the log goes, so a realm with no
+// enabled destination is neither refused at start nor warned about: a
+// default product install behaves as it did before #2403 and #2510. Off,
+// both predicates below are exactly #2510's. Whether the store keeps the
+// log across a restart is not asked here (rcbj: nothing changes from the
+// original behaviour); the console and the setting say so instead.
+/**
+ * @returns true when the audit log this service keeps in its own store
+ *   counts as an audit export target
+ */
+function countsLocalAuditDatabase() {
+  log.debug("Entering countsLocalAuditDatabase().");
+  log.debug("Leaving countsLocalAuditDatabase().");
+  return config.value('auditExport.localDatabase') !== false;
+}
+
 /**
  * @returns true when a realm with no audit destination is warned about
  */
 function warnsWithoutAuditDestination() {
   log.debug("Entering warnsWithoutAuditDestination().");
   log.debug("Leaving warnsWithoutAuditDestination().");
-  return isProduct();
+  return isProduct() && !countsLocalAuditDatabase();
 }
 
 /**
  * @returns true when a product realm with no audit export destination must
- *   not start (ASVS 5.0.0 16.4.3). The waiver is auditExport.allowNone.
+ *   not start (ASVS 5.0.0 16.4.3). Not while the local database counts as
+ *   the target (auditExport.localDatabase, the default); otherwise the
+ *   waiver is auditExport.allowNone.
  */
 function requiresAuditDestination() {
   log.debug("Entering requiresAuditDestination().");
   log.debug("Leaving requiresAuditDestination().");
-  return isProduct() &&
+  return isProduct() && !countsLocalAuditDatabase() &&
     config.value('auditExport.allowNone') !== true;
 }
 
@@ -983,7 +1003,8 @@ function auditAppendOnlyWaivers() {
 
 // NO AUDIT EXPORT DESTINATION (#2403, ASVS 5.0.0 16.4.3): carried on the
 // `audit-export-destination` row as not met in a product realm whose audit
-// export is off or has no enabled destination. The process is up only
+// export is off or has no enabled destination, while
+// auditExport.localDatabase is off (#2572). The process is up only
 // because auditExport.allowNone is on; otherwise it did not start (#2510).
 // Lazily: `audit_export.ts` requires this file. A module that cannot answer
 // reports nothing.
@@ -3900,17 +3921,23 @@ const REQUIREMENTS = [
     where: 'persistence/audit_store.js, postgres/schema.sql, ' +
            'mariadb/schema.sql' },
   // #2510 (ASVS 5.0.0 16.4.3): product does not start unless the waiver
-  // is on. With the waiver, reported as #2403 did.
+  // is on. With the waiver, reported as #2403 did. #2572: the local
+  // database counts as the target by default, and then neither applies.
   { id: 'audit-export-destination',
-    what: 'A copy of the audit log is sent outside the service',
+    what: 'The audit log has a target: this service\'s own database or ' +
+          'a destination outside it',
     development: 'Nothing is said when no audit export destination is ' +
                  'enabled.',
-    product: 'A realm whose audit export is off, or that has no enabled ' +
-             'destination, does not start unless auditExport.allowNone ' +
-             'is on. With that waiver the gap is reported as not met ' +
-             'here, on the Audit export page and in GET ' +
-             '/admin-api/audit-export (withoutDestination), and logged ' +
-             'once per process (STS-AUDIT-0017).',
+    product: 'The audit log this service keeps in its own store counts ' +
+             'as the target while auditExport.localDatabase is on, the ' +
+             'default; only a postgres or MariaDB store keeps it across ' +
+             'a restart. With that setting off, a realm whose audit ' +
+             'export is off, or that has no enabled destination, does ' +
+             'not start unless auditExport.allowNone is on. With that ' +
+             'waiver the gap is reported as not met here, on the Audit ' +
+             'export page and in GET /admin-api/audit-export ' +
+             '(withoutDestination), and logged once per process ' +
+             '(STS-AUDIT-0017).',
     where: 'common/audit_export.ts' },
   // #1501 (ASVS 5.0.0 12.3.1).
   { id: 'malware-scan-tls',
@@ -5672,6 +5699,7 @@ module.exports = {
   minScryptParallelism: minScryptParallelism,
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,
   refusesAssertionWithoutAudience: refusesAssertionWithoutAudience,
+  countsLocalAuditDatabase: countsLocalAuditDatabase,
   warnsWithoutAuditDestination: warnsWithoutAuditDestination,
   requiresAuditDestination: requiresAuditDestination,
   omitsUnapprovedSigningCurves: omitsUnapprovedSigningCurves,

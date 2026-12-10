@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "Ob dieser Prozess seine eigenen Audit-Ereignisse an die Ziele liefert, die unter Audit-Export konfiguriert sind. Aus lässt den Cursor jedes Ziels, wo er ist. Ein Fehler bei der Lieferung lässt die Operation, die auditiert wurde, nie scheitern."
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "Die lokale Datenbank als Auditexport-Ziel zählen"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "An, der Standard: Das Prüfprotokoll, das dieser Dienst in seinem eigenen Speicher führt, zählt als Auditexport-Ziel, sodass der Produktmodus ohne aktiviertes Ziel startet und die Lücke nicht meldet. Nur ein Datenbankspeicher (postgres oder MariaDB) bewahrt dieses Protokoll über einen Neustart hinweg. Mit persistence.mode ldif oder memory wird es im Arbeitsspeicher gehalten und geht verloren, wenn der Prozess endet, und es zählt trotzdem. Aus: Der Produktmodus startet nicht, wenn der Auditexport aus ist oder kein Ziel aktiviert ist, es sei denn, auditExport.allowNone ist an (ASVS 5.0.0 16.4.3)."
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "ob der Produktmodus ohne Ziel starten darf, wird einmal beim Start entschieden"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "Kein Auditexport-Ziel erlauben"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "Aus, die Vorgabe: der Produktmodus startet nicht, wenn der Auditexport aus ist oder kein Ziel aktiviert ist (ASVS 5.0.0 16.4.3). An startet der Dienst und meldet diese Lücke (STS-AUDIT-0017). Eine neue Installation hat kein Ziel, daher setzt der erste Start dies an, fügt ein Ziel hinzu und aktiviert es, setzt es dann aus und startet neu. Der Entwicklungsmodus startet so oder so. Jedes aktivierte Ziel, auch eine Datei, genügt."
+    "en": "844bde13c9ae1fa2",
+    "text": "Wird nur beachtet, wenn auditExport.localDatabase aus ist. Aus, der Standard: Der Produktmodus startet dann nicht, wenn der Auditexport aus ist oder kein Ziel aktiviert ist (ASVS 5.0.0 16.4.3). An: Der Dienst startet und meldet diese Lücke (STS-AUDIT-0017). Der Entwicklungsmodus startet in jedem Fall. Jedes aktivierte Ziel, auch eine Datei, genügt."
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

@@ -33951,10 +33951,11 @@ const CODES = [
       'owner. The service runs.' },
   { code: 'STS-AUDIT-0025',
     summary: 'A product realm has audit export off, or no enabled ' +
-      'destination, so the service does not start (ASVS 5.0.0 16.4.3). ' +
-      'Set auditExport.allowNone for the first start, add and enable a ' +
-      'destination, turn the waiver off and restart. Development mode ' +
-      'starts either way.' },
+      'destination, and auditExport.localDatabase is off, so the service ' +
+      'does not start (ASVS 5.0.0 16.4.3). Turn auditExport.localDatabase ' +
+      'back on, or set auditExport.allowNone for the first start, add and ' +
+      'enable a destination, turn the waiver off and restart. Development ' +
+      'mode starts either way.' },
   // ===== RETAIN ============================================================
   { code: 'STS-RETAIN-0001',
     summary: 'The identity-verification evidence index was not kept in ' +

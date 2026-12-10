@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "Indique si ce processus livre ses propres événements d’audit aux destinations configurées sur Export d’audit. Désactivé, le curseur de chaque destination reste où il est. Un échec de livraison ne fait jamais échouer l’opération qui a été auditée."
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "Compter la base de données locale comme cible d’export d’audit"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "Activé, la valeur par défaut, le journal d’audit que ce service conserve dans son propre stockage compte comme cible d’export d’audit : le mode produit démarre donc sans destination activée et ne signale pas l’écart. Seul un stockage de base de données (postgres ou MariaDB) conserve ce journal après un redémarrage. Avec persistence.mode ldif ou memory, il est gardé en mémoire et perdu à l’arrêt du processus, et il compte quand même. Désactivé, le mode produit ne démarre pas lorsque l’export d’audit est désactivé ou qu’aucune destination n’est activée, sauf si auditExport.allowNone est activé (ASVS 5.0.0 16.4.3)."
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "que le mode produit puisse démarrer sans destination se décide une fois, au démarrage"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "Autoriser l’absence de destination d’export d’audit"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "Désactivé, la valeur par défaut, le mode produit ne démarre pas lorsque l’export d’audit est désactivé ou qu’aucune destination n’est activée (ASVS 5.0.0 16.4.3). Activé, le service démarre et signale cet écart (STS-AUDIT-0017). Une installation neuve n’a aucune destination : le premier démarrage active ceci, ajoute et active une destination, puis le désactive et redémarre. Le mode développement démarre dans les deux cas. Toute destination activée, y compris un fichier, suffit."
+    "en": "844bde13c9ae1fa2",
+    "text": "Pris en compte uniquement lorsque auditExport.localDatabase est désactivé. Désactivé, la valeur par défaut, le mode produit ne démarre alors pas lorsque l’export d’audit est désactivé ou qu’aucune destination n’est activée (ASVS 5.0.0 16.4.3). Activé, le service démarre et signale cet écart (STS-AUDIT-0017). Le mode développement démarre dans les deux cas. Toute destination activée, y compris un fichier, suffit."
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

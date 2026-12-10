@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "Whether this process delivers its own audit events to the destinations configured on Audit export. Off leaves every destination's cursor where it is. A delivery failure never fails the operation that was audited."
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "Ibilang ang lokal na database bilang audit export target"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "Kapag naka-on, ang default, binibilang na audit export target ang audit log na iniingatan ng serbisyong ito sa sarili nitong store, kaya nagsisimula ang product mode nang walang naka-enable na destination at hindi nito iniuulat ang kakulangan. Isang database store lang (postgres o MariaDB) ang nag-iingat ng log na iyon sa kabila ng restart. Sa persistence.mode na ldif o memory, hawak ito sa memory at nawawala kapag huminto ang proseso, at binibilang pa rin ito. Kapag naka-off, hindi nagsisimula ang product mode kapag naka-off ang audit export o walang naka-enable na destination, maliban kung naka-on ang auditExport.allowNone (ASVS 5.0.0 16.4.3)."
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "kung maaaring magsimula ang product mode nang walang destinasyon ay napagpapasyahan nang isang beses, sa pagsisimula"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "Payagan ang walang destinasyon ng audit export"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "Naka-off, ang default, hindi nagsisimula ang product mode kapag naka-off ang audit export o walang destinasyong naka-enable (ASVS 5.0.0 16.4.3). Naka-on, nagsisimula ang serbisyo at iniuulat ang puwang na iyon (STS-AUDIT-0017). Ang bagong pag-install ay walang destinasyon, kaya ang unang simula ay ino-on ito, nagdaragdag at nag-e-enable ng destinasyon, pagkatapos ay ino-off ito at nagre-restart. Nagsisimula ang development mode sa alinmang paraan. Sapat ang anumang naka-enable na destinasyon, kasama ang isang file."
+    "en": "844bde13c9ae1fa2",
+    "text": "Tinitingnan lang kapag naka-off ang auditExport.localDatabase. Kapag naka-off, ang default, hindi nagsisimula ang product mode kapag naka-off ang audit export o walang naka-enable na destination (ASVS 5.0.0 16.4.3). Kapag naka-on, nagsisimula ang serbisyo at iniuulat ang kakulangang iyon (STS-AUDIT-0017). Nagsisimula ang development mode alinman dito. Sapat na ang anumang naka-enable na destination, kasama ang isang file."
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

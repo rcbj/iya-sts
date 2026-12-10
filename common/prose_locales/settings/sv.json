@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "Om den här processen levererar sina egna granskningshändelser till de mål som är konfigurerade på Granskningsexport. Av lämnar varje måls markör där den är. Ett leveransfel gör aldrig att den granskade åtgärden misslyckas."
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "Räkna den lokala databasen som mål för granskningsexport"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "På, standardvärdet, räknas granskningsloggen som den här tjänsten för i sitt eget lager som mål för granskningsexport, så produktläget startar utan något aktiverat mål och rapporterar inte bristen. Bara ett databaslager (postgres eller MariaDB) behåller loggen över en omstart. Med persistence.mode ldif eller memory hålls den i minnet och går förlorad när processen stoppas, och den räknas ändå. Av startar inte produktläget när granskningsexporten är av eller inget mål är aktiverat, om inte auditExport.allowNone är på (ASVS 5.0.0 16.4.3)."
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "om produktläget får starta utan mål avgörs en gång, vid start"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "Tillåt att inget granskningsexportmål finns"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "Av, standardvärdet: produktläget startar inte när granskningsexporten är av eller inget mål är aktiverat (ASVS 5.0.0 16.4.3). På startar tjänsten och rapporterar den luckan (STS-AUDIT-0017). En ny installation har inget mål, så den första starten sätter på detta, lägger till och aktiverar ett mål, sätter sedan av det och startar om. Utvecklingsläget startar oavsett. Varje aktiverat mål, även en fil, räcker."
+    "en": "844bde13c9ae1fa2",
+    "text": "Beaktas bara när auditExport.localDatabase är av. Av, standardvärdet, startar produktläget då inte när granskningsexporten är av eller inget mål är aktiverat (ASVS 5.0.0 16.4.3). På startar tjänsten och rapporterar den bristen (STS-AUDIT-0017). Utvecklingsläget startar i båda fallen. Vilket aktiverat mål som helst, även en fil, räcker."
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "केवल P-256, P-384, P-521 और brainpoolP256r1 तथा उससे बड़े सत्यापित होते हैं, और secp256k1 जहाँ keys.acceptedSigningAlgorithms या keys.signingAlgorithms ES256K का नाम लेते हैं; कोई अन्य वक्र अस्वीकार होता है (STS-KEYS-0077) और उस पर प्रमाणपत्र पंजीकृत नहीं होता।"
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "कोई Kerberos कुंजी, टिकट या एक्सचेंज ऐसे enctype का उपयोग नहीं करता जिसे RFC 8429 अप्रचलित करता है (rc4-hmac)"
@@ -696,16 +708,16 @@
     "text": "हर घटना sts_audit की एक सीलबंद पंक्ति है, जहाँ सेवा की डेटाबेस भूमिका पंक्तियाँ जोड़ और पढ़ सकती है, और कुछ नहीं; पुरानी पंक्तियाँ केवल तालिका स्वामी के रिटेंशन फ़ंक्शन से जाती हैं, जो हर क्षेत्र में कम से कम 1000 रखता है। जहाँ भूमिका तालिका बदल सकती है — वह उसकी स्वामी है, या उस पर UPDATE, DELETE या TRUNCATE रखती है — वहाँ इसे अपूर्ण बताया जाता है (STS-AUDIT-0019) और सेवा चलती रहती है।"
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "ऑडिट लॉग की एक प्रति सेवा के बाहर भेजी जाती है"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "ऑडिट लॉग का एक लक्ष्य है: इस सेवा का अपना डेटाबेस या उसके बाहर का कोई गंतव्य"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "जब कोई ऑडिट निर्यात गंतव्य सक्षम नहीं होता तो कुछ नहीं कहा जाता।"
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "वह क्षेत्र जिसका ऑडिट निर्यात बंद है, या जिसमें कोई सक्षम गंतव्य नहीं है, तब तक नहीं चलता जब तक auditExport.allowNone चालू न हो. उस छूट के साथ कमी यहाँ, ऑडिट निर्यात पृष्ठ पर और GET /admin-api/audit-export (withoutDestination) में अधूरी बताई जाती है, और प्रति प्रक्रिया एक बार लिखी जाती है (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "यह सेवा अपने स्टोर में जो ऑडिट लॉग रखती है वह तब तक लक्ष्य माना जाता है जब तक auditExport.localDatabase चालू है, जो डिफ़ॉल्ट है; केवल postgres या MariaDB स्टोर उसे पुनरारंभ के बाद भी रखता है। वह सेटिंग बंद होने पर, जिस क्षेत्र का ऑडिट निर्यात बंद है, या जिसका कोई गंतव्य सक्षम नहीं है, वह तब तक शुरू नहीं होता जब तक auditExport.allowNone चालू न हो। उस छूट के साथ कमी को यहाँ, ऑडिट निर्यात पृष्ठ पर और GET /admin-api/audit-export (withoutDestination) में पूरी न हुई बताया जाता है, और प्रति प्रक्रिया एक बार लॉग किया जाता है (STS-AUDIT-0017)।"
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "यह सेटिंग केवल विकास मोड के लिए है।"
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
   }
 }

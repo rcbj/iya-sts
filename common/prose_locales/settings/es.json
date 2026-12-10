@@ -11095,13 +11095,25 @@
     "en": "2e61f36553b98426",
     "text": "Si este proceso entrega sus propios eventos de auditoría a los destinos configurados en Exportación de auditoría. Desactivado, el cursor de cada destino se queda donde está. Un fallo de entrega nunca hace fallar la operación que se auditó."
   },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "Contar la base de datos local como destino de exportación de auditoría"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "Activado, el valor predeterminado, el registro de auditoría que este servicio guarda en su propio almacén cuenta como destino de exportación de auditoría, así que el modo producto se inicia sin ningún destino habilitado y no informa de la carencia. Solo un almacén de base de datos (postgres o MariaDB) conserva ese registro tras un reinicio. Con persistence.mode ldif o memory se guarda en memoria y se pierde cuando el proceso se detiene, y aun así cuenta. Desactivado, el modo producto no se inicia cuando la exportación de auditoría está desactivada o no hay ningún destino habilitado, salvo que auditExport.allowNone esté activado (ASVS 5.0.0 16.4.3)."
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "si el modo producto puede arrancar sin destino se decide una vez, al arrancar"
+  },
   "auditExport.allowNone|label": {
     "en": "eafbec374d04ffc6",
     "text": "Permitir que no haya destino de exportación de auditoría"
   },
   "auditExport.allowNone|description": {
-    "en": "83679b14cf5724c8",
-    "text": "Desactivado, el valor predeterminado, el modo producto no arranca cuando la exportación de auditoría está desactivada o no hay ningún destino activado (ASVS 5.0.0 16.4.3). Activado, el servicio arranca y señala esa carencia (STS-AUDIT-0017). Una instalación nueva no tiene destino, así que el primer arranque lo activa, añade y activa un destino, luego lo desactiva y reinicia. El modo de desarrollo arranca en ambos casos. Cualquier destino activado, incluido un archivo, basta."
+    "en": "844bde13c9ae1fa2",
+    "text": "Solo se tiene en cuenta cuando auditExport.localDatabase está desactivado. Desactivado, el valor predeterminado, el modo producto entonces no se inicia cuando la exportación de auditoría está desactivada o no hay ningún destino habilitado (ASVS 5.0.0 16.4.3). Activado, el servicio se inicia e informa de esa carencia (STS-AUDIT-0017). El modo desarrollo se inicia en cualquier caso. Cualquier destino habilitado, incluido un archivo, basta."
   },
   "auditExport.allowNone|restartReason": {
     "en": "bb87db89ec540dbf",

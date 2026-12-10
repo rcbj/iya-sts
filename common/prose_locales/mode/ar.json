@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "لا يُتحقق إلا من P-256 وP-384 وP-521 وbrainpoolP256r1 وما هو أكبر، ومن secp256k1 حيث تسمّي keys.acceptedSigningAlgorithms أو keys.signingAlgorithms القيمة ES256K؛ ويُرفض أي منحنًى آخر (STS-KEYS-0077) ولا تُسجَّل شهادة عليه."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "لا يستخدم مفتاح Kerberos أو تذكرة أو تبادل enctype يُهمله RFC 8429 (rc4-hmac)"
@@ -696,16 +708,16 @@
     "text": "كل حدث صف واحد مختوم في sts_audit، حيث يجوز لدور قاعدة بيانات الخدمة إضافة الصفوف وقراءتها ولا شيء غير ذلك؛ ولا تغادر الصفوف القديمة إلا عبر دالة الاحتفاظ التي يملكها مالك الجدول، والتي تُبقي 1000 صف على الأقل في كل نطاق ثقة. وحيث يستطيع الدور تغيير الجدول — إذ يملكه أو يحمل UPDATE أو DELETE أو TRUNCATE عليه — يُبلَّغ بأن هذا غير مستوفى (STS-AUDIT-0019) وتستمر الخدمة في العمل."
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "تُرسل نسخة من سجل التدقيق إلى خارج الخدمة"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "لسجل التدقيق هدف: قاعدة بيانات هذه الخدمة نفسها أو وجهة خارجها"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "لا يُذكر شيء عندما لا تكون هناك وجهة مفعّلة لتصدير التدقيق."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "النطاق الذي يكون تصدير التدقيق فيه متوقفاً، أو الذي لا يملك وجهة مفعّلة، لا يبدأ إلا إذا كان auditExport.allowNone قيد التشغيل. مع هذا الاستثناء تُبلَّغ الفجوة على أنها غير مستوفاة هنا، وفي صفحة تصدير التدقيق، وفي GET /admin-api/audit-export (withoutDestination)، وتُسجَّل مرة لكل عملية (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "يُحتسب سجل التدقيق الذي تحفظه هذه الخدمة في مخزنها الخاص هدفًا ما دام auditExport.localDatabase مفعّلًا، وهو الافتراضي؛ ولا يحتفظ به بعد إعادة التشغيل إلا مخزن postgres أو MariaDB. عند إيقاف هذا الإعداد، لا يبدأ النطاق الذي يكون تصدير التدقيق فيه موقوفًا، أو لا وجهة مفعّلة لديه، ما لم يكن auditExport.allowNone مفعّلًا. مع هذا الاستثناء يُبلغ عن النقص بوصفه غير مستوفى هنا، وفي صفحة تصدير التدقيق، وفي GET /admin-api/audit-export (withoutDestination)، ويُسجَّل مرة واحدة لكل عملية (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "الإعداد لوضع التطوير فقط."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   }
 }

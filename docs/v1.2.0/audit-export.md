@@ -12,7 +12,7 @@ the same call on the management API.
 
 What the page draws, and how a failure is retried, is on
 [Admin console → Audit export](admin-console.md#audit-export--adminaudit-export).
-The fifteen settings, with their defaults, are on
+The sixteen settings, with their defaults, are on
 [Configuration → Audit export](configuration.md#audit-export). This page
 covers what to fill in, what the other side receives, and where that other
 side documents the listener.
@@ -22,20 +22,42 @@ side documents the listener.
 
 ## When there is no destination
 
-In product mode a realm whose audit export is off, or that has no enabled
-destination, does not start (`STS-AUDIT-0025`, ASVS 5.0.0 16.4.3), unless
-`auditExport.allowNone` is on. A fresh install has no destination. For the
-first start, set `AUDIT_EXPORT_ALLOW_NONE=true`, add and enable a
-destination on **Monitoring → Audit export**, set the waiver back to
-`false`, and restart.
+**The audit log this service keeps in its own database counts as an audit
+export target**, by the owner's decision of 2026-12-09, and
+`auditExport.localDatabase` (`AUDIT_EXPORT_LOCAL_DATABASE`) is on by
+default. So a fresh product install starts with no destination, as it did
+before 1.2.0, and nothing reports a gap. **Monitoring → Audit export** says
+that the local database is the target, and `GET /admin-api/audit-export`
+answers `localDatabase: true`. This is how ASVS 5.0.0 16.4.3 is met by
+default: the database's audit table is append-only (see
+[`sts_audit`](postgres-schema.md#sts_audit)), and a destination below sends a copy
+outside the service as well.
+
+**Only a PostgreSQL or MariaDB store keeps that log across a restart.**
+With `STS_PERSISTENCE_MODE=ldif` or `memory` (or `persistence.minted`
+off) the audit log is held in memory and is gone when the process stops.
+It still counts as the target, so such an install starts too, but
+`localDatabaseKept` is `false` in `GET /admin-api/audit-export`, the
+console page says the log does not outlive the process, and the start logs
+`STS-STORE-0012` in product mode. Add a destination if you need a copy
+that survives a restart there.
+
+### Requiring a destination outside the service
+
+Set `auditExport.localDatabase` to `false` to require a destination
+outside the service. Then, in product mode, a realm whose audit export is
+off, or that has no enabled destination, does not start
+(`STS-AUDIT-0025`), unless `auditExport.allowNone` is on. For the first
+start of such an install, set `AUDIT_EXPORT_ALLOW_NONE=true`, add and
+enable a destination on **Monitoring → Audit export**, set the waiver back
+to `false`, and restart.
 
 With the waiver on, the service starts and still says the gap is there, in
 four places:
 
 * a warning at the top of **Monitoring → Audit export**;
-* the requirement *A copy of the audit log is sent outside the service*,
-  reported as not met on **Server configuration → Mode** and in
-  `GET /admin-api/mode`;
+* the requirement *The audit log has a target*, reported as not met on
+  **Server configuration → Mode** and in `GET /admin-api/mode`;
 * `withoutDestination: true` in `GET /admin-api/audit-export`;
 * one warning in the log per realm and process, `STS-AUDIT-0017`.
 
@@ -43,8 +65,8 @@ Add and enable a destination to clear all four, then turn the waiver off
 and restart. Any enabled destination, including a file on this host, is
 enough for the start. Development mode starts either way and says nothing.
 
-The check is made for every realm, in that realm's own mode, and one realm
-that fails it stops the whole service:
+With `auditExport.localDatabase` off, the check is made for every realm, in
+that realm's own mode, and one realm that fails it stops the whole service:
 
 * **A product realm in a development service** is checked too. Give it a
   destination, or set the waiver, before restarting.
@@ -546,7 +568,7 @@ is delivered to the destinations that are enabled.
 * [Admin console → Audit export](admin-console.md#audit-export--adminaudit-export):
   the page, the counters, and how a failure is retried
 * [Configuration → Audit export](configuration.md#audit-export):
-  the fifteen settings
+  the sixteen settings
 * [Management API](management-api.md): the token, and the operation list
 * [Error codes](error-codes.md#sts-audit): `STS-AUDIT-0001` through
   `STS-AUDIT-0025`

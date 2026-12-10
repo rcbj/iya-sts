@@ -28,9 +28,9 @@ docker compose down              # stop, keeping every volume
 docker compose down -v           # stop and delete all data
 ```
 
-A first product start has no audit export destination and does not come
-up without `AUDIT_EXPORT_ALLOW_NONE=true` on the host or in `.env`. Add and
-enable a destination, unset it and restart
+A first product start has no audit export destination and comes up
+anyway: the audit log the service keeps in its PostgreSQL store counts as
+the target. Add a destination to send a copy outside the service as well
 ([Audit export](audit-export.md#when-there-is-no-destination)).
 
 The main port is **HTTPS** on a certificate the service issues itself. Fetch it
@@ -218,7 +218,8 @@ from the shell or a `.env` file beside it. The ones you are likely to change:
 | Variable | Default | What it does |
 |---|---|---|
 | `STS_MODE` | `product` | `development` gives the permissive test mode: no password checks, keys regenerated per start |
-| `AUDIT_EXPORT_ALLOW_NONE` | unset (off) | Product mode does not start until an audit export destination is enabled. `true` is the first start only: add and enable a destination, unset this, and restart. Passed to the container only when it is set, so `auditExport.allowNone` in an appconfig file also works. See [When there is no destination](audit-export.md#when-there-is-no-destination). |
+| `AUDIT_EXPORT_LOCAL_DATABASE` | unset (on) | The audit log the service keeps in its own database counts as the audit export target, so product mode starts with no destination. `false` requires a destination outside the service. Passed to the container only when it is set. See [When there is no destination](audit-export.md#when-there-is-no-destination). |
+| `AUDIT_EXPORT_ALLOW_NONE` | unset (off) | Asked only when `AUDIT_EXPORT_LOCAL_DATABASE=false`: product mode then does not start until an audit export destination is enabled. `true` is the first start only: add and enable a destination, unset this, and restart. Passed to the container only when it is set, so `auditExport.allowNone` in an appconfig file also works. See [Requiring a destination outside the service](audit-export.md#requiring-a-destination-outside-the-service). |
 | `STS_PERSISTENCE_MODE` | `postgres` | `ldif` writes one RFC 2849 file per realm to `sts-data` and needs no database; `memory` keeps nothing |
 | `STS_DATABASE_URL` | `postgres://sts_app@postgres:5432/sts?sslmode=verify-full` | Replaces the whole connection string, to use your own database. The password is read from OpenBao and added to it at start. |
 | `STS_DATABASE_TLS_CA_FILE` | `/run/secrets/database-ca/postgres.crt` | The CA certificate (or a directory of them) the service trusts for its database connection, and for nothing else. Point it at your database's CA when you replace `STS_DATABASE_URL`, or at a directory; a file that cannot be read stops the service (`STS-STORE-0079`). |

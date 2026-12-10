@@ -1562,7 +1562,10 @@ async function addresses(AuditExport, base, t) {
 
 // W. NO DESTINATION IN PRODUCT (#2403, #2510, ASVS 5.0.0 16.4.3): a warning
 // on the view, the mode report and the console page when the process is up,
-// and a refusal to start unless auditExport.allowNone is on.
+// and a refusal to start unless auditExport.allowNone is on. W0: while
+// auditExport.localDatabase is on, the default (#2572), the local database
+// is the target and none of that happens; W3 onwards turn it off, which
+// must be #2510's behaviour exactly.
 async function noDestination(AuditExport, base, t) {
   log.debug("Entering noDestination().");
   const exporter = makeExporter(AuditExport, base, {
@@ -1593,6 +1596,54 @@ async function noDestination(AuditExport, base, t) {
     return;
   }
   try {
+    const localView = exporter.view();
+    t.check(exporter.withoutDestination() === false &&
+            localView.withoutDestination === false &&
+            localView.localDatabase === true &&
+            exporter.startupProblem() === '',
+            'W0. by default the local database is the target: product ' +
+            'with no destination starts and is not warned about',
+            JSON.stringify({ without: localView.withoutDestination,
+                             local: localView.localDatabase }));
+    // No store is open in this child, so the log is not kept.
+    t.check(localView.localDatabaseKept === false &&
+            AuditExport.localDatabaseKept() === false,
+            'W0b. and the view says a store with no sts_audit does not ' +
+            'keep it across a restart');
+    const localRow = base.mode.report().requirements.filter(function (one) {
+      return one.id === 'audit-export-destination';
+    })[0];
+    t.check(!!localRow && !localRow.waived,
+            'W0c. the mode row is met while the local database counts',
+            JSON.stringify(localRow || {}).slice(0, 300));
+    let kept = '';
+    let memory = '';
+    try {
+      const LocalPage = require('../admin-ui/web_audit_export');
+      const localKit = require('../admin-ui/web_kit');
+      kept = LocalPage.render({ localDatabase: true,
+                                localDatabaseKept: true,
+                                destinations: [], stats: {} },
+                              localKit.context());
+      memory = LocalPage.render({ localDatabase: true,
+                                  localDatabaseKept: false,
+                                  destinations: [], stats: {} },
+                                localKit.context());
+    } catch (e) {
+      kept = 'render failed: ' + ((e && e.message) || e);
+    }
+    t.check(/body\.localDatabase(?!Memory)/.test(kept) &&
+            !/body\.localDatabaseMemory/.test(kept) &&
+            /body\.localDatabaseMemory/.test(memory) &&
+            !/<div class="warn">/.test(kept + memory),
+            'W0d. the console page names the local database as the ' +
+            'target, and says when the store holds it in memory',
+            kept.slice(0, 300));
+    // OFF, EVERYTHING BELOW IS #2510's (#2572): the local database no
+    // longer counts.
+    process.env.AUDIT_EXPORT_LOCAL_DATABASE = 'false';
+    t.check(exporter.view().localDatabase === false,
+            'W0e. auditExport.localDatabase off is on the view');
     t.check(exporter.withoutDestination() === true &&
             exporter.view().withoutDestination === true,
             'W3. product with no destination says so on the view');
@@ -1660,6 +1711,7 @@ async function noDestination(AuditExport, base, t) {
     }
   } finally {
     delete process.env.AUDIT_EXPORT_ALLOW_NONE;
+    delete process.env.AUDIT_EXPORT_LOCAL_DATABASE;
     clearKeys(base.config, ['global.mode', 'auditExport.enabled']);
   }
   log.debug("Leaving noDestination().");

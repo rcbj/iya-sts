@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "P-256, P-384, P-521 at brainpoolP256r1 at mas malaki lang ang nagbe-verify, at ang secp256k1 kung saan pinangangalanan ng keys.acceptedSigningAlgorithms o ng keys.signingAlgorithms ang ES256K; tinatanggihan ang anumang ibang curve (STS-KEYS-0077) at hindi inirerehistro ang isang certificate na nasa isa sa mga ito."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Walang Kerberos key, ticket o exchange na gumagamit ng enctype na dine-deprecate ng RFC 8429 (rc4-hmac)"
@@ -696,16 +708,16 @@
     "text": "Ang bawat event ay isang selyadong row ng sts_audit, kung saan ang database role ng serbisyo ay maaaring magdagdag at magbasa ng mga row at wala nang iba; ang mga lumang row ay umaalis lamang sa pamamagitan ng retention function ng may-ari ng table, na nag-iiwan ng hindi bababa sa 1000 sa bawat realm. Kung saan kayang baguhin ng role ang table — pag-aari nito ito, o may UPDATE, DELETE o TRUNCATE dito — iuulat itong hindi natutugunan (STS-AUDIT-0019) at patuloy na tumatakbo ang serbisyo."
   },
   "mode.requirements.audit-export-destination.what": {
-    "en": "5ed799a586067758",
-    "text": "Ipinapadala ang isang kopya ng audit log sa labas ng serbisyo"
+    "en": "ecfcbe9dbce61ef6",
+    "text": "May target ang audit log: ang sariling database ng serbisyong ito o isang destination sa labas nito"
   },
   "mode.requirements.audit-export-destination.development": {
     "en": "e1f70f500f02611e",
     "text": "Walang sinasabi kapag walang naka-enable na destinasyon ng audit export."
   },
   "mode.requirements.audit-export-destination.product": {
-    "en": "55cedc534411525b",
-    "text": "Ang realm na naka-off ang audit export, o walang naka-enable na destinasyon, ay hindi nagsisimula maliban kung naka-on ang auditExport.allowNone. Sa waiver na iyon, ang puwang ay iniuulat na hindi natutugunan dito, sa pahina ng Audit export at sa GET /admin-api/audit-export (withoutDestination), at nilalagay sa log nang isang beses bawat proseso (STS-AUDIT-0017)."
+    "en": "d34f5cf5b385c157",
+    "text": "Binibilang na target ang audit log na iniingatan ng serbisyong ito sa sarili nitong store habang naka-on ang auditExport.localDatabase, ang default; isang postgres o MariaDB store lang ang nag-iingat nito sa kabila ng restart. Kapag naka-off ang setting na iyon, hindi nagsisimula ang isang realm na naka-off ang audit export, o walang naka-enable na destination, maliban kung naka-on ang auditExport.allowNone. Sa waiver na iyon, iniuulat ang kakulangan bilang hindi natugunan dito, sa pahinang Audit export at sa GET /admin-api/audit-export (withoutDestination), at nilo-log nang isang beses bawat proseso (STS-AUDIT-0017)."
   },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "para sa development mode lang ang setting."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
   }
 }

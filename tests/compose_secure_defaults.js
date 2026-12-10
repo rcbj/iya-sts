@@ -74,6 +74,13 @@ function run(t) {
             .test(main + quick),
           '5: a shipped stack does not waive the audit export destination, ' +
           'and passes the waiver only when the host sets it');
+  // THE LOCAL DATABASE AS THE TARGET (#2572) is the service's own default
+  // (on); a shipped stack passes the variable only when the host sets it,
+  // so neither file can turn it off, or on over an appconfig file.
+  t.check(/^\s+- AUDIT_EXPORT_LOCAL_DATABASE$/m.test(main) &&
+          /^\s+AUDIT_EXPORT_LOCAL_DATABASE:\s*$/m.test(quick),
+          '5: a shipped stack passes auditExport.localDatabase only when ' +
+          'the host sets it');
   t.check(/^\s+- AUDIT_EXPORT_ALLOW_NONE$/m.test(tests),
           '5: the test stack passes the waiver only when the launcher ' +
           'sets it');
