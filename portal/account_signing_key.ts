@@ -249,8 +249,10 @@ class AccountSigningKey {
       signIn: helpers.rebaseTo(root, 'authn') + '/tls/sign-in',
       trusted: !!report.trusted, note: String(report.note || ''),
       maxPerPerson: Number(report.maxPerPerson || 0),
-      keyAlgs: (tlsClient.KEY_ALGS || []).slice(0),
-      defaultKeyAlg: tlsClient.DEFAULT_KEY_ALG,
+      // What this realm's RSA floor admits (#2595), from the report.
+      keyAlgs: (report.keyAlgorithms || tlsClient.KEY_ALGS || []).slice(0),
+      defaultKeyAlg: String(report.defaultKeyAlg ||
+                            tlsClient.DEFAULT_KEY_ALG),
       held: held.map(function (one: Json): Json {
         return { label: String(one.label || ''),
                  serialHex: String(one.serialHex || ''),

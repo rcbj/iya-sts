@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 242
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 315
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 316
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -1258,6 +1258,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled: its host is not in security.outboundAllowedHosts, or, in product mode, it is a literal public IP address, a cloud metadata address, or, when security.blockPrivateAddresses is on, it resolves to a loopback, private, link-local or reserved address and is not named in pki.revocationInternalHosts (#2403). Its status is one this service could not establish, which hard-fail refuses. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
 | `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
 | `STS-PKI-0328` | A signing key pair was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (an RFC 7523 key), and saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543). | HTTP 400 with an errors array |
+| `STS-PKI-0329` | A TLS client or message-signing certificate was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (a certificate presented as a peer's), and saml.xmlSignatureMinRsaBits as well for a message-signing certificate, whose WS-Security signature is XML (#2595). | HTTP 400 with an errors array |
 
 ## STS-ENROLL
 
