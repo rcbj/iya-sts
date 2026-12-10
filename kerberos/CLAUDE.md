@@ -1685,10 +1685,26 @@ view, and a service principal created, its keytab read independently, a ticket f
 by the KDC and accepted by the acceptor, rotated, and deleted. Sixteen mutants, all caught
 (see `tests/CLAUDE.md`).
 
-**What is still not done**, recorded where it bites: a superseded derivation abandoning
-itself is not asserted by any test. (This paragraph also listed the LDAP add/modify door,
-which since the same day reaches the observer through `credentials.passwordWritten()`, and
-old kvnos not being retained, which is the section below.)
+**A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606, 2026-12-10).** The
+superseded checks compared only the password hash, which a clear does not change, so a
+derivation queued or in flight when an administrator cleared the keys wrote a new kvno
+after the clear (CI, cluster: cleared at .190, kvno 4 at .421). A clear that finds keys now
+writes a TOMBSTONE info, `{ clearGeneration, clearedAt }` with no keys, one generation up;
+every key write carries the generation on; the observer reads it in the password act's own
+turn, and `derive()` abandons itself when the entry's generation (or keys held at the act
+and gone now) says a clear came between, at its start and at the re-read before its write.
+Across processes the write's #2503 guard on `stsKrb5KeyInfo` decides it. A clear that finds
+nothing still writes nothing. A tombstone reads as no keys everywhere (the people list via
+`personKeyInfos()`'s `hasKeys`, `personKerberosState()`, a keytab mark, a second clear).
+`krb5_person_keys.ts`, above `infoIsTombstone()`, argues it; `tests/kerberos_person_keys.js`
+asserts a clear queued behind the act, one landing mid-PBKDF2, one after another process's
+keys, and the normal path deriving again.
+
+**What is still not done**, recorded where it bites: a derivation superseded by a NEWER
+PASSWORD abandoning itself is not asserted by any test. (This paragraph also listed the
+LDAP add/modify door, which since the same day reaches the observer through
+`credentials.passwordWritten()`, and old kvnos not being retained, which is the section
+below.)
 
 ### THE ITERATION COUNT IS A SETTING, STORED WITH THE KEYS AND ADVERTISED (2026-12-01)
 

@@ -18144,9 +18144,12 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       eachHolderOfAny(['stskrb5keyinfo', 'stskrb5keys'], function (stored) {
         if ((stored.attributes.stskrb5keyinfo ||
              stored.attributes.stskrb5keys) && isPersonEntry(stored)) {
+          // `hasKeys` (#2606): a clear leaves a tombstone info and no keys,
+          // which the register leaves off its list.
           out.push({ username: usernameOfEntry(stored) || stored.dn,
                      info: firstValue(stored, 'stskrb5keyinfo'),
-                     passwordHash: firstValue(stored, 'userpassword') });
+                     passwordHash: firstValue(stored, 'userpassword'),
+                     hasKeys: !!firstValue(stored, 'stskrb5keys') });
         }
       });
       log.debug('Leaving personKeyInfos(). ' + out.length + ' person(s).');
