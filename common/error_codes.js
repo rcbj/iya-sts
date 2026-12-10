@@ -30484,9 +30484,10 @@ const CODES = [
     spec: 'HTTP 400 (console and API)' },
   { code: 'STS-ADMIN-0840',
     summary: 'A settings save ticked none of an ordered choice\'s values ' +
-      '(webauthn.algorithms on /admin/webauthn): an empty list is refused ' +
-      'rather than saved, because the setting would fall back to a default ' +
-      'nobody chose.',
+      'on a row that refuses an empty list (webauthn.algorithms on ' +
+      '/admin/webauthn): the list is refused rather than saved, because the ' +
+      'setting would fall back to a default nobody chose. A row whose ' +
+      'default or current value is empty saves nothing ticked as empty.',
     spec: 'none (a console refusal, drawn on the page)' },
   { code: 'STS-ADMIN-0841',
     summary: 'set-delegation-semantics was refused: a value is neither ' +

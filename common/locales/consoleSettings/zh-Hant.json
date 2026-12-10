@@ -24,6 +24,7 @@
   "ordered.noteList": "勾選要使用的項目並為其編號：<strong>1 為最優先</strong>。未勾選列上的編號會被忽略；編號相同的兩列保持其顯示順序。",
   "ordered.selectAll": "全選",
   "ordered.chooseOne": "儲存前請至少選擇一項：空清單不會被儲存。",
+  "ordered.emptyAllowed": "不勾選任何項目時，此清單將儲存為空，此設定允許這樣做；其說明解釋了空值的含義。",
   "row.emptyDefault": "（空白——預設值）",
   "row.reset": "重設",
   "row.restart": "需重新啟動才能套用：",

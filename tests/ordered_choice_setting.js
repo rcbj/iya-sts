@@ -31,7 +31,8 @@
 //   6. a value outside the list is refused by the setting's own check;
 //   7. a form-encoded post, the shape a browser sends, folds the same way;
 //   8. (#1130) the setting describes what Select all ticks, the page draws
-//      the switch and the hidden "choose at least one" line, and
+//      the switch and the hidden "choose at least one" line (and, since
+//      2026-12-09, no "saved empty" note: its default is a list), and
 //      `selectAllValues()` obeys webauthn.insecureAlgorithms and
 //      webauthn.pqcOnly — and never ticks RS1 where the mode forbids it;
 //   9. (#1130) the Metadata tab's report lists the offered algorithms first,
@@ -163,6 +164,13 @@ async function runBody(t) {
           /data-ordered-none="webauthn\.algorithms" hidden/.test(page),
           '8. the page draws the switch, and the "choose at least one" ' +
           'line hidden while something is ticked');
+  // 2026-12-09: a row whose empty value is legal draws a "saved empty"
+  // note instead (`SettingsForms.emptyAllowed()`); this one's default is a
+  // list, so it keeps refusing nothing ticked, here and in the fold (5).
+  t.check(page.indexOf('data-ordered-empty="' + KEY + '"') < 0 &&
+          !SettingsForms.emptyAllowed(described),
+          '8. webauthn.algorithms is not a row where nothing ticked is ' +
+          'saved empty: it draws no "saved empty" note');
   const pick = function (on) {
     return SettingsForms.selectAllValues(described, function (rule) {
       return !!on[rule.setting];
