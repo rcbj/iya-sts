@@ -584,8 +584,8 @@
     "text": "Autentiseringspolicyn avgör, och som standard krävs ingen hårdvarufaktor."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "En inloggning i webbläsaren behöver en passnyckel, en säkerhetsnyckel eller ett smartkort som personen agerar på, om inte authn.allowOptionalAttestedHardware är på. Federation, den inbyggda administratören och en programsession tillfrågas inte."
+    "en": "01cbab0336c35632",
+    "text": "Autentiseringspolicyn avgör, som i utveckling, så länge authn.allowOptionalAttestedHardware är på, standardvärdet. Med den av behöver en inloggning i webbläsaren en passnyckel, säkerhetsnyckel eller ett smartkort som personen agerar på. Federation, den inbyggda administratören och en programsession tillfrågas inte."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",

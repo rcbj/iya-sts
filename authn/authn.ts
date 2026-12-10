@@ -8651,8 +8651,9 @@ class Authn {
     // -------------------------------------------------------------------------
     // A PHISHING-RESISTANT HARDWARE FACTOR IN PRODUCT (#2547, ASVS 5.0.0
     // 6.3.3 Level 3), asked on the line above's reason: every door reaches
-    // it. The stored policy stays `no`. Product asks unless an operator
-    // turned `authn.allowOptionalAttestedHardware` on. A browser sign-in
+    // it. The stored policy stays `no`. Product asks only where an operator
+    // turned `authn.allowOptionalAttestedHardware` off; it is on by default
+    // since #2573, so the factors accepted before #2547 still are. A browser sign-in
     // (`postLoginHold`, with a request) is HELD, not refused, and
     // `refusedSession()` draws a security-key assertion or enrolment. A
     // door that cannot draw it is refused (STS-AUTHN-0594). Federation, the
@@ -15861,7 +15862,13 @@ class Authn {
     const { log } = this.deps;
     log.debug("Entering Authn.adoptDirectNameSession().");
     void req;
-    const session = sessions.get(String(sid || ''));
+    // THROUGH THE SESSION WINDOW WHERE IT IS ON (develop run 48407862533,
+    // sts_mtls_direct_name G3 in single-node): `sessionById()` reads as
+    // `cookieSession()` does. A bare `sessions.get()` found nothing there
+    // for the session the direct name had just started, so every accept
+    // was refused (STS-TLS-0074) and the transfer handed back. The write
+    // is still `sessions.set()`, as `noteSessionChanged()` writes.
+    const session = this.sessionById(String(sid || ''));
     if (!session || !session.id) {
       log.debug("Leaving Authn.adoptDirectNameSession(). None.");
       return false;
@@ -15878,11 +15885,21 @@ class Authn {
    * (#1342). The accept door has already checked the continuation and the
    * browser; this is `certificateSignIn()`, which consumes the handoff.
    *
+   * **IT ANSWERS, BUT NOT ALWAYS BY THE TIME ITS PROMISE SETTLES.** A
+   * success leaves through `returnToCaller()`, which answers from
+   * `afterSignIn()`'s callback once the attribute sources are read, so
+   * `res.headersSent` can still be false here. The accept door asked
+   * exactly that, sent its own 400 first, and the sign-in's answer met
+   * ERR_HTTP_HEADERS_SENT (develop run 48407862533, sts_mtls_direct_name
+   * F3). So this says whether the answer is this function's to give.
+   *
    * @param req - the request
    * @param res - the response
    * @param pendingId - the pending sign-in
+   * @returns true where the sign-in took the answer over (it is sent now
+   *   or will be); false where nothing was pending and the caller answers
    */
-  async completeCertificateHandoff(req, res, pendingId): Promise<void> {
+  async completeCertificateHandoff(req, res, pendingId): Promise<boolean> {
     const { log, errorCodes } = this.deps;
     log.debug("Entering Authn.completeCertificateHandoff().");
     const record = this.pendingFor(String(pendingId || ''));
@@ -15890,10 +15907,11 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0003');
       log.debug("Leaving Authn.completeCertificateHandoff(). " +
                 "Nothing pending.");
-      return;
+      return false;
     }
     await this.certificateSignIn(req, res, '', record);
     log.debug("Leaving Authn.completeCertificateHandoff().");
+    return true;
   }
 
   /**

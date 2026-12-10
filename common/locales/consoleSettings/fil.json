@@ -24,6 +24,7 @@
   "ordered.noteList": "Lagyan ng tsek ang ginagamit at bigyan ito ng numero: <strong>1 ang pinakagusto</strong>. Hindi pinapansin ang numero sa hilerang walang tsek; ang dalawang hilerang may parehong numero ay nananatili sa pagkakasunod kung paano sila ipinakita.",
   "ordered.selectAll": "Piliin lahat",
   "ordered.chooseOne": "Pumili ng kahit isa bago mag-save: hindi sine-save ang listahang walang laman.",
+  "ordered.emptyAllowed": "Kapag walang naka-tsek, sine-save na walang laman ang listahang ito, na pinapayagan ng setting na ito; sinasabi ng paglalarawan nito kung ano ang ibig sabihin ng walang laman.",
   "row.emptyDefault": "(walang laman — ang default)",
   "row.reset": "I-reset",
   "row.restart": "Mag-restart para ilapat:",

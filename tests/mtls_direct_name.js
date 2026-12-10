@@ -186,6 +186,51 @@ function pin(t, helpers) {
   log.debug('Leaving pin().');
 }
 
+// WITHOUT A KEY-ENCRYPTION KEY (develop run 48362528549). A development
+// service with no request workers holds none, and `keystore.keyedDigest()`
+// answers null there; the handoff minted no token and every protocol mode
+// but cluster read sts_mtls_direct_name E3 as `'undefined' == 'string'`.
+// The checks below ran under a KEK installed for them and could not see
+// it. Run before `navigation()` installs one.
+function navigationWithoutKek(t, config, good) {
+  log.debug('Entering navigationWithoutKek().');
+  const keystore = require('../common/keystore');
+  const handoff = require('../tls/certificate_handoff');
+  const authn = require('../authn/authn');
+  if (keystore.sealed()) {
+    // Another file in this process installed one; the state this asks
+    // about cannot be made here without taking it away from that file.
+    t.check(true, 'a key-encryption key is already held, so the keyless ' +
+      'case is not asked in this process');
+    log.debug('Leaving navigationWithoutKek(). A key is held.');
+    return;
+  }
+  t.equal(keystore.keyedDigest('mtls-navigation', 'x'), null,
+          'no key-encryption key: the keystore makes no digest');
+  config.setOverride('global.mtlsBaseUrl', good);
+  config.setOverride('certSignIn.handoff', true);
+  const token = handoff.issueNavigationToken('keyless-arrival');
+  t.check(String(token).indexOf('.') > 0,
+          'a navigation token is still minted, under the process\'s key',
+          token);
+  t.equal(handoff.navigationLive(token), true, 'and it verifies');
+  const arrival = handoff.navigationArrival(token);
+  t.check(arrival.length > 20 && token.indexOf('keyless-arrival') < 0,
+          'it carries a digest of the arrival session, not the id',
+          arrival);
+  t.check(handoff.navigationArrival(
+    handoff.issueNavigationToken('keyless-other')) !== arrival,
+          'another arrival session is another digest');
+  t.equal(handoff.navigationArrival(token.slice(0, -2) + 'xx'), '',
+          'a token whose mac does not verify carries no arrival');
+  const bare = { headers: { host: 'idp.example.test' } };
+  t.equal(authn.certificateNavigation(bare).navigationToken, undefined,
+          'and a browser with no session is still offered none');
+  t.equal(keystore.sealed(), false, 'and no key was installed to do it');
+  config.clearOverride('certSignIn.handoff');
+  log.debug('Leaving navigationWithoutKek().');
+}
+
 function navigation(t, config, good) {
   log.debug('Entering navigation().');
   require('../tls/certificate_handoff');
@@ -532,8 +577,14 @@ function handoffUnder(store) {
           res.adopted = true;
           return true;
         },
+        // Answers a moment AFTER it settles, as the real sign-in does when
+        // it leaves through afterSignIn()'s callback (develop run
+        // 48407862533, sts_mtls_direct_name F3), and says it took over.
         completeCertificateHandoff: async function (req, res) {
-          res.status(200).send('{"ok":true}');
+          setImmediate(function () {
+            res.status(200).send('{"ok":true}');
+          });
+          return true;
         }
       };
     },
@@ -637,6 +688,7 @@ async function handoffs(t) {
     res = fakeRes();
     await handoff.continueHandoff(proofReq(stamped, 'the-proof'), res);
     t.equal(res.statusCode, 303, 'the proof and a certificate continue');
+    const continued = String(res.location);
     t.check(String(res.location).indexOf(PUBLIC + '/authn/login') === 0 &&
             /#certcont=[^&]+&h=/.test(res.location),
             'to the pinned screen with certcont and h', res.location);
@@ -660,6 +712,20 @@ async function handoffs(t) {
     t.check(own && own.ok && own.username === 'holder-one',
             'Flow A: this browser and this sign-in read the holder',
             JSON.stringify(own));
+    // FLOW A's accept: the sign-in answers after its promise settles, and
+    // the door must not answer first (develop run 48407862533 F3: a 400
+    // from the door, then ERR_HTTP_HEADERS_SENT from the sign-in).
+    const certcont = new URLSearchParams(continued.replace(/^[^#]*#/, ''))
+      .get('certcont');
+    const late = fakeRes();
+    await handoff.accept(publicReq('arrive', stamped,
+                                   { continuation: certcont }), late);
+    t.equal(late.headersSent, false,
+            'Flow A: the door leaves the answer to a sign-in that took it');
+    await new Promise(function (resolve) {
+      setImmediate(resolve);
+    });
+    t.equal(late.statusCode, 200, 'and the sign-in\'s own answer is sent');
 
     // FLOW B: THE TRANSFER IS THE ARRIVAL BROWSER'S.
     const arrival = handoff.navigationArrival(
@@ -859,6 +925,7 @@ async function run(t) {
     const good = writeRule(t, config);
     advertisement(t, mtls, config, good);
     pin(t, helpers);
+    navigationWithoutKek(t, config, good);
     navigation(t, config, good);
     authzenDocument(t, config, good);
     agreementAndIds(t);

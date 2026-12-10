@@ -584,8 +584,8 @@
     "text": "La politique d’authentification décide et, par défaut, un facteur matériel n’est pas exigé."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Une connexion par navigateur exige une clé d’accès, une clé de sécurité ou une carte à puce sur laquelle la personne agit, sauf si authn.allowOptionalAttestedHardware est activé. La fédération, l’administrateur intégré et une session de programme ne sont pas sollicités."
+    "en": "01cbab0336c35632",
+    "text": "La politique d’authentification décide, comme en développement, tant que authn.allowOptionalAttestedHardware est activé, la valeur par défaut. Désactivé, une connexion par navigateur exige une clé d’accès, une clé de sécurité ou une carte à puce sur laquelle la personne agit. La fédération, l’administrateur intégré et une session de programme ne sont pas concernés."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",

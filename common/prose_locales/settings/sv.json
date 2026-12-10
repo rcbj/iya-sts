@@ -560,8 +560,8 @@
     "text": "Tillåt inloggning utan en nätfiske-resistent hårdvarufaktor"
   },
   "authn.allowOptionalAttestedHardware|description": {
-    "en": "5954f001e0690272",
-    "text": "Endast produktläge. Av, standardvärdet, behöver en inloggning i webbläsaren en nätfiske-resistent hårdvarufaktor som personen agerar på: en passnyckel eller en säkerhetsnyckel, eller ett smartkort. Den som inte har någon registrerar en säkerhetsnyckel vid inloggningen. En federerad inloggning, den inbyggda administratören, ett undantaget tjänstekonto och en programsession tillfrågas inte. En dörr som inte kan fråga avvisar inloggningen. På avgör autentiseringspolicyn. VARNING: på uppfylls krav 6.3.3 nivå 3 i ASVS 5.0.0 bara om policyn kräver attesterad hårdvara."
+    "en": "d8a7e4a76d5396f3",
+    "text": "Endast produktläge. På, standardvärdet, avgör autentiseringspolicyn vilka andra faktorer en inloggning i webbläsaren godtar, som före 1.2.0: en autentiseringsapp (TOTP), en återställningskod, en kod eller länk via e-post, en passnyckel eller säkerhetsnyckel och det övriga som policyn tillåter. Av behöver en inloggning i webbläsaren en nätfiske-resistent hårdvarufaktor som personen agerar på: en passnyckel eller en säkerhetsnyckel, eller ett smartkort. Den som saknar en registrerar en säkerhetsnyckel på inloggningsskärmen. En federerad inloggning, den inbyggda administratören, ett undantaget tjänstekonto och en programsession tillfrågas inte. En dörr som inte kan fråga avvisar inloggningen. ASVS 5.0.0 krav 6.3.3 nivå 3 uppfylls bara när detta är av, eller där policyn kräver attesterad hårdvara."
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",

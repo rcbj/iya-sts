@@ -584,8 +584,8 @@
     "text": "Die Authentifizierungsrichtlinie entscheidet, und standardmäßig wird kein Hardwarefaktor verlangt."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Eine Browseranmeldung braucht einen Passkey, einen Sicherheitsschlüssel oder eine Chipkarte, auf die die Person einwirkt, sofern authn.allowOptionalAttestedHardware nicht on ist. Föderation, der eingebaute Administrator und eine Programmsitzung werden nicht gefragt."
+    "en": "01cbab0336c35632",
+    "text": "Die Authentifizierungsrichtlinie entscheidet, wie im Entwicklungsmodus, solange authn.allowOptionalAttestedHardware an ist, der Standard. Ist es aus, braucht eine Browseranmeldung einen Passkey, einen Sicherheitsschlüssel oder eine Chipkarte, auf die die Person einwirkt. Föderation, der eingebaute Administrator und eine Programmsitzung werden nicht gefragt."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",

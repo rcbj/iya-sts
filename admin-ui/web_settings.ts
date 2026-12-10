@@ -220,7 +220,46 @@ class SettingsForms {
   // whether everything it would tick is ticked. With nothing ticked the
   // section's Save is disabled and `cfg-ordered-none` says why; the
   // server's refusal of an empty list (STS-ADMIN-0840) is still the check.
+  //
+  // UNLESS EMPTY IS THE ROW'S OWN VALUE (2026-12-09). The refusal was
+  // written for `webauthn.algorithms`, whose empty list would fall back to
+  // a default nobody chose. The pickers that followed (#2527, #2546) took
+  // it over unchanged, and most of them are rows whose DEFAULT is empty —
+  // `keys.signingAlgorithms`, `keys.encryptionKemAlgs`, every signature
+  // policy list — so on a default install no section holding one could be
+  // saved at all, where the text box they replaced saved empty without a
+  // word. `emptyAllowed()` is the one rule, asked here and by the server's
+  // fold (`AdminActions.foldOrderedChoices()`), so the two cannot differ.
   // ---------------------------------------------------------------------------
+  // WHETHER NOTHING TICKED IS A VALUE THIS ROW MAY HOLD. Read off the row
+  // as it is described, never off a list of keys: its DEFAULT is empty
+  // (the row's own statement that empty is a value it means something
+  // by; a row whose readers cannot take an empty list has a default that
+  // is not), or the value it holds NOW is empty — an install that saved
+  // an empty list through the text box before the picker existed keeps
+  // being able to save its section, which it could do until 2026-12-08
+  // (backwards compatibility). Not an explicit row member: a new member of
+  // the described setting would change the closed answer every settings
+  // operation is held to (`models/api/*.tsp`), and `default` and `text`
+  // are already in every one of them.
+  /**
+   * Answers whether an ordered choice with nothing ticked may be saved as
+   * the empty value.
+   *
+   * @param setting - the described setting (`default`, `text`)
+   * @returns true where the row's default, or its value now, is empty
+   */
+  static emptyAllowed(setting: any): boolean {
+    // Only an empty string or an empty list is empty: a description that
+    // carries no `default` (or no `text`) says nothing, and refuses as
+    // every picker did before.
+    const blank = function (v: any): boolean {
+      return Array.isArray(v) ? v.length === 0
+        : typeof v === 'string' && v.trim() === '';
+    };
+    return !!setting && (blank(setting['default']) || blank(setting.text));
+  }
+
   /**
    * The values an ordered choice's Select all ticks (#1130): every value,
    * less those an `onlyWhileOn` rule governs while its switch is off, and
@@ -330,12 +369,32 @@ class SettingsForms {
     // its boxes disabled, and they post nothing, so a marker that still
     // posted would make every Save of the section a refusal
     // (STS-ADMIN-0840) for a row nobody could change.
+    // WHAT NOTHING TICKED MEANS, said under the switch while it is the
+    // case. A row that refuses an empty list draws `cfg-ordered-none`,
+    // which holds the section's Save (`wireOrderedChoices()`) and stops
+    // `submit()`; a row where empty is a value (`emptyAllowed()`) draws
+    // `cfg-ordered-empty` instead, which holds nothing and says the list is
+    // saved empty — what that means is the row's description, its tooltip.
+    // A row that cannot be changed here draws neither: a note telling an
+    // operator to tick a box that is disabled would hold a Save for a row
+    // the Save does not post, and nothing ticked there saves nothing.
+    const emptyOk = SettingsForms.emptyAllowed(setting);
+    const noneNote = !setting.editable ? ''
+      : emptyOk
+      ? '<p class="note cfg-ordered-empty" data-ordered-empty="' +
+          kit.esc(key) + '"' + (chosen.length ? ' hidden' : '') + '>' +
+          t.html('consoleSettings.ordered.emptyAllowed') +
+          // "(empty — the default)" where it is: the rule asked of the
+          // default alone.
+          (SettingsForms.emptyAllowed({ 'default': setting['default'] })
+            ? ' ' + t.html('consoleSettings.row.emptyDefault') : '') +
+          '</p>'
+      : '<p class="cfg-ordered-none" data-ordered-none="' + kit.esc(key) +
+          '"' + (chosen.length ? ' hidden' : '') + '>' +
+          t.html('consoleSettings.ordered.chooseOne') + '</p>';
     return '<input type="hidden" name="' + kit.esc(key + '.ordered') +
       '" value="' + (separator === ':' ? ':' : '1') + '"' + off + '>' +
-      toggle +
-      '<p class="cfg-ordered-none" data-ordered-none="' + kit.esc(key) +
-      '"' + (chosen.length ? ' hidden' : '') + '>' +
-      t.html('consoleSettings.ordered.chooseOne') + '</p>' +
+      toggle + noneNote +
       '<table class="cfg-ordered"><tr><th>' +
       t.html('consoleSettings.ordered.request') + '</th><th>' +
       t.html('consoleSettings.ordered.order') + '</th>' +

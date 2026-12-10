@@ -584,8 +584,8 @@
     "text": "由驗證原則決定，預設不要求硬體因素。"
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "瀏覽器登入需要本人操作的通行金鑰、安全金鑰或智慧卡，除非開啟 authn.allowOptionalAttestedHardware。聯合登入、內建管理員和程式工作階段不會被詢問。"
+    "en": "01cbab0336c35632",
+    "text": "只要 authn.allowOptionalAttestedHardware 處於開啟狀態（預設），驗證原則就像開發模式一樣做出決定。關閉後，瀏覽器登入需要本人操作的通行金鑰、安全金鑰或智慧卡。聯合、內建管理員和程式工作階段不會被要求。"
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",

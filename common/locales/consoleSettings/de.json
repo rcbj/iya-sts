@@ -24,6 +24,7 @@
   "ordered.noteList": "Haken Sie an, was verwendet wird, und nummerieren Sie es: <strong>1 ist am meisten bevorzugt</strong>. Eine Nummer in einer nicht angehakten Zeile wird ignoriert; zwei Zeilen mit derselben Nummer behalten die angezeigte Reihenfolge.",
   "ordered.selectAll": "Alle auswählen",
   "ordered.chooseOne": "Wählen Sie vor dem Speichern mindestens eines aus: eine Liste ohne Inhalt wird nicht gespeichert.",
+  "ordered.emptyAllowed": "Ist nichts angekreuzt, wird diese Liste leer gespeichert, was diese Einstellung erlaubt; ihre Beschreibung sagt, was leer bedeutet.",
   "row.emptyDefault": "(leer — der Standard)",
   "row.reset": "Zurücksetzen",
   "row.restart": "Neustart, um anzuwenden:",

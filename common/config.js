@@ -2230,22 +2230,29 @@ const SETTINGS = [
 
   // #2547 (ASVS 5.0.0 6.3.3, Level 3). A plain bool, not a
   // strongerInProduct default: development and product share the stored
-  // policy, and the mode predicate is what differs. Off means product asks.
+  // policy, and the mode predicate is what differs. ON BY DEFAULT since
+  // rcbj's decision of 2026-12-09 (#2573): every second factor accepted
+  // before #2547 is still accepted by default (backwards compatibility),
+  // so the hardware requirement is opt-in. Off means product asks.
   { key: 'authn.allowOptionalAttestedHardware', group: 'Web security',
     label: 'Let a person sign in without a phishing-resistant hardware ' +
            'factor',
     env: 'STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'Product mode only. Off, the default, a browser sign-in ' +
-                 'needs a phishing-resistant hardware factor the person ' +
-                 'acts on: a passkey or security key, or a smart card. ' +
-                 'Somebody who holds none enrols a security key at the ' +
-                 'sign-in screen. A federated sign-in, the built-in ' +
-                 'administrator, an exempt service account and a program ' +
-                 'session are not asked. A door that cannot ask refuses ' +
-                 'the sign-in. On, the authentication policy decides. ' +
-                 'WARNING: on, ASVS 5.0.0 requirement 6.3.3 Level 3 is not ' +
-                 'met unless the policy requires attested hardware.' },
+    dflt: true, runtime: true,
+    description: 'Product mode only. On, the default, the authentication ' +
+                 'policy decides which second factors a browser sign-in ' +
+                 'accepts, as before 1.2.0: an authenticator app (TOTP), ' +
+                 'a recovery code, an emailed code or link, a passkey or ' +
+                 'security key, and the rest the policy allows. Off, a ' +
+                 'browser sign-in needs a phishing-resistant hardware ' +
+                 'factor the person acts on: a passkey or security key, ' +
+                 'or a smart card. Somebody who holds none enrols a ' +
+                 'security key at the sign-in screen. A federated ' +
+                 'sign-in, the built-in administrator, an exempt service ' +
+                 'account and a program session are not asked. A door ' +
+                 'that cannot ask refuses the sign-in. ASVS 5.0.0 ' +
+                 'requirement 6.3.3 Level 3 is met only with this off, or ' +
+                 'where the policy requires attested hardware.' },
 
   { key: 'crypto.allowCbcJwe', group: 'Web security',
     label: 'Allow JWE CBC-HMAC content encryption',

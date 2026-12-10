@@ -584,8 +584,8 @@
     "text": "Ang authentication policy ang magpapasya, at bilang default ay hindi kinakailangan ang hardware factor."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Kailangan ng browser sign-in ng passkey, security key o smart card na ginagampanan ng tao, maliban kung naka-on ang authn.allowOptionalAttestedHardware. Hindi tinatanong ang federation, ang built-in administrator at ang program session."
+    "en": "01cbab0336c35632",
+    "text": "Ang authentication policy ang nagpapasya, gaya sa development, habang naka-on ang authn.allowOptionalAttestedHardware, ang default. Kapag naka-off ito, kailangan ng browser sign-in ng passkey, security key o smart card na ginagampanan ng tao. Hindi tinatanong ang federation, ang built-in na administrator at ang program session."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",

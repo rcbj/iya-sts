@@ -392,29 +392,29 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   authn: {
-    sessionsEndedBefore: 0,               // Sessions started before this instant have ended (ms)
-    allowOptionalSecondFactor: false,     // Let a person sign in without a second factor
-    allowOptionalAttestedHardware: false, // Let a person sign in without a phishing-resistant hardware factor
-    sessionSweepS: 30,                    // How often expired sessions are ended (seconds)
-    cookieDomain: "",                     // Sign-on session cookie domain
-    sessionLifetimeS: 3600,               // Session lifetime (seconds)
-    deviceBoundSessions: false,           // Bind sessions to the browser's key (DBSC)
-    deviceBoundCookieLifetimeS: 600,      // Bound cookie lifetime (seconds)
-    deviceBoundIncludeSite: false,        // Scope a bound session to the registrable domain
-    deviceBoundIssuanceWaitS: 60,         // How long issuance waits for a device binding (seconds)
-    maxSessions: 100000,                  // Most sign-on sessions per realm
-    maxSessionsPerSubject: 32,            // Most countable sessions per subject
-    sessionShedPerSweep: 100,             // Own surplus sessions ended per sweep
-    sessionWindow: "auto",                // Bounded session window; restart to apply
-    sessionCacheEntries: 10000,           // Sessions one process holds
-    sessionReadTimeoutMs: 2000,           // Session read timeout (milliseconds)
-    pendingTtlS: 600,                     // How long a sign-in waits at the screen (seconds)
-    mfaStepTtlS: 300,                     // How long a second-factor step waits (seconds)
-    multipleAccounts: true,               // Several signed-in accounts in one browser
-    maxBrowserAccounts: 10,               // Most accounts one browser remembers
-    rememberedAccountDays: 30,            // How long a signed-out account is remembered (days)
-    passwordAloneDoors: "",               // Password-only doors that accept a password alone
-    unauthenticatedSessions: false        // Offer "Continue without signing in"
+    sessionsEndedBefore: 0,              // Sessions started before this instant have ended (ms)
+    allowOptionalSecondFactor: false,    // Let a person sign in without a second factor
+    allowOptionalAttestedHardware: true, // Let a person sign in without a phishing-resistant hardware factor
+    sessionSweepS: 30,                   // How often expired sessions are ended (seconds)
+    cookieDomain: "",                    // Sign-on session cookie domain
+    sessionLifetimeS: 3600,              // Session lifetime (seconds)
+    deviceBoundSessions: false,          // Bind sessions to the browser's key (DBSC)
+    deviceBoundCookieLifetimeS: 600,     // Bound cookie lifetime (seconds)
+    deviceBoundIncludeSite: false,       // Scope a bound session to the registrable domain
+    deviceBoundIssuanceWaitS: 60,        // How long issuance waits for a device binding (seconds)
+    maxSessions: 100000,                 // Most sign-on sessions per realm
+    maxSessionsPerSubject: 32,           // Most countable sessions per subject
+    sessionShedPerSweep: 100,            // Own surplus sessions ended per sweep
+    sessionWindow: "auto",               // Bounded session window; restart to apply
+    sessionCacheEntries: 10000,          // Sessions one process holds
+    sessionReadTimeoutMs: 2000,          // Session read timeout (milliseconds)
+    pendingTtlS: 600,                    // How long a sign-in waits at the screen (seconds)
+    mfaStepTtlS: 300,                    // How long a second-factor step waits (seconds)
+    multipleAccounts: true,              // Several signed-in accounts in one browser
+    maxBrowserAccounts: 10,              // Most accounts one browser remembers
+    rememberedAccountDays: 30,           // How long a signed-out account is remembered (days)
+    passwordAloneDoors: "",              // Password-only doors that accept a password alone
+    unauthenticatedSessions: false       // Offer "Continue without signing in"
   },
 
   // --- Audit log -------------------------------------------------------

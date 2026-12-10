@@ -8589,6 +8589,14 @@ colons, the hidden `.ordered` marker carries `:`, and
 `AdminActions.foldOrderedChoices()` joins with what the marker says. The
 marker is disabled with the boxes of a row that cannot be changed here, or
 every Save of its section would be refused (STS-ADMIN-0840).
+**Nothing ticked is refused only where empty is not a value (#2576,
+2026-12-09)**: `SettingsForms.emptyAllowed()` — the row's default, or its
+value now, is empty — is asked by the page (a `cfg-ordered-empty` note that
+holds nothing, instead of `cfg-ordered-none`) and by the fold, which saves
+the empty string there. Before it every section holding
+`keys.signingAlgorithms` or a signature policy list was unsavable on a
+default install. A picker finds its own notes by KEY, never the form's
+first, and `data-ordered-held` is the set of pickers holding a Save.
 **`tls.ciphers` and `tls.groups` are ordered `string` rows too (#2546,
 2026-12-09)**, and they are the case where a closed list does not mean a
 closed value: an OpenSSL cipher string has keywords and exclusions

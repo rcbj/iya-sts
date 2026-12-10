@@ -475,7 +475,8 @@ function cleartextStartupProblem(useHttps) {
 /**
  * Tells whether a client with no grant list is limited to the code flow.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function narrowsUndeclaredGrants() {
   log.debug("Entering narrowsUndeclaredGrants().");
@@ -494,7 +495,8 @@ function narrowsUndeclaredGrants() {
  * Tells whether a client listing no response modes is held to the ones its
  * response types derive.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function derivesEmptyResponseModes() {
   log.debug("Entering derivesEmptyResponseModes().");
@@ -535,7 +537,8 @@ function revokesAccessTokensAtSignOut() {
 /**
  * Tells whether a default bootstrap name gives way to a generated one.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function generatesBootstrapName() {
   log.debug("Entering generatesBootstrapName().");
@@ -587,7 +590,8 @@ function hidesStepIds() {
 /**
  * Tells whether a person with no scope needs a role at SCIM and SSF.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function restrictsUnscopedPeople() {
   log.debug("Entering restrictsUnscopedPeople().");
@@ -599,7 +603,8 @@ function restrictsUnscopedPeople() {
 /**
  * Tells whether everybody needs a second factor, whatever the policy says.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function requiresSecondFactorOfEveryone() {
   log.debug("Entering requiresSecondFactorOfEveryone().");
@@ -609,12 +614,15 @@ function requiresSecondFactorOfEveryone() {
 
 // Is a phishing-resistant hardware factor required of a browser sign-in
 // (#2547, ASVS 5.0.0 6.3.3 Level 3)? The stored policy is unchanged. Product
-// asks unless an operator opted out.
+// asks only where an operator turned authn.allowOptionalAttestedHardware
+// off: it is on by default since rcbj's decision of 2026-12-09 (#2573), so
+// every second factor accepted before #2547 still is.
 /**
  * Tells whether a browser sign-in needs a phishing-resistant hardware
  * factor the person acts on, whatever the stored policy says.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function requiresAttestedHardwareOfEveryone() {
   log.debug("Entering requiresAttestedHardwareOfEveryone().");
@@ -863,7 +871,8 @@ function defaultRsaBits() {
 /**
  * Tells whether a confidential client must also use PKCE.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function requiresPkceOfEveryClient() {
   log.debug("Entering requiresPkceOfEveryClient().");
@@ -3798,15 +3807,17 @@ const REQUIREMENTS = [
     product: 'Everybody needs a second factor, whatever the policy says, ' +
              'unless authn.allowOptionalSecondFactor is on.',
     where: 'common/authn_policy.ts' },
-  // #2547 (ASVS 5.0.0 6.3.3, Level 3).
+  // #2547 (ASVS 5.0.0 6.3.3, Level 3); opt-in since #2573.
   { id: 'attested-hardware-everyone',
     what: 'A phishing-resistant hardware factor is required of everybody',
     development: 'The authentication policy decides, and by default a ' +
                  'hardware factor is not required.',
-    product: 'A browser sign-in needs a passkey, security key or smart ' +
-             'card the person acts on, unless ' +
-             'authn.allowOptionalAttestedHardware is on. Federation, the ' +
-             'built-in administrator and a program session are not asked.',
+    product: 'The authentication policy decides, as in development, ' +
+             'while authn.allowOptionalAttestedHardware is on, the ' +
+             'default. With it off, a browser sign-in needs a passkey, ' +
+             'security key or smart card the person acts on. ' +
+             'Federation, the built-in administrator and a program ' +
+             'session are not asked.',
     where: 'authn/authn.ts' },
   // #1504 (ASVS 5.0.0 6.4.4).
   { id: 'factor-clear-evidence',

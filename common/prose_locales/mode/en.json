@@ -145,7 +145,7 @@
   "mode.requirements.second-factor-everyone.product": "Everybody needs a second factor, whatever the policy says, unless authn.allowOptionalSecondFactor is on.",
   "mode.requirements.attested-hardware-everyone.what": "A phishing-resistant hardware factor is required of everybody",
   "mode.requirements.attested-hardware-everyone.development": "The authentication policy decides, and by default a hardware factor is not required.",
-  "mode.requirements.attested-hardware-everyone.product": "A browser sign-in needs a passkey, security key or smart card the person acts on, unless authn.allowOptionalAttestedHardware is on. Federation, the built-in administrator and a program session are not asked.",
+  "mode.requirements.attested-hardware-everyone.product": "The authentication policy decides, as in development, while authn.allowOptionalAttestedHardware is on, the default. With it off, a browser sign-in needs a passkey, security key or smart card the person acts on. Federation, the built-in administrator and a program session are not asked.",
   "mode.requirements.factor-clear-evidence.what": "Clearing a second factor needs a stated proof of identity",
   "mode.requirements.factor-clear-evidence.development": "An administrator may clear a factor by naming the person.",
   "mode.requirements.factor-clear-evidence.product": "An administrator must say how the person's identity was verified. The statement goes on the audit row.",

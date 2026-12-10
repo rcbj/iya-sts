@@ -24,6 +24,7 @@
   "ordered.noteList": "Marque lo que se usa y numérelo: <strong>1 es el preferido</strong>. Un número en una fila sin marcar se ignora; dos filas con el mismo número conservan el orden en que se muestran.",
   "ordered.selectAll": "Seleccionar todo",
   "ordered.chooseOne": "Elija al menos uno antes de guardar: una lista vacía no se guarda.",
+  "ordered.emptyAllowed": "Si no marca nada, esta lista se guarda vacía, lo que este ajuste permite; su descripción explica qué significa vacía.",
   "row.emptyDefault": "(vacío — el predeterminado)",
   "row.reset": "Restablecer",
   "row.restart": "Reinicie para aplicar:",

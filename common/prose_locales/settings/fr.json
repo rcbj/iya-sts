@@ -560,8 +560,8 @@
     "text": "Permettre la connexion sans facteur matériel résistant à l’hameçonnage"
   },
   "authn.allowOptionalAttestedHardware|description": {
-    "en": "5954f001e0690272",
-    "text": "Mode produit uniquement. Désactivé, par défaut, une connexion par navigateur exige un facteur matériel résistant à l’hameçonnage sur lequel la personne agit : une clé d’accès ou une clé de sécurité, ou une carte à puce. Une personne qui n’en détient aucune en enregistre une à l’écran de connexion. Une connexion fédérée, l’administrateur intégré, un compte de service exempté et une session de programme ne sont pas sollicités. Une porte qui ne peut pas demander refuse la connexion. Activé, la politique d’authentification décide. AVERTISSEMENT : activé, l’exigence 6.3.3 niveau 3 d’ASVS 5.0.0 n’est respectée que si la politique exige du matériel attesté."
+    "en": "d8a7e4a76d5396f3",
+    "text": "Mode produit uniquement. Activé, par défaut, la politique d’authentification décide quels seconds facteurs une connexion par navigateur accepte, comme avant la 1.2.0 : une application d’authentification (TOTP), un code de récupération, un code ou un lien envoyé par e-mail, une clé d’accès ou une clé de sécurité, et le reste que la politique autorise. Désactivé, une connexion par navigateur exige un facteur matériel résistant à l’hameçonnage sur lequel la personne agit : une clé d’accès ou une clé de sécurité, ou une carte à puce. Une personne qui n’en a pas enregistre une clé de sécurité sur l’écran de connexion. Une connexion fédérée, l’administrateur intégré, un compte de service exempté et une session de programme ne sont pas concernés. Une porte qui ne peut pas le demander refuse la connexion. L’exigence 6.3.3 niveau 3 d’ASVS 5.0.0 n’est satisfaite que lorsque ce paramètre est désactivé, ou lorsque la politique exige du matériel attesté."
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",

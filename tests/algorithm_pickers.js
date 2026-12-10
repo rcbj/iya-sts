@@ -66,6 +66,20 @@
 //      accepted; and every row of the two is restart-only, so the console
 //      never posts it and a Save cannot fold the tuples or the keywords
 //      away.
+//
+// AND NOTHING TICKED IS A VALUE WHERE EMPTY IS ONE (2026-12-09). The pickers
+// refused an empty list everywhere (STS-ADMIN-0840), so on a default install
+// no setting of Key material could be saved; and each picker's handler took
+// the FORM'S first note, so a section of two showed the wrong one and
+// `submit()` sent nothing without a word. So:
+//
+//   J. every ordered row whose default is empty takes nothing ticked as the
+//      empty value, on the page and in the fold; a row whose default is a
+//      list still refuses it; a Key material Save with both lists unticked
+//      is taken; and, in a document built from the markup drawn, two
+//      pickers in one form each show and hide only their own note, a Save
+//      held by both is released only when both are satisfied, and a stopped
+//      submit announces the note and focuses its picker.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -466,7 +480,287 @@ async function runBody(t) {
           JSON.stringify(fields));
 
   opensslStrings(t);
+  await emptyLists(t);
+  twoPickersInOneForm(t);
   log.debug("Leaving runBody().");
+}
+
+// J. NOTHING TICKED, WHERE EMPTY IS A VALUE (2026-12-09). The pickers took
+// `webauthn.algorithms`' refusal of an empty list (STS-ADMIN-0840) over to
+// every row, and `keys.signingAlgorithms` and `keys.encryptionKemAlgs` are
+// empty on a default install: no setting of Key material could be saved.
+// The rule is `SettingsForms.emptyAllowed()` — the row's default, or its
+// value now, is empty — asked by the page and by the server's fold alike.
+async function emptyLists(t) {
+  log.debug("Entering emptyLists().");
+  t.log.info('=== J. nothing ticked is saved empty where empty is legal ===');
+  const EMPTY_LEGAL = config.SETTINGS.filter(function (row) {
+    return row.ordered && String(row.dflt === undefined ? 'x'
+                                                        : row.dflt) === '';
+  }).map(function (row) { return row.key; });
+  t.check(EMPTY_LEGAL.indexOf('keys.signingAlgorithms') >= 0 &&
+          EMPTY_LEGAL.indexOf('keys.encryptionKemAlgs') >= 0 &&
+          EMPTY_LEGAL.every(function (key) {
+            return SettingsForms.emptyAllowed(config.describe(rowOf(key)));
+          }),
+          'J1. every ordered row whose default is empty (' +
+          EMPTY_LEGAL.length + ') takes an empty list', EMPTY_LEGAL.join(', '));
+  const REFUSING = ['webauthn.algorithms', 'federation.jwtAlgorithms',
+                    'tls.tls13CipherSuites', 'openpgp.algorithms'];
+  const lax = REFUSING.filter(function (key) {
+    return SettingsForms.emptyAllowed(config.describe(rowOf(key)));
+  });
+  t.check(lax.length === 0,
+          'J2. a row whose default is a list, holding one now, still ' +
+          'refuses nothing ticked', lax.join(', '));
+
+  const actions = { deps: { log: log, errorCodes: errorCodes,
+                            config: config } };
+  const body = { action: 'set-many',
+                 'keys.signingAlgorithms.ordered': '1',
+                 'keys.signingAlgorithms.rank.RS256': '1',
+                 'keys.encryptionKemAlgs.ordered': '1' };
+  const refused = AdminActions.prototype.foldOrderedChoices.call(actions,
+                                                                 body);
+  t.check(refused === null && body['keys.signingAlgorithms'] === '' &&
+          body['keys.encryptionKemAlgs'] === '' &&
+          Object.keys(body).length === 3,
+          'J3. the fold turns nothing ticked into the empty value for both ' +
+          'Key material lists, with no STS-ADMIN-0840',
+          JSON.stringify(refused || body));
+  const webauthn = { 'webauthn.algorithms.ordered': '1' };
+  const still = AdminActions.prototype.foldOrderedChoices.call(actions,
+                                                               webauthn);
+  t.check(!!still && errorCodes.codeOf(still) === 'STS-ADMIN-0840' &&
+          webauthn['webauthn.algorithms'] === undefined,
+          'J4. webauthn.algorithms with nothing ticked is still refused ' +
+          '(STS-ADMIN-0840)', JSON.stringify(still));
+
+  const home = pagesOf(rowOf('keys.signingAlgorithms').group)[0];
+  const page = await consolePage.draw(home, {});
+  const html = page.status === 200 ? page.html : '';
+  t.check(/data-ordered-empty="keys\.signingAlgorithms"(?! hidden)/
+            .test(html) &&
+          /data-ordered-empty="keys\.encryptionKemAlgs"(?! hidden)/
+            .test(html) &&
+          !/data-ordered-none="keys\.(signingAlgorithms|encryptionKemAlgs)"/
+            .test(html),
+          'J5. ' + home + ' draws each empty Key material list\'s note ' +
+          'saying it is saved empty, and no "choose at least one"',
+          page.status + '');
+
+  // A SAVE OF THE WHOLE SECTION, nothing ticked in either list, beside a
+  // setting of its own: what was impossible on a default install.
+  const ROTATE = 'keys.encryptionKeyRotationIntervalDays';
+  try {
+    const fields = { action: 'set-many', from: home };
+    fields['keys.signingAlgorithms.ordered'] = '1';
+    fields['keys.encryptionKemAlgs.ordered'] = '1';
+    fields[ROTATE] = '90';
+    const saved = await post(fields);
+    t.check(saved.status < 300 && Number(config.value(ROTATE)) === 90 &&
+            String(config.value('keys.signingAlgorithms')) === '' &&
+            String(config.value('keys.encryptionKemAlgs')) === '' &&
+            saved.body.indexOf('STS-ADMIN-0840') < 0,
+            'J6. a Key material Save with both lists unticked is taken: ' +
+            ROTATE + ' is 90 and both lists stay empty',
+            saved.status + ' ' + saved.body.slice(0, 200));
+  } finally {
+    config.clearOverride(ROTATE);
+    config.clearOverride('keys.signingAlgorithms');
+    config.clearOverride('keys.encryptionKemAlgs');
+  }
+  log.debug("Leaving emptyLists().");
+}
+
+// A DOCUMENT FOR `wireOrderedChoices()` AND `submit()`, built from the
+// markup `orderedChoiceControl()` really draws: each `<input>`, `<p>` and
+// `<button>` becomes an element with its attributes, and the form answers
+// the few selectors the runtime asks. Nothing else of the DOM is modelled.
+function fakeForm(html) {
+  log.debug("Entering fakeForm().");
+  const decode = function (v) {
+    return String(v).replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  };
+  const form = { elements: [] };
+  const re = /<(input|p|button)\b([^>]*)>/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const attrs = {};
+    const are = /([\w-]+)(?:="([^"]*)")?/g;
+    let a;
+    while ((a = are.exec(m[2])) !== null) {
+      attrs[a[1]] = a[2] === undefined ? '' : decode(a[2]);
+    }
+    const el = {
+      tag: m[1], form: form, attrs: attrs, listeners: {},
+      name: attrs.name || '', type: attrs.type || '',
+      checked: attrs.checked !== undefined,
+      disabled: attrs.disabled !== undefined,
+      hidden: attrs.hidden !== undefined, focused: false,
+      getAttribute: function (n) {
+        return this.attrs[n] === undefined ? null : this.attrs[n];
+      },
+      setAttribute: function (n, v) { this.attrs[n] = String(v); },
+      removeAttribute: function (n) { delete this.attrs[n]; },
+      addEventListener: function (type, fn) {
+        (this.listeners[type] = this.listeners[type] || []).push(fn);
+      },
+      fire: function (type) {
+        (this.listeners[type] || []).forEach(function (fn) { fn(); });
+      },
+      focus: function () { this.focused = true; },
+      scrollIntoView: function () {}
+    };
+    form.elements.push(el);
+  }
+  const attrOf = /^\[([\w-]+)\]$/;
+  form.querySelectorAll = function (sel) {
+    return form.elements.filter(function (el) {
+      if (sel === 'input[type="checkbox"]') {
+        return el.tag === 'input' && el.type === 'checkbox';
+      }
+      if (sel === 'button') {
+        return el.tag === 'button';
+      }
+      const one = attrOf.exec(sel);
+      return !!one && el.getAttribute(one[1]) !== null;
+    });
+  };
+  form.querySelector = function (sel) {
+    if (sel === '[data-ordered-none]:not([hidden])') {
+      return form.elements.filter(function (el) {
+        return el.getAttribute('data-ordered-none') !== null && !el.hidden;
+      })[0] || null;
+    }
+    return form.querySelectorAll(sel)[0] || null;
+  };
+  const doc = {
+    querySelectorAll: function (sel) {
+      return sel === 'input[data-ordered-all]'
+        ? form.elements.filter(function (el) {
+          return el.getAttribute('data-ordered-all') !== null;
+        }) : [];
+    },
+    getElementsByName: function (name) {
+      return form.elements.filter(function (el) {
+        return el.name === name;
+      });
+    }
+  };
+  log.debug("Leaving fakeForm().");
+  return { form: form, doc: doc };
+}
+
+// J7–J9. TWO PICKERS IN ONE FORM (2026-12-09). Each handler took the form's
+// FIRST note, and a button held by one picker was released by it whatever
+// the other said, so a section holding two (Key material) showed the wrong
+// note and `submit()` then sent nothing without a word.
+function twoPickersInOneForm(t) {
+  log.debug("Entering twoPickersInOneForm().");
+  t.log.info('=== J7. two pickers in one form keep to their own notes ===');
+  const draw = function (key, text) {
+    return SettingsForms.orderedChoiceControl(
+      Object.assign({}, config.describe(rowOf(key)),
+                    { text: text, editable: true }),
+      'cfg-' + key.replace(/\./g, '-'));
+  };
+  const A = 'webauthn.algorithms';
+  const B = 'federation.jwtAlgorithms';
+  const built = fakeForm(draw(A, 'ES256') + draw(B, 'RS256') +
+                         '<button type="submit">Save</button>');
+  const form = built.form;
+  ConsoleRuntime.prototype.wireOrderedChoices.call(
+    { env: { document: built.doc }, dirty: false });
+  const box = function (key, value) {
+    return form.elements.filter(function (el) {
+      return el.name === key + '.pick.' + value;
+    })[0];
+  };
+  const note = function (key) {
+    return form.elements.filter(function (el) {
+      return el.getAttribute('data-ordered-none') === key;
+    })[0];
+  };
+  const save = form.querySelectorAll('button')[0];
+  const set = function (key, value, on) {
+    const el = box(key, value);
+    el.checked = on;
+    el.fire('change');
+  };
+  const state = function () {
+    return 'A ' + (note(A).hidden ? 'hidden' : 'shown') + ', B ' +
+      (note(B).hidden ? 'hidden' : 'shown') + ', save ' +
+      (save.disabled ? 'disabled' : 'enabled') + ' held "' +
+      (save.getAttribute('data-ordered-held') || '') + '"';
+  };
+  const seen = [];
+  set(B, 'RS256', false);
+  seen.push(state());
+  const bOnly = note(A).hidden && !note(B).hidden && save.disabled;
+  set(A, 'ES256', false);
+  seen.push(state());
+  const both = !note(A).hidden && !note(B).hidden && save.disabled &&
+    save.getAttribute('data-ordered-held') === B + ' ' + A;
+  set(A, 'ES256', true);
+  seen.push(state());
+  const stillB = note(A).hidden && !note(B).hidden && save.disabled &&
+    save.getAttribute('data-ordered-held') === B;
+  t.check(bOnly && both && stillB,
+          'J7. unticking the SECOND picker shows its own note, not the ' +
+          'first\'s; a Save held by both stays disabled until both are ' +
+          'satisfied', seen.join(' | '));
+
+  form.elements.forEach(function (el) {
+    el.focused = false;
+  });
+  let threw = '';
+  ConsoleRuntime.prototype.submit.call({}, form, null)
+    .catch(function (e) {
+      threw = (e && e.message) || String(e);
+    });
+  t.check(note(B).getAttribute('role') === 'alert' &&
+          box(B, 'RS256').focused && !box(A, 'ES256').focused &&
+          threw === '',
+          'J8. a submit stopped by the second picker\'s note announces that ' +
+          'note and puts the focus in that picker, rather than returning ' +
+          'without a word', threw);
+
+  set(B, 'RS256', true);
+  seen.push(state());
+  t.check(note(A).hidden && note(B).hidden && !save.disabled &&
+          save.getAttribute('data-ordered-held') === null,
+          'J9. with both satisfied the Save is enabled again and holds ' +
+          'nothing', seen.join(' | '));
+
+  t.log.info('=== J10. two empty-legal pickers hold nothing ===');
+  const keys = fakeForm(draw('keys.signingAlgorithms', '') +
+                        draw('keys.encryptionKemAlgs', '') +
+                        '<button type="submit">Save</button>');
+  ConsoleRuntime.prototype.wireOrderedChoices.call(
+    { env: { document: keys.doc }, dirty: false });
+  const empties = keys.form.elements.filter(function (el) {
+    return el.getAttribute('data-ordered-empty') !== null;
+  });
+  const keySave = keys.form.querySelectorAll('button')[0];
+  const firstBox = keys.form.elements.filter(function (el) {
+    return el.name.indexOf('keys.encryptionKemAlgs.pick.') === 0;
+  })[0];
+  firstBox.checked = true;
+  firstBox.fire('change');
+  t.check(empties.length === 2 && !keySave.disabled &&
+          keys.form.querySelector('[data-ordered-none]') === null &&
+          !empties[0].hidden && empties[1].hidden &&
+          empties[1].getAttribute('data-ordered-empty') ===
+            'keys.encryptionKemAlgs',
+          'J10. Key material\'s two lists, both empty, draw the "saved ' +
+          'empty" note each, hold no Save, and ticking the second hides ' +
+          'only its own note', empties.map(function (el) {
+            return el.getAttribute('data-ordered-empty') + ':' +
+              (el.hidden ? 'hidden' : 'shown');
+          }).join(', '));
+  log.debug("Leaving twoPickersInOneForm().");
 }
 
 // I. tls.ciphers and tls.groups as pickers (#2546, 2026-12-09).

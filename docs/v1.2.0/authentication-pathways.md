@@ -16,12 +16,13 @@ product mode, how strong each is, and the rules that hold for all of them.
 * **A second factor is required of everybody** at the sign-in screen, unless
   `authn.allowOptionalSecondFactor` is on. Somebody who holds none enrols one
   before a session starts. An exempt service account stays exempt.
-* **A phishing-resistant hardware factor is required of a browser sign-in**
-  in product mode, unless `authn.allowOptionalAttestedHardware` is on. A
+* **A phishing-resistant hardware factor can be required of a browser
+  sign-in** in product mode, by turning `authn.allowOptionalAttestedHardware`
+  off; it is on by default, so the factors accepted before 1.2.0 still are. A
   passkey, a security key or a smart card satisfies it. Somebody who holds
   none enrols a security key at the sign-in screen. A federated sign-in is
-  not asked. Plain Kerberos and SPNEGO are refused (`STS-AUTHN-0594`) unless
-  the opt-out is on or the ticket is PKINIT with a smart card.
+  not asked. With the setting off, plain Kerberos and SPNEGO are refused
+  (`STS-AUTHN-0594`) unless the ticket is PKINIT with a smart card.
 * **Rate limits.** `security.rateLimitPerIdentity` and
   `security.rateLimitPerAddress` limit attempts at every door that checks a
   credential.

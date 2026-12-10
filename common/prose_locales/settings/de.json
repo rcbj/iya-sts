@@ -560,8 +560,8 @@
     "text": "Anmeldung ohne phishing-resistenten Hardwarefaktor zulassen"
   },
   "authn.allowOptionalAttestedHardware|description": {
-    "en": "5954f001e0690272",
-    "text": "Nur im Produktmodus. Aus, der Standard, braucht eine Browseranmeldung einen phishing-resistenten Hardwarefaktor, auf den die Person einwirkt: einen Passkey oder einen Sicherheitsschlüssel, oder eine Chipkarte. Wer keinen besitzt, richtet bei der Anmeldung einen Sicherheitsschlüssel ein. Eine Verbundanmeldung, der eingebaute Administrator, ein ausgenommenes Dienstkonto und eine Programmsitzung werden nicht gefragt. Eine Tür, die nicht fragen kann, lehnt die Anmeldung ab. An entscheidet die Authentifizierungsrichtlinie. WARNUNG: an ist ASVS 5.0.0 Anforderung 6.3.3 Stufe 3 nicht erfüllt, sofern die Richtlinie keine attestierte Hardware verlangt."
+    "en": "d8a7e4a76d5396f3",
+    "text": "Nur im Produktmodus. An, der Standard: Die Authentifizierungsrichtlinie entscheidet, welche zweiten Faktoren eine Browseranmeldung akzeptiert, wie vor 1.2.0: eine Authenticator-App (TOTP), ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link, ein Passkey oder Sicherheitsschlüssel und alles Weitere, was die Richtlinie erlaubt. Aus: Eine Browseranmeldung braucht einen phishing-resistenten Hardwarefaktor, auf den die Person einwirkt: einen Passkey oder Sicherheitsschlüssel, oder eine Chipkarte. Wer keinen hat, registriert auf dem Anmeldebildschirm einen Sicherheitsschlüssel. Eine föderierte Anmeldung, der eingebaute Administrator, ein ausgenommenes Dienstkonto und eine Programmsitzung werden nicht gefragt. Eine Tür, die nicht fragen kann, lehnt die Anmeldung ab. ASVS 5.0.0 Anforderung 6.3.3 Stufe 3 ist nur erfüllt, wenn dies aus ist oder die Richtlinie bescheinigte Hardware verlangt."
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",

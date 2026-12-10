@@ -584,8 +584,8 @@
     "text": "La política de autenticación decide y, de forma predeterminada, no se exige un factor de hardware."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Un inicio de sesión en el navegador necesita una clave de acceso, una clave de seguridad o una tarjeta inteligente sobre la que la persona actúa, salvo que authn.allowOptionalAttestedHardware esté activado. La federación, el administrador integrado y una sesión de programa no se preguntan."
+    "en": "01cbab0336c35632",
+    "text": "La política de autenticación decide, como en desarrollo, mientras authn.allowOptionalAttestedHardware esté activado, el valor predeterminado. Desactivado, un inicio de sesión en el navegador necesita una clave de acceso, una llave de seguridad o una tarjeta inteligente sobre la que la persona actúa. No se pregunta a la federación, al administrador integrado ni a una sesión de programa."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
