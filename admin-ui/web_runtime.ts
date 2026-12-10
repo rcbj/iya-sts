@@ -2686,11 +2686,33 @@ class ConsoleRuntime extends SpaClient {
     // AN ORDERED CHOICE WITH NOTHING TICKED (#1130) is not sent: its row
     // already says so (`wireOrderedChoices()`), and the server would refuse
     // it (STS-ADMIN-0840). A Reset, which posts elsewhere, still goes.
+    // Only a row that refuses an empty list draws `data-ordered-none`; a
+    // row where empty is a value is sent with nothing ticked (2026-12-09).
+    //
+    // NOT SENDING IS SAID, not left silent (2026-12-09): the note is the
+    // message — "Choose at least one before saving" in the reader's
+    // language — so it is brought into view, announced (`role="alert"`,
+    // which a screen reader speaks when it is set) and the picker's first
+    // box takes the focus, where the operator has to act. Before, the page
+    // only scrolled, and an operator whose Save was held by a note out of
+    // sight could believe the save had happened.
     const empty = form && form.querySelector
       ? form.querySelector('[data-ordered-none]:not([hidden])') : null;
     if (empty && !formaction) {
+      empty.setAttribute('role', 'alert');
       if (empty.scrollIntoView) {
         empty.scrollIntoView({ block: 'center' });
+      }
+      const prefix = String(empty.getAttribute('data-ordered-none') || '') +
+        '.pick.';
+      const boxes = form.querySelectorAll('input[type="checkbox"]');
+      for (let i = 0; i < boxes.length; i++) {
+        if (String(boxes[i].name || '').indexOf(prefix) === 0) {
+          if (boxes[i].focus) {
+            boxes[i].focus({ preventScroll: true });
+          }
+          break;
+        }
       }
       return;
     }
@@ -4154,7 +4176,8 @@ class ConsoleRuntime extends SpaClient {
   // row's rules follow from the page as it stands — an unsaved change to
   // webauthn.pqcOnly or webauthn.insecureAlgorithms is obeyed — and off
   // unticks every value. With nothing ticked the form's Save buttons are
-  // disabled and the row says why; a Reset (a `formaction`) still posts.
+  // disabled and the row says why — where the row refuses an empty list
+  // (`SettingsForms.emptyAllowed()`); a Reset (a `formaction`) still posts.
   /**
    * Wires every ordered choice's Select all switch on the page drawn.
    *
@@ -4207,7 +4230,26 @@ class ConsoleRuntime extends SpaClient {
         return SettingsForms.selectAllValues(
           { csvValues: boxes.map(valueOf), selectAll: rules }, isOn);
       };
-      const none = form.querySelector('[data-ordered-none]');
+      // THIS PICKER'S OWN NOTES, found by their key (2026-12-09). It was
+      // `form.querySelector('[data-ordered-none]')`, the FORM'S first note:
+      // in a section holding two pickers (Key material:
+      // `keys.signingAlgorithms` and `keys.encryptionKemAlgs`) the second
+      // picker's ticks showed and hid the first one's note, its own stayed
+      // up, and `submit()` then found a visible note and sent nothing. The
+      // key is compared as a string rather than built into a selector, so
+      // no key can need escaping. A row where empty is a value draws
+      // `data-ordered-empty` and no `data-ordered-none`, and holds nothing.
+      const ownNote = function (attribute: string): Json {
+        const all = form.querySelectorAll('[' + attribute + ']');
+        for (let j = 0; j < all.length; j++) {
+          if (String(all[j].getAttribute(attribute) || '') === key) {
+            return all[j];
+          }
+        }
+        return null;
+      };
+      const none = ownNote('data-ordered-none');
+      const emptyNote = ownNote('data-ordered-empty');
       const refresh = function (): void {
         const picked = boxes.filter(function (box) {
           return !!box.checked;
@@ -4223,22 +4265,44 @@ class ConsoleRuntime extends SpaClient {
         if (none) {
           none.hidden = picked.length > 0;
         }
+        if (emptyNote) {
+          emptyNote.hidden = picked.length > 0;
+        }
         // THE SAVE BUTTONS, not a Reset: a Reset posts elsewhere and an
-        // empty list is no reason to refuse it. Only a button this switch
-        // disabled is enabled again.
+        // empty list is no reason to refuse it. Only a picker that refuses
+        // an empty list (it drew `data-ordered-none`) holds one.
+        //
+        // `data-ordered-held` IS THE SET OF PICKERS HOLDING THE BUTTON,
+        // space-separated (2026-12-09). It held one key, and only a button
+        // not yet disabled was taken: with two empty pickers in one form the
+        // second never joined the hold, so ticking the first released a
+        // Save the second still refused. A button is enabled again only when
+        // the last picker holding it lets go, and a button disabled by
+        // something else (no hold on it) is never taken or released here.
+        const holding = !!none && !picked.length;
         const buttons = form.querySelectorAll('button');
         for (let k = 0; k < buttons.length; k++) {
           const button = buttons[k];
           if (button.getAttribute('formaction')) {
             continue;
           }
-          if (!picked.length && !button.disabled) {
+          const held = String(button.getAttribute('data-ordered-held') || '')
+            .split(' ').filter(function (one: string) {
+              return one !== '';
+            });
+          const mine = held.indexOf(key) >= 0;
+          if (holding && !mine && (!button.disabled || held.length)) {
+            held.push(key);
             button.disabled = true;
-            button.setAttribute('data-ordered-held', key);
-          } else if (picked.length &&
-                     button.getAttribute('data-ordered-held') === key) {
-            button.disabled = false;
-            button.removeAttribute('data-ordered-held');
+            button.setAttribute('data-ordered-held', held.join(' '));
+          } else if (!holding && mine) {
+            held.splice(held.indexOf(key), 1);
+            if (held.length) {
+              button.setAttribute('data-ordered-held', held.join(' '));
+            } else {
+              button.disabled = false;
+              button.removeAttribute('data-ordered-held');
+            }
           }
         }
       };

@@ -24,6 +24,7 @@
   "ordered.noteList": "Cochez ce qui est utilisé et numérotez-le : <strong>1 est le plus préféré</strong>. Un numéro sur une ligne non cochée est ignoré ; deux lignes portant le même numéro gardent l’ordre dans lequel elles sont affichées.",
   "ordered.selectAll": "Tout sélectionner",
   "ordered.chooseOne": "Choisissez-en au moins un avant d’enregistrer : une liste vide n’est pas enregistrée.",
+  "ordered.emptyAllowed": "Si rien n’est coché, cette liste est enregistrée vide, ce que ce paramètre permet ; sa description dit ce que signifie vide.",
   "row.emptyDefault": "(vide — la valeur par défaut)",
   "row.reset": "Réinitialiser",
   "row.restart": "Redémarrer pour appliquer :",

@@ -134,6 +134,7 @@
 // tests/protocol/sts_admin_api_operations.js did, on the first run after.
 import helpers = require('../common/helpers');
 import configDump = require('./config_dump');
+import SettingsForms = require('../admin-ui/web_settings');
 import DomainClasses = require('../common/domain_classes');
 import DomainMap = require('../common/domain_map');
 import InstanceSlot = require('../common/instance_slot');
@@ -11613,8 +11614,15 @@ class AdminActions {
   // value, and the per-value fields removed so `set-many` sees only real
   // keys. Ticking nothing is refused (STS-ADMIN-0840) rather than saved as
   // an empty list, which the setting would silently replace with its
-  // fallback. Anything else the setting does not take is `checkWrite()`'s
-  // to refuse, as for every other row.
+  // fallback — UNLESS EMPTY IS A VALUE THE ROW MAY HOLD (2026-12-09):
+  // `SettingsForms.emptyAllowed()`, the rule the page draws its note and
+  // holds its Save by, asked of the row as described in the realm the
+  // save lands in. There nothing ticked folds to the empty string, which is
+  // what the text box these pickers replaced saved: `keys.signingAlgorithms`
+  // and `keys.encryptionKemAlgs` are empty on a default install, and while
+  // this refused them no setting in Key material could be saved at all.
+  // Anything else the setting does not take is `checkWrite()`'s to refuse,
+  // as for every other row.
   /**
    * Folds an ordered choice's checkbox and order fields into the setting's
    * one comma-separated value.
@@ -11623,11 +11631,24 @@ class AdminActions {
    * @returns a refusal, or null
    */
   foldOrderedChoices(body) {
-    const { log, errorCodes } = this.deps;
+    const { log, errorCodes, config } = this.deps;
     log.debug("Entering AdminActions.foldOrderedChoices().");
     const markers = Object.keys(body || {}).filter(function (name) {
       return /\.ordered$/.test(name);
     });
+    // The row as the page described it, in the realm this save lands in. A
+    // key this service does not know refuses an empty list, as before.
+    const emptyAllowed = function (key: string): boolean {
+      log.debug("Entering emptyAllowed(). " + key);
+      const row = config && Array.isArray(config.SETTINGS)
+        ? config.SETTINGS.filter(function (setting) {
+          return setting.key === key;
+        })[0] : undefined;
+      const allowed = !!row &&
+        SettingsForms.emptyAllowed(config.describe(row));
+      log.debug("Leaving emptyAllowed(). " + allowed);
+      return allowed;
+    };
     let refusal = null;
     markers.forEach(function (marker) {
       const key = marker.slice(0, -'.ordered'.length);
@@ -11649,6 +11670,10 @@ class AdminActions {
           delete body[name];
         }
       });
+      if (!picks.length && emptyAllowed(key)) {
+        body[key] = '';
+        return;
+      }
       if (!picks.length) {
         refusal = refusal || errorCodes.mark({ ok: false, errors: [key +
           ': choose at least one. A list with nothing in it is not saved; ' +
