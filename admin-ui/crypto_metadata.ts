@@ -4045,10 +4045,12 @@ class CryptoMetadata {
   // (2026-09-27) it has one in JWE: ML-KEM (draft-ietf-jose-pqc-kem-05) and
   // HPKE over ML-KEM and the PQ/T hybrids, X-Wing among them
   // (draft-reddy-cose-jose-pqc-hybrid-hpke-11), as well as on TLS, whose
-  // hybrid groups `tls.groups` has put first since #212. XML Encryption is
-  // the one that stays classical, because no post-quantum key transport is
-  // defined for it. `keyEstablishment.surfaces` says which, surface by
-  // surface, from the settings in force in the ambient realm.
+  // hybrid groups `tls.groups` has put first since #212. XML Encryption
+  // has one since #2601 too: ML-KEM key encapsulation with an HKDF-derived
+  // content key, for a recipient whose certificate holds an ML-KEM key
+  // (an individual draft's URIs; XML Encryption 1.1 defines no KEM).
+  // `keyEstablishment.surfaces` says which, surface by surface, from the
+  // settings in force in the ambient realm.
   //
   // THE THIRD CATEGORY IS THE ONE PEOPLE GET WRONG. Symmetric ciphers and
   // hashes are not broken by Shor's algorithm; Grover's costs a square root,
