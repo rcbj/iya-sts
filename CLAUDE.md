@@ -1235,7 +1235,12 @@ run was cancelled by the next merge.
   merge goes through it, one at a time, and waits for `mirror`,
   `dependency-windows` and `rust`; `.github/workflows/tests.yml` runs those
   on `merge_group` and skips `build` there. Nothing pushes to `develop`
-  directly.
+  directly. **So the queue gates nothing else**: `build`, `unit` (which
+  needs `build`) and `openapi-breaking` run only on the pull request, and a
+  pull request is enqueued, or given auto-merge, only once they have
+  passed on its head. #2426 reached `develop` on 2026-12-01 eighteen
+  minutes before its own `build` finished, and its `unit` job failed after
+  it had landed.
 * **Claim a ticket before starting on it**: a `claimed:claude`,
   `claimed:grok` or `claimed:copilot` label, and a comment naming the branch.
   A ticket claimed by another agent is not yours; ask rcbj.

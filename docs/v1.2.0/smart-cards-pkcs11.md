@@ -45,9 +45,12 @@ setup, not this service's.
 
 The service is a PKCS #11 client of a hardware security module, for its own
 keys: the key-encryption key (`keys.kekProvider=pkcs11`) and a realm's
-classical signing keys (`keys.signingKeyStore=pkcs11`, off by default).
-That is [Keys in a hardware security module](hsm.md). It is not a smart-card
-feature: the HSM holds the service's keys, never a person's.
+signing keys (`keys.signingKeyStore=pkcs11`, off by default). Those are the
+classical keys and, when the module offers PKCS#11 3.2's `CKM_ML_DSA` and
+`CKM_SLH_DSA`, the ML-DSA-44, -65 and -87 and SLH-DSA keys too; the
+composite keys are always made in software. That is [Keys in a hardware
+security module](hsm.md#a-realms-signing-keys-in-the-hsm). It is not a
+smart-card feature: the HSM holds the service's keys, never a person's.
 
 ## What it does not implement
 
