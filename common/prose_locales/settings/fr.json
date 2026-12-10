@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "Activé, `security.outboundAllowedHosts` est lue comme la version 1.1.x la lisait, et un avertissement le signale une fois : une liste qui ne nomme aucun nom d’hôte, aucun domaine ni aucune adresse IP publique est lue comme `*`, n’importe quel nom d’hôte, et une liste qui nomme des hôtes mais aucune adresse interne admet toute adresse interne. Les scripts de mise à niveau de 1.1.x l’activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme les deux est utilisée telle qu’elle est écrite dans tous les cas. Désactivé, la valeur par défaut, la liste est lue telle qu’elle est écrite. Désactivez-le, ou nommez les hôtes et les adresses internes, pour resserrer une installation mise à niveau."
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "Bloquer les adresses privées (obsolète)"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "Obsolète : nommez plutôt dans `security.outboundAllowedHosts` les adresses internes que ce service peut contacter. Désactivé, la valeur par défaut, cette liste décide. Activé, le mode produit refuse une adresse privée, de bouclage, link-local ou réservée là où un appelant ou un document publié l’a nommée, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`, et contacte celle qu’un administrateur a configurée, comme un partenaire de fédération, un relais de messagerie ou une base de données, quoi que dise la liste au sujet des adresses internes, et un avertissement le signale une fois. Une adresse de métadonnées cloud est refusée dans les deux cas. Le mode développement l’ignore."
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"

@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "開啟時，`security.outboundAllowedHosts` 會依 1.1.x 版本的讀法讀取，並會發出一次警告說明這一點：未列出任何主機名稱、網域或公開 IP 位址的清單會被讀作 `*`，即任意主機名稱；列出了主機但未列出內部位址的清單則允許所有內部位址。1.1.x 的升級指令碼會開啟它；新安裝保持關閉。無論哪種情況，兩者都列出的清單都依原樣使用。關閉（預設）時，清單依原樣讀取。若要收緊已升級的安裝，請將其關閉，或列出主機與內部位址。"
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "封鎖私人位址（已淘汰）"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "已淘汰：請改為在 `security.outboundAllowedHosts` 中列出本服務可以連線的內部位址。關閉（預設）時，由該清單決定。開啟時，產品模式會拒絕由呼叫端或已發布的文件給出的私人、回送、鏈路本地或保留位址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機除外；而管理員設定的位址，例如同盟夥伴、郵件轉送伺服器或資料庫，無論清單對內部位址如何規定都會被連線，並會發出一次警告說明這一點。雲端中繼資料位址無論開關如何都會被拒絕。開發模式會忽略此項。"
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "對本服務可連線的主機略過離開提示"

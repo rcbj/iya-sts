@@ -848,7 +848,7 @@ drained to the cap and discarded — and what goes out is a signed statement tha
 one of that client's own sessions ended.
 
 What is left is the request-forwarder risk, and it is bounded as the RFC 9728
-import bounds it: **in product mode (`mode.dialsInternalAddresses()` false) the
+import bounds it: **in product mode (`mode.listsInternalAddresses()`) the
 name is resolved once, every address is checked against the loopback, private,
 link-local and reserved ranges, and the connection is pinned to the address
 that was checked.** That check and that resolution MOVED HERE on the same day
@@ -873,10 +873,9 @@ and `risk.breachApiUrl` stay diallable when they are not listed, an empty
 list included. Product defaults the list to `private,loopback`; development
 defaults it to `*`.
 
-**THE LIST NAMES THE INTERNAL ADDRESSES TOO (#2587, rcbj 2026-12-10: "replace
-security.blockPrivateAddresses with this new outbound filtering mechanism ...
-it still needs to default to allowing private IPs and loopback interface
-access").** An entry is `*`, a name, a leading-dot domain, an IP, a CIDR, or
+**THE LIST NAMES THE INTERNAL ADDRESSES TOO (#2587, rcbj 2026-12-10: the list
+replaces the private-address switch, and "it still needs to default to
+allowing private IPs and loopback interface access").** An entry is `*`, a name, a leading-dot domain, an IP, a CIDR, or
 one of four group words — `private` (RFC 1918, RFC 6598, fc00::/7),
 `loopback`, `link-local`, `reserved` — which are `INTERNAL`'s ranges filed
 by kind (`GROUP_RANGES`), so the union is unchanged. `parseEntry()` reads
@@ -889,8 +888,8 @@ already was, rather than a second CIDR matcher. In product
 (`mode.listsInternalAddresses()`) a literal internal address is a permit
 miss (`kind: 'internal'`) unless admitted, and `judge()` holds EVERY
 address a name resolves to: one unadmitted internal address refuses the
-name, so the pinned address was always admitted. `internalAllowed` no longer
-exempts anything there: the list is the whole policy, and the
+name, so the pinned address was always admitted. An address an administrator
+configured is judged like any other: the list is the whole policy, and the
 `private,loopback` default is what keeps an administrator's relay, database
 or PEP on a private network diallable. Development judges no internal
 address, as before. Link-local and reserved are admissible by word and are
@@ -898,13 +897,11 @@ NOT in the default (rcbj named private and loopback; nothing a default
 install dials needs them — the metadata addresses are refused anyway and the
 platform endpoints are not held to the list).
 
-**`security.blockPrivateAddresses` IS DEPRECATED, NOT GONE.** On in product
-(`mode.dialsInternalAddresses()` false), `listJudgesInternal()` answers no
-and the rule before #2587 stands exactly — refused where a caller or a
-published document named the address, dialled with `internalAllowed` —
-and `STS-FED-0256` says so once per realm. The setting never shipped in a
-release (it arrived with #2449 in 1.2.0), but development builds deployed
-with it on keep their rule.
+**THE SWITCH IT REPLACED IS DELETED, NOT DEPRECATED (rcbj, 2026-12-10).**
+The product switch that refused internal addresses arrived with #2449 during
+1.2.0 and never shipped in a release, so #2587 removed it outright rather
+than keep an alias; its warning code `STS-FED-0256` is retired. So is `vetHost()`'s
+`internalAllowed`, which mattered only while that switch was on.
 
 **An install upgraded from 1.1.x carries `security.outboundEmptyMeansAny`
 (#2481, 2026-12-08; widened by #2587)**, stored by the upgrade scripts,
@@ -920,16 +917,12 @@ environment or a file.
 **EVERY OUTBOUND CALL ASKS THE LIST (#2481, rcbj, 2026-12-08).** Until then
 `dial()` (`fetchJson()`, `fetchDiscovery()`) and `requestConfigured()` did
 nothing about addresses, and five dialers outside this module asked nothing
-of the list. Each now calls `vetHost(host, { internalAllowed: true })` and
-pins the connection to the answer: `internalAllowed` keeps a private address
-diallable whatever the deprecated `security.blockPrivateAddresses` says,
-because each of these destinations was configured by an administrator and
-had no address rule before, and refusing a private one would refuse the
-place a Kubernetes API server, a relay or a directory lives. **Since #2587
-it matters only while that switch is on**: otherwise the list's internal
-half judges these too, and the product default `private,loopback` is what
-keeps them diallable. The list, the product metadata
-refusal and the pin are what is new. `docs/v1.2.0/communications.md`,
+of the list. Each now calls `vetHost(host)` and pins the connection to the
+answer. Each of these destinations was configured by an administrator and
+usually lives on a private network — a Kubernetes API server, a relay, a
+directory — so since #2587 the list's internal half judges them too, and the
+product default `private,loopback` is what keeps them diallable. The list,
+the product metadata refusal and the pin are what is new. `docs/v1.2.0/communications.md`,
 *Every outbound call asks the list*, is the user's copy of both tables.
 
 | Dialer | Where it is vetted | Code |

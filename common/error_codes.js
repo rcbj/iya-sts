@@ -11434,8 +11434,7 @@ const CODES = [
       'because the backchannel_logout_uri is a literal public IP address, ' +
       'a cloud metadata address, or resolves to a loopback, private, ' +
       'link-local or reserved address security.outboundAllowedHosts does ' +
-      'not admit (or the deprecated security.blockPrivateAddresses ' +
-      'refuses).',
+      'not admit.',
     spec: 'none — a logout.backchannel audit row and a dead letter on ' +
       '/admin/logout' },
   { code: 'STS-OAUTH-0535',
@@ -12288,8 +12287,7 @@ const CODES = [
     summary: 'A CIBA ping or push was not sent because the notification ' +
       'endpoint is a literal public IP, a cloud metadata address, or ' +
       'resolves to a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses) (#151).',
+      'security.outboundAllowedHosts does not admit (#151).',
     spec: 'none (a dead letter)' },
   { code: 'STS-OAUTH-0711',
     summary: 'A CIBA notification endpoint\'s host name did not ' +
@@ -12522,8 +12520,7 @@ const CODES = [
     summary: 'An OpenID Provider Command was not sent because the ' +
       'command_endpoint is a literal public IP, a cloud metadata address, ' +
       'or resolves to a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses) (#151).',
+      'security.outboundAllowedHosts does not admit (#151).',
     spec: 'none (a dead letter)' },
   { code: 'STS-OAUTH-0757',
     summary: 'A command_endpoint\'s host name did not resolve ' +
@@ -13128,8 +13125,7 @@ const CODES = [
       'security.outboundAllowedHosts, or (in product mode) the name is a ' +
       'literal public IP address, a cloud metadata address, or resolves to ' +
       'a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses) (ASVS 5.0.0 1.3.6).',
+      'security.outboundAllowedHosts does not admit (ASVS 5.0.0 1.3.6).',
     spec: 'invalid_request_uri (HTTP 400)' },
   { code: 'STS-OAUTH-1005',
     summary: 'An OAuth 2.0 or OpenID Connect answer carried a member its ' +
@@ -13706,8 +13702,7 @@ const CODES = [
       'refresher or an MDQ lookup) was refused because the host is a ' +
       'literal public IP address, a cloud metadata address, or resolves to ' +
       'a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses), or did not resolve, in ' +
+      'security.outboundAllowedHosts does not admit, or did not resolve, in ' +
       'product mode (federation_http.ts vetHost()).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-SAML-0080',
@@ -15826,14 +15821,11 @@ const CODES = [
       'metadata address or could not be resolved (#2481).',
     spec: 'HTTP 502 or 500 page for the federated sign-in it was part of' },
   { code: 'STS-FED-0256',
-    summary: 'security.blockPrivateAddresses is on in a product realm. It ' +
-      'is deprecated and replaced by security.outboundAllowedHosts, which ' +
-      'names the internal addresses this service may dial (#2587). While ' +
-      'it is on, an internal address a caller or a published document ' +
-      'named is refused and one an administrator configured is dialled, ' +
-      'whatever the list says. Logged once per realm per process. Turn it ' +
-      'off and name the internal addresses in the list.',
-    spec: 'none — a warning; the request is judged as before #2587' },
+    summary: 'A switch, added and removed before 1.2.0 was released, that ' +
+      'refused internal addresses in product was on; it was a warning. ' +
+      'security.outboundAllowedHosts names the internal addresses this ' +
+      'service may dial (#2587).',
+    spec: '', retired: true },
   { code: 'STS-FED-0257',
     summary: 'A write of security.outboundAllowedHosts was refused because ' +
       'an entry is none of the things the list names: a host name, a ' +
@@ -21962,8 +21954,7 @@ const CODES = [
       'not in security.outboundAllowedHosts, it is a literal public IP ' +
       'address, it is a cloud metadata address, it could not be resolved, ' +
       'or it is an internal address security.outboundAllowedHosts does not ' +
-      'admit (or the deprecated security.blockPrivateAddresses refuses) ' +
-      '(ASVS 5.0.0 1.3.6).',
+      'admit (ASVS 5.0.0 1.3.6).',
     spec: 'the delivery fails' },
   { code: 'STS-SSF-0159',
     summary: 'A Shared Signals answer — the transmitter metadata, a stream ' +
@@ -23964,9 +23955,8 @@ const CODES = [
       'security.outboundAllowedHosts, or (in product mode) the name is a ' +
       'literal public IP address, a cloud metadata address, or resolves to ' +
       'a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses) (ASVS 5.0.0 1.3.6). Refused ' +
-      'at the grant request, and nothing is sent at the push.',
+      'security.outboundAllowedHosts does not admit (ASVS 5.0.0 1.3.6). ' +
+      'Refused at the grant request, and nothing is sent at the push.',
     spec: 'invalid_interaction (HTTP 400) at the grant request' },
   { code: 'STS-GNAP-0650',
     summary: 'A GNAP monitor event is not in gnap_monitor.js\'s vocabulary ' +
@@ -32753,8 +32743,7 @@ const CODES = [
     summary: 'In product mode, the host of an RFC 9728 document URL is a ' +
       'literal public IP address, a cloud metadata address, or resolves to ' +
       'a loopback, private, link-local or reserved address ' +
-      'security.outboundAllowedHosts does not admit (or the deprecated ' +
-      'security.blockPrivateAddresses refuses).',
+      'security.outboundAllowedHosts does not admit.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0081',
     summary: 'The host of an RFC 9728 document URL could not be resolved.',

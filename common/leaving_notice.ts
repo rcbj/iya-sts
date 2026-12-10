@@ -22,7 +22,7 @@
 //     `security.outboundAllowedHosts`: the hosts every outbound request a
 //     partner, client or caller can influence is held to
 //     (`federation/federation_http.ts`'s `vetHost()`, and
-//     `common/revocation_status.js`'s `hostAllowed()` for the addresses a
+//     `common/revocation_status.js`'s `hostRefusal()` for the addresses a
 //     certificate names). rcbj's direction on this ticket was to use that
 //     gate's notion of a trusted destination rather than invent a second
 //     allowlist, so there is no second list: the realm either lets the

@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "På läses `security.outboundAllowedHosts` så som version 1.1.x läste den, och en varning säger det en gång: en lista som inte namnger något värdnamn, någon domän eller någon offentlig IP-adress läses som `*`, vilket värdnamn som helst, och en lista som namnger värdar men ingen intern adress tillåter varje intern adress. Uppgraderingsskripten för 1.1.x slår på den; en ny installation lämnar den av. En lista som namnger båda används som den är skriven i båda fallen. Av, standardvärdet, läses listan som den är skriven. Slå av den, eller namnge värdarna och de interna adresserna, för att strama åt en uppgraderad installation."
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "Blockera privata adresser (föråldrad)"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "Föråldrad: namnge i stället de interna adresser som tjänsten får anropa i `security.outboundAllowedHosts`. Av, standardvärdet, avgör den listan. På avvisar produktläget en privat, loopback-, länklokal eller reserverad adress där en anropare eller ett publicerat dokument namngav den, utom värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl`, och anropar en som en administratör har konfigurerat, till exempel en federationspartner, ett e-postrelä eller en databas, oavsett vad listan säger om interna adresser, och en varning säger det en gång. En molnmetadataadress avvisas i båda fallen. Utvecklingsläget ignorerar den."
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"

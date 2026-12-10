@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "Kapag naka-on, binabasa ang `security.outboundAllowedHosts` gaya ng pagbasa ng release 1.1.x, at isang babala ang nagsasabi nito nang isang beses: ang listahang walang pinapangalanang host name, domain o public IP address ay binabasa bilang `*`, anumang pangalan ng host, at ang listahang nagpapangalan ng mga host pero walang internal na address ay nagpapahintulot sa bawat internal na address. Ino-on ito ng mga upgrade script ng 1.1.x; iniiwan itong naka-off ng bagong install. Ang listahang nagpapangalan ng dalawa ay ginagamit ayon sa pagkakasulat sa alinmang kaso. Kapag naka-off, ang default, binabasa ang listahan ayon sa pagkakasulat. I-off ito, o pangalanan ang mga host at ang mga internal na address, upang higpitan ang na-upgrade na install."
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "Harangan ang mga pribadong address (hindi na inirerekomenda)"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "Hindi na inirerekomenda: sa halip, pangalanan sa `security.outboundAllowedHosts` ang mga internal na address na maaaring tawagan ng serbisyong ito. Naka-off, ang default, ang listahang iyon ang nagpapasya. Naka-on, tinatanggihan ng product mode ang pribado, loopback, link-local o nakareserbang address kapag pinangalanan ito ng tumatawag o ng isang nalathalang dokumento, maliban sa mga host ng `devices.androidStatusUrl`, `risk.mdsUrl` at `risk.breachApiUrl`, at tinatawagan ang address na kinumpigura ng administrator, gaya ng federation partner, mail relay o database, anuman ang sabihin ng listahan tungkol sa mga internal na address, at isang babala ang nagsasabi nito nang isang beses. Tinatanggihan ang cloud metadata address sa alinmang kaso. Binabalewala ito ng development mode."
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Laktawan ang abiso sa pag-alis para sa mga host na maaaring tawagan ng serbisyong ito"

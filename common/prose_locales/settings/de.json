@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "Ein: `security.outboundAllowedHosts` wird so gelesen, wie Release 1.1.x sie gelesen hat, und eine Warnung sagt das einmal: Eine Liste, die keinen Hostnamen, keine Domäne und keine öffentliche IP-Adresse nennt, wird als `*` gelesen, also jeder Hostname, und eine Liste, die Hosts, aber keine interne Adresse nennt, lässt jede interne Adresse zu. Die Upgrade-Skripte von 1.1.x schalten dies ein; eine neue Installation lässt es aus. Eine Liste, die beides nennt, wird in jedem Fall so verwendet, wie sie geschrieben ist. Aus, der Standard: Die Liste wird so gelesen, wie sie geschrieben ist. Schalten Sie es aus oder nennen Sie die Hosts und die internen Adressen, um eine aktualisierte Installation zu verschärfen."
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "Private Adressen sperren (veraltet)"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "Veraltet: Nennen Sie die internen Adressen, die dieser Dienst anwählen darf, stattdessen in `security.outboundAllowedHosts`. Aus, der Standard: Diese Liste entscheidet. Eingeschaltet lehnt der Produktmodus eine private, Loopback-, Link-Local- oder reservierte Adresse ab, wo ein Aufrufer oder ein veröffentlichtes Dokument sie nannte, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`, und wählt eine Adresse an, die ein Administrator konfiguriert hat, etwa ein Föderationspartner, ein Mail-Relay oder eine Datenbank, gleich was die Liste über interne Adressen sagt, und eine Warnung sagt das einmal. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Der Entwicklungsmodus ignoriert diese Einstellung."
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Den Hinweis beim Verlassen für die Hosts überspringen, die dieser Dienst kontaktieren darf"

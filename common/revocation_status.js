@@ -1430,26 +1430,35 @@ function ldapPolicy() {
 // refused. Development still asks the outbound list, whatever that
 // setting says. Required lazily: `federation_http.ts` requires
 // `helpers`, which reaches this module.
-function hostAllowed(text) {
-  log.debug("Entering hostAllowed().");
+//
+// Answers why the host is refused, '' when it is allowed: the permit's own
+// sentence for an internal address the list does not admit (#2587), so the
+// refusal names the address rule rather than saying the host is unlisted.
+function hostRefusal(text) {
+  log.debug("Entering hostRefusal().");
+  const unlisted = 'its host is not in security.outboundAllowedHosts';
   let host = '';
   try {
     host = new URL(text).hostname;
   } catch (e) {
-    log.debug("Caught in hostAllowed(): " + ((e && e.message) || e));
+    log.debug("Caught in hostRefusal(): " + ((e && e.message) || e));
   }
   if (!host) {
-    log.debug("Leaving hostAllowed(). No host.");
-    return false;
+    log.debug("Leaving hostRefusal(). No host.");
+    return unlisted;
   }
   if (mode.isProduct() && internalHostListed(host)) {
-    log.debug("Leaving hostAllowed(). Named for revocation.");
-    return true;
+    log.debug("Leaving hostRefusal(). Named for revocation.");
+    return '';
   }
   const permit = require('../federation/federation_http')
     .outboundListPermits(host);
-  log.debug("Leaving hostAllowed(). " + !!(permit && permit.ok));
-  return !!(permit && permit.ok);
+  if (permit && permit.ok) {
+    log.debug("Leaving hostRefusal(). Allowed.");
+    return '';
+  }
+  log.debug("Leaving hostRefusal(). Refused.");
+  return (permit && permit.kind === 'internal' && permit.why) || unlisted;
 }
 
 // ---------------------------------------------------------------------------
@@ -1458,15 +1467,14 @@ function hostAllowed(text) {
 // outbound request is: `federation_http.ts`'s `vetHost()` holds
 // `security.outboundAllowedHosts`, refuses an unlisted public IP or domain
 // name, refuses a cloud metadata address in product, refuses a loopback,
-// private, link-local or reserved address the list does not admit (or,
-// while the deprecated `security.blockPrivateAddresses` is on, any), and
-// otherwise answers the address the connection is then PINNED to. A listed
-// public IP is dialled and pinned.
+// private, link-local or reserved address the list does not admit in
+// product, and otherwise answers the address the connection is then PINNED
+// to. A listed public IP is dialled and pinned.
 //
 // `pki.revocationInternalHosts` exempts a host from the
 // private-address rule and from the outbound list: in product a
 // name there is dialled without an outbound-list entry
-// (`hostAllowed()`), and the connection is pinned to the address
+// (`hostRefusal()`), and the connection is pinned to the address
 // that was checked. It is never exempt from the cloud metadata
 // rule (#2480): product refuses the host when it is, or resolves
 // to, a cloud metadata address (`vetExemptHost()`). A public IP
@@ -1609,9 +1617,10 @@ function dialability(uri) {
   log.debug("Entering dialability().");
   const text = String(uri || '');
   if (/^https?:\/\//i.test(text)) {
+    const refusedWhy = hostRefusal(text);
     log.debug("Leaving dialability().");
-    return hostAllowed(text) ? { dial: true }
-      : { dial: false, why: 'its host is not in security.outboundAllowedHosts' };
+    return refusedWhy === '' ? { dial: true }
+      : { dial: false, why: refusedWhy };
   }
   if (!/^ldaps?:\/\//i.test(text)) {
     log.debug("Leaving dialability().");
@@ -1635,9 +1644,9 @@ function dialability(uri) {
   }
   // The outbound list holds for a directory too (#2403); it was asked of
   // http and https alone.
+  const refusal = hostRefusal(text);
   log.debug("Leaving dialability().");
-  return hostAllowed(text) ? { dial: true }
-    : { dial: false, why: 'its host is not in security.outboundAllowedHosts' };
+  return refusal === '' ? { dial: true } : { dial: false, why: refusal };
 }
 
 function readPoint(pointElement) {

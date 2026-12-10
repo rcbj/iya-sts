@@ -162,9 +162,9 @@ import dns = require('dns');
 import net = require('net');
 import config = require('./../common/config');
 // Whether an internal address is judged by the list
-// (`listsInternalAddresses()`, product), whether the deprecated
-// `security.blockPrivateAddresses` refuses one (`dialsInternalAddresses()`),
-// and whether a literal public IP is pinned (`blocksPublicIpEndpoints()`).
+// (`listsInternalAddresses()`, product), whether one is dialled unjudged and
+// unpinned (`dialsInternalAddresses()`, development), and whether a literal
+// public IP is pinned (`blocksPublicIpEndpoints()`).
 // A leaf that requires only `config`.
 import mode = require('./../common/mode');
 import helpers = require('./../common/helpers');
@@ -389,12 +389,11 @@ interface FederationHttpDeps {
   net?: typeof net;
   mode?: { dialsInternalAddresses(): boolean;
           skipsOutboundTlsVerification(): boolean;
-          // Absent means false. A test that stubs only
-          // `dialsInternalAddresses()` keeps the old product refusal of an
-          // internal address and does not start refusing a public IP.
+          // Absent means false: a stub that implements only
+          // `dialsInternalAddresses()` does not start refusing a public IP.
           blocksPublicIpEndpoints?(): boolean;
-          // Absent means false: the list does not judge an internal
-          // address (#2587), as before it could name one.
+          // Absent means `!dialsInternalAddresses()`: wherever an internal
+          // address is not dialled unjudged, the list judges it (#2587).
           listsInternalAddresses?(): boolean };
 }
 
@@ -1058,59 +1057,24 @@ class FederationHttp {
 
   // -------------------------------------------------------------------------
   // WHO JUDGES AN INTERNAL ADDRESS (#2587). In product the list does
-  // (`mode.listsInternalAddresses()`), unless the deprecated
-  // `security.blockPrivateAddresses` is on (`dialsInternalAddresses()`
-  // false), when the rule before #2587 stands exactly: refused where a
-  // caller or a published document named it, dialled where an
-  // administrator configured it, whatever the list's groups say. That is
-  // warned once per realm per process, as a state rather than an event,
-  // under STS-FED-0256, in `emptyMeansAny()`'s bounded set's arrangement.
-  // Development judges none.
+  // (`mode.listsInternalAddresses()`), whoever named the address: a caller,
+  // a published document or an administrator. Development judges none.
   // -------------------------------------------------------------------------
-  private readonly deprecatedSaid = new Set<string>();
-
   /**
    * Whether `security.outboundAllowedHosts` decides which internal addresses
-   * are dialled: product, with the deprecated switch off.
+   * are dialled: product.
    *
    * @returns true when the list judges an internal address
    */
   listJudgesInternal(): boolean {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     const modeModule = this.deps.mode || mode;
     log.debug("Entering FederationHttp.listJudgesInternal().");
-    const lists = typeof modeModule.listsInternalAddresses === 'function' &&
-      !!modeModule.listsInternalAddresses();
-    if (!lists) {
-      log.debug("Leaving FederationHttp.listJudgesInternal(). No.");
-      return false;
-    }
-    if (modeModule.dialsInternalAddresses()) {
-      log.debug("Leaving FederationHttp.listJudgesInternal(). Yes.");
-      return true;
-    }
-    // Required lazily: realms.js reaches helpers, which reaches this module.
-    const realm = String(require('./../common/realms').currentId() ||
-                         'default');
-    if (!this.deprecatedSaid.has(realm)) {
-      this.deprecatedSaid.add(realm);
-      while (this.deprecatedSaid.size > FederationHttp.EMPTY_MEANS_ANY_HELD) {
-        this.deprecatedSaid.delete(
-          this.deprecatedSaid.values().next().value as string);
-      }
-      log.warn(errorCodes.tag('STS-FED-0256') + 'outbound: realm "' + realm +
-               '": security.blockPrivateAddresses is on. It is deprecated ' +
-               'and replaced by security.outboundAllowedHosts, which names ' +
-               'the internal addresses this service may dial (the groups ' +
-               'private, loopback, link-local and reserved, a CIDR or an ' +
-               'address). While it is on, an internal address a caller or ' +
-               'a published document named is refused and one an ' +
-               'administrator configured is dialled, whatever the list ' +
-               'says. Turn it off and write the list. Said once.');
-    }
-    log.debug("Leaving FederationHttp.listJudgesInternal(). The " +
-              "deprecated switch.");
-    return false;
+    const lists = typeof modeModule.listsInternalAddresses === 'function' ?
+      !!modeModule.listsInternalAddresses() :
+      !modeModule.dialsInternalAddresses();
+    log.debug("Leaving FederationHttp.listJudgesInternal(). " + lists);
+    return lists;
   }
 
   // -------------------------------------------------------------------------
@@ -1274,8 +1238,7 @@ class FederationHttp {
    *
    * A private, loopback, link-local or reserved address is permitted in
    * product only when the list admits it — its group, a CIDR holding it,
-   * the address itself, or `*` — and in development, or while the
-   * deprecated `security.blockPrivateAddresses` is on, without being
+   * the address itself, or `*` — and in development without being
    * listed. A public IP address is permitted only by an exact entry or a
    * CIDR holding it: `*` and a leading dot do not name one. A domain name
    * is permitted by `*`, an exact entry or a leading-dot suffix; what it
@@ -1385,17 +1348,15 @@ class FederationHttp {
   // public IP is pinned. A host name the list allowed that resolves to a
   // public address is dialled and pinned.
   //
-  // THE DEPRECATED SWITCH. While `security.blockPrivateAddresses` is on in
-  // product (`dialsInternalAddresses()` false) the rule before #2587
-  // stands exactly: an internal address is refused unless the caller passed
-  // `internalAllowed`, whatever the list's groups say, and the list's
-  // internal half is not asked (`listJudgesInternal()`, which warns).
+  // An address an administrator configured — a federation partner's back
+  // channel, a mail relay, a database, a PEP — is judged exactly as one a
+  // caller or a published document named (#2587): the list is the one
+  // place an operator says which internal addresses this service may dial.
   //
   // A mode stub that implements only `dialsInternalAddresses()` false is
-  // the old product path: an internal address is refused, a public IP
-  // literal the list allowed is pinned, and a missing
-  // `blocksPublicIpEndpoints` is false rather than inferred from the other
-  // predicate. Never rejects.
+  // product as far as internal addresses go (the list judges them), and a
+  // missing `blocksPublicIpEndpoints` is false rather than inferred from
+  // the other predicate. Never rejects.
   // -------------------------------------------------------------------------
   /**
    * Resolves a host once and says which address the connection may use.
@@ -1410,28 +1371,18 @@ class FederationHttp {
    * admits it, a listed public IP is pinned, and a cloud metadata address is
    * refused. Never rejects.
    *
-   * `options.internalAllowed` (#2481) is for a destination an
-   * administrator configured that had no address rule before every
-   * outbound call was held to the list — a federation partner's back
-   * channel, a SPIFFE attestor's Kubernetes API server, a mail relay, a
-   * database. It matters only while the deprecated
-   * `security.blockPrivateAddresses` is on, which refuses an internal
-   * address everywhere else; otherwise the list decides for these too
-   * (#2587). The product metadata refusal and the pin always apply.
-   *
    * `options.implicitSuffixes` (#2481) are a cloud provider's own service
    * domains, permitted without an entry for that provider's SDK only
    * (`common/cloud_agent.ts`): a leading-dot entry names a suffix, any
    * other one host.
    *
    * @param hostname - the host name or IP literal
-   * @param options - `{ internalAllowed, implicitSuffixes }`
+   * @param options - `{ implicitSuffixes }`
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
    *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
   vetHost(hostname: unknown,
-          options?: { internalAllowed?: boolean,
-                      implicitSuffixes?: readonly string[] }):
+          options?: { implicitSuffixes?: readonly string[] }):
       Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
@@ -1440,11 +1391,8 @@ class FederationHttp {
     const modeModule = this.deps.mode || mode;
     log.debug("Entering FederationHttp.vetHost(). hostname=" + hostname);
     const host = String(hostname || '').replace(/^\[|\]$/g, '');
-    const internalAllowed = !!(options && options.internalAllowed);
-    const allowPrivate = internalAllowed ||
-      modeModule.dialsInternalAddresses();
-    // Product, with the deprecated switch off: the list judges every
-    // internal address, `internalAllowed` or not (#2587).
+    const allowPrivate = modeModule.dialsInternalAddresses();
+    // Product: the list judges every internal address (#2587).
     const listJudges = self.listJudgesInternal();
     const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
       'function' && !!modeModule.blocksPublicIpEndpoints();
@@ -1498,22 +1446,6 @@ class FederationHttp {
       log.debug("Leaving internalWhy().");
       return why;
     };
-    const legacy = !allowPrivate && !blockPublic;
-    const judgeLegacy = function (addresses): VettedHost {
-      log.debug("Entering judgeLegacy().");
-      const bad = addresses.map(function (one) {
-        return self.internalAddressProblem(one.address);
-      }).filter(function (one) { return !!one; });
-      if (bad.length || !addresses.length) {
-        log.debug("Leaving judgeLegacy(). Refused.");
-        return { ok: false, address: '', family: 0,
-                 kind: bad.length ? 'internal' : 'unresolved',
-                 why: internalWhy(bad) };
-      }
-      log.debug("Leaving judgeLegacy(). ok.");
-      return { ok: true, address: addresses[0].address,
-               family: addresses[0].family };
-    };
     const judge = function (addresses): VettedHost {
       log.debug("Entering judge().");
       if (!addresses.length) {
@@ -1553,15 +1485,6 @@ class FederationHttp {
                    why: FederationHttp.unadmittedWhy(unadmitted.join(', '),
                      host === unadmitted[0] ? '' : host) };
         }
-      } else if (!allowPrivate) {
-        const bad = addresses.map(function (one) {
-          return self.internalAddressProblem(one.address);
-        }).filter(function (one) { return !!one; });
-        if (bad.length) {
-          log.debug("Leaving judge(). Private.");
-          return { ok: false, address: '', family: 0, kind: 'internal',
-                   why: internalWhy(bad) };
-        }
       }
       // AN UNLISTED PUBLIC IP NEVER REACHES HERE: `permit`, asked once
       // above, refused it, and the list is not asked a second time (#2481) —
@@ -1573,11 +1496,10 @@ class FederationHttp {
       return { ok: true, address: addresses[0].address,
                family: addresses[0].family };
     };
-    const use = legacy ? judgeLegacy : judge;
     const literal = netModule.isIP(host);
     if (literal) {
       log.debug("Leaving FederationHttp.vetHost(). A literal address.");
-      return Promise.resolve(use([{ address: host, family: literal }]));
+      return Promise.resolve(judge([{ address: host, family: literal }]));
     }
     log.debug("Leaving FederationHttp.vetHost(). Resolving.");
     return new Promise<VettedHost>(function (resolve) {
@@ -1590,7 +1512,7 @@ class FederationHttp {
                          error.message });
           return;
         }
-        resolve(use(addresses || []));
+        resolve(judge(addresses || []));
       });
     });
   }
@@ -2579,8 +2501,8 @@ class FederationHttp {
   // and refusing internal addresses here would refuse the one place it
   // lives. Since #2481 (rcbj: every outbound call checks the list) both are
   // held to `security.outboundAllowedHosts`, refuse a cloud metadata
-  // address in product, and pin the connection (`vetHost()` with
-  // `internalAllowed`).
+  // address in product, and pin the connection (`vetHost()`); since #2587
+  // the list also names the internal addresses, `private` by default.
   //
   // Everything else holds: the kill switch, the transport policy
   // (`tlsFor()`, #171), no redirect, the body cap, the
@@ -2713,10 +2635,10 @@ class FederationHttp {
                                                  : this.timeoutMs();
     log.debug("Leaving FederationHttp.requestConfigured(). Vetting.");
     // HELD TO `security.outboundAllowedHosts` (#2481): the list, the product
-    // metadata refusal and the pin. A private address stays diallable, as
-    // the header above argues (`internalAllowed`): a Kubernetes API server
-    // and a kubelet live on one.
-    return this.vetHost(target.hostname, { internalAllowed: true })
+    // metadata refusal and the pin. A private address is diallable when the
+    // list admits it (#2587), as the header above argues: a Kubernetes API
+    // server and a kubelet live on one.
+    return this.vetHost(target.hostname)
       .then((vetted: VettedHost) => {
         if (!vetted.ok) {
           return { ok: false, status: 0, body: empty, headers: {},
@@ -3103,10 +3025,10 @@ class FederationHttp {
     const transport = secure ? this.deps.https : this.deps.http;
     log.debug("Leaving FederationHttp.dial(). Vetting the host.");
     // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
-    // call checks the list). An administrator configured this address, so
-    // a private one stays diallable as it always was (`internalAllowed`);
-    // the list, the product metadata refusal and the pin are what is new.
-    return this.vetHost(target.hostname, { internalAllowed: true })
+    // call checks the list). An administrator configured this address; a
+    // private one is diallable when the list admits it (#2587), and the
+    // product metadata refusal and the pin apply.
+    return this.vetHost(target.hostname)
       .then((vetted: VettedHost): Promise<FetchResult> | FetchResult => {
         if (!vetted.ok) {
           return { ok: false, status: 0, json: null, text: '', url: raw,

@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "开启时，`security.outboundAllowedHosts` 按 1.1.x 版本的读法读取，并会发出一次警告说明这一点：未列出任何主机名、域或公网 IP 地址的列表被读作 `*`，即任意主机名；列出了主机但未列出内部地址的列表则允许所有内部地址。1.1.x 的升级脚本会开启它；新安装保持关闭。无论哪种情况，两者都列出的列表都按原样使用。关闭（默认）时，列表按原样读取。若要收紧已升级的安装，请将其关闭，或列出主机和内部地址。"
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "阻止专用地址（已弃用）"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "已弃用：请改为在 `security.outboundAllowedHosts` 中列出本服务可以连接的内部地址。关闭（默认）时，由该列表决定。开启时，产品模式拒绝由调用方或已发布的文档给出的专用、环回、链路本地或保留地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外；而管理员配置的地址，例如联合伙伴、邮件中继或数据库，无论列表对内部地址如何规定都会被连接，并会发出一次警告说明这一点。云元数据地址无论开关如何都会被拒绝。开发模式忽略此项。"
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "对本服务可连接的主机跳过离开提示"

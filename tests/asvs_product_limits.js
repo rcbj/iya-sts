@@ -498,17 +498,18 @@ function childMain() {
     note(!r.ok && !/own network/.test(String(r.why)),
          'product: a push to a private address is not refused for being ' +
          'private', JSON.stringify(r));
-    config.setOverride('security.blockPrivateAddresses', true);
+    // #2587: a list that admits no internal address refuses it.
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     r = await ssfHttp.pushSet('https://127.0.0.1:9/set', 'token', {});
     note(!r.ok && /internal|private|loopback|reserved/i.test(String(r.why)),
-         'product: with security.blockPrivateAddresses, that push is ' +
-         'refused', JSON.stringify(r));
+         'product: with a list that admits no loopback address, that push ' +
+         'is refused', JSON.stringify(r));
     r = await ssfHttp.pushSet('https://8.8.8.8:9/set', 'token', {});
     note(!r.ok && r.errorCode === 'STS-SSF-0158' &&
          /public IP/.test(String(r.why)),
          'product: a push to a literal public IP is refused',
          JSON.stringify(r));
-    config.clearOverride('security.blockPrivateAddresses');
+    config.clearOverride('security.outboundAllowedHosts');
     const gate = require(ROOT_DIR + '/common/issuance_gate');
     gate.setDecider(function () {
       throw new Error('planted');

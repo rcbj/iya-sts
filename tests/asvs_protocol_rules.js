@@ -92,14 +92,14 @@ async function run(t) {
     const pinnedLoop = await vet('127.0.0.1');
     t.equal(pinnedLoop.ok && pinnedLoop.address === '127.0.0.1', true,
             'product dials a private address and pins it');
-    config.setOverride('security.blockPrivateAddresses', true);
+    // #2587: a list that admits no internal address refuses it.
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     const blocked = await vet('127.0.0.1');
     t.equal(blocked.ok, false,
-            'unless security.blockPrivateAddresses is on');
+            'unless the list admits no loopback address');
     t.equal(/loopback, private/.test(blocked.why || ''), true,
-            'and the refusal names the private-address rule (' +
+            'and the refusal names the internal-address rule (' +
             blocked.why + ')');
-    config.clearOverride('security.blockPrivateAddresses');
     config.clearOverride('security.outboundAllowedHosts');
     const publicIp = await vet('8.8.8.8');
     t.equal(publicIp.ok, false, 'product refuses an unlisted public IP');
@@ -130,15 +130,13 @@ async function run(t) {
     t.equal(android.ok && android.address === '8.8.8.8', true,
             'the Android attestation host is dialled and pinned');
     config.clearOverride('devices.androidStatusUrl');
-    config.setOverride('security.blockPrivateAddresses', true);
     config.setOverride('risk.breachApiUrl', 'https://10.1.2.3/range/');
     config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     const breach = await vet('10.1.2.3');
     t.equal(breach.ok && breach.address === '10.1.2.3', true,
-            'a risk-download host stays dialled when private addresses ' +
-            'are blocked and it is off security.outboundAllowedHosts');
+            'a risk-download host stays dialled when the list admits no ' +
+            'private address and does not name it');
     config.clearOverride('risk.breachApiUrl');
-    config.clearOverride('security.blockPrivateAddresses');
     config.clearOverride('security.outboundAllowedHosts');
     const metadata = await vet('169.254.169.254');
     t.equal(metadata.ok, false, 'product refuses the metadata address');
@@ -148,7 +146,6 @@ async function run(t) {
             true, 'and a metadata name, before any lookup');
   } finally {
     config.clearOverride('security.outboundAllowedHosts');
-    config.clearOverride('security.blockPrivateAddresses');
     config.clearOverride('devices.androidStatusUrl');
     config.clearOverride('risk.breachApiUrl');
   }

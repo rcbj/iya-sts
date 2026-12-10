@@ -387,14 +387,6 @@
     "en": "fbed7e88b98bb513",
     "text": "Activado, `security.outboundAllowedHosts` se lee como la leía la versión 1.1.x, y una advertencia lo dice una vez: una lista que no nombra ningún nombre de host, dominio ni dirección IP pública se lee como `*`, cualquier nombre de host, y una lista que nombra hosts pero ninguna dirección interna admite toda dirección interna. Los scripts de actualización de 1.1.x lo activan; una instalación nueva lo deja desactivado. Una lista que nombra ambos se usa tal como está escrita en cualquier caso. Desactivado, el valor predeterminado, la lista se lee tal como está escrita. Desactívelo, o nombre los hosts y las direcciones internas, para restringir una instalación actualizada."
   },
-  "security.blockPrivateAddresses|label": {
-    "en": "29095c6a5603be9d",
-    "text": "Bloquear las direcciones privadas (obsoleto)"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "c00d3671796fcaac",
-    "text": "Obsoleto: nombre en su lugar las direcciones internas que este servicio puede contactar en `security.outboundAllowedHosts`. Desactivado, el valor predeterminado, decide esa lista. Activado, el modo producto rechaza una dirección privada, de bucle invertido, de enlace local o reservada cuando la nombró quien llama o un documento publicado, excepto los hosts de `devices.androidStatusUrl`, `risk.mdsUrl` y `risk.breachApiUrl`, y contacta una que configuró un administrador, como un socio de federación, un relé de correo o una base de datos, diga lo que diga la lista sobre las direcciones internas, y una advertencia lo dice una vez. Una dirección de metadatos de la nube se rechaza en ambos casos. El modo de desarrollo lo ignora."
-  },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Omitir el aviso de salida para los hosts a los que este servicio puede conectarse"

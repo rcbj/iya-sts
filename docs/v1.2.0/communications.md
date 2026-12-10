@@ -103,8 +103,7 @@ the partner back channels.
 A fresh instance allows the calls a new deployment needs. One setting,
 `security.outboundAllowedHosts`, names every destination this service may
 dial: host names, domains, public IP addresses, and the internal addresses of
-your own network. In 1.2.0 it replaces `security.blockPrivateAddresses`,
-which is deprecated (see [The deprecated private-address switch](#the-deprecated-private-address-switch)).
+your own network.
 
 **What a list entry can be.**
 
@@ -256,17 +255,6 @@ Collect the names from the federation relationships, the clients' registered
 callbacks, the Shared Signals streams and the claims providers, then watch
 the log for refusals.
 
-#### The deprecated private-address switch
-
-`security.blockPrivateAddresses` (`STS_SECURITY_BLOCK_PRIVATE_ADDRESSES`) was
-the switch before the list named internal addresses. It still works, so a
-deployment that turned it on keeps the rule it chose: while it is on, product
-refuses a private, loopback, link-local or reserved address that a caller or a
-published document named, dials one an administrator configured, and ignores
-the internal entries of the list. `STS-FED-0256` is logged once per realm.
-Turn it off and write the internal half of the list instead. Development
-ignores it.
-
 ### Every outbound call asks the list
 
 Every outbound call this service makes asks `security.outboundAllowedHosts`
@@ -309,9 +297,7 @@ An address an administrator configured, which every row above is, is held
 to the list's internal half like any other in product: the default
 `private,loopback` dials a relay, a scanner or a directory server on a private
 network, as these destinations always were, and a narrower list must still
-admit the addresses they live at. While the deprecated
-`security.blockPrivateAddresses` is on, they stay diallable when private,
-whatever the list's internal entries say. The product refusal of a
+admit the addresses they live at. The product refusal of a
 [cloud metadata address](#cloud-metadata-addresses) and the pinned connection
 apply to each. The relay, the scanner and the database are
 checked when the connection or pool is built, and the connection is pinned to

@@ -631,8 +631,7 @@ signature, `typ: logout+jwt`, `iss`, `aud`, `iat`, `jti`, the event, `sub` or
 `sid`, no `nonce`, no replay). In a development realm, RP-initiated logout and
 the console's global logout each send one token, naming the ID Token's `sub`
 and `sid`. In a product realm whose `security.outboundAllowedHosts` leaves
-out `private` (or with the deprecated `security.blockPrivateAddresses` on),
-the same sign-out sends nothing to the peer's private address and records
+out `private`, the same sign-out sends nothing to the peer's private address and records
 `STS-OAUTH-0534`. Failed deliveries are listed on **Sign-out**
 (`/admin/logout`) → **Back-channel Logout Tokens**, which has a State filter
 and a **Retry** button on each dead row, and on **Outbound deliveries**

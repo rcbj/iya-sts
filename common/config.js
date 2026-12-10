@@ -1905,8 +1905,8 @@ const SETTINGS = [
   // public IP is an exact entry or a CIDR. Since #2587 the list names the
   // internal destinations too (`federation/federation_http.ts`,
   // `parseEntry()`), and the product default admits private and loopback
-  // addresses, so a new install dials them as it did while
-  // `security.blockPrivateAddresses`, now deprecated, was the switch.
+  // addresses, so a new install dials them as it did before the list
+  // named them.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
     env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
@@ -1961,31 +1961,6 @@ const SETTINGS = [
                  'either way. Off, the default, the list is read as ' +
                  'written. Turn it off, or name the hosts and the internal ' +
                  'addresses, to tighten an upgraded install.' },
-
-  // DEPRECATED BY #2587: `security.outboundAllowedHosts` names the internal
-  // destinations now. Kept so that a deployment that turned it on keeps
-  // the rule it chose (`federation/federation_http.ts`,
-  // `listJudgesInternal()`, which warns once per realm under STS-FED-0256):
-  // an internal address refused in product where a caller or a published
-  // document named it, and dialled where an administrator configured it,
-  // whatever the list's groups say. A cloud metadata address is refused in
-  // product either way.
-  { key: 'security.blockPrivateAddresses', group: 'Web security',
-    label: 'Block private addresses (deprecated)',
-    env: 'STS_SECURITY_BLOCK_PRIVATE_ADDRESSES', type: 'bool',
-    dflt: false, runtime: true,
-    description: 'Deprecated: name the internal addresses this service may ' +
-                 'dial in `security.outboundAllowedHosts` instead. Off, ' +
-                 'the default, that list decides. On, product mode refuses ' +
-                 'a private, loopback, link-local or reserved address ' +
-                 'where a caller or a published document named it, except ' +
-                 'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
-                 'and `risk.breachApiUrl`, and dials one an administrator ' +
-                 'configured, such as a federation partner, a mail relay ' +
-                 'or a database, whatever the list says about internal ' +
-                 'addresses, and a warning says so once. A cloud metadata ' +
-                 'address is refused either way. Development mode ignores ' +
-                 'it.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service

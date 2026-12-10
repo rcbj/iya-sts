@@ -6,9 +6,9 @@
 // File: tests/outbound_internal_groups.js
 //
 // `security.outboundAllowedHosts` names the internal addresses too (#2587,
-// rcbj 2026-12-10: "replace security.blockPrivateAddresses with this new
-// outbound filtering mechanism ... it still needs to default to allowing
-// private IPs and loopback interface access"):
+// rcbj 2026-12-10: the list replaces the private-address switch, and "it
+// still needs to default to allowing private IPs and loopback interface
+// access"):
 //
 //   P. `parseEntry()`: `*`, the four groups, a CIDR in either family, an
 //      address, a name and a domain, and what is malformed; `writeRule()`
@@ -22,10 +22,11 @@
 //      cloud metadata address is refused whatever the list says;
 //   N. a name in product, resolved by a stand-in resolver: EVERY address
 //      is judged, so a name answering a public and an unadmitted private
-//      address is refused, and admitted it is pinned to the first;
-//   S. the deprecated `security.blockPrivateAddresses` on: the rule before
-//      #2587 exactly — a private address refused, `internalAllowed` dialled
-//      — and STS-FED-0256 once per realm however many callers race to it;
+//      address is refused, and admitted it is pinned to the first; an
+//      administrator's destination is held to the list like any other;
+//   E. the release note's examples, exactly as written there: a list of
+//      one partner name dials only the partner, `,private,loopback` brings
+//      the internal addresses back, and one CIDR admits that range alone;
 //   M. the 1.1.x marker in product: a list naming no host is `*`, a list
 //      naming hosts and no internal address gains every group, a list
 //      naming both is used as written;
@@ -54,7 +55,8 @@ const ANSWERS = {
   'mixed.example.test': ['8.8.8.8', '10.1.1.1'],
   'inside.example.test': ['10.2.2.2', '127.0.0.1'],
   'public.example.test': ['8.8.4.4'],
-  'linked.example.test': ['169.254.10.10']
+  'linked.example.test': ['169.254.10.10'],
+  'api.partner.com': ['93.184.216.34']
 };
 
 /**
@@ -94,16 +96,11 @@ async function run(t) {
   const touched = [KEY, 'security.outboundEmptyMeansAny'];
   const made = [];
 
-  const warned = [];
   const quiet = function () {
     return undefined;
   };
   const quietLog = { debug: quiet, info: quiet, error: quiet, trace: quiet,
-                     warn: function (line) {
-                       warned.push(String(line));
-                     } };
-  // The deprecated switch, as the stand-in mode reads it.
-  const switchOn = { value: false };
+                     warn: quiet };
   const productMode = Object.assign({}, realMode, {
     isProduct: function () {
       return true;
@@ -112,7 +109,7 @@ async function run(t) {
       return true;
     },
     dialsInternalAddresses: function () {
-      return !switchOn.value;
+      return false;
     },
     blocksPublicIpEndpoints: function () {
       return true;
@@ -130,8 +127,8 @@ async function run(t) {
             (answer.errors || []).join(' '));
     }
   };
-  const verdict = async function (host, options) {
-    const answer = await product.vetHost(host, options);
+  const verdict = async function (host) {
+    const answer = await product.vetHost(host);
     return answer.ok ? 'ok@' + answer.address : 'no:' + answer.kind;
   };
   try {
@@ -267,59 +264,40 @@ async function run(t) {
              await verdict('linked.example.test')].join(' '),
             'ok@8.8.8.8 ok@10.2.2.2 no:internal',
             'N3. every address admitted, the name is pinned to the first');
-    t.equal(await verdict('inside.example.test', { internalAllowed: true }),
-            'ok@10.2.2.2',
-            'N4. internalAllowed changes nothing while the list decides');
-    set('mixed.example.test,private');
-    t.equal(await verdict('inside.example.test', { internalAllowed: true }),
-            'no:internal',
-            'N5. an administrator\'s destination is held to the list too');
+    set('inside.example.test,private');
+    t.equal(await verdict('inside.example.test'), 'no:internal',
+            'N4. a listed name answering a loopback address the list does ' +
+            'not admit is refused, an administrator\'s destination too: ' +
+            'there is no exemption for one');
 
-    // ------------------------------------------------------------- S
-    switchOn.value = true;
-    warned.length = 0;
-    set('private,loopback,inside.example.test');
-    t.equal([await verdict('10.0.0.1'),
-             await verdict('10.0.0.1', { internalAllowed: true }),
-             await verdict('inside.example.test'),
-             await verdict('inside.example.test',
-                           { internalAllowed: true })].join(' '),
-            'no:internal ok@10.0.0.1 no:internal ok@10.2.2.2',
-            'S1. with the deprecated switch on, the rule before #2587: ' +
-            'refused unless internalAllowed, whatever the groups say');
-    const realmA = realms.create({ id: 'oig-a', name: 'oig-a' });
-    const realmB = realms.create({ id: 'oig-b', name: 'oig-b' });
-    if (!realmA.ok || !realmB.ok) {
-      t.bad('could not create the two realms',
-            (realmA.errors || []).concat(realmB.errors || []).join(' '));
-      log.debug("Leaving run(). No realms.");
-      return;
-    }
-    made.push('oig-a', 'oig-b');
-    const racers = [];
-    let release = null;
-    const gate = new Promise(function (resolve) {
-      release = resolve;
-    });
-    for (let i = 0; i < 32; i++) {
-      const realm = i % 2 === 0 ? realmA.realm : realmB.realm;
-      racers.push(gate.then(function () {
-        return realms.run(realm, function () {
-          return product.vetHost('10.0.0.' + (i + 1));
-        });
-      }));
-    }
-    release();
-    await Promise.all(racers);
-    const said = warned.filter(function (line) {
-      return /STS-FED-0256/.test(line);
-    }).map(function (line) {
-      return (/realm "([^"]+)"/.exec(line) || [])[1];
-    }).sort();
-    t.equal(JSON.stringify(said), JSON.stringify(['default', 'oig-a',
-                                                  'oig-b']),
-            'S2. STS-FED-0256 once per realm, however many callers race');
-    switchOn.value = false;
+    // ------------------------------------------------------------- E
+    // docs/_release_notes/v1.2.0/2587-outbound-list-names-internal-
+    // addresses.md, example by example.
+    set('api.partner.com');
+    t.equal([await verdict('api.partner.com'), await verdict('10.0.0.25'),
+             await verdict('127.0.0.1')].join(' '),
+            'ok@93.184.216.34 no:internal no:internal',
+            'E1. api.partner.com alone dials the partner and no private or ' +
+            'loopback address');
+    set('api.partner.com,private,loopback');
+    t.equal([await verdict('api.partner.com'), await verdict('10.0.0.25'),
+             await verdict('127.0.0.1')].join(' '),
+            'ok@93.184.216.34 ok@10.0.0.25 ok@127.0.0.1',
+            'E2. adding private,loopback dials them again');
+    set('api.partner.com,10.20.0.0/16');
+    t.equal([await verdict('10.20.3.4'), await verdict('10.30.0.1'),
+             await verdict('192.168.1.10'), await verdict('127.0.0.1')]
+              .join(' '),
+            'ok@10.20.3.4 no:internal no:internal no:internal',
+            'E3. one CIDR admits that range and no other internal address');
+    set('private,loopback');
+    t.equal([await verdict('10.0.0.25'), await verdict('169.254.10.10')]
+              .join(' '),
+            'ok@10.0.0.25 no:internal',
+            'E4. the default dials private and not link-local');
+    set('private,loopback,link-local');
+    t.equal(await verdict('169.254.10.10'), 'ok@169.254.10.10',
+            'E5. adding link-local dials it');
 
     // ------------------------------------------------------------- M
     config.setOverride('security.outboundEmptyMeansAny', true);
@@ -349,6 +327,15 @@ async function run(t) {
             'D1. development dials an internal address unlisted, unpinned');
 
     // ------------------------------------------------------------- C
+    const realmA = realms.create({ id: 'oig-a', name: 'oig-a' });
+    const realmB = realms.create({ id: 'oig-b', name: 'oig-b' });
+    if (!realmA.ok || !realmB.ok) {
+      t.bad('could not create the two realms',
+            (realmA.errors || []).concat(realmB.errors || []).join(' '));
+      log.debug("Leaving run(). No realms.");
+      return;
+    }
+    made.push('oig-a', 'oig-b');
     const ROUNDS = 20;
     const WIDTH = 16;
     let wrong = 0;
@@ -388,7 +375,6 @@ async function run(t) {
     t.equal(wrong, 0, 'C1. ' + asked + ' parallel answers in two realms ' +
             'over ' + ROUNDS + ' rounds, each from its own realm\'s list');
   } finally {
-    switchOn.value = false;
     made.forEach(function (id) {
       realms.remove(id);
     });
@@ -402,7 +388,7 @@ async function run(t) {
 module.exports = {
   name: 'outbound_internal_groups',
   describe: 'security.outboundAllowedHosts names internal addresses: ' +
-            'groups, CIDRs, every resolved address judged, the deprecated ' +
-            'switch and the 1.1.x marker (#2587)',
+            'groups, CIDRs, every resolved address judged, and the 1.1.x ' +
+            'marker (#2587)',
   run: run
 };
