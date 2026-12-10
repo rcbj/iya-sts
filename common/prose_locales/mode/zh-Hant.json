@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "無法以此領域簽章金鑰驗證、或已被此領域撤銷的權杖，會在簽發任何東西之前以 invalid_token（HTTP 401）拒絕。"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "憑證端點只簽發存取權杖所授權的設定"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "本簽發者提供的 credential_configuration_id 可憑任何存取權杖簽發，因為來自其他授權伺服器的權杖未經驗證即被讀取，其 scope 指的是該伺服器的 scope。"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "權杖的 scope 必須包含該設定的 scope，或其 authorization_details 包含針對該 credential_configuration_id 的 openid_credential 項目；否則請求以 unknown_credential_configuration 被拒絕（HTTP 400，STS-VC-0188），不簽發任何內容（#2583）。"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "簽章無法驗證的已接收 Security Event Token 會被拒絕"

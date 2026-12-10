@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Ang token na hindi nagve-verify laban sa signing key ng realm na ito, o na ni-revoke ng realm na ito, ay tinatanggihan nang invalid_token (HTTP 401) bago may ma-issue."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Ang credential endpoint ay nag-iisyu lamang ng configuration na pinahihintulutan ng access token"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Ang isang credential_configuration_id na inaalok ng issuer na ito ay iniisyu sa anumang access token, dahil ang token mula sa ibang authorization server ay binabasa nang hindi bineberipika at ang scope nito ay nagpapangalan sa mga scope ng server na iyon."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Ang scope ng token ay dapat maglaman ng scope ng configuration, o ang authorization_details nito ng isang openid_credential na entry para sa credential_configuration_id na iyon; kung hindi, ang kahilingan ay tinatanggihan ng unknown_credential_configuration (HTTP 400, STS-VC-0188) at walang iniisyu (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Tinatanggihan ang natanggap na Security Event Token na ang signature ay hindi nagve-verify"
