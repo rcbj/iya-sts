@@ -3051,7 +3051,8 @@ class AdminActions {
         return cert.state === 'valid';
       }).length,
       max: tlsClientCertificates.maxPerHolder(kind, purpose),
-      keyAlgorithms: tlsClientCertificates.KEY_ALGS.slice(),
+      // ML-DSA too (#2601): a message-signing key is no browser's.
+      keyAlgorithms: tlsClientCertificates.MESSAGE_SIGNING_KEY_ALGS.slice(),
       defaultKeyAlg: tlsClientCertificates.DEFAULT_KEY_ALG,
       revocationReasons: tlsClientCertificates.REVOCATION_REASONS.slice(),
       passwordMin: tlsClientCertificates.PKCS12_PASSWORD_MIN

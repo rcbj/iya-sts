@@ -123,8 +123,8 @@ The key is published in the relationship's JWKS. It has **no certificate**,
 because no X.509 profile exists for an X-Wing key. Rotation and the grace
 period work exactly as they do for an RSA or EC key.
 
-SAML 2.0 and WS-Federation relationships cannot use these key types: their
-assertions use XML Encryption, which has no post-quantum option.
+SAML 2.0 and WS-Federation relationships cannot use these key types: they
+are JOSE keys with no certificate. XML Encryption's ML-KEM is below.
 
 ## OpenID4VP wallet responses
 
@@ -149,9 +149,69 @@ changes.
 * **TLS**: `tls.groups` puts the hybrid groups (X25519MLKEM768,
   SecP256r1MLKEM768, SecP384r1MLKEM1024) first. The OpenSSL 3.5 in the service
   image negotiates them with any client that offers one. See [TLS](tls.md).
-* **XML Encryption** (SAML, WS-Federation, WS-Trust) has **no** post-quantum
-  option. XML Encryption 1.1 defines no KEM and no post-quantum key transport,
-  and no later W3C or IETF document adds one.
+* **XML Encryption** (SAML, WS-Trust) encapsulates to **ML-KEM** when the
+  recipient's certificate holds an ML-KEM key (#2601), and is RSA-OAEP or
+  ECDH-ES otherwise, exactly as before. XML Encryption 1.1 defines no KEM; the
+  methods are those of draft-eastlake-rfc9231bis-xmlsec-uris, an individual
+  Internet-Draft, and the content key is derived with HKDF. See
+  [XML Encryption with ML-KEM](#xml-encryption-with-ml-kem) below.
+
+## XML Encryption with ML-KEM
+
+A recipient opts in by holding an ML-KEM certificate (RFC 9935, keyUsage
+`keyEncipherment`). Nothing is configured: this service encapsulates to an
+ML-KEM certificate and wraps to RSA or agrees with EC as it always has.
+
+| Who holds the ML-KEM certificate | Where it comes from |
+|---|---|
+| An application's WS-Trust decryption key (requests sent to it) | `api applications/issue-wstrust-decryption-key '{"application":"esb1","keyAlg":"ml-kem-768"}'`, or an uploaded pair ([Configure WS-Trust](configure-ws-trust.md#an-applications-own-decryption-key-pair)) |
+| A WS-Trust response recipient | the application's `wstrustEncryptionCertificate` |
+| A SAML 2.0 service provider | its metadata's `use="encryption"` KeyDescriptor, or `samlEncryptionCertificate` |
+
+The wire form is the debugger's, byte for byte:
+
+```xml
+<xenc:EncryptedData Type="http://www.w3.org/2001/04/xmlenc#Element">
+  <xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>
+  <ds:KeyInfo>
+    <xenc:EncryptedKey>
+      <xenc:EncryptionMethod Algorithm="http://www.w3.org/2026/08/xmldsig-more#ml-kem-768">
+        <xenc11:KeyDerivationMethod Algorithm="http://www.w3.org/2021/04/xmldsig-more#hkdf">
+          <dsig-more:HKDFParams>
+            <dsig-more:PRF Algorithm="http://www.w3.org/2001/04/xmldsig-more#hmac-sha256"/>
+            <dsig-more:Info>base64("<kem uri>|<cipher uri>")</dsig-more:Info>
+            <dsig-more:KeyLength>32</dsig-more:KeyLength>
+          </dsig-more:HKDFParams>
+        </xenc11:KeyDerivationMethod>
+      </xenc:EncryptionMethod>
+      <ds:KeyInfo>the recipient's certificate, or a dsig11:DEREncodedKeyValue</ds:KeyInfo>
+      <xenc:CipherData><xenc:CipherValue>the ML-KEM ciphertext</xenc:CipherValue></xenc:CipherData>
+    </xenc:EncryptedKey>
+  </ds:KeyInfo>
+  <xenc:CipherData><xenc:CipherValue>IV, ciphertext, tag</xenc:CipherValue></xenc:CipherData>
+</xenc:EncryptedData>
+```
+
+| Method | URI |
+|---|---|
+| ML-KEM-512, -768, -1024 | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-512`, `#ml-kem-768`, `#ml-kem-1024` |
+| HKDF | `http://www.w3.org/2021/04/xmldsig-more#hkdf` |
+| PRF (written) | `http://www.w3.org/2001/04/xmldsig-more#hmac-sha256`; `hmac-sha384` and `hmac-sha512` are read too |
+
+KeyLength is in octets and must be the content cipher's key. A recipient of
+an ML-KEM key is named by its certificate, by a WS-Security reference to it,
+or by a `dsig11:DEREncodedKeyValue` holding its key (raw or a
+SubjectPublicKeyInfo).
+
+| Refused | Code |
+|---|---|
+| A ciphertext of the wrong length for its parameter set | `STS-KEYS-0275` |
+| No HKDF KeyDerivationMethod, an unknown PRF, or a KeyLength that is not the cipher's | `STS-KEYS-0276` |
+| A private key of another type than the parameter set the document names | `STS-KEYS-0277` |
+| HMAC-SHA-1 as the PRF while `crypto.allowLegacyHashes` is off | `STS-KEYS-0278` |
+| The wrong key of the right type (ML-KEM rejects implicitly; the AES-GCM tag refuses) | `STS-KEYS-0022` |
+
+A federation relationship's XML encryption key is still RSA or EC.
 
 ## What the service reports about itself
 

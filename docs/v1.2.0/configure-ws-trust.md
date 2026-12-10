@@ -392,6 +392,12 @@ lists every check.
   api users/issue-signing-certificate \
     '{"username":"alice","keyAlg":"ec-p256","password":"<file password>"}'
   ```
+  The key algorithm is `rsa-2048` (the default), `rsa-3072`, `ec-p256`,
+  `ec-p384`, or post-quantum `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87` (#2601).
+  An ML-DSA request signature names
+  `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65` (or `-44`, `-87`) as its
+  SignatureMethod; see
+  [WS-Trust → Post-quantum algorithms](ws-trust.md#post-quantum-algorithms).
   The reply is the only copy of the private key. A holder may have
   `pki.messageSigningCertificateMax` (5) unexpired ones, revoked ones
   included; revoke one with
@@ -728,14 +734,19 @@ traffic. Give it one in either of two ways.
 **Issue one from the realm's certificate authority.** The realm needs a
 certificate authority first (**Protocols → PKI**, or `api pki/build`). The
 certificate is issued with the `key-encipherment` profile: `keyEncipherment`
-for an RSA key, `keyAgreement` for an EC key, never `digitalSignature`. Its
+for an RSA or ML-KEM key, `keyAgreement` for an EC key, never
+`digitalSignature`. Its
 subject is the realm's standard name with `CN=<application>-encrypt`, for
 example `CN=esb1-encrypt, O=iya-sts`, and its subjectAltName is
 `urn:sts:application:<application>`.
 
 * **Console:** **Directory → Applications**, open the application, the
   **Credentials** tab, **WS-Trust decryption key pair**. Choose `rsa-3072`
-  (the default) or `ec-p256` and press **Issue a key pair**.
+  (the default), `ec-p256`, or post-quantum `ml-kem-512`, `ml-kem-768` or
+  `ml-kem-1024` (#2601), and press **Issue a key pair**. A request to an
+  ML-KEM key is encrypted as
+  [Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)
+  shows.
 * **API:**
   ```bash
   api applications/issue-wstrust-decryption-key \
@@ -744,9 +755,10 @@ example `CN=esb1-encrypt, O=iya-sts`, and its subjectAltName is
 
 **Or upload a key pair you made.** Paste one PEM certificate and its
 unencrypted PEM private key (PKCS#8, PKCS#1 or SEC 1; PKCS#12 is not taken).
-The key must be the certificate's, RSA of at least 2048 bits or EC on P-256,
-P-384 or P-521, and the certificate's key usage, if it has one, must include
-`keyEncipherment` (RSA) or `keyAgreement` (EC).
+The key must be the certificate's, RSA of at least 2048 bits, EC on P-256,
+P-384 or P-521, or ML-KEM-512, -768 or -1024, and the certificate's key usage,
+if it has one, must include `keyEncipherment` (RSA, ML-KEM) or `keyAgreement`
+(EC).
 
 ```bash
 api applications/upload-wstrust-decryption-key "$(jq -n \
@@ -758,8 +770,8 @@ api applications/upload-wstrust-decryption-key "$(jq -n \
 |---|---|
 | Not one PEM certificate, or a private key that is encrypted or does not parse | `STS-ADMIN-0946` |
 | A private key that is not the certificate's | `STS-ADMIN-0947` |
-| A key that is not RSA of 2048 bits or more, or EC on P-256, P-384 or P-521 | `STS-ADMIN-0948` |
-| A key usage without `keyEncipherment` (RSA) or `keyAgreement` (EC), or an expired certificate | `STS-ADMIN-0949` |
+| A key that is not RSA of 2048 bits or more, EC on P-256, P-384 or P-521, or ML-KEM | `STS-ADMIN-0948` |
+| A key usage without `keyEncipherment` (RSA, ML-KEM) or `keyAgreement` (EC), or an expired certificate | `STS-ADMIN-0949` |
 | A certificate another application holds, or an application that does not exist | `STS-ADMIN-0950` |
 
 **Give the client the certificate.** The private key never leaves this

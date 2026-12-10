@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6406** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6410** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 240
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 244
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 315
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
@@ -932,6 +932,10 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0272` | A JWS was presented for verification with a key of the wrong kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or one for another algorithm for a post-quantum algorithm, or an asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing was verified. | the verification fails as an invalid token would |
 | `STS-KEYS-0273` | An RFC 7523 assertion (a client assertion, a JWT bearer grant or a token-exchange subject or actor token) was encrypted with a PBES2 algorithm by a client that did not register request_object_encryption_alg as that algorithm. It was refused before any key was derived. | invalid_client for a client assertion, invalid_grant for the grant, invalid_request for a token exchange (HTTP 400 or 401) |
 | `STS-KEYS-0274` | A JWS was refused because its RSA key is weak: under keys.peerRsaMinBits (3072 by default in product) and not grandfathered, under RFC 7518's 2048 bits, or with an exponent or modulus that makes a forgery (an even or tiny e, ROCA). Asked on both JOSE paths: the shared verifier and verifyJws()'s jsonwebtoken path, before the signature (#2479). | RFC 7518 section 3.3; the caller's own refusal (invalid_client, invalid_request_object, a refused sign-in) |
+| `STS-KEYS-0275` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its CipherValue is not the length its parameter set makes (768, 1088 or 1568 octets), before any decapsulation (#2601). | FIPS 203; draft-eastlake-rfc9231bis-xmlsec-uris section 3.6.9; the caller's own refusal (a SAML or WS-Trust decryption failure) |
+| `STS-KEYS-0276` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its EncryptionMethod states no usable derivation: no HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, or a KeyLength that is not the content cipher's key (#2601). | RFC 5869; XML Encryption 1.1 section 5.4; the caller's own refusal |
+| `STS-KEYS-0277` | An XML Encryption EncryptedKey encapsulated with one ML-KEM parameter set was refused because the recipient's private key is of another type, before any decapsulation (#2601). | FIPS 203; the caller's own refusal |
+| `STS-KEYS-0278` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its HKDF derives with HMAC-SHA-1, which is used only while crypto.allowLegacyHashes is on (#2601). | ASVS 5.0.0 11.4.1; the caller's own refusal |
 
 ## STS-PKI
 
@@ -1104,7 +1108,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0166` | A TLS listener certificate was refused its subjectAltName: a name that is not a DNS name or IP address, or no name at all. | the caller's refusal: console page or /admin-api HTTP 400 { ok: false, errors } |
 | `STS-PKI-0167` | A TLS listener certificate was asked for with a key algorithm a TLS stack does not serve (only RSA and NIST-curve ECDSA are issued). | the caller's refusal: console page or /admin-api HTTP 400 { ok: false, errors } |
 | `STS-PKI-0168` | A TLS client certificate was asked for with no holder named, or with a subject whose first RDN is not that holder's CN, or with a subject attribute this service does not encode. | the caller's refusal: /portal/signing-key HTTP 400 page, or a console or /admin-api reply |
-| `STS-PKI-0169` | A TLS client certificate was asked for with a key algorithm a browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), or with a name that is not a short label. | the caller's refusal: /portal/signing-key HTTP 400 page |
+| `STS-PKI-0169` | A TLS client certificate was asked for with a key algorithm a browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), a message-signing certificate with one outside those and ML-DSA 44/65/87 (#2601), or either with a name that is not a short label. | the caller's refusal: /portal/signing-key HTTP 400 page |
 | `STS-PKI-0170` | A person already holds pki.personTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal: /portal/signing-key HTTP 400 page |
 | `STS-PKI-0171` | A TLS client certificate revocation named a serial the signed-in person holds no certificate under. | the caller's refusal: /portal/signing-key HTTP 400 page |
 | `STS-PKI-0180` | An application already holds pki.applicationTlsClientCertificateMax unexpired TLS client certificates, revoked ones included (#2373), so another was not issued. | the caller's refusal (errors on a console or /admin-api reply) |
@@ -1119,7 +1123,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0189` | A presented certificate carries RFC 9608 noRevAvail beside something section 3 forbids with it — cA TRUE, cRLDistributionPoints, freshestCRL, or an OCSP responder in its Authority Information Access — and is refused as INVALID under every policy but off. | The same refusals as STS-PKI-0118, per door |
 | `STS-PKI-0190` | A presented certificate chain was refused under pki.revocationCheck=hard-fail because a certificate in it, issued by an authority this service does not hold, names no CRL distribution point and no OCSP responder, carries no RFC 9608 noRevAvail, and pki.revocationRequireDistributionPoint (auto, in product mode, or on) refuses a certificate nobody can revoke. | The same refusals as STS-PKI-0118, per door |
 | `STS-PKI-0191` | A certificate authority build, or a key pair issued under one, named a SHA-1 signature algorithm (sha1-rsa or sha1-ecdsa) in a realm that is in product mode, where SHA-1 is never used (#181). | console: the page's error list; /admin-api: HTTP 400 { ok: false, errors } |
-| `STS-PKI-0192` | An encryption key pair was asked for in a key type this service does not issue one of (rsa-3072 and ec-p256, #168). | the caller's refusal |
+| `STS-PKI-0192` | An encryption key pair was asked for in a key type this service does not issue one of (rsa-3072 and ec-p256, #168; and ml-kem-512/768/1024 for an application's WS-Trust decryption key, #2601). | the caller's refusal |
 | `STS-PKI-0193` | A certificate a merged certificate authority published from an Issuing CA it no longer holds could not be certified again from the live one. | none — logged. The key still signs; its certificate chains to an authority nothing publishes until the slot is certified again |
 | `STS-PKI-0194` | A certificate path a signer's key or an upload depends on breaks a NAME CONSTRAINT: a name of a certificate below a CA is outside what that CA permits or inside what it excludes, is malformed where it is constrained, is in a form constrained in a way this service does not evaluate, or the names and constraints are too many to compare (RFC 5280 section 4.2.1.10; pki.pathRuleProblem, #201). | invalid_grant at the grant, invalid_client at client authentication; the console's error list for an upload |
 | `STS-PKI-0195` | A certificate on a signer's or an uploaded path carries a CRITICAL extension this service does not implement, which RFC 5280 section 4.2 says must be refused (pki.pathRuleProblem, #201). | invalid_grant at the grant, invalid_client at client authentication; the console's error list for an upload |
@@ -2828,7 +2832,7 @@ Raised from: saml/.
 | `STS-SAML-0050` | The service provider metadata URL did not answer within federation.outboundTimeoutMs. | — |
 | `STS-SAML-0051` | The service provider metadata request failed at the network or TLS layer (DNS, connection refused, untrusted certificate). | — |
 | `STS-SAML-0052` | Fetched service provider metadata is unusable: not well-formed, an EntitiesDescriptor, or no KeyDescriptor usable for encryption. | — |
-| `STS-SAML-0053` | Fetched service provider metadata carries a certificate this service cannot use (unreadable, or not an RSA key). | — |
+| `STS-SAML-0053` | Fetched service provider metadata carries a certificate this service cannot use (unreadable, or neither an RSA nor an ML-KEM key). | — |
 | `STS-SAML-0054` | The application entry refused the metadata and encryption certificate a refresh fetched. | — |
 | `STS-SAML-0055` | A SAML 2.0 sign-in came back from its one trip to the sign-in screen without a fresh authentication (ForceAuthn) or without a session, and was answered AuthnFailed rather than sent again. | Response status AuthnFailed |
 | `STS-SAML-0056` | A SAML 2.0 sign-in came back from its one trip to the sign-in screen with a session that still does not meet the RequestedAuthnContext, and was answered NoAuthnContext. | Response status NoAuthnContext |
@@ -6519,10 +6523,10 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0942` | A person's TLS client certificate was not revoked. The certificate module's own code names the specific refusal when it has one. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0943` | An administrator asked to delete their own directory entry (POST /admin-api/users/delete, the Delete control on a person's console page). Another administrator has to. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0944` | A person delete was refused because the person is the last one the realm's console roster lists for Admin Write or the Security Administrator, and nobody would be left to grant it. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
-| `STS-ADMIN-0945` | A WS-Trust decryption key pair could not be issued to an application from the realm's certificate authority: the realm has none yet, the key type is not rsa-3072 or ec-p256, or the issue failed. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-ADMIN-0945` | A WS-Trust decryption key pair could not be issued to an application from the realm's certificate authority: the realm has none yet, the key type is not rsa-3072, ec-p256, ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0946` | An uploaded WS-Trust decryption key pair was refused because the certificate is not exactly one PEM certificate, or the private key is not an unencrypted PEM private key. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0947` | An uploaded WS-Trust decryption key pair was refused because the private key is not the private half of the certificate. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
-| `STS-ADMIN-0948` | An uploaded WS-Trust decryption key pair was refused for its key type: XML Encryption here unwraps a content key with RSA of at least 2048 bits or EC on P-256, P-384 or P-521 and nothing else. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-ADMIN-0948` | An uploaded WS-Trust decryption key pair was refused for its key type: XML Encryption here unwraps a content key with RSA of at least 2048 bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 or -1024 (#2601), and nothing else. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0949` | An uploaded WS-Trust decryption certificate was refused because its keyUsage leaves out keyEncipherment (an RSA key) or keyAgreement (an EC key), or its validity has ended. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0950` | An application's WS-Trust decryption key pair was asked to be issued, uploaded or removed and the realm's registry holds no such application, or a remove found no key pair on it, or an uploaded certificate is already another application's. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0951` | An operator's import of a legacy U2F security key named nobody (#1955). | HTTP 400 (API) |

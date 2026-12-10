@@ -853,12 +853,13 @@ const KEY_ESTABLISHMENT: Readonly<Record<string, string>> = Object.freeze({
          'them with any client that offers one.',
   tlsNone: '`tls.groups` names no ML-KEM hybrid group.',
   xmlSurface: 'XML Encryption — SAML assertions, WS-Federation, WS-Trust',
-  xmlHow: 'RSA-OAEP key transport or ECDH-ES key agreement. XML ' +
-          'Encryption 1.1 defines no KEM and no post-quantum key ' +
-          'transport, and no W3C or IETF document has added one — the ' +
-          'CMS answer, RFC 9629\'s KEMRecipientInfo, has no XML ' +
-          'counterpart. This is a gap in the specification stack, not a ' +
-          'setting left off.',
+  xmlHow: 'RSA-OAEP key transport or ECDH-ES key agreement, and ML-KEM ' +
+          'key encapsulation with an HKDF-derived content key for a ' +
+          'recipient whose certificate holds an ML-KEM key (#2601) — a ' +
+          'SAML service provider\'s encryption certificate, a WS-Trust ' +
+          'response recipient, an application\'s WS-Trust decryption ' +
+          'key. XML Encryption 1.1 defines no KEM: the ML-KEM methods are ' +
+          'draft-eastlake-rfc9231bis-xmlsec-uris\', an INDIVIDUAL draft.',
   draftMlKem: 'draft-ietf-jose-pqc-kem-05 — the last revision with JOSE ' +
               'text; -06 (2026-07-06) is COSE-only. The AKP `priv` is the ' +
               '64-octet d||z seed -06 corrected -05\'s 32 octets to.',
@@ -876,11 +877,11 @@ const KEY_ESTABLISHMENT: Readonly<Record<string, string>> = Object.freeze({
         'puts the hybrid groups first. What stays classical is listed ' +
         'below with its reason, and every one of these JWE algorithms ' +
         'is from an Internet-Draft.',
-  whatWouldClose: 'XML Encryption needs a specification before it can ' +
-                  'have an implementation. The JWE algorithms become ' +
-                  'standard when their drafts do; until then an ' +
-                  'administrator opts a realm in to publishing a key ' +
-                  'for them, and a client opts in by registering one.'
+  whatWouldClose: 'The XML Encryption and JWE algorithms become ' +
+                  'standard when their drafts do; until then a party ' +
+                  'opts in by holding an ML-KEM certificate (XML), and ' +
+                  'an administrator opts a realm in to publishing a JWE ' +
+                  'key and a client opts in by registering one.'
 });
 
 // The routes whose answers carry the crypto namespace's prose (#543): the
@@ -4137,8 +4138,9 @@ class CryptoMetadata {
       { surface: K.tlsSurface,
         state: tlsPq ? 'pq' : 'classical',
         how: tlsPq ? K.tlsPq : K.tlsNone },
+      // Optional (#2601): ML-KEM where the recipient's certificate is.
       { surface: K.xmlSurface,
-        state: 'classical',
+        state: 'optional',
         how: K.xmlHow }
     ];
     const out = {
