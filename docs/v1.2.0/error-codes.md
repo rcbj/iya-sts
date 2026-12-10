@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 230
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 187
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 188
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
@@ -3826,6 +3826,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
+| `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
 
 ## STS-ATTR
 

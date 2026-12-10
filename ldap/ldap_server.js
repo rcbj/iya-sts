@@ -6147,6 +6147,7 @@ const directoryHooks = {
     });
     noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
     noteUuidIndexPut(stored, uuidWasCurrent && !replaced);
+    noteLocalizedClaimsApplied(realmId, key, previous, stored);
     // AN ANCHOR ANOTHER PROCESS ADDED reaches this process's listeners here:
     // the entry is in the store now, and the truststore array is what a
     // handshake reads. See `tls_server.js`'s `reloadStoredAnchors()`.
@@ -6199,6 +6200,7 @@ const directoryHooks = {
         noteIndexesDelete(was, current);
       });
     }
+    noteLocalizedClaimsApplied(realmId, key, was, null);
     if (gone && isTrustAnchorKey(realmId, key)) {
       reloadTrustAnchorsQuietly();
     }
@@ -6322,6 +6324,7 @@ const directoryHooks = {
         }
       }
     });
+    noteLocalizedClaimsApplied(realmId, key, previous, row);
     if (isTrustAnchorKey(realmId, key)) {
       reloadTrustAnchorsQuietly();
     }
@@ -6356,6 +6359,10 @@ const directoryHooks = {
     // otherwise have to treat every person another process made as a group
     // it could not see.
     const after = row && row.dn ? row : null;
+    // Before the held copy is forgotten: it is the "before" this process
+    // can see (#2596).
+    noteLocalizedClaimsApplied(realmId, key,
+      directoryWindow ? directoryWindow.peekIn(realmId, key) : null, after);
     if (directoryWindow) {
       // Its container's held count is stale now (dropCountsAbove()).
       directoryWindow.dropCountsAbove(realmId, key);
@@ -6413,6 +6420,14 @@ const directoryHooks = {
     // write to be persisted — persistence.js ignores it, because it is
     // restoring — and it is still required, for the index.
     touchDirectory();
+    // And the stored claim language tags (#2596), read again when asked.
+    try {
+      require('../common/claim_locales').realmReplaced(String(realmId));
+    } catch (e) {
+      log.error(errorCodes.tag('STS-LDAP-0304') + 'ldap: the stored ' +
+                'language tags could not be told that the realm was ' +
+                'replaced: ' + ((e && e.message) || e));
+    }
 
     // -------------------------------------------------------------------
     // AND THE IDENTITY REGISTER IS NOT FILLED HERE ANY MORE (#613,
@@ -15022,10 +15037,40 @@ function eachLocalizedClaimsRaw(fn) {
     }
     const values = stored.attributes.stslocalizedclaims || [];
     if (values.length) {
-      fn(String(values[0]));
+      fn(String(values[0]), normalizeDn(stored.dn));
     }
   });
   log.debug('Leaving eachLocalizedClaimsRaw().');
+}
+
+// AN ENTRY ANOTHER PROCESS CHANGED, APPLIED HERE (#2596). The persistence
+// hooks (`applyEntry`, `removeEntry`, `restoreLocal`, `forgetEntry`) are
+// how a request worker or another node takes a change pulled from the
+// store, and none of them goes through noteAccountChange(), so
+// claim_locales.ts's entry-observer watcher never hears them. Without
+// this, a worker that had answered discovery once published its first
+// scan of the stored language tags for good. `before` and `after` are what
+// this process can see of the entry (either may be null); claim_locales.ts
+// also remembers the holders its last scan read, for an entry this process
+// does not hold.
+function noteLocalizedClaimsApplied(realmId, key, before, after) {
+  log.debug('Entering noteLocalizedClaimsApplied().');
+  const holds = function (stored) {
+    return !!(stored && stored.attributes &&
+              (stored.attributes.stslocalizedclaims || []).length);
+  };
+  try {
+    require('../common/claim_locales').appliedElsewhere(
+      String(realmId || ''), String(key || ''),
+      holds(before) || holds(after));
+  } catch (e) {
+    // A cache that cannot be told is a stale discovery list, never a
+    // failed apply: the change itself is already in place.
+    log.error(errorCodes.tag('STS-LDAP-0304') + 'ldap: the stored ' +
+              'language tags could not be told of a change to ' + key +
+              ' made elsewhere: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving noteLocalizedClaimsApplied().');
 }
 
 // A PERSON'S ENROLLED SELF-ISSUED SUBJECTS (#129): every value, as stored.

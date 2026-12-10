@@ -8,7 +8,8 @@
 // Language-tagged claims (#1328). The behaviour runs in a child, because
 // this suite is one process and setDirectory would replace the slot the
 // directory filled. This file also holds that the document stays out of a
-// verifiable credential and out of SCIM.
+// verifiable credential and out of SCIM, and that every directory hook that
+// applies another process's change tells the module (#2596).
 // ---------------------------------------------------------------------------
 
 const { spawnSync } = require('child_process');
@@ -45,6 +46,26 @@ function run(t) {
   t.check(named.length === 0,
     'SCIM does not read or write stsLocalizedClaims',
     named.join(', '));
+
+  // #2596: every persistence hook that applies another process's change
+  // tells claim_locales.ts, which the entry observer never does. Each hook
+  // is read from its name to the next hook's.
+  const ldap = fs.readFileSync(path.join(ROOT, 'ldap', 'ldap_server.js'),
+    'utf8');
+  const hooks = [['applyEntry', 'noteLocalizedClaimsApplied('],
+                 ['removeEntry', 'noteLocalizedClaimsApplied('],
+                 ['restoreLocal', 'noteLocalizedClaimsApplied('],
+                 ['forgetEntry', 'noteLocalizedClaimsApplied('],
+                 ['replaceRealm', '.realmReplaced(']];
+  hooks.forEach(function (pair) {
+    const at = ldap.indexOf('\n  ' + pair[0] + ': function (');
+    const next = ldap.indexOf('\n  },', at);
+    const body = at >= 0 && next > at ? ldap.slice(at, next) : '';
+    t.check(body.indexOf(pair[1]) >= 0,
+      'the directory hook ' + pair[0] + '() tells claim_locales.ts of a ' +
+      'change applied from elsewhere',
+      at < 0 ? 'no hook named ' + pair[0] : 'it does not call ' + pair[1]);
+  });
 
   const probe = path.join(ROOT, 'tests', 'tools',
     'claim_locales_probe.js');

@@ -18375,6 +18375,13 @@ const CODES = [
       'caller was shown (its seen token did not match). Nothing was ' +
       'written (#2484).',
     spec: 'HTTP 409 JSON on POST /account-api/directory-attribute' },
+  { code: 'STS-LDAP-0304',
+    summary: 'A directory entry another process changed was applied here, ' +
+      'and claim_locales.ts could not be told, so this process\'s list ' +
+      'of stored claim language tags (discovery\'s ' +
+      'claims_locales_supported) may stay stale until the next change it ' +
+      'hears of. The entry itself was applied (#2596).',
+    spec: 'none — logged' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
