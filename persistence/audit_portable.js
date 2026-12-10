@@ -190,6 +190,7 @@ function create(deps) {
     const grantee = "CONCAT('''', SUBSTRING_INDEX(CURRENT_USER(), '@', 1), " +
       "'''@''', SUBSTRING_INDEX(CURRENT_USER(), '@', -1), '''')";
     const verbs = "('UPDATE', 'DELETE', 'DROP')";
+    const goneVerbs = "('INSERT', 'UPDATE', 'DELETE', 'DROP')";
     const sql = 'SELECT ' +
       '(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ' +
       'DATABASE() AND table_name = \'sts_audit\') AS present, ' +
@@ -213,18 +214,45 @@ function create(deps) {
       // only a role with ALTER ROUTINE can change. A body this role CAN
       // read (it is the definer) is asked too, for a store that ran the
       // statements before they carried the comment.
+      //
+      // #2585: and both read the server's clock, SYSDATE(), where the
+      // session's `timestamp` (which any account may SET) moved the floor
+      // anywhere: the comment says `sts-audit-clock=sysdate`. The purge
+      // also asks when the realm went, from `sts_audit_realm_gone`, which
+      // only the owner's triggers write: its comment says
+      // `sts-audit-realm-gone`, the table is there, and this account holds
+      // no write on it. (The triggers themselves are shown only to an
+      // account with TRIGGER on `sts_realms`, which this one lacks.)
       '(SELECT COUNT(*) FROM information_schema.routines WHERE ' +
-      'routine_schema = DATABASE() AND routine_name IN ' +
-      '(\'sts_audit_retain\', \'sts_audit_purge_realm\') AND ' +
-      '(routine_comment LIKE \'sts-audit-floor-ms=%\' OR ' +
-      'routine_definition LIKE \'%2592000000%\')) AS floored';
+      'routine_schema = DATABASE() AND ((routine_name = ' +
+      '\'sts_audit_retain\' AND (routine_comment LIKE ' +
+      '\'sts-audit-floor-ms=% sts-audit-clock=sysdate%\' OR ' +
+      'routine_definition LIKE \'%SYSDATE()%2592000000%\')) OR ' +
+      '(routine_name = \'sts_audit_purge_realm\' AND (routine_comment ' +
+      'LIKE \'sts-audit-floor-ms=% sts-audit-clock=sysdate ' +
+      'sts-audit-realm-gone%\' OR (routine_definition LIKE ' +
+      '\'%sts_audit_realm_gone%\' AND routine_definition LIKE ' +
+      '\'%SYSDATE()%2592000000%\'))))) AS floored, ' +
+      '(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema ' +
+      '= DATABASE() AND table_name = \'sts_audit_realm_gone\') AS gone, ' +
+      '((SELECT COUNT(*) FROM information_schema.table_privileges WHERE ' +
+      'table_schema = DATABASE() AND table_name = ' +
+      '\'sts_audit_realm_gone\' AND grantee = ' + grantee + ' AND ' +
+      'privilege_type IN ' + goneVerbs + ') + ' +
+      '(SELECT COUNT(*) FROM information_schema.schema_privileges WHERE ' +
+      'table_schema = DATABASE() AND grantee = ' + grantee + ' AND ' +
+      'privilege_type IN ' + goneVerbs + ') + ' +
+      '(SELECT COUNT(*) FROM information_schema.user_privileges WHERE ' +
+      'grantee = ' + grantee + ' AND privilege_type IN ' + goneVerbs +
+      ')) AS gone_writable';
     log.debug("Leaving auditPrivileges().");
     return run('privileges', kx.raw(sql)).then(function (result) {
       const row = dialect.rowsOf(result)[0] || {};
       return { present: Number(row.present) > 0,
                functions: Number(row.functions) === 2,
                writable: Number(row.writable) > 0,
-               floor: Number(row.floored) === 2 };
+               floor: Number(row.floored) === 2 && Number(row.gone) > 0 &&
+                 Number(row.gone_writable) === 0 };
     });
   }
 

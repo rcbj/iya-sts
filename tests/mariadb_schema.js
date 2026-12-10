@@ -23,9 +23,13 @@
 //      it does in PostgreSQL (`mariadb/CLAUDE.md`);
 //   E. what PostgreSQL alone has does not leak in: no jsonb, no GIN, no
 //      trigger, no function, no `::` cast.
+//   H. (#1616, #2403, #2585) the audit log's grants and procedures, the
+//      removal table and the four triggers that write it, on the server's
+//      clock, the same in schema.sql and upgrade-1.1.0.sql;
 //   I. (#2403's follow-up) against a real MariaDB when STS_TEST_MARIADB_URL
 //      names one: the audit procedures' floor is read by the application
 //      account from their COMMENT, which it can read and cannot write.
+//      `tests/audit_realm_gone.js` runs the realm purge itself there.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -353,18 +357,67 @@ function checkTheAuditLog(t, sql) {
   // THE AGE FLOOR (#2403): neither procedure deletes a row younger than
   // thirty days, whatever it is asked.
   t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
-    return /AND (a\.)?at < UNIX_TIMESTAMP\(\) \* 1000 - 2592000000;$/
+    return /AND (a\.)?at < UNIX_TIMESTAMP\(SYSDATE\(\)\) \* 1000 - 2592000000;$/
       .test(proc(sql, n));
-  }), 'H6. both delete only rows older than thirty days (#2403)',
+  }), 'H6. both delete only rows older than thirty days (#2403), on the ' +
+      'server\'s clock rather than the session\'s timestamp (#2585)',
           proc(sql, 'sts_audit_purge_realm'));
   // AND SAY SO WHERE THE APPLICATION ACCOUNT CAN READ IT: a body is shown
   // only to its definer, the comment to every account that may call it.
   t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
-    return / SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' /
+    return / SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate( sts-audit-realm-gone)?' /
       .test(proc(sql, n)) && proc(sql, n) === proc(upgrade, n);
-  }), 'H7. both carry the floor marker the application account reads, in ' +
-      'both scripts (#2403)', proc(sql, 'sts_audit_retain'));
+  }) && / COMMENT '[^']* sts-audit-realm-gone' /.test(
+    proc(sql, 'sts_audit_purge_realm')),
+          'H7. both carry the markers the application account reads, in ' +
+          'both scripts (#2403, #2585)', proc(sql, 'sts_audit_retain'));
+  checkTheRealmRemoval(t, sql, upgrade, proc);
   log.debug("Leaving checkTheAuditLog().");
+}
+
+// WHEN A REALM WENT (#2585): the purge waits for `sts_audit_realm_gone`,
+// which four owner's triggers on `sts_realms` write with SYSDATE() — never
+// UNIX_TIMESTAMP() with no argument, which reads the session's `timestamp`
+// that any account may SET. The table is the model's, granted SELECT alone,
+// and the driver never creates it.
+function checkTheRealmRemoval(t, sql, upgrade, proc) {
+  log.debug("Entering checkTheRealmRemoval().");
+  const schema = require('../persistence/schema_mariadb');
+  const declared = schema.SCHEMA_OBJECTS.filter(function (one) {
+    return one.name === 'sts_audit_realm_gone';
+  })[0];
+  const tableOf = function (text) {
+    const m = /^CREATE TABLE IF NOT EXISTS sts_audit_realm_gone \([\s\S]*?;$/m
+      .exec(text);
+    return m ? squash(m[0].replace(/;$/, '')) : '';
+  };
+  t.check(!!declared && declared.ownerOnly === true &&
+          tableOf(sql) === squash(declared.statement) &&
+          tableOf(upgrade) === tableOf(sql),
+          'H8. the removal table is the model\'s, in both scripts, and the ' +
+          'driver never creates it', tableOf(upgrade));
+  const triggers = function (text) {
+    return text.match(/^CREATE OR REPLACE TRIGGER sts_realms_audit_gone_\w+ .*;$/mg) || [];
+  };
+  const mine = triggers(sql);
+  t.check(mine.length === 4 &&
+          mine.join('\n') === triggers(upgrade).join('\n') &&
+          ['INSERT', 'UPDATE', 'DELETE'].every(function (verb) {
+            return mine.some(function (one) {
+              return one.indexOf(' AFTER ' + verb + ' ON sts_realms FOR EACH ' +
+                                 'ROW INSERT INTO sts_audit_realm_gone ') > 0;
+            });
+          }) && mine.every(function (one) {
+            return one.indexOf('UNIX_TIMESTAMP(SYSDATE()) * 1000') > 0 &&
+                   one.indexOf('UNIX_TIMESTAMP()') < 0;
+          }),
+          'H9. four triggers on sts_realms write it on the server\'s clock, ' +
+          'the same in both scripts', mine.join('\n'));
+  t.check(/ AND EXISTS \(SELECT 1 FROM sts_audit_realm_gone g WHERE g\.realm = p_realm AND g\.gone_at < UNIX_TIMESTAMP\(SYSDATE\(\)\) \* 1000 - 2592000000\) /
+            .test(proc(sql, 'sts_audit_purge_realm')),
+          'H10. the purge waits for a removal more than thirty days old',
+          proc(sql, 'sts_audit_purge_realm'));
+  log.debug("Leaving checkTheRealmRemoval().");
 }
 
 async function run(t) {
@@ -499,6 +552,9 @@ async function floorAsTheApplication(t, sql) {
                       'origin VARCHAR(255) NOT NULL DEFAULT \'\', seq BIGINT ' +
                       'NOT NULL, at BIGINT NOT NULL, body LONGTEXT NOT NULL, ' +
                       'PRIMARY KEY (realm, origin, seq))');
+    // The removal table the purge reads (#2585), which the probe asks for.
+    await owner.query('CREATE TABLE sts_audit_realm_gone (realm ' +
+                      'VARCHAR(64) PRIMARY KEY, gone_at BIGINT)');
     for (const name of procedures) {
       await owner.query(proc(name));
     }
@@ -506,6 +562,8 @@ async function floorAsTheApplication(t, sql) {
                       '\'probe-app\'');
     await admin.query('GRANT SELECT, INSERT ON ' + scratch + '.sts_audit TO ' +
                       '\'' + user + '\'@\'%\'');
+    await admin.query('GRANT SELECT ON ' + scratch + '.sts_audit_realm_gone ' +
+                      'TO \'' + user + '\'@\'%\'');
     for (const name of procedures) {
       await admin.query('GRANT EXECUTE ON PROCEDURE ' + scratch + '.' + name +
                         ' TO \'' + user + '\'@\'%\'');
@@ -527,8 +585,7 @@ async function floorAsTheApplication(t, sql) {
             'I2. the script\'s procedures read as floored to it',
             JSON.stringify(marked));
     for (const name of procedures) {
-      await owner.query(proc(name).replace(
-        / COMMENT 'sts-audit-floor-ms=\d+'/, ''));
+      await owner.query(proc(name).replace(/ COMMENT '[^']*'/, ''));
     }
     const unmarked = await probe.auditPrivileges();
     t.check(unmarked.functions && unmarked.floor === false,

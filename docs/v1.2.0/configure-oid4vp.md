@@ -157,7 +157,12 @@ gets `{}` back from `/oid4vp/response`. The other body members are `by`
 (`value` or `reference`), `client_id_prefix`, `response_type` (`vp_token`,
 `id_token`, `vp_token id_token`), `response_mode` (`direct_post`,
 `direct_post.jwt`, `form_post`), `mode` (`same-device` or `cross-device`) and
-`wallet`. `GET /admin-api/verifications` without `state` lists the open
+`wallet`. With `response_mode=form_post` the browser that posted the answer
+is sent to `redirect_uri` with a 303; while `security.protocolLeavingNotice`
+is on (the product default) and that page is not on this service, the
+browser is first shown the address with **Continue** and **Cancel**
+([Security in product mode](product-security.md#browser-pages)).
+`GET /admin-api/verifications` without `state` lists the open
 verifications.
 
 **Settings:** `oid4vp.presentationRequestTtlS` (600 s) is how long a request

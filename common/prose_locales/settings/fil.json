@@ -2128,16 +2128,16 @@
     "text": "Mga tinatanggap na XML algorithm"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
+    "en": "f07a60b578ecd560",
+    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Sa product mode, gayunman, tinatanggihan ang mahinang method (RIPEMD-160) maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Mga tinatanggap na XML digest"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
+    "en": "3475a8dc85b29c68",
+    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Sa product mode, gayunman, tinatanggihan ang RIPEMD-160 maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",

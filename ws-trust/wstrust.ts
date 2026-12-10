@@ -311,6 +311,13 @@ const NOT_A_CREDENTIAL = WsModel.childNames('wst.RequestSecurityToken',
 const RST_PARTS = [WsModel.message('wst.RequestSecurityToken').element]
   .concat(WsModel.childNames('wst.RequestSecurityToken', 'inSignedBody'));
 
+// #2594: the refusals messageSignature() reaches only once the signature
+// has verified — its steps 5 to 9. signedReading() answers one of these
+// from a later reading in place of an earlier reading's `0045`.
+const PAST_THE_DIGESTS = ['STS-WSTRUST-0046', 'STS-WSTRUST-0047',
+  'STS-WSTRUST-0048', 'STS-WSTRUST-0049', 'STS-WSTRUST-0050',
+  'STS-WSTRUST-0051', 'STS-WSTRUST-0052'];
+
 /**
  * WS-Trust 1.0 to 1.4: the SOAP RequestSecurityToken endpoint at `/sts`,
  * dispatching on the request type (Issue, Renew, Validate, Cancel), and
@@ -1750,6 +1757,10 @@ class WsTrust {
     // the one credential that covers the request itself — and a message
     // credential beside it must name the same entry (requesterSigned()).
     const signed = this.messageSignature(doc, connection);
+    // The one place besides handleRst() where a signature's refusal is
+    // final (#2594): handleRst() answers a refused reading before it gets
+    // here, so this notes only one found once the request was opened.
+    this.noteSignatureRefusal(signed);
     const message = this.messageCredential(doc, jwtIssuer, base,
                                            connection);
     if (signed) {
@@ -2052,17 +2063,23 @@ class WsTrust {
       log.debug("Leaving WsTrust.messageSignature(). Not signed.");
       return null;
     }
+    // A REFUSAL IS ANSWERED HERE AND LOGGED BY WHOEVER ACTS ON IT (#2594):
+    // this reading is one of several a request takes — prepared and then
+    // answered, over the ciphertext and over the opened copy — and a
+    // reading a later one supersedes is no refusal at all. The line rides
+    // on the answer, and noteSignatureRefusal() writes it once, where the
+    // request is refused.
     const refused = function (code: string, reason: string,
                               fault?: string): any {
       log.debug("Entering refused(). " + code);
-      log.info(errorCodes.tag(code) + 'wstrust: the WS-Security signature ' +
-               'on this request was refused as the requester\'s credential: ' +
-               reason);
       log.debug("Leaving refused().");
       return { ok: false, errorCode: code,
                trustFault: fault || 'FailedAuthentication',
                reason: 'The WS-Security signature on this request was ' +
-                       'refused: ' + reason + '.' };
+                       'refused: ' + reason + '.',
+               logLine: errorCodes.tag(code) + 'wstrust: the WS-Security ' +
+                        'signature on this request was refused as the ' +
+                        'requester\'s credential: ' + reason };
     };
     if (!reading.ok) {
       log.debug("Leaving WsTrust.messageSignature(). The reading.");
@@ -2285,6 +2302,18 @@ class WsTrust {
   // `prepare` is prepareMessageSignature()'s reading, which has to find the
   // same signature the request is answered on.
   // ---------------------------------------------------------------------------
+  //
+  // WHICH REFUSAL IS ANSWERED (#2594). When neither reading verifies, the
+  // first is answered — unless the first failed only at its digests
+  // (`0045`) and a later one got past them (PAST_THE_DIGESTS: `0046` to
+  // `0052`, the steps after the signature verified): the later reading
+  // verified the signature over the opened copy, so the ciphertext is what
+  // was not signed, and the later reading's own refusal (a revoked
+  // certificate, a replay, a Timestamp) is the true one. Only the reason
+  // changes; every reading still has to verify, in the same order, for one
+  // to be accepted. Nothing here is logged: the answer carries its line
+  // (noteSignatureRefusal()).
+  // ---------------------------------------------------------------------------
   private signedReading(doc, connection, prepare: boolean): any {
     const { log } = this.deps;
     log.debug("Entering WsTrust.signedReading().");
@@ -2308,6 +2337,11 @@ class WsTrust {
       }
       if (first === undefined || (first === null && reading)) {
         first = reading;
+      } else if (first && first.ok === false &&
+                 first.errorCode === 'STS-WSTRUST-0045' &&
+                 reading && reading.ok === false &&
+                 PAST_THE_DIGESTS.indexOf(String(reading.errorCode)) >= 0) {
+        first = reading;
       }
     }
     // A SIGNATURE THAT COULD NOT BE CHECKED BECAUSE ITS CIPHERTEXT WOULD NOT
@@ -2319,17 +2353,36 @@ class WsTrust {
     // refused to open the ciphertext. The opening's own fault is the
     // reason, the one an encrypted header that does not open is given.
     if (first && first.ok === false && tried.refused) {
-      log.info(errorCodes.tag(String(tried.refused.code || '')) +
-               'wstrust: the request\'s signature could not be checked: ' +
-               'its ciphertext would not open — ' + tried.refused.reason +
-               '.');
       log.debug("Leaving WsTrust.signedReading(). The ciphertext.");
       return { ok: false, errorCode: tried.refused.code,
                trustFault: tried.refused.trustFault,
-               reason: tried.refused.reason };
+               reason: tried.refused.reason,
+               logLine: errorCodes.tag(String(tried.refused.code || '')) +
+                        'wstrust: the request\'s signature could not be ' +
+                        'checked: its ciphertext would not open — ' +
+                        tried.refused.reason + '.' };
     }
     log.debug("Leaving WsTrust.signedReading(). Neither verified.");
     return first === undefined ? null : first;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A SIGNATURE'S REFUSAL, LOGGED ONCE, WHERE IT IS FINAL (#2594). Until
+  // then every reading logged its own refusal: an accepted request signed
+  // before its Body was encrypted logged `0045` ("altered after it was
+  // signed") for its reading over the ciphertext, twice, and one refused
+  // request logged the same line once per reading — the prepare step's two
+  // and the answer's two. The answer is the request's own object, so the
+  // `logged` mark is no state shared between requests.
+  // ---------------------------------------------------------------------------
+  private noteSignatureRefusal(result): void {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.noteSignatureRefusal().");
+    if (result && result.ok === false && result.logLine && !result.logged) {
+      log.info(String(result.logLine));
+      result.logged = true;
+    }
+    log.debug("Leaving WsTrust.noteSignatureRefusal().");
   }
 
   private signedPartsProblem(doc, reading, refused): any {
@@ -4330,6 +4383,7 @@ class WsTrust {
     const earlyRst = firstByLocal(doc, 'RequestSecurityToken');
     const earlyNs = (earlyRst && earlyRst.namespaceURI) || WST_NS;
     if (signed && signed.ok === false) {
+      this.noteSignatureRefusal(signed);
       log.debug("Leaving WsTrust.handleRst(). The signature was refused.");
       return { status: 500, version: earlyVersion,
                errorCode: signed.errorCode,

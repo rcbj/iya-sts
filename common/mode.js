@@ -401,6 +401,12 @@ function spoilsOnPurpose() {
 // write (STS-CORE-0103); the stronger values of each setting stay allowed.
 // JOSE's `RSA1_5` is refused in both modes already (`common/crypto.js`).
 //
+// AND RIPEMD-160 SINCE #2584 (2026-12-10), which no setting turns on: an XML
+// SignatureMethod or DigestMethod in it is accepted in development and
+// refused in product (STS-KEYS-0275), unless the operator names it in
+// `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
+// (`signature_policy.ts`'s `refusesWeak()`).
+//
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
 // hash output — RFC 7518 sections 3.3 and 3.2 say MUST — and an XML ECDSA
@@ -429,7 +435,8 @@ function spoilsOnPurpose() {
 /**
  * Tells whether a broken algorithm may be used where a setting asks: SHA-1
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
- * undersized JOSE keys and weak XML ECDSA curves.
+ * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
+ * row no list names (RIPEMD-160) is accepted (#2584).
  *
  * @returns true in development mode
  */
@@ -999,9 +1006,11 @@ function auditAppendOnlyWaivers() {
     { requirement: 'audit-append-only', section: 'ASVS 5.0.0 16.4.2',
       level: 'MUST', setting: 'persistence.databaseUrl' }] : [];
   // #2403: the functions without their thirty-day floor — a store that ran
-  // an earlier copy of the upgrade script. On MariaDB the procedures' COMMENT
-  // is the marker (a body is the definer's to read). `false` only: a driver
-  // that cannot say answers nothing.
+  // an earlier copy of the upgrade script — and since #2585 without the
+  // realm removal time the database records itself (the table, its trigger,
+  // and the functions on the server's clock with `pg_temp` last). On
+  // MariaDB the procedures' COMMENT is the marker (a body is the definer's
+  // to read). `false` only: a driver that cannot say answers nothing.
   if (probe && probe.present && probe.functions && probe.floor === false) {
     out.push({ requirement: 'audit-retention-floor',
                section: 'ASVS 5.0.0 16.4.2', level: 'MUST',
@@ -1974,6 +1983,29 @@ function opensRevocation() {
 function acceptsUnverifiedIssuerTokens() {
   log.debug("Entering acceptsUnverifiedIssuerTokens().");
   log.debug("Leaving acceptsUnverifiedIssuerTokens().");
+  return !isProduct();
+}
+
+// Does the OpenID4VCI credential endpoint issue a configuration the access
+// token does NOT authorize (#2583, ASVS 5.0.0 10.3.2)? OpenID4VCI 1.0
+// section 8.2 has a wallet name a `credential_configuration_id` whose
+// `scope` it asked for, or one its `authorization_details` named. Product
+// issues only that: a token whose `scope` does not carry the configuration's
+// scope, and whose `authorization_details` has no `openid_credential` entry
+// for it, is refused `unknown_credential_configuration`. Development issues
+// whatever exists, because it reads a token from ANY authorization server
+// unverified (`acceptsUnverifiedIssuerTokens()`), and such a token's
+// `scope` names that server's scopes, not this issuer's — checking claims
+// nobody verified would refuse a wallet under test and protect nothing.
+/**
+ * Tells whether the OpenID4VCI credential endpoint issues a credential
+ * configuration the access token does not authorize.
+ *
+ * @returns true in development mode
+ */
+function issuesUnauthorizedCredentialConfigurations() {
+  log.debug("Entering issuesUnauthorizedCredentialConfigurations().");
+  log.debug("Leaving issuesUnauthorizedCredentialConfigurations().");
   return !isProduct();
 }
 
@@ -3155,6 +3187,19 @@ const REQUIREMENTS = [
              'key, or that this realm revoked, is refused invalid_token ' +
              '(HTTP 401) before anything is issued.',
     where: 'oid4vc/vc_issuer.ts, oauth-oidc/dpop.ts' },
+  { id: 'credential-configuration-authorized',
+    what: 'The credential endpoint issues only a configuration the access ' +
+          'token authorizes',
+    development: 'A credential_configuration_id this issuer offers is ' +
+                 'issued on any access token, because a token from another ' +
+                 'authorization server is read unverified and its scope ' +
+                 'names that server\'s scopes.',
+    product: 'The token\'s scope must carry the configuration\'s scope, ' +
+             'or its authorization_details an openid_credential entry for ' +
+             'that credential_configuration_id; otherwise the request is ' +
+             'refused unknown_credential_configuration (HTTP 400, ' +
+             'STS-VC-0188) and nothing is issued (#2583).',
+    where: 'oid4vc/vc_issuer.ts' },
   { id: 'unverified-signals',
     what: 'A received Security Event Token whose signature does not verify ' +
           'is refused',
@@ -3615,7 +3660,8 @@ const REQUIREMENTS = [
                  'certificate authority sign with SHA-1, and an XML element ' +
                  'encrypted to this service with rsa-1_5 is unwrapped, and ' +
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
-                 'Digest. Every one is off unless set.',
+                 'Digest. Every one is off unless set. A RIPEMD-160 XML ' +
+                 'signature or DigestMethod is accepted and recorded as weak.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3629,9 +3675,14 @@ const REQUIREMENTS = [
              'Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product ' +
              'offering no Digest at all (STS-SCIM-0056). The stronger ' +
              'values of every setting stay available. JOSE RSA1_5 is ' +
-             'refused in both modes.',
+             'refused in both modes. A RIPEMD-160 XML signature or ' +
+             'DigestMethod is refused (STS-KEYS-0275) unless ' +
+             'saml.acceptedSignatureAlgorithms or ' +
+             'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
+             'a warning logged once (STS-KEYS-0276).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
-           'common/pki.js, common/applications.js, scim/scim_auth.ts' },
+           'common/signature_policy.ts, common/pki.js, ' +
+           'common/applications.js, scim/scim_auth.ts' },
   // #202 (2026-09-24), found by C2SP Wycheproof's json_web_key vectors.
   { id: 'jose-key-sizes',
     what: 'A JWS is verified only with a key of the size RFC 7518 requires',
@@ -5646,6 +5697,8 @@ module.exports = {
   opensIntrospection: opensIntrospection,
   opensRevocation: opensRevocation,
   acceptsUnverifiedIssuerTokens: acceptsUnverifiedIssuerTokens,
+  issuesUnauthorizedCredentialConfigurations:
+    issuesUnauthorizedCredentialConfigurations,
   exchangesUnverifiedTokens: exchangesUnverifiedTokens,
   authorizesDelegation: authorizesDelegation,
   grantsUndeclaredScopes: grantsUndeclaredScopes,

@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Ang token na hindi nagve-verify laban sa signing key ng realm na ito, o na ni-revoke ng realm na ito, ay tinatanggihan nang invalid_token (HTTP 401) bago may ma-issue."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Ang credential endpoint ay nag-iisyu lamang ng configuration na pinahihintulutan ng access token"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Ang isang credential_configuration_id na inaalok ng issuer na ito ay iniisyu sa anumang access token, dahil ang token mula sa ibang authorization server ay binabasa nang hindi bineberipika at ang scope nito ay nagpapangalan sa mga scope ng server na iyon."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Ang scope ng token ay dapat maglaman ng scope ng configuration, o ang authorization_details nito ng isang openid_credential na entry para sa credential_configuration_id na iyon; kung hindi, ang kahilingan ay tinatanggihan ng unknown_credential_configuration (HTTP 400, STS-VC-0188) at walang iniisyu (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Tinatanggihan ang natanggap na Security Event Token na ang signature ay hindi nagve-verify"
@@ -388,12 +400,12 @@
     "text": "Walang ginagamit na sirang algorithm: SHA-1 sa isang signature, o RSA PKCS#1 v1.5 key transport"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "Ang saml.signatureAlgorithm na rsa-sha1 ay nagsa-sign ng bawat XML signature gamit ang SHA-1, ang saml2.keyTransportAlgorithm na rsa-1_5 (o ang saml2KeyTransportAlgorithm ng isang application) ay binabalot ang key ng naka-encrypt na assertion gamit ang RSAES-PKCS1-v1_5, ang naka-on na saml.allowSha1Signatures ay tumatanggap ng SHA-1 sa signature na vine-verify ng serbisyong ito, ang pki.signatureAlgorithm na sha1-rsa o sha1-ecdsa (o ang build form na nagpapangalan ng alinman) ay nagpapa-sign sa certificate authority gamit ang SHA-1, at ina-unwrap ang XML element na naka-encrypt para sa serbisyong ito gamit ang rsa-1_5, at ang naka-on na scim.digestMd5 ay nag-aalok at tumatanggap ng MD5 sa HTTP Digest ng SCIM. Naka-off ang bawat isa maliban kung itinakda."
+    "en": "6bc60b12ef7d7504",
+    "text": "Ang saml.signatureAlgorithm na rsa-sha1 ay nagsa-sign ng bawat XML signature gamit ang SHA-1, ang saml2.keyTransportAlgorithm na rsa-1_5 (o ang saml2KeyTransportAlgorithm ng isang application) ay binabalot ang key ng naka-encrypt na assertion gamit ang RSAES-PKCS1-v1_5, ang naka-on na saml.allowSha1Signatures ay tumatanggap ng SHA-1 sa signature na vine-verify ng serbisyong ito, ang pki.signatureAlgorithm na sha1-rsa o sha1-ecdsa (o ang build form na nagpapangalan ng alinman) ay nagpapa-sign sa certificate authority gamit ang SHA-1, at ina-unwrap ang XML element na naka-encrypt para sa serbisyong ito gamit ang rsa-1_5, at ang naka-on na scim.digestMd5 ay nag-aalok at tumatanggap ng MD5 sa HTTP Digest ng SCIM. Naka-off ang bawat isa maliban kung itinakda. Tinatanggap ang XML signature o DigestMethod na RIPEMD-160 at nire-record bilang mahina."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "BINABALEWALA ang bawat mahinang value kung saan ito binabasa (nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan sa pagsulat (STS-CORE-0103, at STS-REG-0193 sa isang application): sina-sign ang XML gamit ang default na rsa-sha256, binabalot ang mga key gamit ang rsa-oaep (at gamit ang rsa-oaep-mgf1p lang kapag naka-on ang crypto.allowLegacyHashes), tinatanggihan ang SHA-1 signature, tinatanggihan ang CA build o key pair na nagpapangalan ng SHA-1 (STS-PKI-0191) at ang minana mula sa branch na binuo sa development ay pinapalitan ng default ng key, at tinatanggihan ang rsa-1_5 EncryptedKey bago ito i-unwrap (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. Walang saysay ang scim.digestMd5, dahil walang anumang Digest na iniaalok ang product (STS-SCIM-0056). Nananatiling available ang mas malalakas na value ng bawat setting. Tinatanggihan ang JOSE RSA1_5 sa parehong mode."
+    "en": "fe38dd87aa120df3",
+    "text": "BINABALEWALA ang bawat mahinang value kung saan ito binabasa (nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan sa pagsulat (STS-CORE-0103, at STS-REG-0193 sa isang application): sina-sign ang XML gamit ang default na rsa-sha256, binabalot ang mga key gamit ang rsa-oaep (at gamit ang rsa-oaep-mgf1p lang kapag naka-on ang crypto.allowLegacyHashes), tinatanggihan ang SHA-1 signature, tinatanggihan ang CA build o key pair na nagpapangalan ng SHA-1 (STS-PKI-0191) at ang minana mula sa branch na binuo sa development ay pinapalitan ng default ng key, at tinatanggihan ang rsa-1_5 EncryptedKey bago ito i-unwrap (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. Walang saysay ang scim.digestMd5, dahil walang anumang Digest na iniaalok ang product (STS-SCIM-0056). Nananatiling available ang mas malalakas na value ng bawat setting. Tinatanggihan ang JOSE RSA1_5 sa parehong mode. Tinatanggihan ang XML signature o DigestMethod na RIPEMD-160 (STS-KEYS-0275) maliban kung pinangangalanan ito ng saml.acceptedSignatureAlgorithms o saml.acceptedDigestAlgorithms, at tinatanggap ito kung gayon nang may babalang nilo-log nang isang beses (STS-KEYS-0276)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",

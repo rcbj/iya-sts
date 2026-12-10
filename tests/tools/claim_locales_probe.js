@@ -14,6 +14,7 @@
 const assert = require('assert');
 const bunyan = require('bunyan');
 const claimLocales = require('../../common/claim_locales');
+const realms = require('../../common/realms');
 
 const log = bunyan.createLogger({ name: 'claim_locales_probe',
                                   level: process.env.LOG_LEVEL || 'info' });
@@ -273,7 +274,76 @@ function main() {
   if (offerOnly.indexOf('fr') >= 0) {
     fail('the empty-slot answer was cached and later grew a stored tag');
   }
+  appliedElsewhere();
   log.debug("Leaving main().");
+}
+
+// #2596: a change ANOTHER process made reaches this one through the
+// directory's persistence hooks, never through the entry observer. The
+// store below is changed behind the module's back, as a change-log pull
+// changes a worker's directory, and only appliedElsewhere() is called.
+function appliedElsewhere() {
+  log.debug("Entering appliedElsewhere().");
+  const realm = realms.currentId();
+  const store = { 'uid=ada': JSON.stringify({ family_name: { fr: 'Durand' } }),
+                  'uid=bob': '' };
+  let scans = 0;
+  const keyed = function (named) {
+    return {
+      read: function () { return null; },
+      write: function () { return false; },
+      eachRaw: function (fn) {
+        scans += 1;
+        Object.keys(store).forEach(function (key) {
+          if (store[key]) {
+            if (named) {
+              fn(store[key], key);
+            } else {
+              fn(store[key]);
+            }
+          }
+        });
+      }
+    };
+  };
+  claimLocales.setDirectory(keyed(true));
+  claimLocales.invalidate();
+  assert.ok(claimLocales.supported().indexOf('fr') > 0, 'scanned fr');
+  eq(scans, 1, 'the first discovery scans');
+
+  store['uid=bob'] = JSON.stringify({ name: { de: 'Bob' } });
+  eq(claimLocales.supported().indexOf('de'), -1,
+    'a change made elsewhere is not seen until it is applied here');
+  claimLocales.appliedElsewhere(realm, 'uid=carol', false);
+  claimLocales.supported();
+  eq(scans, 1, 'an entry that never held the attribute leaves the set');
+  claimLocales.appliedElsewhere(realm, 'uid=bob', true);
+  assert.ok(claimLocales.supported().indexOf('de') > 0,
+    'an applied entry that holds the attribute marks the set dirty');
+  eq(scans, 2, 'and the next discovery scans again');
+
+  store['uid=ada'] = '';
+  claimLocales.appliedElsewhere(realm, 'uid=ada', false);
+  eq(claimLocales.supported().indexOf('fr'), -1,
+    'a scanned holder whose attribute was removed elsewhere marks it dirty');
+  eq(scans, 3, 'a removal is rescanned too');
+
+  claimLocales.appliedElsewhere('some-other-realm', 'uid=bob', true);
+  claimLocales.supported();
+  eq(scans, 3, 'another realm\'s change leaves this realm\'s set');
+
+  claimLocales.setDirectory(keyed(false));
+  claimLocales.invalidate();
+  claimLocales.supported();
+  eq(scans, 4, 'a directory that names no key is scanned');
+  claimLocales.appliedElsewhere(realm, 'uid=carol', false);
+  claimLocales.supported();
+  eq(scans, 5, 'and with its holders unknown any applied change rescans');
+
+  claimLocales.realmReplaced(realm);
+  claimLocales.supported();
+  eq(scans, 6, 'a realm replaced from the store is rescanned');
+  log.debug("Leaving appliedElsewhere().");
 }
 
 try {

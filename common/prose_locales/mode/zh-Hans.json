@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "无法针对本领域签名密钥通过验证、或已被本领域吊销的令牌，会在签发任何东西之前以 invalid_token（HTTP 401）被拒绝。"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "凭证端点只签发访问令牌所授权的配置"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "本签发方提供的 credential_configuration_id 可凭任何访问令牌签发，因为来自其他授权服务器的令牌未经验证即被读取，其 scope 指的是该服务器的 scope。"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "令牌的 scope 必须包含该配置的 scope，或其 authorization_details 包含针对该 credential_configuration_id 的 openid_credential 条目；否则请求以 unknown_credential_configuration 被拒绝（HTTP 400，STS-VC-0188），不签发任何内容（#2583）。"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "签名无法通过验证的已接收 Security Event Token 会被拒绝"
@@ -388,12 +400,12 @@
     "text": "不使用任何已被攻破的算法：签名中的 SHA-1，或 RSA PKCS#1 v1.5 密钥传输"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm 为 rsa-sha1 时，每个 XML 签名都用 SHA-1 签署；saml2.keyTransportAlgorithm 为 rsa-1_5（或应用的 saml2KeyTransportAlgorithm）时，以 RSAES-PKCS1-v1_5 包装加密断言的密钥；saml.allowSha1Signatures 开启时，接受本服务所验证的签名中的 SHA-1；pki.signatureAlgorithm 为 sha1-rsa 或 sha1-ecdsa（或指定其中之一的构建表单）时，证书颁发机构用 SHA-1 签名；以 rsa-1_5 加密给本服务的 XML 元素会被解包；scim.digestMd5 开启时，在 SCIM 的 HTTP Digest 中提供并接受 MD5。除非设置，否则每一项都是关闭的。"
+    "en": "6bc60b12ef7d7504",
+    "text": "saml.signatureAlgorithm 为 rsa-sha1 时，每个 XML 签名都用 SHA-1 签署；saml2.keyTransportAlgorithm 为 rsa-1_5（或应用的 saml2KeyTransportAlgorithm）时，以 RSAES-PKCS1-v1_5 包装加密断言的密钥；saml.allowSha1Signatures 开启时，接受本服务所验证的签名中的 SHA-1；pki.signatureAlgorithm 为 sha1-rsa 或 sha1-ecdsa（或指定其中之一的构建表单）时，证书颁发机构用 SHA-1 签名；以 rsa-1_5 加密给本服务的 XML 元素会被解包；scim.digestMd5 开启时，在 SCIM 的 HTTP Digest 中提供并接受 MD5。除非设置，否则每一项都是关闭的。使用 RIPEMD-160 的 XML 签名或 DigestMethod 会被接受，并记录为弱算法。"
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "每个弱值在读取处都会被忽略（记录一次日志，STS-CORE-0106），写入时会被拒绝（STS-CORE-0103，在应用上为 STS-REG-0193）：XML 以默认的 rsa-sha256 签名，密钥以 rsa-oaep 包装（仅在开启 crypto.allowLegacyHashes 时才以 rsa-oaep-mgf1p 包装），SHA-1 签名会被拒绝，指定 SHA-1 的 CA 构建或密钥对会被拒绝（STS-PKI-0191），从开发模式下构建的分支继承来的会被替换为该密钥的默认值，rsa-1_5 EncryptedKey 会在解包之前被拒绝（STS-KEYS-0070）——XML Encryption 1.1 第 6.1.2 节。scim.digestMd5 无关紧要，因为产品模式根本不提供 Digest（STS-SCIM-0056）。每项设置的较强值仍然可用。JOSE RSA1_5 在两种模式下都会被拒绝。"
+    "en": "fe38dd87aa120df3",
+    "text": "每个弱值在读取处都会被忽略（记录一次日志，STS-CORE-0106），写入时会被拒绝（STS-CORE-0103，在应用上为 STS-REG-0193）：XML 以默认的 rsa-sha256 签名，密钥以 rsa-oaep 包装（仅在开启 crypto.allowLegacyHashes 时才以 rsa-oaep-mgf1p 包装），SHA-1 签名会被拒绝，指定 SHA-1 的 CA 构建或密钥对会被拒绝（STS-PKI-0191），从开发模式下构建的分支继承来的会被替换为该密钥的默认值，rsa-1_5 EncryptedKey 会在解包之前被拒绝（STS-KEYS-0070）——XML Encryption 1.1 第 6.1.2 节。scim.digestMd5 无关紧要，因为产品模式根本不提供 Digest（STS-SCIM-0056）。每项设置的较强值仍然可用。JOSE RSA1_5 在两种模式下都会被拒绝。使用 RIPEMD-160 的 XML 签名或 DigestMethod 会被拒绝（STS-KEYS-0275），除非 saml.acceptedSignatureAlgorithms 或 saml.acceptedDigestAlgorithms 列出了它；此时它会被接受，并记录一次警告（STS-KEYS-0276）。"
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",

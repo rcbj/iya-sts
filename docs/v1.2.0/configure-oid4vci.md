@@ -205,8 +205,8 @@ credential endpoint. A wallet is a public client. Taken from
      The registry records `oauthConfidential` FALSE because the method is
      `none`.
    - **Tick** `authorization_code` under `oauthGrantType`.
-   - **Add to** `oauthScope` the values `identity_credential` and
-     `identity_credential_jwt`.
+   - **Add to** `oauthScope` and to `oauthAllowedScope` the values
+     `identity_credential` and `identity_credential_jwt`.
 
 **API:**
 ```bash
@@ -219,16 +219,20 @@ api applications/create '{
     "oauthTokenEndpointAuthMethod": "none",
     "oauthRedirectUri": ["https://wallet.sts-oid4vp-wallet-job.example.test/cb"],
     "oauthResponseType": ["code"],
-    "oauthScope": ["identity_credential", "identity_credential_jwt"]
+    "oauthScope": ["identity_credential", "identity_credential_jwt"],
+    "oauthAllowedScope": ["identity_credential", "identity_credential_jwt"]
   }}'
 ```
 
 The registry writes `oauthConfidential` FALSE because the method is `none`.
 
 Each configuration's scope is in the issuer metadata (`scope` on the
-configuration). In product mode, a client with an empty `oauthAllowedScope`
-is issued the standard scopes plus this realm's OpenID4VCI scopes, so these
-need no further listing.
+configuration). In product mode a client is issued only the scopes its
+`oauthAllowedScope` declares; one that declares none gets what
+`oauth2.undeclaredClientScopes` says, which is `openid` alone by default.
+The credential endpoint issues a configuration only to a token whose scope
+carries that configuration's scope, so a wallet's credential scopes must be
+declared.
 
 **The wallet's requests:**
 ```

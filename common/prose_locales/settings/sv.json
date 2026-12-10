@@ -2128,16 +2128,16 @@
     "text": "Accepterade XML-algoritmer"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "XML-SignatureMethods som den här sfären accepterar, på SP-begäranden och metadata, RFC 7522-påståenden, partnerpåståenden och WS-Security. **Tom, standardvärdet, accepterar allt den annars verifierar.** `saml.allowSha1Signatures` avgör fortfarande SHA-1, och en listad SHA-1-metod vägras medan den är av."
+    "en": "f07a60b578ecd560",
+    "text": "XML-SignatureMethods som den här sfären accepterar, på SP-begäranden och metadata, RFC 7522-påståenden, partnerpåståenden och WS-Security. **Tom, standardvärdet, accepterar allt den annars verifierar.** I produktläge avvisas dock en svag metod (RIPEMD-160) om inte den här listan anger den. `saml.allowSha1Signatures` avgör fortfarande SHA-1, och en listad SHA-1-metod vägras medan den är av."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Accepterade XML-sammandrag"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "XML-DigestMethods som den här sfären accepterar. **Tom, standardvärdet, accepterar alla den beräknar.** `saml.allowSha1Signatures` avgör fortfarande SHA-1."
+    "en": "3475a8dc85b29c68",
+    "text": "XML-DigestMethods som den här sfären accepterar. **Tom, standardvärdet, accepterar alla den beräknar.** I produktläge avvisas dock RIPEMD-160 om inte den här listan anger den. `saml.allowSha1Signatures` avgör fortfarande SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",

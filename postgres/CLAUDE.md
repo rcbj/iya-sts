@@ -13,7 +13,7 @@ this service builds for itself.
 
 | File | What it does |
 |---|---|
-| `generate-tls.sh` | makes the server key pair on first start, and with `POSTGRES_TLS_PUBLIC_DIR` copies the certificate (never the key) there as `<CN>.crt` on every start; with `POSTGRES_CLIENT_CERT` also a client CA and the service role's client certificate (#2254) |
+| `generate-tls.sh` | makes the server key pair on first start, and with `POSTGRES_TLS_PUBLIC_DIR` copies the certificate (never the key) there as `<CN>.crt` on every start; with `POSTGRES_CLIENT_CERT` also a client CA and the service role's client certificate (#2254). Every key is RSA-3072 (#2597): under paranoid PKI mode the service holds the database's certificate to `keys.peerRsaMinBits`, and the store connection is deliberately not exempted |
 | `require-tls.sh` | rewrites every `host` rule in `pg_hba.conf` to `hostssl`; with `POSTGRES_CLIENT_CERT`, puts the service role's certificate rule first and names the client CA |
 | `schema.sql` | **builds the schema and the least-privileged role this service dials with.** Plain SQL, idempotent, takes psql variables, and runnable by hand against any database |
 | `apply-schema.sh` | runs `schema.sql` once, on the start that creates the cluster, with the role name and password the stack was given |

@@ -10,7 +10,7 @@ shaped that way. [Persistence](persistence.md) covers turning the store on, the
 compose stack and what survives a restart. This page covers only what is in
 the database.
 
-**Schema version 34**: 42 tables and 47 secondary indexes in a schema of their
+**Schema version 34**: 43 tables and 47 secondary indexes in a schema of their
 own, `sts`.
 
 ## Where the schema is written down
@@ -97,7 +97,7 @@ CONCURRENTLY` (`STS-STORE-0173` if that fails).
 | 31 | `sts_ldap_entries_asked_names` rebuilt for `stsassertionkeypair` and `stssamlassertionkeypair` (#1290) |
 | 32 | the partial index `sts_sessions_started` on `(realm, started_at DESC, key) WHERE chosen`, so the console's live session pages walk newest first (#882). MariaDB has the same columns and no predicate |
 | 33 | `sts_audit`, the audit log as one sealed row per event, where the application role may only add and read rows, and the two functions old rows leave through, `sts_audit_retain` and `sts_audit_purge_realm` (#1616). `postgres/upgrade-1.1.0.sql` builds them on a 1.1 store |
-| 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328) |
+| 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328). And `sts_audit_realm_gone`, the time each realm was removed or retired as the database recorded it, with the trigger on `sts_realms` that writes it (#2585); `postgres/upgrade-1.1.0.sql` builds them too |
 
 **Versions 27, 28, 31 and 34 rebuild an index on a large table.** The script drops
 `sts_ldap_entries_asked_names` and builds it again with the new list of
@@ -122,7 +122,8 @@ role `EXECUTE` on the two functions rows leave through. They are
 the service's credential cannot rewrite or delete an audit row. The service
 checks this at every start: where its role can change the table (it owns it,
 or holds one of those privileges), `/admin/mode` reports the requirement as
-not met and `STS-AUDIT-0019` is logged.
+not met and `STS-AUDIT-0019` is logged. **On `sts_audit_realm_gone` the role
+holds `SELECT` alone** (#2585): only the trigger on `sts_realms` writes it.
 
 The default privileges extend the same grants to tables a later version adds.
 The database's `search_path` is set to `sts, public`, so the driver can use
@@ -239,6 +240,7 @@ Two things on that list deserve an operator's attention:
  audit log
  ─────────
  sts_audit (body sealed; append-only)
+ sts_audit_realm_gone (written only by a trigger)
 ```
 
 There are no foreign keys. Every table is keyed by what its readers look up,
@@ -840,22 +842,43 @@ leave through two functions the script owner owns:
   `audit.retain` scheduler job calls it every ten minutes with each realm's
   `audit.maxEvents`; the audit page shows no more than `audit.maxEvents`.
 * `sts_audit_purge_realm(realm)` removes a realm's rows only when the realm
-  is gone from `sts_realms` or is retiring, and never the default realm's.
+  is gone from `sts_realms` or is retiring **and `sts_audit_realm_gone` says
+  it went more than thirty days ago** (below), and never the default
+  realm's.
 
 **Neither removes a row younger than thirty days.** Both delete only rows
 whose `at` is older than `sts_audit_floor_age_ms()` (2,592,000,000 ms),
 measured on the database's clock, whatever they are asked. The application
-role can write `sts_realms`, so without the floor it could mark a realm
-retiring and have its log purged, or ask retention to cut a realm to its
-newest 1000 rows. With it, the last thirty days stay, which is the window
-[audit export](audit-export.md) has to copy them out. A removed realm's rows
-leave as they pass that age. To keep another age, replace
-`sts_audit_floor_age_ms()` as the table owner (on MariaDB, the constant in
-both procedures, keeping each procedure's `COMMENT
-'sts-audit-floor-ms=<ms>'` with the new age), and again after any later run
-of `schema.sql`. The service checks at its start that the floor is there,
-and **/admin/mode** reports `audit-retention-floor` as not met when it is
-not (`STS-AUDIT-0024`): on PostgreSQL it reads the functions' bodies, and on
+role could otherwise ask retention to cut a realm to its newest 1000 rows.
+With the floor, the last thirty days stay, which is the window
+[audit export](audit-export.md) has to copy them out.
+
+**A realm's rows go only after a removal the application role cannot
+backdate** (#2585). That role writes `sts_realms` (the service retires and
+removes realms through it), so a time it writes is a time it could make up:
+until #2585 it could mark a live realm retiring, or delete its row, and have
+the purge erase the realm's log past thirty days at once. Now a trigger on
+`sts_realms`, owned by the role that ran the script, records in
+`sts_audit_realm_gone` when each realm was deleted or first marked retiring,
+on the server's clock, and the purge deletes nothing until that time is more
+than thirty days past. So a removed realm keeps its whole log for thirty
+days after the removal, and then loses its rows older than thirty days; the
+rest leave as they pass that age. A realm defined again under the same id
+clears its row, and is never purged while it lives. A realm removed before
+the trigger existed has no row there, and its rows stay until the table
+owner deletes them. Each function's fixed `search_path` names `pg_temp`
+last, so a temporary table the application role creates cannot stand in for
+one the purge reads. On MariaDB the procedures and the four triggers read
+`SYSDATE()`, the server's clock: `UNIX_TIMESTAMP()` with no argument reads
+the session's `timestamp`, which any account may set.
+
+To keep another age, replace `sts_audit_floor_age_ms()` as the table owner
+(on MariaDB, every copy of the constant in both procedures, keeping each
+procedure's `COMMENT` with the new age in its `sts-audit-floor-ms=<ms>`),
+and again after any later run of `schema.sql`. The service checks at its start that the floor is there,
+and **/admin/mode** reports `audit-retention-floor` as not met when it, the
+removal table and its trigger are not (`STS-AUDIT-0024`): on PostgreSQL it
+reads the functions' bodies and settings, and on
 MariaDB, where a procedure's body is shown only to the account that defined
 it, it reads that comment, which the application account can read and cannot
 change.
@@ -864,6 +887,22 @@ change.
 `UPDATE`, which this table refuses. Its rows are counted against their data
 key instead, so a retired key is kept, and not destroyed, until retention
 has removed every audit row sealed under it.
+
+## `sts_audit_realm_gone`
+
+When each realm was removed or retired, as the database recorded it (#2585,
+ASVS 5.0.0 16.4.2). One row per realm `sts_realms` has held, written only by
+the trigger `sts_realms_audit_gone` on that table, which runs as the role
+that ran the script.
+
+| Column | Type | Encrypted? | Meaning |
+|---|---|---|---|
+| `realm` | text | clear | the trust realm |
+| `gone_at` | bigint | clear | when the realm's row was deleted (or renamed away), or first written with `retiring_at` set, in milliseconds of the server's clock; NULL while the realm is live |
+
+Primary key `(realm)`. The application role may read it and nothing more.
+The service never creates it: made by that role, it would be that role's to
+write. Without it, `sts_audit_purge_realm` removes nothing.
 
 ## `sts_schema`
 
