@@ -13610,7 +13610,8 @@ class AdminActions {
           fedClientCert.needed(result.relationship) &&
           !fedClientCert.currentOf(result.relationship)) {
         const made = await fedClientCert.issue(id,
-          'a client certificate was issued when fedFapi became 1-advanced');
+          'a client certificate was issued when fedFapi became 1-advanced',
+          'the federation action set fedFapi (console or /admin-api)');
         return this.refusedBy('STS-ADMIN-0575',
           Object.assign({}, result, {
             relationship: federation.get(id) || result.relationship,

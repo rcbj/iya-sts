@@ -63,6 +63,7 @@ import stsCrypto = require('../common/crypto');
 import keystore = require('../common/keystore');
 import errorCodes = require('../common/error_codes');
 import scheduler = require('../cluster/scheduler');
+import workerThreads = require('worker_threads');
 
 type Json = any;
 
@@ -80,6 +81,14 @@ const DAY_MS = 86400000;
 // A promise per relationship for as long as one issue takes: bounded by
 // the relationships, and empty again when each settles.
 const IN_FLIGHT: Map<string, Promise<Json>> = new Map();
+
+// THE CERTIFICATE EACH RELATIONSHIP LAST PRESENTED, by realm and id, in this
+// process (#2615): materialFor() logs a presentation whose serial is not
+// the one before it, so a replacement that nothing logged is seen at the
+// first request that presents it. Bounded: the oldest is dropped past
+// PRESENTED_MAX. It is evidence only; it decides nothing.
+const PRESENTED: Map<string, string> = new Map();
+const PRESENTED_MAX = 1024;
 
 /**
  * A FAPI 1.0 Advanced federation relationship's TLS client certificate:
@@ -164,10 +173,12 @@ class FederationClientCertificate {
    *
    * @param id - the relationship id
    * @param why - the audit sentence
+   * @param caller - who asked, recorded on the row and in the log (#2615)
    * @returns a promise of `{ ok, row, message }` or `{ ok: false, errors }`
    *   marked `STS-FED-0252`
    */
-  static async issue(id: string, why?: string): Promise<Json> {
+  static async issue(id: string, why?: string,
+                     caller?: string): Promise<Json> {
     log.debug("Entering FederationClientCertificate.issue(). id=" + id);
     const record = federation.get(id);
     if (!record || !FederationClientCertificate.needed(record)) {
@@ -212,6 +223,7 @@ class FederationClientCertificate {
       privateKey = closed;
       sealed = true;
     }
+    const parsed = stsCrypto.parseCertificate(issued.certificatePem);
     const row: Json = {
       v: ROW_VERSION,
       certificate: stsCrypto.stripPem(issued.certificatePem),
@@ -220,18 +232,33 @@ class FederationClientCertificate {
       serialHex: issued.serialHex,
       // RFC 4514's form, leaf first — what RFC 8705 section 2.1.2's
       // tls_client_auth_subject_dn holds and a partner compares against.
-      subject: helpers.dnRfc4514(
-        stsCrypto.parseCertificate(issued.certificatePem).subject) ||
+      subject: helpers.dnRfc4514(parsed.subject) ||
         String(issued.subject || ''),
+      // The Issuing CA, for the evidence line (#2615).
+      issuer: helpers.dnRfc4514(parsed.issuer) || '',
       keyAlg: issued.keyAlg,
       notBefore: issued.notBefore,
       notAfter: issued.notAfter,
       createdAt: Date.now(),
       sealed: sealed,
-      privateKey: privateKey
+      privateKey: privateKey,
+      // WHERE THIS ROW WAS MADE (#2615): the realm and relationship it was
+      // issued for, the process and thread, the caller and when. A row read
+      // back that names another realm or relationship was copied, and
+      // materialFor() says so (STS-FED-0256).
+      issuedIn: {
+        realm: String(realms.currentId() || ''),
+        relationship: id,
+        caller: String(caller || 'an unnamed caller'),
+        pid: process.pid,
+        thread: workerThreads.threadId,
+        at: new Date().toISOString()
+      }
     };
     if (!federation.writeClientCertificate(id, row, why ||
-                                           'a client certificate was issued')) {
+                                           'a client certificate was issued',
+                                           String(caller ||
+                                                  'an unnamed caller'))) {
       log.debug("Leaving FederationClientCertificate.issue(). Not written.");
       return errorCodes.mark({ ok: false, errors: ['The directory refused ' +
                'the client certificate for "' + id + '".'] }, 'STS-FED-0252');
@@ -268,7 +295,8 @@ class FederationClientCertificate {
       log.debug("Leaving FederationClientCertificate.issueOnce(). Shared.");
       return held;
     }
-    const made = FederationClientCertificate.issue(id, why);
+    const made = FederationClientCertificate.issue(id, why,
+      'a request that found no usable certificate (materialFor)');
     IN_FLIGHT.set(slot, made);
     const forget = function (): void {
       log.debug("Entering forget().");
@@ -282,6 +310,57 @@ class FederationClientCertificate {
     });
     log.debug("Leaving FederationClientCertificate.issueOnce().");
     return made;
+  }
+
+  /**
+   * Logs the certificate a relationship is about to present when it is not
+   * the one this process saw it present last (#2615): its serial,
+   * x5t#S256, subject, issuer and notBefore, where it says it was issued,
+   * and the frames that asked. A row whose `issuedIn` names another realm
+   * or relationship is a copy, and is `STS-FED-0256`. Decides nothing.
+   *
+   * @param id - the relationship id
+   * @param row - the row about to be presented
+   */
+  static notePresented(id: string, row: Json): void {
+    log.debug("Entering FederationClientCertificate.notePresented(). id=" +
+              id);
+    const realm = String(realms.currentId() || '');
+    const slot = realm + '\u0000' + id;
+    const serial = String((row && row.serialHex) || '');
+    const before = PRESENTED.get(slot);
+    PRESENTED.delete(slot);
+    PRESENTED.set(slot, serial);
+    if (PRESENTED.size > PRESENTED_MAX) {
+      PRESENTED.delete(PRESENTED.keys().next().value as string);
+    }
+    const at: Json = (row && row.issuedIn) || null;
+    const foreign = !!at && (String(at.realm) !== realm ||
+                             String(at.relationship) !== id);
+    // Once per change, the copy included: a line per request would drown
+    // the log it is meant to be found in.
+    if (before === serial) {
+      log.debug("Leaving FederationClientCertificate.notePresented(). " +
+                "The same as before.");
+      return;
+    }
+    const frames = String(new Error('caller').stack || '').split('\n')
+      .slice(2, 9).map(function (line: string): string {
+        return line.trim().replace(/^at /, '');
+      }).join(' < ');
+    const said = 'federation: ' + id + ' in "' + (realm || 'default') +
+      '" presents its TLS client certificate ' +
+      federation.clientCertificateEvidence(row) + (before === undefined
+        ? ' (the first presentation this process has seen)'
+        : '; it presented serial ' + (before || 'none') + ' before') +
+      '. Asked from ' + frames + '.';
+    if (foreign) {
+      log.warn(errorCodes.tag('STS-FED-0256') + said + ' The row was ' +
+               'issued for another realm or relationship, so it was copied.');
+    } else {
+      log.info(said);
+    }
+    log.debug("Leaving FederationClientCertificate.notePresented().");
   }
 
   /**
@@ -324,6 +403,7 @@ class FederationClientCertificate {
       }
       row = made.row;
     }
+    FederationClientCertificate.notePresented(id, row);
     const stored = String(row.privateKey || '');
     const key = row.sealed ? keystore.open(stored, SEAL_LABEL) : stored;
     if (!key) {
@@ -367,7 +447,12 @@ class FederationClientCertificate {
       const held = FederationClientCertificate.currentOf(due[i], now);
       const made = await FederationClientCertificate.issue(due[i].fedId,
         held ? 'the client certificate was renewed before it expires'
-             : 'a client certificate was issued by the scheduler');
+             : 'a client certificate was issued by the scheduler',
+        'the scheduler job ' + RENEW_JOB + ' (' +
+        (held ? 'due a renewal: it ends ' + String(held.notAfter) +
+                ', judged at ' + new Date(now).toISOString()
+              : 'none usable, judged at ' + new Date(now).toISOString()) +
+        ')');
       if (made.ok) {
         issued += 1;
       } else {
