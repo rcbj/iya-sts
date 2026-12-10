@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "訊息被排入佇列、傳送、擷取、成為無法投遞信件或被拒絕（速率上限、選擇退出、沒有地址），以及郵件通道自身的動作：重試、測試訊息、儲存範本。一列會指名收件者與類別，絕不包含內文。"
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "交易"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "一個交易被建立、核銷、了結、撤銷、退役或拒絕。該列寫出識別碼的雜湊，以及一旦存在的核銷識別碼。它不攜帶識別碼本身，也不攜帶狀態控制代碼。"
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "某個憑證被接受"
@@ -790,6 +798,14 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "繫結"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "已繫結的連線以 Unbind 結束"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "已繫結的連線未經 Unbind 即被關閉"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -1767,6 +1783,10 @@
     "en": "7f9ec638380e53d7",
     "text": "以手上的密碼為某人產生了 keytab"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "某人匯出的 keytab 已被新金鑰取代"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "重試了無法投遞的後端通道 Logout Token 投遞"
@@ -2626,18 +2646,6 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "已移除遠端 PEP 叢集的反向代理設定"
-  },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "某人匯出的 keytab 已被新金鑰取代"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "交易"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "一個交易被建立、核銷、了結、撤銷、退役或拒絕。該列寫出識別碼的雜湊，以及一旦存在的核銷識別碼。它不攜帶識別碼本身，也不攜帶狀態控制代碼。"
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

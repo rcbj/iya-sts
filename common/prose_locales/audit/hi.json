@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "एक संदेश कतारबद्ध किया गया, भेजा गया, कैप्चर किया गया, डेड-लेटर किया गया या अस्वीकार किया गया (एक दर सीमा, एक ऑप्ट-आउट, कोई पता नहीं), और मेल चैनल के अपने कार्य: एक पुनः प्रयास, एक परीक्षण संदेश, एक सहेजा गया टेम्पलेट। एक पंक्ति प्राप्तकर्ता और श्रेणी का नाम लेती है, कभी मुख्य भाग का नहीं।"
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "लेन-देन"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "एक लेन-देन बनाया गया, भुनाया गया, निपटाया गया, रद्द किया गया, सेवानिवृत्त किया गया, या अस्वीकार किया गया। पंक्ति पहचान का हैश बताती है, और जब एक हो, भुनाई पहचान। वह न पहचान रखती है, न स्थिति हैंडल।"
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "एक क्रेडेंशियल स्वीकार किया गया"
@@ -790,6 +798,14 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "एक bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "एक bind किया गया कनेक्शन Unbind से समाप्त हुआ"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "एक bind किया गया कनेक्शन बिना Unbind के बंद हुआ"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -1767,6 +1783,10 @@
     "en": "7f9ec638380e53d7",
     "text": "हाथ में मौजूद पासवर्ड से एक व्यक्ति की keytab बनाई गई"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "किसी व्यक्ति की निर्यात की गई keytab को नई कुंजियों ने प्रतिस्थापित किया"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "एक मृत बैक-चैनल Logout Token वितरण का पुनः प्रयास किया गया"
@@ -2626,18 +2646,6 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "एक दूरस्थ PEP क्लस्टर का रिवर्स-प्रॉक्सी कॉन्फ़िगरेशन हटाया गया"
-  },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "किसी व्यक्ति की निर्यात की गई keytab को नई कुंजियों ने प्रतिस्थापित किया"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "लेन-देन"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "एक लेन-देन बनाया गया, भुनाया गया, निपटाया गया, रद्द किया गया, सेवानिवृत्त किया गया, या अस्वीकार किया गया। पंक्ति पहचान का हैश बताती है, और जब एक हो, भुनाई पहचान। वह न पहचान रखती है, न स्थिति हैंडल।"
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

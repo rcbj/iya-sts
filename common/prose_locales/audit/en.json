@@ -199,6 +199,8 @@
   "audit.actions.directory.search.label": "A search that returned no user",
   "audit.actions.directory.compare.label": "An attribute value was compared",
   "audit.actions.directory.bind.label": "A bind",
+  "audit.actions.directory.unbind.label": "A bound connection ended with an Unbind",
+  "audit.actions.directory.disconnect.label": "A bound connection closed without an Unbind",
   "audit.actions.application.create.label": "An application was seen for the first time",
   "audit.actions.application.secret-revealed.label": "A credential of an application was revealed to an administrator",
   "audit.actions.application.export.label": "An application was exported to an LDIF file",
