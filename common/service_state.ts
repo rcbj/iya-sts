@@ -252,8 +252,9 @@ class ServiceState {
       }
       if (front && p && p.present && p.functions && p.floor === false) {
         helpers.log.warn(errorCodes.tag('STS-AUDIT-0024') + 'audit: ' +
-          'the functions rows leave sts_audit through have no thirty-day ' +
-          'floor, so this role could remove recent rows: the store ran an ' +
+          'the functions rows leave sts_audit through lack the thirty-day ' +
+          'floor (#2403) or the database-recorded realm removal time ' +
+          '(#2585), so this role could remove audit rows: the store ran an ' +
           'earlier copy of the upgrade script. Run upgrade-1.1.0.sql again ' +
           'as the table owner. /admin/mode reports it.');
       }

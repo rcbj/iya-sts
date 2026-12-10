@@ -3446,7 +3446,7 @@ Scope: `account:manage`.
 
 **Links or unlinks a Claims Provider**
 
-`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.
+`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. With `leaving`, show the leaving notice first. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.
 
 The door of the portal's `POST /portal/claim-sources`.
 
@@ -3472,6 +3472,7 @@ Scope: `account:manage`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `go` | string |  |  |
+| `leaving` | boolean |  | Present and true when the address is outside this service and the realm asks before a protocol hop leaves it (security.protocolLeavingNotice, ASVS 5.0.0 3.7.3): show the leaving notice, and go only on Continue. |
 | `location` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |
@@ -3636,7 +3637,7 @@ Scope: `account:manage`.
 
 **Connects or disconnects a consumer provider**
 
-`connect` answers `location`, the provider's authorization address: send the browser there. It needs a sign-on session whose risk is LOW or unscored, and an authentication within federation.connectRecentAuthMinutes — otherwise the answer is `stepUp`, a sign-in again. The answer sets the `sts_fed_link` cookie, which finishes the connect only in the browser holding it. `disconnect` removes your connection and ends the sessions it started; it is refused (409) while the connection is your only way to sign in — no password, passkey or other connection.
+`connect` answers `location`, the provider's authorization address: send the browser there. With `leaving`, show the leaving notice first. It needs a sign-on session whose risk is LOW or unscored, and an authentication within federation.connectRecentAuthMinutes — otherwise the answer is `stepUp`, a sign-in again. The answer sets the `sts_fed_link` cookie, which finishes the connect only in the browser holding it. `disconnect` removes your connection and ends the sessions it started; it is refused (409) while the connection is your only way to sign in — no password, passkey or other connection.
 
 The door of the portal's `POST /portal/connected-accounts`.
 
@@ -3662,6 +3663,7 @@ Scope: `account:manage`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `go` | string |  |  |
+| `leaving` | boolean |  | Present and true when the address is outside this service and the realm asks before a protocol hop leaves it (security.protocolLeavingNotice, ASVS 5.0.0 3.7.3): show the leaving notice, and go only on Continue. |
 | `location` | string |  |  |
 | `message` | string |  |  |
 | `ok` | boolean |  |  |

@@ -5666,8 +5666,13 @@ function create(options) {
           // here: a plain CREATE INDEX in this transaction held every write
           // to its table for the build and refused a role that does not own
           // it. It is settled after the commit (`online_indexes.js`).
+          // AN OBJECT THE MODEL MARKS `ownerOnly` (#2585) is never built
+          // here either: made by this role it would be this role's to
+          // write, and what it records is meant to be beyond that role.
+          // Missing, it is the drift check's and `auditPrivileges()`'s to
+          // report.
           const absent = SCHEMA_OBJECTS.filter(function (object, index) {
-            return !row['o' + index];
+            return !row['o' + index] && object.ownerOnly !== true;
           });
           onlineMissing = absent.filter(function (object) {
             return object.online === true;
@@ -10202,7 +10207,26 @@ function create(options) {
         '(SELECT count(*) FROM pg_proc WHERE oid IN ' +
         '(to_regprocedure(\'sts_audit_retain(text,bigint)\'), ' +
         'to_regprocedure(\'sts_audit_purge_realm(text)\')) AND prosrc LIKE ' +
-        '\'%sts_audit_floor_age_ms%\') = 2) AS floor'
+        '\'%sts_audit_floor_age_ms%\' AND ' +
+        // #2585: `pg_temp` last on each function's fixed path, or this role
+        // could shadow `sts_realms` with a temporary table of its own;
+        // `proconfig` is readable by any role.
+        'array_to_string(proconfig, \',\') LIKE \'%pg_temp%\') = 2 AND ' +
+        // #2585: the purge asks when the realm went, from the table only
+        // the owner's trigger writes — the table there, the trigger
+        // enabled, and this role unable to write a row of it.
+        '(SELECT count(*) FROM pg_proc WHERE oid = ' +
+        'to_regprocedure(\'sts_audit_purge_realm(text)\') AND prosrc LIKE ' +
+        '\'%sts_audit_realm_gone%\') = 1 AND ' +
+        'EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = ' +
+        'to_regclass(\'sts_realms\') AND tgname = ' +
+        '\'sts_realms_audit_gone\' AND tgenabled <> \'D\') AND ' +
+        'CASE WHEN to_regclass(\'sts_audit_realm_gone\') IS NULL THEN ' +
+        'false ELSE NOT (has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'INSERT\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'UPDATE\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'DELETE\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'TRUNCATE\')) END) AS floor'
       ).then(function (r) {
         const row = r.rows[0] || {};
         return { present: !!row.present, functions: !!row.functions,

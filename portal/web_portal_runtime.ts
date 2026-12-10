@@ -1649,7 +1649,8 @@ class PortalRuntime extends SpaClient {
   // WHAT AN ACT ANSWERED, AND WHAT IS DRAWN FOR IT — the conventions every
   // operation of `/account-api` keeps (`account-api/CLAUDE.md`):
   //   * `files`: each saved, as the page's download did.
-  //   * `location`: another site (a claim source's sign-in) — the window goes.
+  //   * `location`: another site (a claim source's sign-in) — the window goes,
+  //     or, with `leaving`, the leaving notice asks first (#2588).
   //   * `stepUp`: sign in again with what it names, back to this page.
   //   * `view`: the page drawn from it, in place — a secret shown once never
   //     reaches a URL or the history.
@@ -1692,6 +1693,16 @@ class PortalRuntime extends SpaClient {
         self.saveBase64(String(one.name), String(one.mime ||
                         'application/octet-stream'), String(one.base64));
       });
+    }
+    // A HOP THAT LEAVES, WHERE THE REALM ASKS FIRST (#2588, ASVS 5.0.0
+    // 3.7.3): a connected account's or a claim source's provider is
+    // outside this service, so the server marks the answer `leaving`
+    // while `security.protocolLeavingNotice` is on, and the page asks in
+    // the dialog its own outside links use instead of going. GNAP's page
+    // does the same (`common/web_surface.ts`, #2518).
+    if (json.location && json.leaving === true) {
+      WebLeaving.show(this.env, this.t, String(json.location), '');
+      return;
     }
     if (json.location) {
       this.env.location.assign(String(json.location));
