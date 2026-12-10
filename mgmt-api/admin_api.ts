@@ -3788,7 +3788,11 @@ class AdminApi {
         mirrors: 'no console page — the console calls POST ' +
                  '/admin-api/transactions (#2447)',
         handler: function (req, res) {
-          const doors = require('./admin_transactions');
+          // TYPED, so tsc checks each call against the door's own
+          // parameters: status and revoke were called with a `req` they
+          // do not take, and answered on the request (run 48402535067).
+          const doors: typeof import('./admin_transactions') =
+            require('./admin_transactions');
           return doors.AdminTransactions.create(self, req, res,
             parseBody(req));
         } },
@@ -3804,19 +3808,21 @@ class AdminApi {
                  '/admin-api/transactions/{action} (#2447)',
         handler: function (req, res) {
           log.debug("Entering the management API transactions action.");
-          const doors = require('./admin_transactions');
+          // TYPED, so tsc checks each call against the door's own
+          // parameters: status and revoke were called with a `req` they
+          // do not take, and answered on the request (run 48402535067).
+          const doors: typeof import('./admin_transactions') =
+            require('./admin_transactions');
           const action = String((req.params && req.params.action) || '');
           if (action === 'status') {
             log.debug("Leaving the management API transactions action. " +
                       "Status.");
-            return doors.AdminTransactions.status(self, req, res,
-              parseBody(req));
+            return doors.AdminTransactions.status(self, res, parseBody(req));
           }
           if (action === 'revoke') {
             log.debug("Leaving the management API transactions action. " +
                       "Revoke.");
-            return doors.AdminTransactions.revoke(self, req, res,
-              parseBody(req));
+            return doors.AdminTransactions.revoke(self, res, parseBody(req));
           }
           if (action === 'probe' || action === 'probe-navigation') {
             self.sendJson(res, 200, { ok: true });

@@ -665,7 +665,9 @@ async function signInToTheConsole(base, user, log2, options) {
   const notIssued = {};
 
   // ONE REQUEST TO THE API AS THE CONSOLE, retried once with a nonce.
-  async function api(method, path, body) {
+  // `extra` is headers the console's runtime adds to one request — an
+  // `Iya-Transaction-ID` (#2447) — sent on every attempt.
+  async function api(method, path, body, extra) {
     log.debug("Entering api().");
     const url = /^https?:/.test(path) ? path : base + path;
     let answer = null;
@@ -673,9 +675,10 @@ async function signInToTheConsole(base, user, log2, options) {
     // once per request; the nonce retry may follow it.
     let stepped = false;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const headers = { authorization: "DPoP " + token,
-                        dpop: key.proof(method, url, token),
-                        accept: "application/json" };
+      const headers = Object.assign({}, extra || {}, {
+        authorization: "DPoP " + token,
+        dpop: key.proof(method, url, token),
+        accept: "application/json" });
       const init = { method: method, headers: headers };
       if (body !== undefined) {
         headers["content-type"] = "application/json";

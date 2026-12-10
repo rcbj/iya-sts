@@ -28,8 +28,10 @@
 //      without an identifier under warn and is audited, is
 //      refused without one under on, runs once with one, refuses a replay,
 //      and of eight concurrent submits of one identifier exactly one runs.
-//   7. The same doors on /admin-api (#2447), under the run's own
-//      management token: create, the bare probe refused, the other probe
+//   7. The same doors on /admin-api (#2447), as a Writer signed in to the
+//      realm's console (the run's own client-credentials token has no
+//      sign-on session, and is refused at create): create, the bare
+//      probe refused, the other probe
 //      transaction_type, the redeem and its replay, status COMPLETED,
 //      and revoke then redeem. sts_admin_api_operations.js's walk drives
 //      a POST only from its example, and these carry none, so its
@@ -67,6 +69,7 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "")
   .slice(-10);
 const portal = require("./portal_signin.js");
+const consoleSignIn = require("./console_signin.js");
 const ownPassword = require("./own_password");
 
 let checks = 0;
@@ -384,7 +387,7 @@ async function test() {
       assert.ok(codeFree(challenged.text));
     });
   await checkTheMarkedOperation(rb, realm, session, password);
-  await checkTheManagementApi(rb);
+  await checkTheManagementApi(rb, realm);
   log.debug("Leaving test().");
 }
 
@@ -473,14 +476,35 @@ async function checkTheMarkedOperation(rb, realm, session, password) {
   log.debug("Leaving checkTheMarkedOperation().");
 }
 
-// 7. THE MANAGEMENT API'S DOORS (#2447). The run's token is attached to
-// every /admin-api call (tests/tools/attach-admin-token.js), and its `jti`
-// is the context a transaction is bound to; the realm enforces `on`
-// since section 2.
-async function checkTheManagementApi(rb) {
+// 7. THE MANAGEMENT API'S DOORS (#2447), as a PERSON at the realm's
+// console. An identifier is bound to the sign-on session of the token that
+// asked for it (#2491), and the run's own management token is a
+// client-credentials token with no session, so it is refused at create —
+// the first check below. A Writer is signed in to this realm's console the
+// way sts_admin_api_gate.js signs its writers in, BEFORE `on` is set: that
+// sign-in grants a console role and sets a password through the run's
+// token, which are marked acts that token cannot create an identifier for.
+async function checkTheManagementApi(rb, realm) {
   log.debug("Entering checkTheManagementApi().");
-  const admin = function (path, body, headers) {
-    return postJson(rb + "/admin-api" + path, body, headers);
+  const unbound = await postJson(rb + "/admin-api/transactions",
+    { operation: "postAdminTransactionsProbe", type: "api" });
+  check("7a0. a token with no sign-on session cannot create", function () {
+    assert.strictEqual(unbound.status, 403, String(unbound.raw)
+      .slice(0, 300));
+    assert.strictEqual(unbound.body && unbound.body.error,
+      "transaction_forbidden");
+    assert.ok(codeFree(unbound.raw));
+  });
+  const writer = await consoleSignIn.signInToTheConsole(rb,
+    names.usernameFor("txnadmin"), log, { grant: "write" });
+  await realmSet(realm, "transactions.enforce", "on");
+  const admin = async function (path, body, headers) {
+    log.debug("Entering admin(). path=" + path);
+    // An empty object when there is no body, as postJson() sent one.
+    const r = await writer.api("POST", rb + "/admin-api" + path,
+                               body === undefined ? {} : body, headers);
+    log.debug("Leaving admin().");
+    return { status: r.status, body: r.json || {}, raw: r.text };
   };
   const created = await admin("/transactions",
     { operation: "postAdminTransactionsProbe", type: "api" });
@@ -558,6 +582,7 @@ async function checkTheManagementApi(rb) {
         "transaction_revoked");
       assert.ok(codeFree(dead.raw));
     });
+  await realmSet(realm, "transactions.enforce", "warn");
   log.debug("Leaving checkTheManagementApi().");
 }
 
