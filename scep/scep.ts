@@ -580,6 +580,7 @@ class Scep {
     const byCode = {
       'STS-ENROLL-0031': 'badAlg',
       'STS-ENROLL-0032': 'badAlg',
+      'STS-ENROLL-0099': 'badAlg',
       'STS-ENROLL-0033': 'badMessageCheck',
       'STS-ENROLL-0018': 'badMessageCheck',
       'STS-ENROLL-0019': 'badMessageCheck'

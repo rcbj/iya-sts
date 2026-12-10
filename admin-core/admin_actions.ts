@@ -2840,6 +2840,60 @@ class AdminActions {
   // Stores a certificate on a person's entry, or on an application's
   // (#1227) when `kind` is 'application' and `id` its identifier as the
   // registry holds it; a person is read off `body.user`.
+  /**
+   * Why a certificate offered for storing is under this realm's RSA floors
+   * (#2602), or '' when it is not, it is not RSA, or
+   * keys.storedCertificateRsaFloor is off. The floor is the stricter of
+   * keys.peerRsaMinBits (never below 2048, as at a sign-in) and
+   * saml.xmlSignatureMinRsaBits, read in the ambient realm.
+   *
+   * @param der - the certificate's DER
+   * @returns the sentence, or ''
+   */
+  private storedCertificateFloorProblem(der) {
+    const { log, config } = this.deps;
+    log.debug("Entering AdminActions.storedCertificateFloorProblem().");
+    if (config.value('keys.storedCertificateRsaFloor') === false) {
+      log.debug("Leaving AdminActions.storedCertificateFloorProblem(). Off.");
+      return '';
+    }
+    let bits = 0;
+    try {
+      const key: any = stsCrypto.parseCertificate(Buffer.from(der)).publicKey;
+      bits = key.asymmetricKeyType === 'rsa' ||
+             key.asymmetricKeyType === 'rsa-pss'
+        ? Number((key.asymmetricKeyDetails || {}).modulusLength || 0) : 0;
+    } catch (e) {
+      log.debug("Caught in AdminActions.storedCertificateFloorProblem(): " +
+                ((e && e.message) || e));
+      bits = 0;
+    }
+    if (!bits) {
+      log.debug("Leaving AdminActions.storedCertificateFloorProblem(). " +
+                "Not RSA.");
+      return '';
+    }
+    let floor = { name: 'keys.peerRsaMinBits',
+                  bits: Math.max(2048, Math.floor(Number(
+                    config.value('keys.peerRsaMinBits')) || 0)) };
+    const xml = Math.floor(Number(
+      config.value('saml.xmlSignatureMinRsaBits')) || 0);
+    if (xml > floor.bits) {
+      floor = { name: 'saml.xmlSignatureMinRsaBits', bits: xml };
+    }
+    if (bits >= floor.bits) {
+      log.debug("Leaving AdminActions.storedCertificateFloorProblem(). At " +
+                "the floor.");
+      return '';
+    }
+    log.debug("Leaving AdminActions.storedCertificateFloorProblem(). Under.");
+    return 'The certificate\'s key is a ' + bits + '-bit RSA key, and this ' +
+      'realm refuses an RSA key under ' + floor.bits + ' bits (' +
+      floor.name + ') at a certificate sign-in or on a signed WS-Trust ' +
+      'request, so it was not stored. Store a certificate for a larger ' +
+      'key, or turn keys.storedCertificateRsaFloor off for this realm.';
+  }
+
   private storedCertificateAction(action, body, ctx, kind?, id?) {
     const { log, auditLog, accountSignals, config } = this.deps;
     log.debug("Entering AdminActions.storedCertificateAction(). " + action);
@@ -2879,14 +2933,27 @@ class AdminActions {
                    'leaf: the authority that issued it goes in the Client ' +
                    'Truststores.'] });
       }
-      // NO RSA FLOOR HERE (#2404, the review of #2408). A stored
-      // certificate is also the TLS sign-in binding (#1061), so refusing a
-      // small key here would be a new TLS restriction nobody decided, and
-      // LDAP, SCIM and the portal write `userCertificate` with no floor
-      // anyway. A WS-Trust request it signs still meets the floor where it
-      // is verified (STS-KEYS-0255), and one registered before 1.2.0 is
-      // grandfathered there (`common/xml_rsa_grandfathered.js`).
       sha256 = stsCrypto.digest('sha256', der, 'hex');
+      // THE RSA FLOORS, AT A NEW REGISTRATION (#2602, rcbj 2026-12-10,
+      // superseding his decision on the review of #2408, which stored any
+      // size). A stored certificate is the certificate sign-in binding
+      // (#1061), held to keys.peerRsaMinBits when presented, and a WS-Trust
+      // signer (#521), held to saml.xmlSignatureMinRsaBits, so a key under
+      // the stricter was a certificate every use of which was refused.
+      // Behind keys.storedCertificateRsaFloor (on). A certificate already on
+      // this entry is not a new registration and is never re-judged, so
+      // one stored or grandfathered before stays as it is.
+      const already = before.certificates.some(function (one) {
+        return one.sha256 === sha256;
+      });
+      const floorProblem = already ? ''
+        : this.storedCertificateFloorProblem(der);
+      if (floorProblem) {
+        log.debug("Leaving AdminActions.storedCertificateAction(). Under " +
+                  "the RSA floor.");
+        return this.refused('STS-ADMIN-1102', { ok: false,
+          errors: [floorProblem] });
+      }
       const elsewhere = (ldap.certificateHolders(sha256) || [])
         .filter(function (one) {
           return String(one.dn).toLowerCase() !==

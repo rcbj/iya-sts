@@ -560,6 +560,8 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    keys registered since; and **the floor is not applied at
    `add-certificate`**: a stored certificate is also the TLS sign-in binding
    (#1061), so it is held to the floor only where it signs XML.
+   **Superseded by #2602** (rcbj, 2026-12-10): a new `add-certificate` is
+   held to both floors, behind `keys.storedCertificateRsaFloor` (on).
    **A key this service ISSUES is held to the floor of every use it has
    (#2543, #2595)**, since a certificate every use of which is refused is
    no certificate: `pki.signingKeyFloorProblem()` refuses an RFC 7523 key
@@ -571,8 +573,17 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    An unnamed size is raised, never refused; the console's and the
    portal's pickers read `keyAlgorithmsFor()` and
    `pki.signingKeyAlgorithms()`, so they offer nothing the issue would
-   refuse. Not held: `add-certificate` (above), and the enrollment
-   protocols, whose CSRs meet only `cert_enrollment.ts`'s 2048.
+   refuse. **Since #2602 (rcbj, 2026-12-10) the registration and
+   enrollment doors are held too**: `add-certificate` refuses an RSA key
+   under the stricter of the two floors with `STS-ADMIN-1102` while
+   `keys.storedCertificateRsaFloor` is on (the default) — **superseding the
+   review of #2408's decision above**, which stored any size; a
+   certificate already stored or grandfathered is never re-judged. ACME,
+   EST and SCEP refuse a request under the profile's floor
+   (`cert_enrollment.ts`'s `rsaFloorFor()`, `keys.peerRsaMinBits` for
+   every profile, since every enrolled certificate is presented back to
+   the realm; no profile signs XML here) with `STS-ENROLL-0099`, and EST
+   /serverkeygen raises its default RSA size (`admittedKeyAlg()`).
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as

@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "Indique si une clé RSA de partenaire d'au moins 2048 bits, déjà enregistrée lors du premier démarrage de 1.2.0 dans ce domaine (un JWK sur une application, un certificat sur un partenaire ou une personne), continue d'être vérifiée sous keys.peerRsaMinBits. Tant que l'enregistrement du domaine n'est pas fait, toute clé de ce type est honorée. La valeur par défaut suit saml.xmlSignatureRsaHonourGrandfathered, qui régissait ce comportement avant qu'il ait un nom propre."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Soumettre un certificat stocké aux planchers RSA"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Indique si le stockage d'un certificat externe sur une personne ou une application (add-certificate, dans la console ou /admin-api) refuse un certificat dont la clé RSA est inférieure à keys.peerRsaMinBits ou à saml.xmlSignatureMinRsaBits, les planchers qu'il rencontre lors d'une connexion par certificat et sur une requête WS-Trust signée. Activé par défaut, de sorte qu'un certificat dont chaque usage serait refusé n'est pas stocké. Désactivé, il est stocké comme avant, et chaque usage le refuse toujours. Un certificat déjà stocké n'est jamais réévalué."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "Signature EdDSA"
