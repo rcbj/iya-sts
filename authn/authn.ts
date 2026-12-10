@@ -15861,7 +15861,13 @@ class Authn {
     const { log } = this.deps;
     log.debug("Entering Authn.adoptDirectNameSession().");
     void req;
-    const session = sessions.get(String(sid || ''));
+    // THROUGH THE SESSION WINDOW WHERE IT IS ON (develop run 48407862533,
+    // sts_mtls_direct_name G3 in single-node): `sessionById()` reads as
+    // `cookieSession()` does. A bare `sessions.get()` found nothing there
+    // for the session the direct name had just started, so every accept
+    // was refused (STS-TLS-0074) and the transfer handed back. The write
+    // is still `sessions.set()`, as `noteSessionChanged()` writes.
+    const session = this.sessionById(String(sid || ''));
     if (!session || !session.id) {
       log.debug("Leaving Authn.adoptDirectNameSession(). None.");
       return false;
