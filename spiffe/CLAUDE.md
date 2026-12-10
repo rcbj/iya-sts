@@ -654,8 +654,8 @@ into `common/pki_cloud_anchors.json`). Five decisions:
   `fetchHttpChallenge()`, only after the host matched
   `spiffe.httpChallengeAllowedDnsPatterns` — **empty refuses every agent,
   stricter than SPIRE**, whose empty list allows any name — with the
-  private address dialled and pinned in product unless
-  `security.blockPrivateAddresses` is on, a literal public IP or cloud
+  private address dialled and pinned in product when
+  `security.outboundAllowedHosts` admits it, a literal public IP or cloud
   metadata address refused, no redirect and 64
   bytes.
 * **NO CREDENTIAL IS EVER A SETTING.** A setting is drawn on the console,

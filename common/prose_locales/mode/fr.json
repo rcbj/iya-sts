@@ -332,8 +332,8 @@
     "text": "Un document récupéré depuis une URL est importé avec un avertissement lorsque sa `resource` ne correspond pas à l’URL well-known d’où il provient (section 3.3) ou n’est pas en https, et l’URL peut se résoudre en une adresse de bouclage ou privée."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "Les deux sont refusés. Une adresse privée, de bouclage, link-local ou réservée est contactée et la connexion est épinglée à l’adresse vérifiée, sauf si security.blockPrivateAddresses est activé. Une adresse IP publique littérale n’est pas contactée. Une adresse de métadonnées cloud n’est pas contactée. Un document mal formé est refusé dans les deux modes."
+    "en": "521e1874a6929cd3",
+    "text": "Les deux sont refusés. Une adresse privée, de bouclage, link-local ou réservée n’est contactée, et la connexion épinglée à l’adresse vérifiée, que lorsque security.outboundAllowedHosts l’admet, comme elle admet par défaut les adresses privées et de bouclage. Une adresse IP publique littérale n’est pas contactée. Une adresse de métadonnées cloud n’est pas contactée. Un document mal formé est refusé dans les deux modes."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -368,8 +368,8 @@
     "text": "Les fins de poussée GNAP, les livraisons par poussée SSF, les canaux arrière de la fédération et les notifications aux PEP XACML respectent leurs paramètres …SkipTlsVerification (vérification désactivée, avec un avertissement à chaque requête) et leurs paramètres …AllowHttp (http simple vers n’importe quel hôte). Le spiffe.k8sSkipKubeletVerification de SPIRE est également respecté."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "Chaque paramètre …SkipTlsVerification, ainsi que spiffe.k8sSkipKubeletVerification, est IGNORÉ — journalisé une fois avec son code — et refusé à l’écriture via /admin et /admin-api (STS-CORE-0103) ; une AC privée est atteinte via le …CaFile de la famille avec la vérification activée. Le http simple est refusé pour SSF, la fédération et XACML quoi qu’indique …AllowHttp, et autorisé pour une fin de poussée GNAP uniquement vers une adresse de bouclage (RFC 9635 section 2.5.2.1). Cette poussée vers le bouclage est délivrée sauf si security.blockPrivateAddresses est activé, auquel cas les règles d’adresses sortantes la refusent (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Chaque paramètre …SkipTlsVerification, ainsi que spiffe.k8sSkipKubeletVerification, est IGNORÉ — journalisé une fois avec son code — et refusé à l’écriture via /admin et /admin-api (STS-CORE-0103) ; une AC privée est atteinte via le …CaFile de la famille avec la vérification activée. Le http simple est refusé pour SSF, la fédération et XACML quoi qu’indique …AllowHttp, et autorisé pour une fin de poussée GNAP uniquement vers une adresse de bouclage (RFC 9635 section 2.5.2.1). Cette poussée vers le bouclage est délivrée lorsque security.outboundAllowedHosts admet le bouclage, comme c’est le cas par défaut, et refusée sinon par les règles d’adresses sortantes (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

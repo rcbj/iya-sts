@@ -332,8 +332,8 @@
     "text": "Un documento obtenido de una URL se importa con una advertencia cuando su `resource` no coincide con la URL well-known de la que procede (sección 3.3) o no es https, y la URL puede resolverse a loopback o a una dirección privada."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "Ambos se rechazan. Una dirección privada, de bucle invertido, de enlace local o reservada se contacta y la conexión se fija a la dirección comprobada, salvo que security.blockPrivateAddresses esté activado. Una dirección IP pública literal no se contacta. Una dirección de metadatos de la nube no se contacta. Un documento mal formado se rechaza en ambos modos."
+    "en": "521e1874a6929cd3",
+    "text": "Ambos se rechazan. Una dirección privada, de bucle invertido, de enlace local o reservada se contacta, y la conexión se fija a la dirección comprobada, solo cuando security.outboundAllowedHosts la admite, como admite de forma predeterminada las privadas y las de bucle invertido. Una dirección IP pública literal no se contacta. Una dirección de metadatos de la nube no se contacta. Un documento mal formado se rechaza en ambos modos."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -368,8 +368,8 @@
     "text": "Las finalizaciones push de GNAP, las entregas push de SSF, los canales posteriores de la federación y los avisos a PEP de XACML respetan sus ajustes …SkipTlsVerification (verificación desactivada, con advertencia en cada solicitud) y sus ajustes …AllowHttp (http simple a cualquier host). También se respeta spiffe.k8sSkipKubeletVerification de SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "Todo ajuste …SkipTlsVerification, y spiffe.k8sSkipKubeletVerification, se IGNORA — registrado una vez con su código — y se rechaza al escribirse mediante /admin y /admin-api (STS-CORE-0103); a una CA privada se llega mediante el …CaFile de la familia con la verificación activada. El http simple se rechaza para SSF, la federación y XACML diga lo que diga …AllowHttp, y se permite para una finalización push de GNAP solo hacia una dirección loopback (RFC 9635 sección 2.5.2.1). Ese push hacia el bucle se entrega salvo que security.blockPrivateAddresses esté activado, en cuyo caso las reglas de direcciones salientes lo rechazan (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Todo ajuste …SkipTlsVerification, y spiffe.k8sSkipKubeletVerification, se IGNORA — registrado una vez con su código — y se rechaza al escribirse mediante /admin y /admin-api (STS-CORE-0103); a una CA privada se llega mediante el …CaFile de la familia con la verificación activada. El http simple se rechaza para SSF, la federación y XACML diga lo que diga …AllowHttp, y se permite para una finalización push de GNAP solo hacia una dirección loopback (RFC 9635 sección 2.5.2.1). Ese push hacia el bucle se entrega cuando security.outboundAllowedHosts admite las direcciones de bucle invertido, como hace de forma predeterminada, y en caso contrario lo rechazan las reglas de direcciones salientes (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

@@ -376,32 +376,32 @@
     "text": "Hôtes que ce service peut contacter"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "e06d92d1ec6dfafa",
-    "text": "`*` autorise tout nom d’hôte et est la valeur par défaut en développement. Le produit commence vide. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes. Chaque appel sortant de ce service consulte la liste : une adresse IP publique ou un nom de domaine n’est contacté que lorsqu’il y figure. Une entrée `*` ne nomme pas d’adresse IP publique ; écrivez l’adresse elle-même. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse privée est contactée sans y figurer. `security.blockPrivateAddresses` ne la refuse que là où un appelant ou un document publié l’a nommée, jamais pour une adresse configurée par un administrateur. Une adresse de métadonnées cloud n’est jamais contactée en mode produit. Le SDK d’un fournisseur cloud atteint les domaines de service propres à ce fournisseur sans entrée. Ne sont pas régis : la base de données et le magasin de secrets à partir desquels ce service démarre, les clients gRPC de Google Cloud, les fournisseurs d’identifiants cloud, les métadonnées de sa propre tâche et ses cellules pairs."
+    "en": "ade1ea23a082463b",
+    "text": "Chaque appel sortant de ce service consulte cette liste. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes : un nom de domaine n’est contacté que lorsqu’il y figure. Une adresse IP publique n’est contactée que lorsqu’elle y figure, elle-même ou un CIDR qui la contient (203.0.113.0/24). En mode produit, une adresse privée, de bouclage, link-local ou réservée, écrite telle quelle ou résolue à partir d’un nom, n’est contactée que lorsque la liste l’admet : par son groupe (`private`, `loopback`, `link-local`, `reserved`), par un CIDR ou par l’adresse elle-même. `*` autorise tout nom d’hôte et toute adresse interne, et est la valeur par défaut en développement ; il ne nomme pas d’adresse IP publique. Le produit a pour valeur par défaut `private,loopback` ; une liste écrite pour le produit doit donc garder ces deux mots pour continuer à contacter ces adresses. Le développement contacte une adresse interne, qu’elle figure ou non dans la liste. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse de métadonnées cloud n’est jamais contactée en mode produit. Le SDK d’un fournisseur cloud atteint les domaines de service propres à ce fournisseur sans entrée. Une entrée mal formée est refusée. Ne sont pas régis : la base de données et le magasin de secrets à partir desquels ce service démarre, les clients gRPC de Google Cloud, les fournisseurs d’identifiants cloud, les métadonnées de sa propre tâche et ses cellules pairs."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "Lire une liste d'hôtes vide comme n'importe quel hôte"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "ebb506a1eb3a0599",
-    "text": "Activé, une `security.outboundAllowedHosts` vide est lue comme `*`, n'importe quel nom d'hôte, comme la version 1.1.x la lisait, et un avertissement le signale une fois. Les scripts de mise à niveau de 1.1.x l'activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme des hôtes est utilisée telle qu'elle est écrite dans tous les cas. Désactivé, la valeur par défaut, une liste vide refuse toute adresse IP publique et tout nom de domaine. Désactivez-le, ou nommez les hôtes, pour resserrer une installation mise à niveau."
+    "en": "fbed7e88b98bb513",
+    "text": "Activé, `security.outboundAllowedHosts` est lue comme la version 1.1.x la lisait, et un avertissement le signale une fois : une liste qui ne nomme aucun nom d’hôte, aucun domaine ni aucune adresse IP publique est lue comme `*`, n’importe quel nom d’hôte, et une liste qui nomme des hôtes mais aucune adresse interne admet toute adresse interne. Les scripts de mise à niveau de 1.1.x l’activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme les deux est utilisée telle qu’elle est écrite dans tous les cas. Désactivé, la valeur par défaut, la liste est lue telle qu’elle est écrite. Désactivez-le, ou nommez les hôtes et les adresses internes, pour resserrer une installation mise à niveau."
   },
   "security.blockPrivateAddresses|label": {
-    "en": "907f1578a2877feb",
-    "text": "Bloquer les adresses privées"
+    "en": "29095c6a5603be9d",
+    "text": "Bloquer les adresses privées (obsolète)"
   },
   "security.blockPrivateAddresses|description": {
-    "en": "0a564ab8158ec398",
-    "text": "Désactivé, la valeur par défaut, une requête sortante peut atteindre une adresse privée, de bouclage, link-local ou réservée, et le mode produit épingle la connexion à l’adresse qui a été vérifiée. Activé, le mode produit refuse ces adresses là où un appelant ou un document publié les a nommées, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`. Une adresse configurée par un administrateur, comme un partenaire de fédération, un relais de messagerie ou une base de données, est toujours contactée. Une adresse de métadonnées cloud est refusée dans les deux cas. Une adresse IP publique littérale n’est contactée en mode produit que lorsque cette adresse figure dans `security.outboundAllowedHosts`. Le mode développement contacte une adresse privée quoi que dise ce paramètre, et une adresse que la liste autorise, sans épingle."
+    "en": "c00d3671796fcaac",
+    "text": "Obsolète : nommez plutôt dans `security.outboundAllowedHosts` les adresses internes que ce service peut contacter. Désactivé, la valeur par défaut, cette liste décide. Activé, le mode produit refuse une adresse privée, de bouclage, link-local ou réservée là où un appelant ou un document publié l’a nommée, sauf les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl`, et contacte celle qu’un administrateur a configurée, comme un partenaire de fédération, un relais de messagerie ou une base de données, quoi que dise la liste au sujet des adresses internes, et un avertissement le signale une fois. Une adresse de métadonnées cloud est refusée dans les deux cas. Le mode développement l’ignore."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "48b8568f7be81d2a",
-    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul, qui est la valeur par défaut de cette liste, nomme chaque hôte, donc l’activer sans restreindre la liste fait confiance à chaque site extérieur. Désactivé, par défaut, tout site extérieur demande d’abord."
+    "en": "028bb16ce14ef0be",
+    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul nomme chaque hôte, donc l’activer alors que la liste est un astérisque seul fait confiance à chaque site extérieur. Cet astérisque est la valeur par défaut en développement ; en produit, la liste vaut par défaut `private,loopback`, qui ne nomme aucun hôte. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3944,8 +3944,8 @@
     "text": "Adresse de la liste d’état des attestations Android"
   },
   "devices.androidStatusUrl|description": {
-    "en": "1cd127a60627a7e7",
-    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée sauf si `security.blockPrivateAddresses` est activé ; cet hôte est contacté dans les deux cas, sans redirection et avec un plafond qui lui est propre. Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
+    "en": "11023bdf6b6330ae",
+    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée lorsque `security.outboundAllowedHosts` l’admet ; cet hôte est contacté dans les deux cas, sans redirection et avec un plafond qui lui est propre. Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4832,8 +4832,8 @@
     "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "b0dff70f1852b20b",
-    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, sauf si `security.blockPrivateAddresses` est activé, auquel cas un tel hôte est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et épinglés, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale listée ici est appelée et épinglée. Une adresse nommée seulement dans `security.outboundAllowedHosts` est appelée et épinglée en mode produit, et une adresse nommée dans aucune des deux listes est refusée. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle une adresse que la liste sortante autorise, sans l’épingler, quoi que dise ce paramètre."
+    "en": "0891fcf16795e33f",
+    "text": "En mode produit, un point de distribution de CRL, un répondeur OCSP ou un annuaire LDAP nommé par un certificat est appelé lorsque son hôte est une adresse privée, de bouclage, link-local ou réservée, et la connexion est épinglée à l’adresse vérifiée, lorsque `security.outboundAllowedHosts` l’admet ; un hôte que la liste n’admet pas est refusé (STS-PKI-0326). Les hôtes listés ici sont appelés malgré tout et épinglés, et restent refusés lorsque l’un d’eux est une adresse de métadonnées cloud ou se résout en une telle adresse : séparés par des virgules, un nom exact ou un point initial pour tout un domaine, par exemple .pki.example.internal. Une adresse IP publique littérale listée ici est appelée et épinglée. Une adresse nommée seulement dans `security.outboundAllowedHosts` est appelée et épinglée en mode produit, et une adresse nommée dans aucune des deux listes est refusée. Vide, la valeur par défaut, n’en liste aucun. Le mode développement appelle une adresse que la liste sortante autorise, sans l’épingler, quoi que dise ce paramètre."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5756,8 +5756,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "c518c1bdec2e17db",
-    "text": "Annoncer et mettre en œuvre OpenID Connect Back-Channel Logout 1.0. Activé : le document de découverte indique backchannel_logout_supported et backchannel_logout_session_supported, un jeton d’identité émis sur une session d’authentification unique de navigateur porte `sid`, et lorsqu’une session se termine par une déconnexion quelconque — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console et /admin-api — chaque partie de confiance de cette session ayant enregistré un backchannel_logout_uri reçoit par POST un Logout Token signé comme son jeton d’identité. Les POST partent après que la déconnexion a répondu, via la politique sortante (federation.outbound, https avec le certificat vérifié, et, en mode produit, une adresse privée composée et épinglée sauf si security.blockPrivateAddresses est activé, tandis qu’une adresse IP publique littérale et une adresse de métadonnées infonuagique sont refusées), et chaque résultat est une ligne d’audit. Une session qui EXPIRE envoie aussi tant que oauth2.backchannelLogoutOnExpiry est activé, de même qu’une session qu’un administrateur désactive. Chaque livraison est une ligne persistée qu’exactement un processus du cluster envoie, retentée par n’importe quel nœud à travers les redémarrages et mise en lettres mortes en cas d’échec définitif (listée et retentée sur /admin/logout). Désactivé, rien de tout cela ne se produit ; `sid` demeure tant que oauth2.frontchannelLogout est activé."
+    "en": "85efb71ce71daa32",
+    "text": "Annoncer et mettre en œuvre OpenID Connect Back-Channel Logout 1.0. Activé : le document de découverte indique backchannel_logout_supported et backchannel_logout_session_supported, un jeton d’identité émis sur une session d’authentification unique de navigateur porte `sid`, et lorsqu’une session se termine par une déconnexion quelconque — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console et /admin-api — chaque partie de confiance de cette session ayant enregistré un backchannel_logout_uri reçoit par POST un Logout Token signé comme son jeton d’identité. Les POST partent après que la déconnexion a répondu, via la politique sortante (federation.outbound, https avec le certificat vérifié, et, en mode produit, une adresse privée composée et épinglée lorsque security.outboundAllowedHosts l’admet, tandis qu’une adresse IP publique littérale et une adresse de métadonnées infonuagique sont refusées), et chaque résultat est une ligne d’audit. Une session qui EXPIRE envoie aussi tant que oauth2.backchannelLogoutOnExpiry est activé, de même qu’une session qu’un administrateur désactive. Chaque livraison est une ligne persistée qu’exactement un processus du cluster envoie, retentée par n’importe quel nœud à travers les redémarrages et mise en lettres mortes en cas d’échec définitif (listée et retentée sur /admin/logout). Désactivé, rien de tout cela ne se produit ; `sid` demeure tant que oauth2.frontchannelLogout est activé."
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10548,8 +10548,8 @@
     "text": "API de plages Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "ecd9bde4ccd26068",
-    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (`federation.outbound`, TLS vérifié en mode produit). Cet hôte reste joignable lorsqu’une adresse IP publique est refusée ou que `security.blockPrivateAddresses` est activé."
+    "en": "902a3218ab990054",
+    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (`federation.outbound`, TLS vérifié en mode produit). Cet hôte reste joignable lorsqu’une adresse IP publique est refusée ou que `security.outboundAllowedHosts` ne le nomme pas ou n’admet pas son adresse."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10588,8 +10588,8 @@
     "text": "Adresse du BLOB de métadonnées FIDO"
   },
   "risk.mdsUrl|description": {
-    "en": "42c642b6e6c03536",
-    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée sauf si `security.blockPrivateAddresses` est activé ; cet hôte est contacté dans les deux cas, sans redirection, et importé uniquement sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
+    "en": "81a33ae85e0bcaa8",
+    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée lorsque `security.outboundAllowedHosts` l’admet ; cet hôte est contacté dans les deux cas, sans redirection, et importé uniquement sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

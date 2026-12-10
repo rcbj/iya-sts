@@ -2730,26 +2730,35 @@ function limitsDebuggerDestinations() {
   return isProduct();
 }
 
-// May an outbound request reach an address inside this service's own network?
-// Development always answers yes: a resource on localhost is the ordinary
-// thing to dial there, and the connection is not pinned. Product answers yes
-// unless `security.blockPrivateAddresses` is on. When that setting is on, the
-// name is resolved once, a loopback, private, link-local or reserved address
-// is refused, and a connection that is dialled is pinned to the address that
-// was checked. An unlisted public IP is a separate question: the outbound
-// list refuses one in both modes, and `*` does not name it
+// May an outbound request reach an address inside this service's own network
+// whatever `security.outboundAllowedHosts` says about it? Development always
+// answers yes: a resource on localhost is the ordinary thing to dial there,
+// and the connection is not pinned. Product answers yes too, and then
+// `listsInternalAddresses()` hands the question to the list (#2587): a
+// loopback, private, link-local or reserved address is dialled only when an
+// entry admits it — `private` and `loopback` by default — and a connection
+// that is dialled is pinned to the address that was checked.
+//
+// THE ONE `no` IS THE DEPRECATED SWITCH. `security.blockPrivateAddresses`
+// (#2449, retired by #2587) on in product answers no, and
+// `federation/federation_http.ts` then keeps the rule it had before the
+// list named internal addresses: such an address is refused where a caller
+// or a published document named it, and dialled where an administrator
+// configured it, and a warning names the replacement once per realm
+// (STS-FED-0256). An unlisted public IP is a separate question: the list
+// refuses one in both modes, and `*` does not name it
 // (`blocksPublicIpEndpoints()` is the product pin path for an address the
-// list allowed). `federation/federation_http.ts` asks both. The hosts of
-// this service's own risk downloads are exempt there, and a cloud metadata
-// address is refused in product either way.
+// list allowed). The hosts of this service's own risk downloads are exempt,
+// and a cloud metadata address is refused in product either way.
 /**
  * Tells whether an outbound request may reach an address inside this
- * service's own network.
+ * service's own network without the deprecated switch refusing it.
  *
- * Development always may. Product may unless
- * `security.blockPrivateAddresses` is on.
+ * Development always may. Product may unless the deprecated
+ * `security.blockPrivateAddresses` is on; `listsInternalAddresses()` then
+ * says whether `security.outboundAllowedHosts` must also admit it.
  *
- * @returns true when a private address may be dialled
+ * @returns false only in product with `security.blockPrivateAddresses` on
  */
 function dialsInternalAddresses() {
   log.debug("Entering dialsInternalAddresses().");
@@ -2760,6 +2769,26 @@ function dialsInternalAddresses() {
   const blocked = config.value('security.blockPrivateAddresses') === true;
   log.debug("Leaving dialsInternalAddresses(). blocked=" + blocked);
   return !blocked;
+}
+
+// Is a loopback, private, link-local or reserved address dialled only when
+// `security.outboundAllowedHosts` admits it — by a group (`private`,
+// `loopback`, `link-local`, `reserved`), a CIDR or the address itself
+// (#2587)? Product answers yes, and resolves a name once and judges every
+// address it resolves to. Development answers no and dials every internal
+// address unpinned, as it always did: a narrow list written there for a
+// test still reaches the listener on localhost.
+/**
+ * Tells whether an internal address is dialled only when the outbound host
+ * list admits it.
+ *
+ * @returns true in product mode
+ */
+function listsInternalAddresses() {
+  log.debug("Entering listsInternalAddresses().");
+  const listed = isProduct();
+  log.debug("Leaving listsInternalAddresses(). " + listed);
+  return listed;
 }
 
 /**
@@ -3520,9 +3549,10 @@ const REQUIREMENTS = [
                  'came from (section 3.3) or is not https, and the URL may ' +
                  'resolve to loopback or a private address.',
     product: 'Both are refused. A private, loopback, link-local or ' +
-             'reserved address is dialled and the connection pinned to ' +
-             'the address that was checked, unless ' +
-             'security.blockPrivateAddresses is on. A literal public IP ' +
+             'reserved address is dialled, and the connection pinned to ' +
+             'the address that was checked, only when ' +
+             'security.outboundAllowedHosts admits it, as it admits ' +
+             'private and loopback by default. A literal public IP ' +
              'address is not dialled. A cloud metadata address is not ' +
              'dialled. A malformed document is refused in both modes.',
     where: 'oauth-oidc/protected_resource_metadata.ts' },
@@ -3576,8 +3606,9 @@ const REQUIREMENTS = [
              'refused for SSF, federation and XACML whatever …AllowHttp ' +
              'says, and allowed for a GNAP push finish only to a loopback ' +
              'address (RFC 9635 section 2.5.2.1). That loopback push is ' +
-             'delivered unless security.blockPrivateAddresses is on, when ' +
-             'the outbound address rules refuse it (#1614).',
+             'delivered when security.outboundAllowedHosts admits ' +
+             'loopback, as it does by default, and refused by the ' +
+             'outbound address rules otherwise (#1614, #2587).',
     where: 'common/outbound_tls.ts, gnap/gnap_http.ts, ssf/ssf_http.ts, ' +
            'federation/federation_http.ts, xacml/xacml_pep_http.ts, ' +
            'spiffe/spiffe_workload_attestor_k8s.ts' },
@@ -5682,6 +5713,7 @@ module.exports = {
   embedsProtocolDebugger: embedsProtocolDebugger,
   limitsDebuggerDestinations: limitsDebuggerDestinations,
   dialsInternalAddresses: dialsInternalAddresses,
+  listsInternalAddresses: listsInternalAddresses,
   blocksPublicIpEndpoints: blocksPublicIpEndpoints,
   skipsOutboundTlsVerification: skipsOutboundTlsVerification,
   restrictsOutboundTlsSuites: restrictsOutboundTlsSuites,

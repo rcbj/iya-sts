@@ -332,8 +332,8 @@
     "text": "從 URL 擷取的文件，當其 `resource` 與其來源的 well-known URL 不符（第 3.3 節）或不是 https 時，會附帶警告匯入，且該 URL 可以解析為回送位址或私人位址。"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "兩者都會被拒絕。私人、回送、鏈路本地或保留位址會被連線，並且連線固定在已檢查的位址上，除非開啟 security.blockPrivateAddresses。字面公用 IP 位址不會被連線。雲端中繼資料位址不會被連線。格式錯誤的文件在兩種模式下都會被拒絕。"
+    "en": "521e1874a6929cd3",
+    "text": "兩者都會被拒絕。私人、回送、鏈路本地或保留位址只有在 security.outboundAllowedHosts 允許時才會被連線，並且連線固定在已檢查的位址上；該清單預設允許私人位址與回送位址。字面公用 IP 位址不會被連線。雲端中繼資料位址不會被連線。格式錯誤的文件在兩種模式下都會被拒絕。"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -368,8 +368,8 @@
     "text": "GNAP 推送完成、SSF 推送遞送、聯合的後端通道以及 XACML PEP 通知，會依循其 …SkipTlsVerification 設定（關閉驗證，每次請求都發出警告）與其 …AllowHttp 設定（對任何主機使用純 http）。SPIRE 的 spiffe.k8sSkipKubeletVerification 也同樣依循。"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送位址使用（RFC 9635 第 2.5.2.1 節）。該回送推送會被遞送，除非開啟 security.blockPrivateAddresses，此時出站位址規則會拒絕它（#1614）。"
+    "en": "628d4a412b5ae28d",
+    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送位址使用（RFC 9635 第 2.5.2.1 節）。當 security.outboundAllowedHosts 允許回送位址時（預設即允許），該回送推送會被遞送，否則會被出站位址規則拒絕（#1614，#2587）。"
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

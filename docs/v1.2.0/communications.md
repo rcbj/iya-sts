@@ -69,7 +69,7 @@ A signed or configured record names these. A request cannot.
 Some URLs below are supplied by a caller, such as GNAP's push address. In each
 case the listed condition decides whether it is dialled. In product mode a
 private, loopback, link-local or reserved address is dialled and the
-connection pinned, unless `security.blockPrivateAddresses` is on. A literal
+connection pinned, when `security.outboundAllowedHosts` admits it. A literal
 public IP address and a cloud metadata address are refused.
 
 | What | Condition |
@@ -88,11 +88,11 @@ public IP address and a cloud metadata address are refused.
 | A Bluesky account's data server | Reached only with a DID the relationship's issuer answered, from `federation.atprotoPlcDirectory` |
 | The embedded debugger's requests | The administrator using the debugger names each one (token endpoints, KDCs, directories, TLS handshakes). They are made by the debugger's own api process, which holds none of the service's secrets. In product it may dial only this service and the addresses in `debugger.allowedDestinations`; in development private addresses are allowed. Its own address guard applies, not the rules in the next paragraph. See [The embedded debugger](debugger/access.md) |
 
-These requests follow the same rules in product mode: no redirects, a private
-address dialled and the connection pinned unless `security.blockPrivateAddresses`
-is on (an address an administrator configured stays diallable, see
-[Every outbound call asks the list](#every-outbound-call-asks-the-list)), a public IP address or a domain name dialled only when
-`security.outboundAllowedHosts` names it, a cloud metadata address refused, a response size cap
+These requests follow the same rules in product mode: no redirects, a private,
+loopback, link-local or reserved address dialled and the connection pinned only
+when `security.outboundAllowedHosts` admits it (`private` and `loopback` are
+admitted by default), a public IP address or a domain name dialled only when
+the list names it, a cloud metadata address refused, a response size cap
 (`federation.maxResponseBytes`) and a timeout (`federation.outboundTimeoutMs`).
 Each is https with verified TLS, except SPIFFE's `http_challenge`, which fetches
 a 64-byte value over plain HTTP by its nature. `federation.outbound` turns off
@@ -100,46 +100,80 @@ the partner back channels.
 
 ### Limit the hosts this service dials
 
-A fresh instance allows the calls a new deployment needs. Two settings narrow
-them: `security.outboundAllowedHosts` and `security.blockPrivateAddresses`.
+A fresh instance allows the calls a new deployment needs. One setting,
+`security.outboundAllowedHosts`, names every destination this service may
+dial: host names, domains, public IP addresses, and the internal addresses of
+your own network. In 1.2.0 it replaces `security.blockPrivateAddresses`,
+which is deprecated (see [The deprecated private-address switch](#the-deprecated-private-address-switch)).
 
-**What a fresh instance dials.** In development `security.outboundAllowedHosts`
-is `*`, the exact token for any host name. In product the list is empty.
-`security.blockPrivateAddresses` is off. The host list is asked in both modes.
-A public IP address or a domain name is refused unless the list names it.
-Development dials an address the list allows and leaves the connection
-unpinned. Product pins the connection to the address that was checked.
+**What a list entry can be.**
+
+| Entry | Names |
+|---|---|
+| `*` | Any host name, and every internal address. It does not name a public IP address |
+| `idp.partner.example` | That host name |
+| `.partner.example` | Every name under that domain (not `partner.example` itself) |
+| `203.0.113.10`, `2001:db8::1` | That IP address, public or internal |
+| `203.0.113.0/24`, `fd00:1::/48` | Every address in that CIDR, public or internal |
+| `private` | RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), RFC 6598 shared address space (`100.64.0.0/10`, used by carrier and overlay networks) and IPv6 unique-local (`fc00::/7`) |
+| `loopback` | `127.0.0.0/8` and `::1` |
+| `link-local` | `169.254.0.0/16` and `fe80::/10` |
+| `reserved` | Every other special-purpose range: `0.0.0.0/8`, `192.0.0.0/24`, the documentation ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `198.18.0.0/15`, multicast, `240.0.0.0/4`, `::`, NAT64's `64:ff9b::/96` and `100::/64` |
+
+The four group words are never host names. A URL, a port (`host:443`), a
+wildcard other than `*` alone (`*.example.com`; write `.example.com`) and a
+malformed CIDR are refused when the list is saved (`STS-FED-0257`). An IPv4
+address inside an IPv6 one (`::ffff:10.1.2.3`) is judged as that IPv4 address.
+
+**What a fresh instance dials.** In development the list is `*`. In product
+it is `private,loopback`.
 
 | What is asked | Development | Product |
 |---|---|---|
-| A host name the list allows | Dialled, unpinned | Dialled, and the connection is pinned |
+| A host name the list allows | Dialled, unpinned | Dialled when every address it resolves to is allowed (a public address by the name, an internal one by a group, CIDR or address entry), and the connection is pinned |
 | A host name the list leaves out | Refused | Refused |
-| A private, loopback, link-local or reserved address | Dialled, unpinned, even when the list is empty | Dialled and pinned, unless `security.blockPrivateAddresses` is on |
-| A literal public IP address | Dialled, unpinned, only when that address is an entry. `*` does not name it | Dialled and pinned only when that address is an entry. Otherwise refused |
-| A [cloud metadata address](#cloud-metadata-addresses) | Dialled while the list matches | Refused, even when the list names it. Private addresses being allowed does not change this, and a risk URL that points at one is refused too |
+| A private, loopback, link-local or reserved address | Dialled, unpinned, whatever the list says | Dialled and pinned only when the list admits it. The default admits `private` and `loopback` |
+| A literal public IP address | Dialled, unpinned, only when that address or a CIDR holding it is an entry. `*` does not name it | Dialled and pinned only when that address or a CIDR holding it is an entry. Otherwise refused |
+| A [cloud metadata address](#cloud-metadata-addresses) | Dialled while the list matches | Refused, even when the list names it, and a risk URL that points at one is refused too |
 
-`*` is that exact token for a host name. A name is allowed when one entry is
-`*`, when it equals an entry, or when it ends with an entry that starts with a
-dot (`.example.com` is every name under that domain). A token that is only a
-dot matches no host name. A public IP address is allowed only by an entry that
-is that address.
+**Every address a name resolves to is judged.** In product the name is
+resolved once. If any address it resolves to is internal and the list does
+not admit it, the name is refused, even when its other addresses are public.
+The connection then goes to an address that was checked, so a name cannot
+answer an internal address at connect time after answering something else
+when it was checked.
 
-**An upgraded install reads an empty list as `*`.** Release 1.1.x read an
-empty list as "any public host", and that empty list was its default. So
+**A list you write replaces the default.** Keep `private` and `loopback` in a
+product list to go on dialling those addresses, or narrow them, for example
+`idp.partner.example,.trusted-partners.example,10.20.0.0/16`. A list without
+`loopback` refuses a GNAP push to `http://127.0.0.1`, a mail relay on
+`localhost`, and anything else on this host.
+
+**An upgraded install reads the list as 1.1.x did.** Release 1.1.x read an
+empty list as "any public host", and that empty list was its default; it also
+dialled an address an administrator configured without asking the list. So
 `postgres/upgrade-1.1.0.sql` and `mariadb/upgrade-1.1.0.sql`, which every
 1.1.x database store runs before its first 1.2.0 start, store the marker
 `security.outboundEmptyMeansAny` = `true` for the default realm, every realm's
 fallback, where no value is stored. They write no list. With the marker on,
-an **empty effective list** — after every level a value is resolved from
+the **effective list** — after every level a value is resolved from
 ([How a value is resolved](configuration.md#how-a-value-is-resolved)), a
-trust realm's own included — is read as `*`, and `STS-FED-0254` is logged once
-per realm. A list that names hosts, from the store, the environment or an
-appconfig file, is used exactly as written, so a narrow list stays narrow. A
-new install never runs the script, has no marker, and an empty list refuses
-every public host. Tighten an upgraded install by naming the hosts, or by
-turning `security.outboundEmptyMeansAny` off. Where the script did not run —
-the in-memory store, or an ldif store, which has no upgrade script — 1.1.x's
-`env/defaults.js` (`outboundAllowedHosts: ""`) refuses every public host. See
+trust realm's own included — is read this way, and `STS-FED-0254` is logged
+once per realm:
+
+* a list that names no host name, domain or public IP address (an empty one,
+  or the default `private,loopback`) is read as `*`: any host name and every
+  internal address;
+* a list that names hosts but no internal address admits every internal
+  address, as before;
+* a list that names both is used exactly as written.
+
+A new install never runs the script, has no marker, and reads the list as
+written. Tighten an upgraded install by naming the hosts and the internal
+addresses, or by turning `security.outboundEmptyMeansAny` off. Where the script
+did not run — the in-memory store, or an ldif store, which has no upgrade
+script — 1.1.x's `env/defaults.js` (`outboundAllowedHosts: ""`) refuses every
+public host and, in product, every internal address. See
 [From 1.1.x: an empty `security.outboundAllowedHosts` now refuses every public host](configuration.md#from-11x-an-empty-securityoutboundallowedhosts-now-refuses-every-public-host).
 
 **An IPv6 entry is compared as an address.** `[2001:DB8:0::1]`,
@@ -148,34 +182,26 @@ is compared in the WHATWG URL parser's compressed lower-case form without
 brackets, and an IPv4-mapped address (`::ffff:192.0.2.10`) as the IPv4
 address it reaches.
 
-**An empty list blocks public addresses and domain names.** A list that is
-empty, or only spaces and commas, blocks every public IP address and every
-domain name, in both modes. It does not block a private, loopback, link-local
-or reserved address, and it does not block the three downloads this service
-makes for itself — the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and
-`risk.breachApiUrl`. Clearing one of those URLs is how that download is turned
-off.
-
-**A named list still leaves those three diallable.** Name the partners,
-clients and receivers you mean, for example
-`idp.partner.example,.trusted-partners.example,receiver.siem.example`. A
-public IP or a domain name absent from that list is refused before the name is
-resolved, in either mode. The three risk-download hosts stay diallable,
-including when one of them is a literal public IP or a private address and
-`security.blockPrivateAddresses` is on, and including when the list is empty.
-A cloud metadata address stays refused in product.
-`federation.outbound` off stops the partner back channels before the list is
-asked.
+**An empty list blocks everything but this service's own downloads.** A list
+that is empty, or only spaces and commas, blocks every public IP address and
+every domain name in both modes, and every internal address in product. It
+does not block the three downloads this service makes for itself — the hosts
+of `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` — which
+stay diallable whatever the list says, including when one of them is a
+literal public IP or a private address. Clearing one of those URLs is how
+that download is turned off. A cloud metadata address stays refused in
+product. `federation.outbound` off stops the partner back channels before the
+list is asked.
 
 **Revocation hosts an operator names.** In product a private revocation
-address is dialled and pinned unless `security.blockPrivateAddresses` is on.
-A host in `pki.revocationInternalHosts` is still dialled when that switch is
-on, and the connection is pinned to the address that was checked. It is not
-exempt from the cloud metadata rule: in product a listed host that is, or
-resolves to, a cloud metadata address is refused. A public IP listed there
-is dialled and pinned. One named only in `security.outboundAllowedHosts` is
-dialled and pinned. One named in neither is refused. `pki.revocationInternalHosts`
-is a separate list. See [PKI](pki.md).
+address is dialled and pinned when `security.outboundAllowedHosts` admits it.
+A host in `pki.revocationInternalHosts` is dialled even when the list does not
+name it or admit its address, and the connection is pinned to the address
+that was checked. It is not exempt from the cloud metadata rule: in product
+a listed host that is, or resolves to, a cloud metadata address is refused. A
+public IP listed there is dialled and pinned. One named only in
+`security.outboundAllowedHosts` is dialled and pinned. One named in neither is
+refused. `pki.revocationInternalHosts` is a separate list. See [PKI](pki.md).
 
 **Cloud metadata addresses.** In product these are refused whatever either
 list says, by name, by literal address and by the address a name resolves
@@ -201,36 +227,45 @@ trailing dot, an IPv4 address inside an IPv6 one (`::ffff:169.254.170.2`,
 (`0xa9feaa02`). The Amazon VPC DNS resolver (`169.254.169.253`) and Amazon
 Time Sync (`169.254.169.123`) are not metadata and are not on the list.
 
-**On a cloud, turn `security.blockPrivateAddresses` on.** Since 1.2.0 product
-dials link-local and private addresses by default. The list above is then the
+**On a cloud, narrow the internal half of the list.** The default product
+list dials every private and loopback address. The list above is then the
 only thing between a URL a caller supplies and the provider's credentials
-endpoints, and a provider may add one. With the switch on, every link-local
-and private address is refused as well, and only the hosts in
-`pki.revocationInternalHosts` and the three risk-download hosts are dialled
-inside your network.
+endpoints, and a provider may add one. Replace `private` with the CIDRs your
+partners, relays and databases actually live in, and leave `link-local` and
+`reserved` out, as the default does.
 
 **GNAP.** A push to plain `http` on a loopback address is delivered in
-product unless `security.blockPrivateAddresses` is on. An empty host list
-does not stop that push.
+product when `security.outboundAllowedHosts` admits it, as the default
+`loopback` entry does.
 
 **How to close the network.**
 
 * Name the exact host names, a leading dot for a whole domain, and any public
-  IP address, of the partners, clients, receivers and revocation hosts you
-  dial. Product starts with none of these.
-* Leave the list empty to refuse every public IP and every domain name. The
-  three risk downloads and a private address stay diallable.
-* Turn `security.blockPrivateAddresses` on to refuse a private, loopback,
-  link-local or reserved address in product. A cloud metadata address stays
-  refused in product with the switch off. A public IP stays refused unless
-  that address is on the host list.
+  IP address or CIDR, of the partners, clients, receivers and revocation hosts
+  you dial. Product starts with none of these.
+* Name the internal addresses you dial by group, CIDR or address. Product
+  starts with `private,loopback`. Leave both out to refuse every internal
+  address in product.
+* A cloud metadata address stays refused in product whatever the list says.
+  A public IP stays refused unless that address, or a CIDR holding it, is on
+  the list.
 
 Set the list on Server configuration (`/admin/config`, *Web security*), with
 `POST /admin-api/config/set`, or with `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`.
-The private-address switch is `STS_SECURITY_BLOCK_PRIVATE_ADDRESSES`. Collect
-the names from the federation relationships, the clients' registered
+Collect the names from the federation relationships, the clients' registered
 callbacks, the Shared Signals streams and the claims providers, then watch
 the log for refusals.
+
+#### The deprecated private-address switch
+
+`security.blockPrivateAddresses` (`STS_SECURITY_BLOCK_PRIVATE_ADDRESSES`) was
+the switch before the list named internal addresses. It still works, so a
+deployment that turned it on keeps the rule it chose: while it is on, product
+refuses a private, loopback, link-local or reserved address that a caller or a
+published document named, dials one an administrator configured, and ignores
+the internal entries of the list. `STS-FED-0256` is logged once per realm.
+Turn it off and write the internal half of the list instead. Development
+ignores it.
 
 ### Every outbound call asks the list
 
@@ -270,12 +305,15 @@ includes an endpoint override such as `AWS_ENDPOINT_URL` or
 (`*.amazonaws.com.cn`) and Azure's national clouds. In product a cloud
 metadata address is refused even under a provider's own domain.
 
-An address an administrator configured, which every row above is, stays
-diallable when it is private, whatever `security.blockPrivateAddresses` says.
-These destinations had no address rule before, and a relay, a scanner or a
-directory server usually lives on a private network. The list, the product
-refusal of a [cloud metadata address](#cloud-metadata-addresses) and the
-pinned connection apply to each. The relay, the scanner and the database are
+An address an administrator configured, which every row above is, is held
+to the list's internal half like any other in product: the default
+`private,loopback` dials a relay, a scanner or a directory server on a private
+network, as these destinations always were, and a narrower list must still
+admit the addresses they live at. While the deprecated
+`security.blockPrivateAddresses` is on, they stay diallable when private,
+whatever the list's internal entries say. The product refusal of a
+[cloud metadata address](#cloud-metadata-addresses) and the pinned connection
+apply to each. The relay, the scanner and the database are
 checked when the connection or pool is built, and the connection is pinned to
 the checked address while the certificate is still checked against the name.
 

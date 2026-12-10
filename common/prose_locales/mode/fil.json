@@ -332,8 +332,8 @@
     "text": "Ang document na kinuha mula sa isang URL ay ini-import nang may warning kapag ang `resource` nito ay hindi tumutugma sa well-known URL na pinagmulan nito (section 3.3) o hindi https, at puwedeng mag-resolve ang URL sa loopback o private address."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "Pareho silang tinatanggihan. Tinatawagan ang pribado, loopback, link-local o reserved address at ini-pin ang connection sa address na sinuri, maliban kung naka-on ang security.blockPrivateAddresses. Hindi tinatawagan ang literal na public IP address. Hindi tinatawagan ang cloud metadata address. Tinatanggihan ang malformed na document sa parehong mode."
+    "en": "521e1874a6929cd3",
+    "text": "Pareho silang tinatanggihan. Tinatawagan ang pribado, loopback, link-local o reserved address, at ini-pin ang connection sa address na sinuri, lamang kapag pinapayagan ito ng security.outboundAllowedHosts, gaya ng pagpapahintulot nito sa pribado at loopback bilang default. Hindi tinatawagan ang literal na public IP address. Hindi tinatawagan ang cloud metadata address. Tinatanggihan ang malformed na document sa parehong mode."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -368,8 +368,8 @@
     "text": "Sinusunod ng mga GNAP push finish, SSF push delivery, mga back channel ng federation at mga XACML PEP nudge ang kanilang mga …SkipTlsVerification setting (naka-off ang verification, binababalaan sa bawat request) at ang kanilang mga …AllowHttp setting (plain http sa anumang host). Sinusunod din ang spiffe.k8sSkipKubeletVerification ng SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "Ang bawat …SkipTlsVerification setting, at ang spiffe.k8sSkipKubeletVerification, ay BINABALEWALA — nilo-log nang isang beses kasama ang code nito — at tinatanggihan sa pagsulat sa pamamagitan ng /admin at /admin-api (STS-CORE-0103); naaabot ang private CA sa pamamagitan ng …CaFile ng pamilya na naka-on ang verification. Tinatanggihan ang plain http para sa SSF, federation at XACML anuman ang sabihin ng …AllowHttp, at pinapayagan para sa GNAP push finish sa loopback address lang (RFC 9635 section 2.5.2.1). Naihahatid ang loopback push na iyon maliban kung naka-on ang security.blockPrivateAddresses, kung kailan tinatanggihan ito ng mga patakaran sa outbound address (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Ang bawat …SkipTlsVerification setting, at ang spiffe.k8sSkipKubeletVerification, ay BINABALEWALA — nilo-log nang isang beses kasama ang code nito — at tinatanggihan sa pagsulat sa pamamagitan ng /admin at /admin-api (STS-CORE-0103); naaabot ang private CA sa pamamagitan ng …CaFile ng pamilya na naka-on ang verification. Tinatanggihan ang plain http para sa SSF, federation at XACML anuman ang sabihin ng …AllowHttp, at pinapayagan para sa GNAP push finish sa loopback address lang (RFC 9635 section 2.5.2.1). Naihahatid ang loopback push na iyon kapag pinapayagan ng security.outboundAllowedHosts ang loopback, gaya ng ginagawa nito bilang default, at kung hindi ay tinatanggihan ito ng mga patakaran sa outbound address (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

@@ -574,9 +574,12 @@ async function test() {
              // Product's empty outbound list (#2481) would refuse the
              // client's host by name before the private-address rule
              // `privateKeysRefused()` asserts, and before the request on a
-             // public host; the realm names it, as an operator would.
+             // public host; the realm names it, as an operator would, and
+             // keeps the default's internal groups (#2587), since the host's
+             // address on the stack's network is private.
              overrides: { "global.mode": "product",
-                          "security.outboundAllowedHosts": HOST } },
+                          "security.outboundAllowedHosts":
+                            HOST + ",private,loopback" } },
            "created the product realm");
   await ok(base + "/admin-api/realms/create",
            { id: DEV, domain: DEV + ".example.net",

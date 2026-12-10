@@ -16,7 +16,8 @@
 --     2048, the floor 1.1.x applied, where nothing is stored (#2479);
 --   * THE HOSTS THIS SERVICE MAY DIAL: the marker
 --     security.outboundEmptyMeansAny, so an empty list still means any
---     host name, as it did in 1.1.x (#2474, #2481);
+--     host name, and an internal destination is still dialled, as in
+--     1.1.x (#2474, #2481, #2587);
 --   * THE TRANSACTION ENFORCEMENT OF AN UPGRADED STORE: transactions.enforce
 --     kept at warn, where nothing is stored (#2491);
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
@@ -265,21 +266,27 @@ SELECT string_agg(key || '=' || (value->>'raw'), ', ' ORDER BY key)
 -- ---------------------------------------------------------------------------
 -- THE HOSTS THIS SERVICE MAY DIAL (#2474, #2481).
 --
--- 1.2.0 makes security.outboundAllowedHosts default to EMPTY in product
--- mode, and an empty list dials no public IP address and no domain name
--- (a private address and the three risk-download hosts still need no
--- entry). Release 1.1.x read the same setting the other way round: its
--- default was empty, and EMPTY MEANT ANY PUBLIC HOST. So a 1.1.x deployment
+-- 1.2.0 makes security.outboundAllowedHosts default to `private,loopback`
+-- in product mode — no host at all — and a list that names no host dials
+-- no public IP address and no domain name (the three risk-download hosts
+-- still need no entry). Release 1.1.x read the same setting the other
+-- way round: its default was empty, and EMPTY MEANT ANY PUBLIC HOST. So a 1.1.x deployment
 -- that never wrote the setting — or wrote it empty, in the store, the
 -- environment or an appconfig file (1.1.x's env/defaults.js carries "") —
 -- would dial none of its partners at its first 1.2.0 start.
 --
 -- WHAT IS WRITTEN IS A MARKER, NOT A LIST: the default realm's sts_appconfig
 -- row security.outboundEmptyMeansAny = {"raw": "true"}, every realm's
--- fallback, only where no value is stored. With it, an EMPTY effective list
--- — the value after every level config.js resolves, a realm's own included
--- — is read as `*`, any host name, and the service warns once per realm
--- (STS-FED-0254). A list that names anything is used exactly as written.
+-- fallback, only where no value is stored. With it, the effective list —
+-- the value after every level config.js resolves, a realm's own included
+-- — is read as 1.1.x read it, and the service warns once per realm
+-- (STS-FED-0254): a list that names no host (empty, or only the product
+-- default's groups `private,loopback`) is read as `*`, any host name and
+-- every internal address; a list that names hosts but no internal address
+-- admits every internal address, since 1.2.0's list names internal
+-- destinations too (#2587) and 1.1.x dialled an administrator's private
+-- relay, database or PEP without asking it. A list that names both is used
+-- exactly as written.
 --
 -- WHY NOT STORE `*` IN THE LIST, as this file did until 2026-12-08: a
 -- stored value is a runtime override, the FIRST level resolve() asks, so a

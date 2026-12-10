@@ -44,8 +44,8 @@
     "text": "從 URL 擷取的文件，當其 `resource` 與其來源的 well-known URL 不符（第 3.3 節）或不是 https 時，會附帶警告匯入，且該 URL 可以解析為回送地址或私人地址。"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "兩者都會被拒絕。私人、回送、鏈路本地或保留地址會被連線，並且連線固定在已檢查的地址上，除非開啟 security.blockPrivateAddresses。字面公用 IP 地址不會被連線。雲端中繼資料地址不會被連線。格式錯誤的文件在兩種模式下都會被拒絕。"
+    "en": "521e1874a6929cd3",
+    "text": "兩者都會被拒絕。私人、回送、鏈路本地或保留地址只有在 security.outboundAllowedHosts 允許時才會被連線，並且連線固定在已檢查的地址上；該清單預設允許私人地址與回送地址。字面公用 IP 地址不會被連線。雲端中繼資料地址不會被連線。格式錯誤的文件在兩種模式下都會被拒絕。"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -56,8 +56,8 @@
     "text": "對外請求會驗證回應者的證書，且不會透過純 http 送出"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送地址使用（RFC 9635 第 2.5.2.1 節）。該回送推送會被遞送，除非開啟 security.blockPrivateAddresses，此時對外地址規則會拒絕它（#1614）。"
+    "en": "628d4a412b5ae28d",
+    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送地址使用（RFC 9635 第 2.5.2.1 節）。當 security.outboundAllowedHosts 允許回送地址時（預設即允許），該回送推送會被遞送，否則會被對外地址規則拒絕（#1614，#2587）。"
   },
   "mode.requirements.deliberate-defects.development": {
     "en": "0b1230d1659875d3",

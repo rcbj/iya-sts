@@ -1899,78 +1899,93 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
-  // Derived: product starts empty and development starts at `*`. A literal
-  // in env/defaults.js would freeze one of those and hide the other
-  // (#2474). `*` names host names only; a public IP is an exact entry.
+  // Derived: product starts at `private,loopback` and development at `*`.
+  // A literal in env/defaults.js would freeze one of those and hide the
+  // other (#2474). `*` names host names and every internal address; a
+  // public IP is an exact entry or a CIDR. Since #2587 the list names the
+  // internal destinations too (`federation/federation_http.ts`,
+  // `parseEntry()`), and the product default admits private and loopback
+  // addresses, so a new install dials them as it did while
+  // `security.blockPrivateAddresses`, now deprecated, was the switch.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
     env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
-    dflt: strongerInProduct('', '*'), derived: true,
+    dflt: strongerInProduct('private,loopback', '*'), derived: true,
     runtime: true,
-    description: '`*` allows any host name and is the development ' +
-                 'default. Product defaults to empty. An exact name, or a ' +
-                 'leading dot for a whole domain such as .example.com, ' +
-                 'names the hosts. Every outbound call this service makes ' +
-                 'asks it: a public IP address or a domain name is ' +
-                 'dialled only when it is on this list. A `*` entry does ' +
-                 'not name a public IP address; write the address itself. ' +
-                 'The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
-                 'and `risk.breachApiUrl` stay diallable when they are ' +
-                 'not. A private address is dialled without being listed. ' +
-                 '`security.blockPrivateAddresses` refuses one only where ' +
-                 'a caller or a published document named it, never at an ' +
-                 'address an administrator configured. A cloud metadata ' +
-                 'address is never dialled in product mode. A cloud ' +
-                 'provider\'s SDK reaches that provider\'s own service ' +
-                 'domains without an entry. Not governed: the database and ' +
-                 'secret store this service starts from, Google Cloud\'s ' +
-                 'gRPC clients, the cloud credential providers, its own ' +
-                 'task metadata, and its peer cells.' },
+    description: 'Every outbound call this service makes asks it. An exact ' +
+                 'name, or a leading dot for a whole domain such as ' +
+                 '.example.com, names hosts: a domain name is dialled only ' +
+                 'when it is listed. A public IP address is dialled only ' +
+                 'when it, or a CIDR holding it (203.0.113.0/24), is ' +
+                 'listed. In product mode a private, loopback, link-local ' +
+                 'or reserved address, written or resolved from a name, is ' +
+                 'dialled only when the list admits it: by its group ' +
+                 '(`private`, `loopback`, `link-local`, `reserved`), a ' +
+                 'CIDR or the address itself. `*` allows any host name and ' +
+                 'every internal address, and is the development default; ' +
+                 'it does not name a public IP address. Product defaults to ' +
+                 '`private,loopback`, so a list written for product should ' +
+                 'keep those two words to go on dialling those addresses. ' +
+                 'Development dials an internal address whether or not it ' +
+                 'is listed. The hosts of `devices.androidStatusUrl`, ' +
+                 '`risk.mdsUrl` and `risk.breachApiUrl` stay diallable when ' +
+                 'they are not. A cloud metadata address is never dialled ' +
+                 'in product mode. A cloud provider\'s SDK reaches that ' +
+                 'provider\'s own service domains without an entry. A ' +
+                 'malformed entry is refused. Not governed: the database ' +
+                 'and secret store this service starts from, Google ' +
+                 'Cloud\'s gRPC clients, the cloud credential providers, ' +
+                 'its own task metadata, and its peer cells.' },
 
-  // THE 1.1.x MARKER (#2481). Stored true by postgres/ and
+  // THE 1.1.x MARKER (#2481, #2587). Stored true by postgres/ and
   // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
-  // empty list as any host. It changes only an EMPTY effective list, read
-  // as `*` (`federation/federation_http.ts`, `emptyMeansAny()`, which warns
-  // once per realm under STS-FED-0254); a list that names anything is used
-  // as written, so a narrow list from the environment or a file is kept.
-  // A new install never stores it and keeps the strict reading.
+  // empty list as any host and dialled an address an administrator
+  // configured without asking the list. It changes only how the EFFECTIVE
+  // list is read (`federation/federation_http.ts`, `allowedHostEntries()`,
+  // which warns once per realm under STS-FED-0254): one that names no host
+  // is read as `*`, and one that names hosts but no internal destination
+  // admits every internal group. A list that names both is used as
+  // written, so a narrow list from the environment or a file is kept. A
+  // new install never stores it and keeps the strict reading.
   { key: 'security.outboundEmptyMeansAny', group: 'Web security',
     label: 'Read an empty host list as any host',
     env: 'STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY', type: 'bool',
     dflt: false, runtime: true,
-    description: 'On, an empty `security.outboundAllowedHosts` is read as ' +
-                 '`*`, any host name, as release 1.1.x read it, and a ' +
-                 'warning says so once. The 1.1.x upgrade scripts turn it ' +
-                 'on; a new install leaves it off. A list that names hosts ' +
-                 'is used as written either way. Off, the default, an ' +
-                 'empty list refuses every public IP address and domain ' +
-                 'name. Turn it off, or name the hosts, to tighten an ' +
-                 'upgraded install.' },
+    description: 'On, `security.outboundAllowedHosts` is read as release ' +
+                 '1.1.x read it, and a warning says so once: a list that ' +
+                 'names no host name, domain or public IP address is read ' +
+                 'as `*`, any host name, and a list that names hosts but ' +
+                 'no internal address admits every internal address. The ' +
+                 '1.1.x upgrade scripts turn it on; a new install leaves ' +
+                 'it off. A list that names both is used as written ' +
+                 'either way. Off, the default, the list is read as ' +
+                 'written. Turn it off, or name the hosts and the internal ' +
+                 'addresses, to tighten an upgraded install.' },
 
-  // Off, product dials a private address and pins it. On, product refuses
-  // one, which is what a deployment that must not reach its own network asks
-  // for. A public IP is dialled in product only when that address is on
-  // security.outboundAllowedHosts. A cloud metadata address is refused in
-  // product either way (`federation/federation_http.ts`).
+  // DEPRECATED BY #2587: `security.outboundAllowedHosts` names the internal
+  // destinations now. Kept so that a deployment that turned it on keeps
+  // the rule it chose (`federation/federation_http.ts`,
+  // `listJudgesInternal()`, which warns once per realm under STS-FED-0256):
+  // an internal address refused in product where a caller or a published
+  // document named it, and dialled where an administrator configured it,
+  // whatever the list's groups say. A cloud metadata address is refused in
+  // product either way.
   { key: 'security.blockPrivateAddresses', group: 'Web security',
-    label: 'Block private addresses',
+    label: 'Block private addresses (deprecated)',
     env: 'STS_SECURITY_BLOCK_PRIVATE_ADDRESSES', type: 'bool',
     dflt: false, runtime: true,
-    description: 'Off, the default, an outbound request may reach a ' +
-                 'private, loopback, link-local or reserved address, and ' +
-                 'product mode pins the connection to the address that was ' +
-                 'checked. On, product mode refuses those addresses where ' +
-                 'a caller or a published document named them, except ' +
+    description: 'Deprecated: name the internal addresses this service may ' +
+                 'dial in `security.outboundAllowedHosts` instead. Off, ' +
+                 'the default, that list decides. On, product mode refuses ' +
+                 'a private, loopback, link-local or reserved address ' +
+                 'where a caller or a published document named it, except ' +
                  'the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` ' +
-                 'and `risk.breachApiUrl`. An address an administrator ' +
+                 'and `risk.breachApiUrl`, and dials one an administrator ' +
                  'configured, such as a federation partner, a mail relay ' +
-                 'or a database, is still dialled. A cloud metadata ' +
-                 'address is ' +
-                 'refused either way. A literal public IP address is ' +
-                 'dialled in product mode only when that address is in ' +
-                 '`security.outboundAllowedHosts`. Development mode dials ' +
-                 'a private address whatever this says, and dials an ' +
-                 'address the list allows, unpinned.' },
+                 'or a database, whatever the list says about internal ' +
+                 'addresses, and a warning says so once. A cloud metadata ' +
+                 'address is refused either way. Development mode ignores ' +
+                 'it.' },
 
   // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
   // page, the reports application or the console that leaves this service
@@ -1991,8 +2006,8 @@ const SETTINGS = [
                  'single asterisk names every host, so turning this on ' +
                  'while the list is a single asterisk trusts every outside ' +
                  'site. That asterisk is the development default; product ' +
-                 'defaults the list to empty. Off, the default, every ' +
-                 'outside site asks first.' },
+                 'defaults the list to `private,loopback`, which names no ' +
+                 'host. Off, the default, every outside site asks first.' },
 
   // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
   // link already asks (`web_leaving.ts`). A redirect a protocol requires
@@ -8802,7 +8817,7 @@ const SETTINGS = [
                  'outbound rules every published document is ' +
                  '(`federation.outbound`, https). A public IP address is ' +
                  'refused in product mode, and a private address is dialled ' +
-                 'unless `security.blockPrivateAddresses` is on; this host ' +
+                 'when `security.outboundAllowedHosts` admits it; this host ' +
                  'is dialled either way, with no redirect and a cap of its ' +
                  'own. Empty dials nobody; the list can still be uploaded ' +
                  'on Monitoring → Risk.' },
@@ -10233,31 +10248,31 @@ const SETTINGS = [
   // 5.0.0 1.3.6, #2480). A certificate names its CRL and OCSP
   // addresses, so in product they are vetted and pinned like
   // every other outbound request. A private address is dialled
-  // unless security.blockPrivateAddresses is on. An enterprise CA
+  // when security.outboundAllowedHosts admits it. An enterprise CA
   // publishing its CRL on an internal host is the case this list
-  // exists for: a listed host is dialled even when that switch is
-  // on and even when the outbound list omits it, the connection
+  // exists for: a listed host is dialled even when the outbound
+  // list omits it or does not admit its address, the connection
   // is pinned, and a cloud metadata address is still refused.
   { key: 'pki.revocationInternalHosts', group: 'PKI',
     label: 'Internal hosts revocation may be fetched from',
     env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
     runtime: true,
     description: 'In product mode a CRL distribution point, OCSP responder ' +
-                 'or LDAP directory a certificate names is dialled when its ' +
-                 'host is a private, loopback, link-local or reserved ' +
-                 'address, and the connection is pinned to the address that ' +
-                 'was checked, unless `security.blockPrivateAddresses` is ' +
-                 'on, when such a host is refused (STS-PKI-0326). Hosts ' +
-                 'listed here are dialled anyway and pinned, and are still ' +
-                 'refused when one is, or resolves to, a cloud metadata ' +
-                 'address: comma separated, an exact name or a leading dot ' +
-                 'for a whole domain, such as .pki.example.internal. A ' +
-                 'literal public IP address listed here is dialled and ' +
-                 'pinned. One named only in `security.outboundAllowedHosts` ' +
-                 'is dialled and pinned in product, and one named in neither ' +
-                 'is refused. Empty, the default, lists none. Development ' +
-                 'mode dials an address the outbound list allows, unpinned, ' +
-                 'whatever this says.' },
+                 'or LDAP directory a certificate names is dialled when ' +
+                 'its host is a private, loopback, link-local or reserved ' +
+                 'address, and the connection is pinned to the address ' +
+                 'that was checked, when `security.outboundAllowedHosts` ' +
+                 'admits it; one the list does not admit is refused ' +
+                 '(STS-PKI-0326). Hosts listed here are dialled anyway and ' +
+                 'pinned, and are still refused when one is, or resolves ' +
+                 'to, a cloud metadata address: comma separated, an exact ' +
+                 'name or a leading dot for a whole domain, such as ' +
+                 '.pki.example.internal. A literal public IP address ' +
+                 'listed here is dialled and pinned. One named only in ' +
+                 '`security.outboundAllowedHosts` is dialled and pinned in ' +
+                 'product, and one named in neither is refused. Empty, the ' +
+                 'default, lists none. Development mode dials an address ' +
+                 'the outbound list allows, unpinned, whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -11953,7 +11968,7 @@ const SETTINGS = [
                  'answered, through the outbound policy ' +
                  '(federation.outbound, https with the certificate verified, ' +
                  'and, in product, a private address dialled and pinned ' +
-                 'unless security.blockPrivateAddresses is on, while a ' +
+                 'when security.outboundAllowedHosts admits it, while a ' +
                  'literal public IP address and a cloud metadata address ' +
                  'are refused), and each outcome is an ' +
                  'audit row. A session that EXPIRES sends too while ' +
@@ -20099,12 +20114,13 @@ const SETTINGS = [
     env: 'STS_RISK_BREACH_API_URL', type: 'string',
     dflt: 'https://api.pwnedpasswords.com/range/', runtime: true,
     description: 'Where the five-character prefix is sent; the prefix is ' +
-                 'appended to it. The operator\'s address — a mirror, or an ' +
-                 'internal copy of the service — never a caller\'s. Every ' +
-                 'request goes through the outbound rules ' +
+                 'appended to it. The operator\'s address — a mirror, or ' +
+                 'an internal copy of the service — never a caller\'s. ' +
+                 'Every request goes through the outbound rules ' +
                  '(`federation.outbound`, TLS verified in product mode). ' +
                  'This host stays diallable when a public IP address is ' +
-                 'refused or `security.blockPrivateAddresses` is on.' },
+                 'refused or `security.outboundAllowedHosts` does not name ' +
+                 'it or admit its address.' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -20150,7 +20166,7 @@ const SETTINGS = [
                  'outbound rules every published document is ' +
                  '(`federation.outbound`, https). A public IP address is ' +
                  'refused in product mode, and a private address is dialled ' +
-                 'unless `security.blockPrivateAddresses` is on; this host ' +
+                 'when `security.outboundAllowedHosts` admits it; this host ' +
                  'is dialled either way, with no redirect, and imported ' +
                  'only under a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +

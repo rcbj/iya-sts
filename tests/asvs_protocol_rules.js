@@ -158,7 +158,8 @@ async function run(t) {
   t.equal(inProduct(function () {
     return [].concat(config.value('security.outboundAllowedHosts') || [])
       .join(',');
-  }), '', 'and empty in product');
+  }).replace(/\s/g, ''), 'private,loopback',
+          'and private,loopback in product (#2587)');
   t.equal((await http.vetHost('elsewhere.example')).ok, true,
           'and with the default * development dials any host');
   config.setOverride('security.outboundAllowedHosts', '');

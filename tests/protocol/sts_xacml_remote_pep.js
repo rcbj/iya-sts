@@ -2872,7 +2872,10 @@ async function theNudgeIsDelivered(polledMs) {
     notifyHost = "";
   }
   if (notifyHost) {
-    await setSetting("security.outboundAllowedHosts", notifyHost);
+    // The default's internal groups kept (#2587): the PEP's address on the
+    // stack's network is private.
+    await setSetting("security.outboundAllowedHosts",
+                     notifyHost + ",private,loopback");
   }
   const readied = await pepRow();
   check("with the nudge on, the PDP considers the PEP nudgeable over https",

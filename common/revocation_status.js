@@ -1458,9 +1458,10 @@ function hostAllowed(text) {
 // outbound request is: `federation_http.ts`'s `vetHost()` holds
 // `security.outboundAllowedHosts`, refuses an unlisted public IP or domain
 // name, refuses a cloud metadata address in product, refuses a loopback,
-// private, link-local or reserved address when
-// `security.blockPrivateAddresses` is on, and otherwise answers the address
-// the connection is then PINNED to. A listed public IP is dialled and pinned.
+// private, link-local or reserved address the list does not admit (or,
+// while the deprecated `security.blockPrivateAddresses` is on, any), and
+// otherwise answers the address the connection is then PINNED to. A listed
+// public IP is dialled and pinned.
 //
 // `pki.revocationInternalHosts` exempts a host from the
 // private-address rule and from the outbound list: in product a

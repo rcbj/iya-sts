@@ -136,8 +136,9 @@ class CloudAgent {
     const deps = CloudAgent.dialer();
     log.debug("Leaving CloudAgent.vet().");
     // A destination an administrator configured, as every other one is
-    // (`internalAllowed`): a private endpoint is dialled whatever
-    // `security.blockPrivateAddresses` says, and pinned.
+    // (`internalAllowed`): a private endpoint is dialled when
+    // `security.outboundAllowedHosts` admits it, or whatever the deprecated
+    // `security.blockPrivateAddresses` says (#2587), and pinned.
     return deps.vetHost(host, {
       internalAllowed: true,
       implicitSuffixes: SUFFIXES[provider] || []
