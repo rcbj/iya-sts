@@ -260,6 +260,10 @@ import vpConfig = require('./vc_verifier_config');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
 import truststores = require('../common/truststores');
+// The leaving notice (ASVS 5.0.0 3.7.3, #2588): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module, so it moves no route and closes no cycle.
+import RedirectNotice = require('../common/redirect_notice');
 // `oid4vp.presentationRequestTtlS` since 2026-09-12; the constant is its
 // default. Read once per request BUILT, and the transaction carries the expiry
 // it was given.
@@ -5215,6 +5219,18 @@ class VcVerifier {
                  'close this page.');
         log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, no " +
                   "page named, ok=" + ok);
+        return;
+      }
+      // ASVS 5.0.0 3.7.3 (#2588): a browser document navigation to a
+      // completion page outside this service stops on the leaving notice
+      // until Continue, as every other protocol hop does (#2518). A page
+      // on this service's own origin, the setting off, or a client that
+      // sends no `Sec-Fetch-*` is sent on with the 303 at once. Cancel
+      // stays on this realm's front door; the verdict is recorded either
+      // way, so Cancel only declines the visit to the starter's page.
+      if (RedirectNotice.redirect(res, 303, next)) {
+        log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, " +
+                  "held on the leaving notice, ok=" + ok);
         return;
       }
       res.redirect(303, next);

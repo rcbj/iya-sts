@@ -54,6 +54,10 @@ import InstanceSlot = require('../common/instance_slot');
 import validation = require('../common/validation');
 import config = require('../common/config');
 import ModelZod = require('../common/model_zod');
+// The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module.
+import RedirectNotice = require('../common/redirect_notice');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -361,7 +365,13 @@ class PortalConnectedAccounts {
         }
         res.append('Set-Cookie', started.cookie);
         log.debug("PortalConnectedAccounts.act(): to the provider.");
-        return ctx.json(res, 200, { ok: true, location: started.location });
+        // THE PROVIDER IS OUTSIDE THIS SERVICE (#2588, ASVS 5.0.0
+        // 3.7.3): where the realm asks before a protocol hop leaves, the
+        // answer says so and the portal shows the leaving notice.
+        const leaving = RedirectNotice.enabled() &&
+          RedirectNotice.leaves(req, started.location);
+        return ctx.json(res, 200, Object.assign({ ok: true,
+          location: started.location }, leaving ? { leaving: true } : {}));
       });
   }
 
