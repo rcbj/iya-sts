@@ -944,6 +944,19 @@ model StsTransactions {
   origin: string;
 }
 
+// WHEN A REALM WENT (#2585): PostgreSQL's `sts_audit_realm_gone`, written
+// only by the owner's triggers on `sts_realms`. Its per-table grant is
+// SELECT, and the driver never creates it (`ownerOnly`). Driver order 87
+// follows `sts_transactions_tombstoned` (86); the template marker is after
+// that index.
+@table(#{name: "sts_audit_realm_gone", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 2, text: "PRIMARY KEY (realm)"}], driver: #{order: 87, ownerOnly: true}, grant: "SELECT"})
+model StsAuditRealmGone {
+  @column(#{sql: "VARCHAR(64)", clauses: "NOT NULL", required: true, primaryKey: true})
+  realm: string;
+  @column(#{sql: "BIGINT"})
+  gone_at?: int64;
+}
+
 @table(#{name: "sts_schema", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 2, text: "PRIMARY KEY (version)"}], driver: #{order: 77}})
 model StsSchema {
   @column(#{sql: "INT", clauses: "NOT NULL", required: true, primaryKey: true})
