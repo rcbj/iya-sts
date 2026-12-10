@@ -18668,6 +18668,21 @@ languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
 on the write only. `tests/claim_locales.js` holds the selection;
 `tests/protocol/sts_claims_locales.js` holds it over HTTP.
 
+**The entry observer hears only this process's writes (#2596).** A request
+worker or another node applies a pulled change through the directory's
+persistence hooks (`applyEntry`, `removeEntry`, `restoreLocal`,
+`forgetEntry`, `replaceRealm`), which never call `noteAccountChange`. A
+worker that had answered discovery once therefore kept its first scan, and
+CI's mariadb mode read `["en-US"]` after storing `fr` through another
+worker. Each hook now calls `appliedElsewhere()` (`realmReplaced()` for a
+whole realm). The scan keeps the DN keys it read, so the set goes dirty
+when the applied entry holds the attribute before or after, or was a
+scanned holder (an attribute removed on an entry this process does not
+hold). Any other entry leaves the set alone. A failure to tell the module
+is `STS-LDAP-0304`, and the entry is still applied.
+`tests/tools/claim_locales_probe.js` holds the rule, and
+`tests/claim_locales.js` holds that each hook calls it.
+
 ## Transaction replay protection (#2447)
 
 `transactions.ts` is the installation-wide registry. An identifier is
