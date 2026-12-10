@@ -1978,13 +1978,32 @@ async function everyPageIsDrawn(driver, pages) {
 // browser runs) — and the BUILT half is what Chrome made of it: the forms in
 // the page's card, less the frame's own.
 let nodeConsole = null;
-async function renderedMarkupOf(path) {
-  log.debug("Entering renderedMarkupOf(). path=" + path);
-  if (!nodeConsole) {
+let nodeConsoleSignedInAt = 0;
+// THE NODE-SIDE CONSOLE IS SIGNED IN AGAIN ONCE IT IS TWENTY MINUTES OLD.
+// Its sign-on session is the realm's like anybody's, and in product
+// `authn.sessionIdleTimeoutS` is 1800: this job signs it in at "No form inside
+// a form" and next needs it at the drawings, and on a slow runner the link
+// walk between them alone took twenty minutes. Run 48439296757 reached the
+// drawings 34 minutes after the sign-in, and the token was refused as issued
+// on a session that had ended (STS-API-0126); develop's run before it got
+// there in 26. Twenty minutes is from the sign-in, not the last use, so it
+// holds whether or not a DPoP call counts as use of the session.
+const NODE_CONSOLE_MAX_AGE_MS = 20 * 60 * 1000;
+async function theNodeConsole() {
+  log.debug("Entering theNodeConsole().");
+  if (!nodeConsole ||
+      Date.now() - nodeConsoleSignedInAt > NODE_CONSOLE_MAX_AGE_MS) {
     nodeConsole = await require("./console_signin.js").signInToTheConsole(
       base, "console-test-node-" + names.runStamp(), log, { grant: "write" });
+    nodeConsoleSignedInAt = Date.now();
   }
-  const drawn = await nodeConsole.draw(path, {});
+  log.debug("Leaving theNodeConsole().");
+  return nodeConsole;
+}
+
+async function renderedMarkupOf(path) {
+  log.debug("Entering renderedMarkupOf(). path=" + path);
+  const drawn = await (await theNodeConsole()).draw(path, {});
   if (drawn.status !== 200) {
     // An operation that did not answer has no markup to compare; said, and
     // left out, rather than counted as a page with no forms.
@@ -7099,15 +7118,11 @@ async function theTwoDrawingsAreServerSide(driver) {
     // #454 a drawing is a CONSOLE operation, under /admin-api/console and
     // behind `admin:console`, which the run's preloaded token does not
     // carry: so it is asked as the console asks it, with the node-side
-    // console's DPoP-bound token (`renderedMarkupOf()`'s sign-in).
-    if (!nodeConsole) {
-      nodeConsole = await require("./console_signin.js").signInToTheConsole(
-        base, "console-test-node-" + names.runStamp(), log,
-        { grant: "write" });
-    }
+    // console's DPoP-bound token (`theNodeConsole()`, signed in again when
+    // it is old enough for its session to have ended).
     const svgAt = realm("/admin-api/console" + path.slice("/admin".length) +
                         "?format=svg");
-    const svgAnswer = await nodeConsole.api("GET", svgAt);
+    const svgAnswer = await (await theNodeConsole()).api("GET", svgAt);
     const raw = { status: svgAnswer.status, headers: {
       "content-type": svgAnswer.headers.get("content-type") || "" } };
     check(path + "?format=svg hands the document over", function () {
