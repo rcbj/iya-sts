@@ -47,7 +47,7 @@ Level 2. Turn one on only for the clients that need it.
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
 | `authn.allowOptionalSecondFactor` | Signing in without a second factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 not being met |
-| `authn.allowOptionalAttestedHardware` | Signing in without a phishing-resistant hardware factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 Level 3 not being met |
+| `authn.allowOptionalAttestedHardware` | Signing in without a phishing-resistant hardware factor where the authentication policy allows it, for example with a password and a TOTP code from an authenticator app | A deployment that accepts ASVS 6.3.3 Level 3 not being met. This is an accepted configuration: see [Second factors without hardware](#second-factors-without-hardware) |
 | `oauth2.allowConfidentialWithoutPkce` | A confidential client omitting PKCE | A client that cannot send it |
 | `federation.allowUntypedLogoutToken` | A partner's Logout Token typed `jwt` or carrying no type | A partner that does not send `logout+jwt` |
 | `admin.logBootstrapPassword` | The generated first administrator password in the service log | Never outside a test stack |
@@ -246,6 +246,24 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   is intentional: see [Authentication](authentication.md) and
   [Authentication pathways](authentication-pathways.md).
 * **A TOTP code is good for one time step.** `totp.window` defaults to 0.
+
+### Second factors without hardware
+
+ASVS 5.0.0 requirement 6.3.3 asks at Level 3 that one factor be
+phishing-resistant hardware the person acts on, and product mode asks for
+it by default. **A TOTP code from an authenticator app is an acceptable
+second factor for this service, and running product mode with
+`authn.allowOptionalAttestedHardware` on is an accepted configuration**
+(the owner's decision of 2026-12-09). With the setting on, the
+authentication policy decides, and a password with a TOTP code signs a
+person in. A second factor is still required of everybody unless
+`authn.allowOptionalSecondFactor` is on as well. The decision accepts that
+the requirement's Level 3 hardware clause is not met in that configuration;
+it does not change what is checked, and the setting stays off by default.
+To keep a phishing-resistant factor for some applications only, leave the
+setting on and allow only `webauthn` or `attested-hardware` in those
+applications' named authentication policies (see
+[Authentication](authentication.md#named-authentication-policies)).
 * **Changing how somebody signs in needs a recent sign-in**, within
   `account.recentAuthMinutes` (15 minutes). On the portal that covers the second
   factors, recovery codes, passkeys, app passwords, certificates, signing keys,

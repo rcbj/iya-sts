@@ -1227,6 +1227,13 @@ cannot ask, including plain Kerberos and SPNEGO, refuses the sign-in
 it still requires a token in the hardware register, and it still refuses
 federation.
 
+A TOTP code from an authenticator app is an acceptable second factor, and
+turning `authn.allowOptionalAttestedHardware` on so that the policy accepts
+a password with a TOTP code is an accepted configuration (the owner's
+decision of 2026-12-09). It leaves ASVS 5.0.0 6.3.3's Level 3 hardware
+clause unmet, which the decision accepts; see
+[Security in product mode](product-security.md#second-factors-without-hardware).
+
 API: `GET /admin-api/policies` (the `authn` member) and `POST
 /admin-api/policies/save-authn-policy` / `reset-authn-policy`.
 
