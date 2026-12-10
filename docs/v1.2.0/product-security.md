@@ -554,9 +554,11 @@ management service or an HSM. See [Keys in memory](key-management.md#keys-in-mem
   before it: `GET /admin-api/audit/integrity` lists any row that no longer
   matches, any place a row is missing, and whether the newest rows are there.
   By default the log this service keeps in its own database counts as the
-  audit export target (ASVS 5.0.0 16.4.3, the owner's decision of
-  2026-12-09), so a product install starts with no destination; only a
-  PostgreSQL or MariaDB store keeps it across a restart. Set
+  audit export target (the owner's decision of 2026-12-09), so a product
+  install starts with no destination; only a PostgreSQL or MariaDB store
+  keeps it across a restart. That table is not on a separate system, so
+  ASVS 5.0.0 16.4.3 is met only once a destination outside the service is
+  added. Set
   `auditExport.localDatabase` to `false` to require a destination outside
   the service ([When there is no destination](audit-export.md#when-there-is-no-destination)).
 * **Clocks.** With a database store, a node whose clock differs from the
