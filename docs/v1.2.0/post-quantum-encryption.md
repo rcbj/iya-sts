@@ -205,10 +205,10 @@ SubjectPublicKeyInfo).
 
 | Refused | Code |
 |---|---|
-| A ciphertext of the wrong length for its parameter set | `STS-KEYS-0275` |
-| No HKDF KeyDerivationMethod, an unknown PRF, or a KeyLength that is not the cipher's | `STS-KEYS-0276` |
-| A private key of another type than the parameter set the document names | `STS-KEYS-0277` |
-| HMAC-SHA-1 as the PRF while `crypto.allowLegacyHashes` is off | `STS-KEYS-0278` |
+| A ciphertext of the wrong length for its parameter set | `STS-KEYS-0277` |
+| No HKDF KeyDerivationMethod, an unknown PRF, or a KeyLength that is not the cipher's | `STS-KEYS-0278` |
+| A private key of another type than the parameter set the document names | `STS-KEYS-0279` |
+| HMAC-SHA-1 as the PRF while `crypto.allowLegacyHashes` is off | `STS-KEYS-0280` |
 | The wrong key of the right type (ML-KEM rejects implicitly; the AES-GCM tag refuses) | `STS-KEYS-0022` |
 
 A federation relationship's XML encryption key is still RSA or EC.

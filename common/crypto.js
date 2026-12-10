@@ -3028,7 +3028,7 @@ const XML_EC_OIDS = { 'P-256': 'urn:oid:1.2.840.10045.3.1.7',
 // (FIPS 203), so the wrong private key yields a well-formed, different
 // secret, and the AES-GCM tag is what refuses it (STS-KEYS-0022). A
 // ciphertext of the wrong length for its parameter set is refused before,
-// by name (STS-KEYS-0275).
+// by name (STS-KEYS-0277).
 // ---------------------------------------------------------------------------
 /** The ML-KEM EncryptedKey methods, by node's key type. */
 const XML_KEMS = {};
@@ -3088,7 +3088,7 @@ function xmlKemContentKey(sharedSecret, params) {
  *
  * @param keyMethod - the EncryptedKey's EncryptionMethod element
  * @param cipher - the block cipher the content key is for
- * @returns `{ ok: true, params }`, or a refusal (STS-KEYS-0276, 0278)
+ * @returns `{ ok: true, params }`, or a refusal (STS-KEYS-0278, 0278)
  */
 function xmlKemParams(keyMethod, cipher) {
   log.debug("Entering xmlKemParams().");
@@ -3102,7 +3102,7 @@ function xmlKemParams(keyMethod, cipher) {
              why: 'the key is encapsulated with ML-KEM and its ' +
                   'EncryptionMethod states no HKDF KeyDerivationMethod, so ' +
                   'there is no way to know how its shared secret became the ' +
-                  'content key' }, 'STS-KEYS-0276');
+                  'content key' }, 'STS-KEYS-0278');
   }
   const hash = XML_HKDF_PRFS[String(params.prf || '')];
   if (!hash) {
@@ -3110,21 +3110,21 @@ function xmlKemParams(keyMethod, cipher) {
     return errorCodes.mark({ ok: false, refused: true,
              why: 'the HKDF names ' + (params.prf || '(no PRF)') +
                   ' as its PRF, and this service derives with HMAC-SHA-256, ' +
-                  'HMAC-SHA-384 or HMAC-SHA-512' }, 'STS-KEYS-0276');
+                  'HMAC-SHA-384 or HMAC-SHA-512' }, 'STS-KEYS-0278');
   }
   if (params.length !== cipher.keyBytes) {
     log.debug("Leaving xmlKemParams(). The key length.");
     return errorCodes.mark({ ok: false, refused: true,
              why: 'the HKDF derives ' + params.length + ' octets and ' +
                   cipher.name + ' takes a ' + cipher.keyBytes + '-octet key' },
-                           'STS-KEYS-0276');
+                           'STS-KEYS-0278');
   }
   if (hash === 'sha1' && !mode.allowsLegacyHashes()) {
     log.debug("Leaving xmlKemParams(). HMAC-SHA-1.");
     return errorCodes.mark({ ok: false, refused: true,
              why: 'the HKDF derives with HMAC-SHA-1, which this realm does ' +
                   'not use unless crypto.allowLegacyHashes is on' },
-                           'STS-KEYS-0278');
+                           'STS-KEYS-0280');
   }
   log.debug("Leaving xmlKemParams().");
   return { ok: true, params: params };
@@ -4126,13 +4126,13 @@ function decryptElement(xml, privateKeyPem, opts) {
         return errorCodes.mark({ ok: false, why: 'the key is encapsulated ' +
                  'with ' + kem.name + ' and this recipient\'s key is ' +
                  (privateKey.asymmetricKeyType || 'of no known type') },
-                               'STS-KEYS-0277');
+                               'STS-KEYS-0279');
       }
       if (wrappedBytes.length !== kem.ctBytes) {
         log.debug("Leaving decryptElement(). The KEM ciphertext's length.");
         return errorCodes.mark({ ok: false, why: 'an ' + kem.name +
                  ' ciphertext is ' + kem.ctBytes + ' octets and this one ' +
-                 'is ' + wrappedBytes.length }, 'STS-KEYS-0275');
+                 'is ' + wrappedBytes.length }, 'STS-KEYS-0277');
       }
       // Implicit rejection: a wrong key derives a wrong content key, and
       // the AES-GCM tag below is what says so.

@@ -1044,7 +1044,7 @@ engine**: `tests/wstrust_saml_pqc.js` round trips both directions. It is
 chosen by the RECIPIENT's key: `encryptElement()` encapsulates when the
 certificate holds ML-KEM (`XML_KEMS`), and wraps or agrees as before
 otherwise, so nothing classical moved. `decryptElement()` refuses before
-decapsulating: a ciphertext of the wrong length (`STS-KEYS-0275`), a missing
+decapsulating: a ciphertext of the wrong length (`STS-KEYS-0277`), a missing
 or wrong derivation (`0276`), a key of another parameter set (`0277`), an
 HMAC-SHA-1 PRF without legacy hashes (`0278`); the wrong key of the right
 type is implicit rejection and the GCM tag's `0022`. The ML-KEM name is the

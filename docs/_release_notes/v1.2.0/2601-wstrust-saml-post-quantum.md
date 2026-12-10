@@ -16,7 +16,7 @@ encapsulates to any recipient whose certificate holds an ML-KEM key — a
 WS-Trust response recipient, a SAML service provider's encryption key from its
 metadata — with an HKDF-derived content key, in the wire form the identity
 protocol debugger writes. RSA and EC recipients and every default are
-unchanged. A malformed ML-KEM EncryptedKey is refused with `STS-KEYS-0275`
-to `STS-KEYS-0278`. See
+unchanged. A malformed ML-KEM EncryptedKey is refused with `STS-KEYS-0277`
+to `STS-KEYS-0280`. See
 [Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)
 and [WS-Trust → Post-quantum algorithms](ws-trust.md#post-quantum-algorithms).

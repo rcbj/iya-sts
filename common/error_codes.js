@@ -4612,25 +4612,25 @@ const CODES = [
       'path, before the signature (#2479).',
     spec: 'RFC 7518 section 3.3; the caller\'s own refusal (invalid_client, ' +
       'invalid_request_object, a refused sign-in)' },
-  { code: 'STS-KEYS-0275',
+  { code: 'STS-KEYS-0277',
     summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
       'refused because its CipherValue is not the length its parameter set ' +
       'makes (768, 1088 or 1568 octets), before any decapsulation (#2601).',
     spec: 'FIPS 203; draft-eastlake-rfc9231bis-xmlsec-uris section 3.6.9; ' +
       'the caller\'s own refusal (a SAML or WS-Trust decryption failure)' },
-  { code: 'STS-KEYS-0276',
+  { code: 'STS-KEYS-0278',
     summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
       'refused because its EncryptionMethod states no usable derivation: no ' +
       'HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, ' +
       'or a KeyLength that is not the content cipher\'s key (#2601).',
     spec: 'RFC 5869; XML Encryption 1.1 section 5.4; the caller\'s own ' +
       'refusal' },
-  { code: 'STS-KEYS-0277',
+  { code: 'STS-KEYS-0279',
     summary: 'An XML Encryption EncryptedKey encapsulated with one ML-KEM ' +
       'parameter set was refused because the recipient\'s private key is ' +
       'of another type, before any decapsulation (#2601).',
     spec: 'FIPS 203; the caller\'s own refusal' },
-  { code: 'STS-KEYS-0278',
+  { code: 'STS-KEYS-0280',
     summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
       'refused because its HKDF derives with HMAC-SHA-1, which is used only ' +
       'while crypto.allowLegacyHashes is on (#2601).',

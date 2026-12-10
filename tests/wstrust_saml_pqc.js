@@ -26,7 +26,7 @@
 //   B. XML Encryption: each ML-KEM parameter set round trips through
 //      `encryptElement()` and `decryptElement()` in both modes, in the
 //      wire form the debugger's engine (`xmldsig.js`) writes and reads, in
-//      both directions; a short ciphertext (STS-KEYS-0275), no derivation
+//      both directions; a short ciphertext (STS-KEYS-0277), no derivation
 //      or a KeyLength that is not the cipher's (0276), a key of another
 //      parameter set (0277), HMAC-SHA-1 in product (0278) and the wrong key
 //      of the right type (0022) are refused; RSA is unchanged; the `pk:`
@@ -409,26 +409,26 @@ async function childBody() {
     return key.getElementsByTagNameNS(XENC, 'CipherValue')[0];
   };
   const negatives = [
-    ['B5. a short ML-KEM ciphertext', 'STS-KEYS-0275', 'product',
+    ['B5. a short ML-KEM ciphertext', 'STS-KEYS-0277', 'product',
      function (doc) {
        const cv = keyCipher(doc);
        cv.textContent = Buffer.from(cv.textContent, 'base64').subarray(1)
          .toString('base64');
      }, k768.keyPem],
-    ['B6. no KeyDerivationMethod', 'STS-KEYS-0276', 'product',
+    ['B6. no KeyDerivationMethod', 'STS-KEYS-0278', 'product',
      function (doc) {
        const kdm = doc.getElementsByTagNameNS('*', 'KeyDerivationMethod')[0];
        kdm.parentNode.removeChild(kdm);
      }, k768.keyPem],
-    ['B6. a KeyLength that is not the cipher\'s', 'STS-KEYS-0276', 'product',
+    ['B6. a KeyLength that is not the cipher\'s', 'STS-KEYS-0278', 'product',
      function (doc) {
        doc.getElementsByTagNameNS('*', 'KeyLength')[0].textContent = '16';
      }, k768.keyPem],
-    ['B7. a key of another parameter set', 'STS-KEYS-0277', 'product',
+    ['B7. a key of another parameter set', 'STS-KEYS-0279', 'product',
      function () {
        return null;
      }, kemKeys['ml-kem-512'].keyPem],
-    ['B8. HMAC-SHA-1 as the PRF, in product', 'STS-KEYS-0278', 'product',
+    ['B8. HMAC-SHA-1 as the PRF, in product', 'STS-KEYS-0280', 'product',
      function (doc) {
        doc.getElementsByTagNameNS('*', 'PRF')[0].setAttribute('Algorithm',
                                                               HMAC_SHA1);
