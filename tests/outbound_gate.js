@@ -21,7 +21,8 @@
 // EKU that omits serverAuth. E: a staple answering revoked, off a real OCSP
 // response, with no fetch. F: the opt-out, the row and the master. G: the signer
 // truststore beside a dialer's `ca`. H: the store's variant. I: the
-// certificates the shipped stack generates, through the gate.
+// certificates the shipped stack generates, through the gate; I2: each of
+// their keys meets the 3072-bit product floor, which refuses a 2048 (#2597).
 //
 // MUTATION RECORD, each applied to a scratch build, seen red and put back:
 //   * `cork()` dropped, so a stream writer's bytes go first   — 2 red (B)
@@ -440,12 +441,33 @@ async function child() {
     { env: Object.assign({}, process.env, { STS_BAO_TLS_DIR: baoDir,
                                             STS_BAO_RAFT_DIR: baoDir }),
       stdio: 'ignore' });
+  // POSTGRES_CLIENT_CERT=cert makes the client CA and the service role's
+  // client certificate too, so their key sizes are read below (#2597).
   cp.execFileSync('sh', [path.join(__dirname, '..', 'postgres',
                                    'generate-tls.sh')],
     { env: Object.assign({}, process.env, { POSTGRES_TLS_DIR: pgDir,
                                             POSTGRES_TLS_CN: 'localhost',
-                                            POSTGRES_TLS_PUBLIC_DIR: '' }),
+                                            POSTGRES_TLS_PUBLIC_DIR: '',
+                                            POSTGRES_CLIENT_CERT: 'cert',
+                                            POSTGRES_TLS_CLIENT_DIR: '' }),
       stdio: 'ignore' });
+  // I2. EVERY KEY THOSE GENERATORS MINT MEETS THE STRICTEST DEFAULT FLOOR
+  // (#2597, rcbj 2026-12-10): keys.peerRsaMinBits is 3072 in product, and a
+  // 2048-bit store certificate was refused under paranoid PKI mode.
+  const modulusBits = function (file) {
+    log.debug("Entering modulusBits().");
+    const cert = new (require('crypto').X509Certificate)(
+      fs.readFileSync(file));
+    const details = cert.publicKey.asymmetricKeyDetails || {};
+    log.debug("Leaving modulusBits().");
+    return Number(details.modulusLength || 0);
+  };
+  results.generatedBits = {
+    bao: modulusBits(path.join(baoDir, 'server.crt')),
+    pg: modulusBits(path.join(pgDir, 'server.crt')),
+    pgClientCa: modulusBits(path.join(pgDir, 'client-ca.crt')),
+    pgClient: modulusBits(path.join(pgDir, 'client.crt'))
+  };
   const selfSignedServer = function (keyFile, certFile) {
     log.debug("Entering selfSignedServer().");
     const pem = fs.readFileSync(certFile, 'utf8');
@@ -478,6 +500,9 @@ async function child() {
   };
   config.setOverride('pki.revocationCheck', 'hard-fail');
   config.setOverride('pki.revocationRequireDistributionPoint', 'on');
+  // Product's peer floor, set here whatever mode the child runs in: the
+  // generated certificates are dialed under it (#2597).
+  config.setOverride('keys.peerRsaMinBits', 3072);
   const bao = await selfSignedServer(path.join(baoDir, 'server.key'),
                                      path.join(baoDir, 'server.crt'));
   const pg = await selfSignedServer(path.join(pgDir, 'server.key'),
@@ -523,7 +548,19 @@ async function child() {
   const agedServer = await selfSignedServer(path.join(generated, 'a.key'),
                                             path.join(generated, 'a.crt'));
   results.agedPinned = await dial(agedServer.port, aged.pem);
-  [bao, pg, unnamed, agedServer].forEach(function (one) {
+  // I2's control: the floor is in force on this dial, so a pinned 2048-bit
+  // server, which the generators minted before #2597, is refused by it.
+  const weak = await kit.mint({ cn: 'localhost', san: ['DNS:localhost'],
+    usages: ['digitalSignature', 'keyEncipherment'], eku: ['serverAuth'],
+    pair: await require('../common/crypto_impl/key_material')
+      .generateKeyPair('rsa-2048') });
+  fs.writeFileSync(path.join(generated, 'w.key'), weak.key);
+  fs.writeFileSync(path.join(generated, 'w.crt'), weak.pem);
+  const weakServer = await selfSignedServer(path.join(generated, 'w.key'),
+                                            path.join(generated, 'w.crt'));
+  results.weakPinned = await dial(weakServer.port, weak.pem);
+  config.clearOverride('keys.peerRsaMinBits');
+  [bao, pg, unnamed, agedServer, weakServer].forEach(function (one) {
     one.server.close();
   });
   fs.rmSync(generated, { recursive: true, force: true });
@@ -594,11 +631,18 @@ module.exports = {
             JSON.stringify(r.contextNamed));
     t.check(r.generatedBao.reached,
             'I. the certificate openbao/generate-tls.js makes is reached, by ' +
-            'the dialer configured with it, under hard-fail',
+            'the dialer configured with it, under hard-fail and a 3072-bit ' +
+            'peer floor',
             r.generatedBao.why);
     t.check(r.generatedPg.reached,
             'I. and so is the one postgres/generate-tls.sh makes',
             r.generatedPg.why);
+    Object.keys(r.generatedBits).forEach(function (name) {
+      t.check(r.generatedBits[name] >= 3072,
+              'I2. the ' + name + ' key a generator mints meets ' +
+              'keys.peerRsaMinBits\'s product floor of 3072 bits (#2597)',
+              String(r.generatedBits[name]));
+    });
     t.equal(r.keptPair, true,
             'I. a volume already holding a pair keeps it, so an existing ' +
             'install needs nothing');
@@ -607,5 +651,9 @@ module.exports = {
     t.check(!r.agedPinned.reached && /expired/.test(r.agedPinned.why),
             'I. and a pinned certificate is still held to its window',
             r.agedPinned.why);
+    t.check(!r.weakPinned.reached && /3072/.test(r.weakPinned.why),
+            'I2. a pinned 2048-bit server is refused by that floor, so the ' +
+            'generators\' pairs above were held to it',
+            r.weakPinned.why);
   }
 };
