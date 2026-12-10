@@ -150,6 +150,7 @@ Both were recorded against iya-sts 1.2.0 in product mode on one fresh container,
 
 ## Related
 
+* [Post-quantum verifiable credentials](verifiable-credential-pqc-videos.md): the same two videos with ML-DSA-65, ML-KEM-768 and X-Wing at every phase
 * [Verifiable credentials and wallets](verifiable-credentials.md)
 * [Configuring OpenID4VCI](configure-oid4vci.md) and [OpenID4VCI and status lists](oid4vci.md)
 * [Configuring OpenID4VP and wallet sign-in](configure-oid4vp.md) and [OpenID4VP and wallet sign-in](oid4vp.md)
