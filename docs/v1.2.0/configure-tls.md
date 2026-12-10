@@ -1010,7 +1010,10 @@ implicit mapping, and the service's Root already verifies it.
   ```
   The reply's `files` (a PKCS#12, an encrypted PEM key and the PEM chain,
   all protected by `password`) is the only copy of the private key. The key
-  algorithms are `rsa-2048`, `rsa-3072`, `ec-p256` and `ec-p384`. An
+  algorithms are `rsa-2048`, `rsa-3072`, `ec-p256` and `ec-p384`; an RSA
+  size under the realm's `keys.peerRsaMinBits` (3072 in product mode) is
+  refused (`STS-PKI-0329`), because the certificate would be refused when
+  it is presented, and the console and the portal do not offer it. An
   application holds at most `pki.applicationTlsClientCertificateMax` (5)
   unexpired ones, revoked ones included.
   `applications/revoke-tls-client-certificate` with

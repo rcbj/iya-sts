@@ -560,6 +560,19 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
    keys registered since; and **the floor is not applied at
    `add-certificate`**: a stored certificate is also the TLS sign-in binding
    (#1061), so it is held to the floor only where it signs XML.
+   **A key this service ISSUES is held to the floor of every use it has
+   (#2543, #2595)**, since a certificate every use of which is refused is
+   no certificate: `pki.signingKeyFloorProblem()` refuses an RFC 7523 key
+   pair under `keys.peerRsaMinBits` (in product) and an RFC 7522 one under
+   `saml.xmlSignatureMinRsaBits` (in every mode, as the verifier) with
+   `STS-PKI-0328`; `tls_client_certificates.js`'s `keyAlgFloorProblem()`
+   refuses a TLS client certificate under the peer floor and a
+   message-signing one under the stricter of the two with `STS-PKI-0329`.
+   An unnamed size is raised, never refused; the console's and the
+   portal's pickers read `keyAlgorithmsFor()` and
+   `pki.signingKeyAlgorithms()`, so they offer nothing the issue would
+   refuse. Not held: `add-certificate` (above), and the enrollment
+   protocols, whose CSRs meet only `cert_enrollment.ts`'s 2048.
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as

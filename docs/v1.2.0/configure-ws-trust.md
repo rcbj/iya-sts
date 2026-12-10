@@ -388,11 +388,16 @@ lists every check.
   password, and download the PKCS#12. **API:**
   ```bash
   api applications/issue-signing-certificate \
-    '{"application":"esb1","keyAlg":"rsa-2048","password":"<file password>"}'
+    '{"application":"esb1","keyAlg":"rsa-3072","password":"<file password>"}'
   api users/issue-signing-certificate \
     '{"username":"alice","keyAlg":"ec-p256","password":"<file password>"}'
   ```
-  The reply is the only copy of the private key. A holder may have
+  The reply is the only copy of the private key. An RSA key is refused
+  (`STS-PKI-0329`) when it is smaller than the realm's
+  `saml.xmlSignatureMinRsaBits` or `keys.peerRsaMinBits` (both 3072 in
+  product mode), because every request signed with it would be refused;
+  the console offers only the sizes the realm admits, and a request that
+  names no `keyAlg` gets the smallest one. A holder may have
   `pki.messageSigningCertificateMax` (5) unexpired ones, revoked ones
   included; revoke one with
   `revoke-signing-certificate`;

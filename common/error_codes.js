@@ -6356,6 +6356,13 @@ const CODES = [
       'keys.peerRsaMinBits (an RFC 7523 key), and ' +
       'saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543).',
     spec: 'HTTP 400 with an errors array' },
+  { code: 'STS-PKI-0329',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because its RSA key is under a floor this realm holds every use of ' +
+      'it to: keys.peerRsaMinBits (a certificate presented as a peer\'s), ' +
+      'and saml.xmlSignatureMinRsaBits as well for a message-signing ' +
+      'certificate, whose WS-Security signature is XML (#2595).',
+    spec: 'HTTP 400 with an errors array' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

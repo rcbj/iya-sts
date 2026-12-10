@@ -288,7 +288,7 @@ async function person(id, who) {
 async function signingCertificate(id, kind, name) {
   log.debug("Entering signingCertificate(). " + name);
   const r = await K.ok(K.rb(id) + "/admin-api/" + kind +
-    "/issue-signing-certificate", Object.assign({ keyAlg: "rsa-2048",
+    "/issue-signing-certificate", Object.assign({ keyAlg: "rsa-3072",
       password: FILE_PASSWORD }, kind === "users" ? { user: name }
       : { application: name }), "issued " + name + " a signing certificate");
   log.debug("Leaving signingCertificate().");
@@ -299,7 +299,7 @@ async function tlsCertificateOf(id, app) {
   log.debug("Entering tlsCertificateOf(). " + app);
   const r = await K.ok(K.rb(id) + "/admin-api/applications/issue-tls-" +
     "client-certificate", { application: app, password: FILE_PASSWORD,
-      keyAlg: "rsa-2048" }, "issued " + app + " a TLS client certificate");
+      keyAlg: "rsa-3072" }, "issued " + app + " a TLS client certificate");
   const keyPem = pkcs1(r.files.key.text, FILE_PASSWORD);
   const certPem = (r.files.chain.text.match(
     /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/) ||
