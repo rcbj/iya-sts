@@ -33944,10 +33944,13 @@ const CODES = [
     summary: 'An audit-export file could not be rotated: no destination ' +
       'name could be claimed with an exclusive create.' },
   { code: 'STS-AUDIT-0024',
-    summary: 'The two functions rows leave sts_audit through have no ' +
-      'thirty-day floor, so this service\'s database role could remove ' +
-      'recent audit rows: the store ran an earlier copy of ' +
-      'upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only ' +
+    summary: 'The two functions rows leave sts_audit through lack a ' +
+      'protection this release gives them — the thirty-day floor (#2403), ' +
+      'or the realm purge waiting on a removal time the database records ' +
+      'itself, read on the server\'s clock and past a temporary table of ' +
+      'the caller\'s (#2585) — so this service\'s database role could ' +
+      'remove audit rows: the store ran an earlier copy of ' +
+      'upgrade-1.1.0.sql. /admin/mode reports the append-only ' +
       'requirement as not met; run the upgrade script again as the table ' +
       'owner. The service runs.' },
   { code: 'STS-AUDIT-0025',

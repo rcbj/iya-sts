@@ -1314,6 +1314,16 @@ CREATE TABLE IF NOT EXISTS sts_audit (
 
 CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 
+-- PG_TEMP LAST ON THE PATH OF EVERY FUNCTION BELOW (#2585). A SECURITY
+-- DEFINER function's fixed search_path is searched AFTER the caller's
+-- temporary schema unless `pg_temp` is named, and named last: the
+-- application role keeps TEMPORARY (see the revocations at the bottom), so
+-- without this it could create a temporary `sts_realms` or
+-- `sts_audit_realm_gone` of its own and the purge would read that one. Set
+-- here rather than at the top because only the functions that capture it
+-- with `SET search_path FROM CURRENT` need it.
+SET search_path TO :"sts_schema", public, pg_temp;
+
 -- RETENTION: everything in a realm older than its newest `p_keep` rows, in
 -- (at, origin, seq) order — the audit page's order. **The function keeps
 -- at least 1000 whatever it is asked**, because the caller is the role this
@@ -1321,20 +1331,73 @@ CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 -- one call at a time. `audit.maxEvents` below that is honoured by the
 -- reader, which shows no more than it says. SECURITY DEFINER with its
 -- search_path fixed where it is created (this schema, then `public`, where
--- nobody may create), so a
+-- nobody may create, then `pg_temp`), so a
 -- caller cannot redirect `sts_audit` to a table of its own.
 -- THE AGE BELOW WHICH NO AUDIT ROW LEAVES (#2403): thirty days, in
 -- milliseconds. Both functions below delete only rows older than this,
--- whatever they are asked and whatever `sts_realms` says, because the role
--- that calls them is the role the table is protected FROM: it can mark a
--- realm retiring or delete its row, and it can pass any `p_keep`, so
--- without this floor it could empty a realm's log, or cut a live realm's to
--- its newest 1000 rows. With it, the last thirty days stay whatever that
--- role does, which is the window audit export has to copy them out. An
--- owner who wants another age replaces this one function, and does so
--- again after running this file.
+-- whatever they are asked, because the role that calls them is the role
+-- the table is protected FROM: it can pass any `p_keep`, so without this
+-- floor it could cut a live realm's log to its newest 1000 rows. With it,
+-- the last thirty days stay whatever that role does, which is the window
+-- audit export has to copy them out. An owner who wants another age
+-- replaces this one function, and does so again after running this file.
 CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms()
   RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT 2592000000::bigint $$;
+
+-- WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+-- The purge below deletes a realm's rows only once the realm has been gone
+-- or retiring for the floor's age, and that time is written HERE, by the
+-- trigger after it, never by the application role: that role may write
+-- `sts_realms` (the service retires and removes realms through it), so a
+-- time it wrote — `retiring_at`, or the absence of a row — is a time it
+-- could backdate or make up on the spot. Until #2585 the purge believed
+-- `sts_realms`, and whoever held the service's credential could mark a live
+-- realm retiring, or delete its row, and erase its log past thirty days at
+-- once. The role may read this table and nothing more (the REVOKE after
+-- the grants below). `gone_at` is NULL while the realm is live.
+CREATE TABLE IF NOT EXISTS sts_audit_realm_gone (
+  realm   text   NOT NULL,
+  gone_at bigint,
+  PRIMARY KEY (realm)
+);
+
+-- The trigger: every row written to `sts_realms`, as the role that ran this
+-- file, with `clock_timestamp()` — the server's clock, which no session can
+-- set. A realm deleted, or renamed away from its id, is gone from that
+-- instant; a row written with `retiring_at` set is retiring from the first
+-- such write (a later one keeps the earlier time); a row written with it
+-- NULL — a realm defined again, or retirement undone by hand — clears the
+-- claim, so a realm that comes back is not purged. TRUNCATE is not
+-- watched: the application role holds none on `sts_realms`.
+CREATE OR REPLACE FUNCTION sts_audit_realm_note()
+  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  now_ms bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+  mark bigint;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+    VALUES (OLD.id, now_ms)
+    ON CONFLICT (realm) DO UPDATE SET gone_at = COALESCE(g.gone_at, EXCLUDED.gone_at);
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.id IS DISTINCT FROM NEW.id THEN
+      INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+      VALUES (OLD.id, now_ms)
+      ON CONFLICT (realm) DO UPDATE SET gone_at = COALESCE(g.gone_at, EXCLUDED.gone_at);
+    END IF;
+  END IF;
+  IF NEW.retiring_at IS NOT NULL THEN
+    mark := now_ms;
+  END IF;
+  INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+  VALUES (NEW.id, mark)
+  ON CONFLICT (realm) DO UPDATE SET gone_at = CASE WHEN EXCLUDED.gone_at IS NULL THEN NULL ELSE COALESCE(g.gone_at, EXCLUDED.gone_at) END;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone AFTER INSERT OR UPDATE OR DELETE ON sts_realms FOR EACH ROW EXECUTE FUNCTION sts_audit_realm_note();
 
 CREATE OR REPLACE FUNCTION sts_audit_retain(p_realm text, p_keep bigint)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
@@ -1358,11 +1421,15 @@ BEGIN
   RETURN gone;
 END $$;
 
--- A REALM'S ROWS, ONLY WHEN THE REALM IS GONE OR GOING: absent from
--- `sts_realms`, or with `retiring_at` set, and only its rows older than
--- `sts_audit_floor_age_ms()` (#2403); the rest go at a later run, once they
--- are that old. Never the default realm, which
--- has no row there and is never removed.
+-- A REALM'S ROWS, ONLY WHEN THE REALM HAS BEEN GONE OR GOING FOR THE
+-- FLOOR'S AGE: not live in `sts_realms`, and `sts_audit_realm_gone` saying,
+-- on the database's clock, that it went more than
+-- `sts_audit_floor_age_ms()` ago (#2585) — and then only its rows older
+-- than that age (#2403); the rest go at a later run, once they are that
+-- old. A realm with no row there (one removed before the trigger existed,
+-- or in a database that is not the realm registry) is never purged here.
+-- Never the default realm, which has no row in `sts_realms` and is never
+-- removed.
 CREATE OR REPLACE FUNCTION sts_audit_purge_realm(p_realm text)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
@@ -1377,12 +1444,17 @@ BEGIN
               WHERE r.id = p_realm AND r.retiring_at IS NULL) THEN
     RETURN 0;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM sts_audit_realm_gone g
+                  WHERE g.realm = p_realm AND g.gone_at < cutoff) THEN
+    RETURN 0;
+  END IF;
   DELETE FROM sts_audit a WHERE a.realm = p_realm AND a.at < cutoff;
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN gone;
 END $$;
 
 REVOKE ALL ON FUNCTION sts_audit_floor_age_ms() FROM PUBLIC;
+REVOKE ALL ON FUNCTION sts_audit_realm_note() FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_retain(text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_purge_realm(text) FROM PUBLIC;
 
@@ -1504,6 +1576,12 @@ REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
 GRANT EXECUTE ON FUNCTION sts_audit_retain(text, bigint)
   TO :"sts_app_role";
 GRANT EXECUTE ON FUNCTION sts_audit_purge_realm(text) TO :"sts_app_role";
+
+-- **AND THE TIME EACH REALM WENT (#2585), which it may only read**: a row
+-- it could write would be a removal it could backdate, which is the hole
+-- the table closes. The trigger writes it, as the role running this file.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON sts_audit_realm_gone FROM :"sts_app_role";
 
 -- ---------------------------------------------------------------------------
 -- AND NOW THE REVOCATIONS, WHICH ARE THE HALF THAT MAKES THE SENTENCE TRUE.
