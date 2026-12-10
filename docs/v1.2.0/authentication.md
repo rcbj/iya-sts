@@ -1227,10 +1227,13 @@ cannot ask, including plain Kerberos and SPNEGO, refuses the sign-in
 it still requires a token in the hardware register, and it still refuses
 federation.
 
-A TOTP code from an authenticator app is an acceptable second factor, and
-turning `authn.allowOptionalAttestedHardware` on so that the policy accepts
-a password with a TOTP code is an accepted configuration (the owner's
-decision of 2026-12-09). It leaves ASVS 5.0.0 6.3.3's Level 3 hardware
+A TOTP code from an authenticator app, a recovery code, an emailed sign-in
+link and an emailed code are acceptable second factors, and turning
+`authn.allowOptionalAttestedHardware` on so that the policy accepts a
+password with one of them is an accepted configuration (the owner's
+decision of 2026-12-09). The emailed factors are still off in the built-in
+policy, and for a person who holds a passkey a recovery code or an emailed
+factor counts as a recovery (`recoveryAssurance`). It leaves ASVS 5.0.0 6.3.3's Level 3 hardware
 clause unmet, which the decision accepts; see
 [Security in product mode](product-security.md#second-factors-without-hardware).
 
