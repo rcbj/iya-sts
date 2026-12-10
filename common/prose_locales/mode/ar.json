@@ -388,12 +388,12 @@
     "text": "لا تُستخدَم خوارزمية مكسورة: SHA-1 في توقيع، أو نقل مفتاح RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "يوقّع saml.signatureAlgorithm بالقيمة rsa-sha1 كل توقيع XML بـ SHA-1، ويلف saml2.keyTransportAlgorithm بالقيمة rsa-1_5 (أو saml2KeyTransportAlgorithm الخاص بالتطبيق) مفتاح تأكيد مشفَّر بـ RSAES-PKCS1-v1_5، ويقبل saml.allowSha1Signatures عند تفعيله SHA-1 في توقيع تتحقق منه هذه الخدمة، ويجعل pki.signatureAlgorithm بالقيمة sha1-rsa أو sha1-ecdsa (أو نموذج بناء يسمّي أيًّا منهما) سلطة الشهادات توقّع بـ SHA-1، ويُفك لف عنصر XML مشفَّر إلى هذه الخدمة بـ rsa-1_5، ويعرض scim.digestMd5 عند تفعيله MD5 ويقبله في HTTP Digest الخاص بـ SCIM. كل واحد منها off ما لم يُضبط."
+    "en": "6bc60b12ef7d7504",
+    "text": "يوقّع saml.signatureAlgorithm بالقيمة rsa-sha1 كل توقيع XML بـ SHA-1، ويلف saml2.keyTransportAlgorithm بالقيمة rsa-1_5 (أو saml2KeyTransportAlgorithm الخاص بالتطبيق) مفتاح تأكيد مشفَّر بـ RSAES-PKCS1-v1_5، ويقبل saml.allowSha1Signatures عند تفعيله SHA-1 في توقيع تتحقق منه هذه الخدمة، ويجعل pki.signatureAlgorithm بالقيمة sha1-rsa أو sha1-ecdsa (أو نموذج بناء يسمّي أيًّا منهما) سلطة الشهادات توقّع بـ SHA-1، ويُفك لف عنصر XML مشفَّر إلى هذه الخدمة بـ rsa-1_5، ويعرض scim.digestMd5 عند تفعيله MD5 ويقبله في HTTP Digest الخاص بـ SCIM. كل واحد منها off ما لم يُضبط. يُقبل توقيع XML أو DigestMethod بـ RIPEMD-160 ويُسجَّل بوصفه ضعيفًا."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "تُتجاهَل كل قيمة ضعيفة حيث تُقرأ (تُسجَّل مرة واحدة، STS-CORE-0106) وتُرفض عند الكتابة (STS-CORE-0103، وSTS-REG-0193 على تطبيق): يُوقَّع XML بالافتراضي rsa-sha256، وتُلف المفاتيح بـ rsa-oaep (وrsa-oaep-mgf1p فقط عندما يكون crypto.allowLegacyHashes مفعّلًا)، ويُرفض توقيع SHA-1، ويُرفض بناء CA أو زوج مفاتيح يسمّي SHA-1 (STS-PKI-0191) ويُستبدَل ما وُرث من فرع بُني في التطوير بافتراضي المفتاح، ويُرفض EncryptedKey من rsa-1_5 قبل فك لفه (STS-KEYS-0070) — XML Encryption 1.1 القسم 6.1.2. لا أثر لـ scim.digestMd5، إذ لا يقدّم المنتج Digest على الإطلاق (STS-SCIM-0056). تبقى القيم الأقوى لكل إعداد متاحة. يُرفض JOSE RSA1_5 في كلا الوضعين."
+    "en": "fe38dd87aa120df3",
+    "text": "تُتجاهَل كل قيمة ضعيفة حيث تُقرأ (تُسجَّل مرة واحدة، STS-CORE-0106) وتُرفض عند الكتابة (STS-CORE-0103، وSTS-REG-0193 على تطبيق): يُوقَّع XML بالافتراضي rsa-sha256، وتُلف المفاتيح بـ rsa-oaep (وrsa-oaep-mgf1p فقط عندما يكون crypto.allowLegacyHashes مفعّلًا)، ويُرفض توقيع SHA-1، ويُرفض بناء CA أو زوج مفاتيح يسمّي SHA-1 (STS-PKI-0191) ويُستبدَل ما وُرث من فرع بُني في التطوير بافتراضي المفتاح، ويُرفض EncryptedKey من rsa-1_5 قبل فك لفه (STS-KEYS-0070) — XML Encryption 1.1 القسم 6.1.2. لا أثر لـ scim.digestMd5، إذ لا يقدّم المنتج Digest على الإطلاق (STS-SCIM-0056). تبقى القيم الأقوى لكل إعداد متاحة. يُرفض JOSE RSA1_5 في كلا الوضعين. يُرفض توقيع XML أو DigestMethod بـ RIPEMD-160 (STS-KEYS-0275) ما لم يذكره saml.acceptedSignatureAlgorithms أو saml.acceptedDigestAlgorithms، ويُقبل حينئذٍ مع تحذير يُسجَّل مرة واحدة (STS-KEYS-0276)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",

@@ -383,6 +383,7 @@ LogoutResponse or ArtifactResolve is **verified in every mode**:
 | signed, and not checkable (MD5, a MAC, HSS/LMS, XMSS, signature wrapping) | refused | refused |
 | signed with SHA-1, `saml.allowSha1Signatures` off | refused | refused |
 | signed with SHA-1, `saml.allowSha1Signatures` on | accepted, recorded weak | refused (#181) |
+| signed with RIPEMD-160 (the method or a DigestMethod) | accepted, recorded weak | refused (`STS-KEYS-0275`), unless `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms` names it: then accepted, recorded weak, with a warning logged once (`STS-KEYS-0276`) |
 | signed with an RSA key under `saml.xmlSignatureMinRsaBits` (3072 in product, no floor in development), and not listed in `saml.xmlSignatureRsaExemptKeys` | accepted | refused (`STS-KEYS-0255`) |
 | from a service provider whose consumed metadata has expired | refused | refused |
 | signed, with no certificate registered | accepted, not verified | refused |
@@ -739,7 +740,9 @@ changed on those pages or with `POST /admin-api/config/set`.
   a client library is entitled to be tested against them. SHA-1 is refused
   when **verifying** unless `saml.allowSha1Signatures` is on. Since #181
   product mode uses neither `rsa-sha1` nor `rsa-1_5` and never accepts SHA-1,
-  whatever is stored; CBC is still offered in both modes.
+  whatever is stored; CBC is still offered in both modes. RIPEMD-160, as weak
+  as SHA-1, is accepted in development and refused in product unless an
+  accept list names it.
 * **A refusal about the return address is a page, not a Response.** Sending a
   failure Response to the address in question would be delivering to it anyway.
 * **The clock skew moves `Conditions` only.** Backdating `IssueInstant` or

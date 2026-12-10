@@ -155,6 +155,11 @@ function open(pool, log, online) {
       return String(row.tbl) + '.' + String(row.name);
     }));
     const absent = schemaMariadb.SCHEMA_OBJECTS.filter(function (object) {
+      // An `ownerOnly` object (#2585) is the owner's script's to build:
+      // made by this account it would be this account's to write.
+      if (object.ownerOnly === true) {
+        return false;
+      }
       if (/^CREATE TABLE/i.test(object.statement)) {
         return !tables.has(object.name);
       }

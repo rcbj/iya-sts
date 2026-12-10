@@ -106,6 +106,18 @@ const LISTS: Record<string, any> = {
 // The surfaces `keys.pqcOnly` narrows.
 const PQC_ONLY_SURFACES = ['jose', 'cose', 'xml', 'di'];
 
+// The XML DigestMethods by label, as `acceptXmlDigestCause()` is asked: built
+// once at load from the registry, a leaf, and never written after.
+const XML_DIGESTS_BY_LABEL: Record<string, any> = {};
+(function indexXmlDigests(): void {
+  log.debug("Entering indexXmlDigests().");
+  const digests = algorithmRegistry.xmlDigestMethods();
+  Object.keys(digests).forEach(function (uri: string) {
+    XML_DIGESTS_BY_LABEL[String(digests[uri].label)] = digests[uri];
+  });
+  log.debug("Leaving indexXmlDigests().");
+})();
+
 // A setting that names the one algorithm a use case signs with, and the list it
 // must be within. A value outside it is refused at the write; one that reached
 // the store anyway is replaced where it is read (`usableSigningAlg()`).
@@ -342,7 +354,39 @@ class SignaturePolicy {
                  'not an approved curve, and in product mode a signature on ' +
                  'it is accepted only where ' + lists.accept + ' lists it.' };
     }
+    if (SignaturePolicy.refusesWeak(row, row.id, accepted)) {
+      return { code: 'STS-KEYS-0275',
+               message: 'this signature is in ' + row.id + ', a weak ' +
+                 'algorithm, and in product mode a weak algorithm is ' +
+                 'accepted only where ' + lists.accept + ' lists it.' };
+    }
     return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // A WEAK ROW IS ACCEPTED IN PRODUCT ONLY WHERE A LIST NAMES IT (#2584, ASVS
+  // 5.0.0 11.4.1, 11.4.3, 11.6.1). `weak` is SHA-1 and RIPEMD-160 today, and
+  // RIPEMD-160's 160 bits are SHA-1's, so product refuses it wherever it
+  // refuses SHA-1. SHA-1 keeps its own settings (`saml.allowSha1Signatures`,
+  // which product ignores), so a SHA-1 row is left to them and not admitted
+  // by a list: naming it in one never let product accept it, and still does
+  // not. With an accept list the list decides first, as for every row; with
+  // none, development accepts a weak row as it always did and product
+  // refuses it. A row admitted by name in product is still `weak` to its
+  // caller, and `crypto.js` warns of it (STS-KEYS-0276).
+  // -------------------------------------------------------------------------
+  /**
+   * @param row - the registry row, or the digest's row
+   * @param id - the name the accept list would carry for it
+   * @param accepted - the surface's accept list, parsed
+   * @returns whether a weak row is refused for being weak
+   */
+  static refusesWeak(row: any, id: string, accepted: string[]): boolean {
+    if (!row || row.weak !== true || row.sha1 === true ||
+        accepted.indexOf(id) >= 0) {
+      return false;
+    }
+    return !mode.usesBrokenAlgorithms();
   }
 
   // -------------------------------------------------------------------------
@@ -406,11 +450,19 @@ class SignaturePolicy {
   static acceptXmlDigestCause(label: string): Cause | null {
     const accepted = SignaturePolicy.parsed(
       config.value('saml.acceptedDigestAlgorithms'));
-    return accepted.length && accepted.indexOf(String(label)) < 0
-      ? { code: 'STS-KEYS-0183',
-          message: 'the DigestMethod ' + String(label) + ' is not one ' +
-            'saml.acceptedDigestAlgorithms lists' }
-      : null;
+    if (accepted.length && accepted.indexOf(String(label)) < 0) {
+      return { code: 'STS-KEYS-0183',
+               message: 'the DigestMethod ' + String(label) + ' is not one ' +
+                 'saml.acceptedDigestAlgorithms lists' };
+    }
+    if (SignaturePolicy.refusesWeak(XML_DIGESTS_BY_LABEL[String(label)],
+                                    String(label), accepted)) {
+      return { code: 'STS-KEYS-0275',
+               message: 'the DigestMethod ' + String(label) + ' is weak, ' +
+                 'and in product mode a weak digest is accepted only where ' +
+                 'saml.acceptedDigestAlgorithms lists it' };
+    }
+    return null;
   }
 
   /**
