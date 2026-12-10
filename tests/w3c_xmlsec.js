@@ -59,7 +59,8 @@
 // defaults (SHA-1 refused, STS-KEYS-0062), development with
 // `saml.allowSha1Signatures` on (the old SHA-1 cases really verified), and
 // product with the setting on (still refused: `mode.valueInForce()` makes it
-// development's alone). Every encryption case runs in development and in
+// development's alone; and a RIPEMD-160 digest refused too, STS-KEYS-0275,
+// #2584). Every encryption case runs in development and in
 // product, where rsa-1_5 is never unwrapped (STS-KEYS-0070).
 //
 // WHY IN PROCESS: the cases are documents, not requests. crypto.js answers
@@ -514,8 +515,12 @@ function digestClass(uri) {
   if (uri === DS + 'sha1') {
     out = 'sha1';
   } else if ([XENC + 'sha256', XENC + 'sha512', MORE + 'sha224',
-              MORE + 'sha384', XENC + 'ripemd160'].indexOf(uri) >= 0) {
+              MORE + 'sha384'].indexOf(uri) >= 0) {
     out = 'verified';
+  } else if (uri === XENC + 'ripemd160') {
+    // Verified in development; refused in product unless a list names it
+    // (#2584), and no mode here names it.
+    out = 'weak';
   }
   log.debug("Leaving digestClass(). " + out);
   return out;
@@ -602,13 +607,15 @@ function signatureException(a, keys) {
 
 // What this table expects of a case in a mode: 'verified', 'rejected',
 // or a refusal code.
-function signatureExpectation(file, a, sha1On) {
+function signatureExpectation(file, a, sha1On, product) {
   log.debug("Entering signatureExpectation().");
   const classes = [signatureAlgorithmClass(a.signatureMethod)]
     .concat(a.digests.map(digestClass));
   let out;
   if (classes.indexOf('refused') >= 0) {
     out = 'STS-KEYS-0061';
+  } else if (classes.indexOf('weak') >= 0 && product) {
+    out = 'STS-KEYS-0275';
   } else if (classes.indexOf('sha1') >= 0 && !sha1On) {
     out = 'STS-KEYS-0062';
   } else {
@@ -695,7 +702,7 @@ function verifyCase(stsCrypto, a, xml, keys) {
       break;
     }
     last = verifyWithKey(stsCrypto, a, xml, tried[i]);
-    if (last.ok || /^STS-KEYS-006[12]$/.test(last.code)) {
+    if (last.ok || /^STS-KEYS-(006[12]|0275)$/.test(last.code)) {
       break;
     }
   }
@@ -1115,10 +1122,10 @@ function withMode(config, pairs, fn) {
 }
 
 const SIGNATURE_MODES = [
-  { name: 'development', sha1: false, pairs: {} },
-  { name: 'development+sha1', sha1: true,
+  { name: 'development', sha1: false, product: false, pairs: {} },
+  { name: 'development+sha1', sha1: true, product: false,
     pairs: { 'saml.allowSha1Signatures': true } },
-  { name: 'product+sha1', sha1: false,
+  { name: 'product+sha1', sha1: false, product: true,
     pairs: { 'global.mode': 'product', 'saml.allowSha1Signatures': true } }
 ];
 
@@ -1180,7 +1187,7 @@ function runSignatures(t, stsCrypto, config, root, counts) {
 function judgeSignature(t, stsCrypto, counts, c, m) {
   log.debug("Entering judgeSignature(). " + c.name);
   const label = c.name + ' [' + m.name + ']';
-  const expect = signatureExpectation(c.file, c.a, m.sha1);
+  const expect = signatureExpectation(c.file, c.a, m.sha1, m.product);
   const got = verifyCase(stsCrypto, c.a, c.xml, c.keys);
   if (/^STS-/.test(expect)) {
     tally(t, counts, 'signature', got.code === expect && !got.ok

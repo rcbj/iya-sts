@@ -2120,16 +2120,16 @@
     "text": "Akzeptierte XML-Algorithmen"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "Die XML-SignatureMethods, die dieser Vertrauensbereich akzeptiert, bei SP-Anfragen und Metadaten, Assertions nach RFC 7522, Partner-Assertions und WS-Security. **Leer, der Standard, akzeptiert alles, was er sonst prüft.** `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1, und eine aufgeführte SHA-1-Methode wird abgelehnt, solange es aus ist."
+    "en": "f07a60b578ecd560",
+    "text": "Die XML-SignatureMethods, die dieser Vertrauensbereich akzeptiert, bei SP-Anfragen und Metadaten, Assertions nach RFC 7522, Partner-Assertions und WS-Security. **Leer, der Standard, akzeptiert alles, was er sonst prüft.** Im Produktmodus wird jedoch eine schwache Methode (RIPEMD-160) abgelehnt, sofern diese Liste sie nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1, und eine aufgeführte SHA-1-Methode wird abgelehnt, solange es aus ist."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Akzeptierte XML-Digests"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "Die XML-DigestMethods, die dieser Vertrauensbereich akzeptiert. **Leer, der Standard, akzeptiert jeden, den er berechnet.** `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1."
+    "en": "3475a8dc85b29c68",
+    "text": "Die XML-DigestMethods, die dieser Vertrauensbereich akzeptiert. **Leer, der Standard, akzeptiert jeden, den er berechnet.** Im Produktmodus wird jedoch RIPEMD-160 abgelehnt, sofern diese Liste es nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
