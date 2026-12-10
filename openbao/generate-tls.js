@@ -87,7 +87,13 @@ async function main() {
     log.debug("Leaving main().");
     return;
   }
-  const pair = await keyMaterial.generateKeyPair('rsa-2048');
+  // RSA-3072, NOT 2048 (#2597, rcbj 2026-12-10). The service holds the
+  // certificate it dials to `keys.peerRsaMinBits`, 3072 in product, whenever
+  // paranoid PKI mode is on; a 2048-bit pair made the store connection of a
+  // product install (and the test stack's MariaDB, which this script mints
+  // too) refuse its own bundled server. The store's connection is NOT
+  // exempted from the floor; the generator meets it instead.
+  const pair = await keyMaterial.generateKeyPair('rsa-3072');
   const issued = await x509.issueCertificate({
     subject: [{ name: 'CN', value: NAMES[0] || 'openbao' },
               { name: 'O', value: 'iya-sts' }],
