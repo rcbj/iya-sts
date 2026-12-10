@@ -1025,6 +1025,19 @@ and would have chosen whose settings applied — `0046`. The endpoint's door (th
 home cell, the risk assessment) reads an opened copy too, or an encrypted
 UsernameToken was assessed as nobody's.
 
+**A READING LOGS NOTHING; THE REFUSAL IS LOGGED ONCE, WHERE IT IS FINAL**
+(#2594). A request is read up to four times — prepared and answered, each
+over the message as it arrived and over the opened copy — and each reading
+used to log its own refusal, so an accepted sign-then-encrypt request
+logged `0045` for its reading over the ciphertext and one refusal was logged
+up to five times. `refused()` now puts the line on its answer
+(`logLine`), and `noteSignatureRefusal()` writes it from `handleRst()` (or
+`requesterCredential()`) when the request is refused for it. When the
+reading over the ciphertext fails its digests and the opened one verifies
+and is then refused past them (`0046`–`0052`), that later refusal is the one
+answered. Neither changes what is accepted. Keep a new refusal on this path
+off the log at the reading; the HTTP status stays 500, as every Fault's.
+
 **A MAP MISMATCH STOPS PROCESSING AND RETURNS THE FAULT.** An empty request
 map, a clear match, a miss, or a decrypt that fails is `STS-WSTRUST-0075`,
 `wsse:FailedCheck` — WS-Security 1.1 section 12's code, in the wsse
