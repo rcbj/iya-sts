@@ -4612,6 +4612,20 @@ const CODES = [
       'path, before the signature (#2479).',
     spec: 'RFC 7518 section 3.3; the caller\'s own refusal (invalid_client, ' +
       'invalid_request_object, a refused sign-in)' },
+  { code: 'STS-KEYS-0275',
+    summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
+      'SignatureMethod or DigestMethod in RIPEMD-160) was refused in product ' +
+      'mode before any cryptography, because the surface\'s accept list ' +
+      '(saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) ' +
+      'does not name it. Development mode accepts it (#2584).',
+    spec: 'the caller\'s refusal, as for a method it does not verify' },
+  { code: 'STS-KEYS-0276',
+    summary: 'A warning, said once per process and algorithm: product mode ' +
+      'accepted an XML signature in a weak algorithm (RIPEMD-160) because ' +
+      'saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms ' +
+      'names it (#2584).',
+    spec: 'none — the signature is accepted; the operator should remove ' +
+      'the weak algorithm from the list' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

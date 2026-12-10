@@ -401,6 +401,12 @@ function spoilsOnPurpose() {
 // write (STS-CORE-0103); the stronger values of each setting stay allowed.
 // JOSE's `RSA1_5` is refused in both modes already (`common/crypto.js`).
 //
+// AND RIPEMD-160 SINCE #2584 (2026-12-10), which no setting turns on: an XML
+// SignatureMethod or DigestMethod in it is accepted in development and
+// refused in product (STS-KEYS-0275), unless the operator names it in
+// `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
+// (`signature_policy.ts`'s `refusesWeak()`).
+//
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
 // hash output — RFC 7518 sections 3.3 and 3.2 say MUST — and an XML ECDSA
@@ -429,7 +435,8 @@ function spoilsOnPurpose() {
 /**
  * Tells whether a broken algorithm may be used where a setting asks: SHA-1
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
- * undersized JOSE keys and weak XML ECDSA curves.
+ * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
+ * row no list names (RIPEMD-160) is accepted (#2584).
  *
  * @returns true in development mode
  */
@@ -3617,7 +3624,8 @@ const REQUIREMENTS = [
                  'certificate authority sign with SHA-1, and an XML element ' +
                  'encrypted to this service with rsa-1_5 is unwrapped, and ' +
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
-                 'Digest. Every one is off unless set.',
+                 'Digest. Every one is off unless set. A RIPEMD-160 XML ' +
+                 'signature or DigestMethod is accepted and recorded as weak.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3631,9 +3639,14 @@ const REQUIREMENTS = [
              'Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product ' +
              'offering no Digest at all (STS-SCIM-0056). The stronger ' +
              'values of every setting stay available. JOSE RSA1_5 is ' +
-             'refused in both modes.',
+             'refused in both modes. A RIPEMD-160 XML signature or ' +
+             'DigestMethod is refused (STS-KEYS-0275) unless ' +
+             'saml.acceptedSignatureAlgorithms or ' +
+             'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
+             'a warning logged once (STS-KEYS-0276).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
-           'common/pki.js, common/applications.js, scim/scim_auth.ts' },
+           'common/signature_policy.ts, common/pki.js, ' +
+           'common/applications.js, scim/scim_auth.ts' },
   // #202 (2026-09-24), found by C2SP Wycheproof's json_web_key vectors.
   { id: 'jose-key-sizes',
     what: 'A JWS is verified only with a key of the size RFC 7518 requires',

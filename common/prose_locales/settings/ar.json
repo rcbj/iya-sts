@@ -2120,16 +2120,16 @@
     "text": "خوارزميات XML المقبولة"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "أساليب SignatureMethods في XML التي يقبلها نطاق الثقة هذا، على طلبات SP والبيانات الوصفية، وتأكيدات RFC 7522، وتأكيدات الشركاء، وWS-Security. **فارغ، وهو الافتراضي، يقبل كل ما يتحقق منه أصلًا.** وما زال `saml.allowSha1Signatures` يقرر SHA-1، ويُرفض أسلوب SHA-1 مدرج ما دام هذا موقوفًا."
+    "en": "f07a60b578ecd560",
+    "text": "أساليب SignatureMethods في XML التي يقبلها نطاق الثقة هذا، على طلبات SP والبيانات الوصفية، وتأكيدات RFC 7522، وتأكيدات الشركاء، وWS-Security. **فارغ، وهو الافتراضي، يقبل كل ما يتحقق منه أصلًا.** غير أن وضع المنتج يرفض طريقة ضعيفة (RIPEMD-160) ما لم تذكرها هذه القائمة. وما زال `saml.allowSha1Signatures` يقرر SHA-1، ويُرفض أسلوب SHA-1 مدرج ما دام هذا موقوفًا."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "ملخصات XML المقبولة"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "أساليب DigestMethods في XML التي يقبلها نطاق الثقة هذا. **فارغ، وهو الافتراضي، يقبل كل واحد يحسبه.** وما زال `saml.allowSha1Signatures` يقرر SHA-1."
+    "en": "3475a8dc85b29c68",
+    "text": "أساليب DigestMethods في XML التي يقبلها نطاق الثقة هذا. **فارغ، وهو الافتراضي، يقبل كل واحد يحسبه.** غير أن وضع المنتج يرفض RIPEMD-160 ما لم تذكره هذه القائمة. وما زال `saml.allowSha1Signatures` يقرر SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",

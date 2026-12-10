@@ -524,8 +524,13 @@ function signXml(xml, opts) {
 // decides whether a signature whose SignatureMethod or any DigestMethod is
 // SHA-1 is accepted at all — on EVERY path through this file, because every
 // XML signature this service checks comes through it. With it on, SHA-1 is
-// accepted and the verdict still says `weak` (as it does for RIPEMD-160,
-// whose 160-bit output is SHA-1's, and which no setting refuses).
+// accepted and the verdict still says `weak`.
+//
+// RIPEMD-160 IS WEAK TOO (#2584), its 160-bit output SHA-1's: development
+// accepts it as it always did, and product refuses it as a SignatureMethod
+// or a DigestMethod (STS-KEYS-0275) unless `saml.acceptedSignatureAlgorithms`
+// or `saml.acceptedDigestAlgorithms` names it, when it is accepted, still
+// `weak`, and warned of once per process (STS-KEYS-0276).
 // ===========================================================================
 const XMLDSIG_MORE_2007 = 'http://www.w3.org/2007/05/xmldsig-more#';
 const PSS_PARAMS_NS = XMLDSIG_MORE_2007;
@@ -691,8 +696,53 @@ function xmlAlgorithmVerdict(signatureMethod, digestMethods, opts) {
     log.debug("Leaving xmlAlgorithmVerdict(). SHA-1 refused.");
     return out;
   }
+  // A WEAK METHOD PRODUCT ACCEPTED (#2584) got here only because an accept
+  // list names it (`signature_policy.ts`, `refusesWeak()`): said once per
+  // process and label, never per signature.
+  if (out.weak && !mode.usesBrokenAlgorithms()) {
+    const named = [];
+    if (sig.weak && !sig.sha1) {
+      named.push(sig.label);
+    }
+    digests.forEach(function (d) {
+      const dig = XML_DIGEST_METHODS[String(d || '')];
+      if (dig && dig.weak && !dig.sha1 && named.indexOf(dig.label) < 0) {
+        named.push(dig.label);
+      }
+    });
+    warnWeakXmlAdmitted(named);
+  }
   log.debug("Leaving xmlAlgorithmVerdict(). Usable, weak=" + out.weak);
   return out;
+}
+
+// The weak XML labels already warned of in this process (#2584). Bounded by
+// the registry's weak rows, four today; each process and each worker thread
+// holds its own, so each says it once. Written only from the one thread that
+// owns it, so nothing races on it.
+const weakXmlAnnounced = new Set();
+
+/**
+ * Warns, once per process and label, that product accepted a weak XML
+ * SignatureMethod or DigestMethod because an accept list names it.
+ *
+ * @param labels - the weak labels the signature used
+ */
+function warnWeakXmlAdmitted(labels) {
+  log.debug("Entering warnWeakXmlAdmitted(). " + labels.join(','));
+  labels.forEach(function (label) {
+    if (weakXmlAnnounced.has(label)) {
+      return;
+    }
+    weakXmlAnnounced.add(label);
+    log.warn(errorCodes.tag('STS-KEYS-0276') + 'An XML signature in ' +
+             label + ', a WEAK algorithm, was accepted in product mode ' +
+             'because saml.acceptedSignatureAlgorithms or ' +
+             'saml.acceptedDigestAlgorithms names it. Remove it from the ' +
+             'list once the partner signs with SHA-256 or better. Said once ' +
+             'per process.');
+  });
+  log.debug("Leaving warnWeakXmlAdmitted().");
 }
 
 // A public key to verify with, from a certificate (PEM or base64 DER) or a

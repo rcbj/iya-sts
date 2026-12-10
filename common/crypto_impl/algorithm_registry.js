@@ -82,8 +82,11 @@
 // ---------------------------------------------------------------------------
 // WHAT THE TABLES' OWN COMMENTS SAID, KEPT WITH THE ROWS THEY WERE ABOUT.
 //
-// **SHA-1 and RIPEMD-160 are weak**, and SHA-1 is the one a setting governs:
-// RIPEMD-160's 160-bit output is SHA-1's, it is recorded as weak and accepted.
+// **SHA-1 and RIPEMD-160 are weak**, and SHA-1 is the one a setting governs
+// (`saml.allowSha1Signatures`, development only). RIPEMD-160's 160-bit output
+// is SHA-1's, so product refuses it too (#2584): a `weak` row that is not
+// SHA-1 is accepted in development, and in product only where the surface's
+// accept list names it (`signature_policy.ts`, `refusesWeak()`).
 //
 // **The XML HMAC methods (#658)** are a WS-Security signature keyed by a
 // Kerberos token's session key (Kerberos Token Profile 1.1 section 3.2). Their
