@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6406** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6407** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -78,7 +78,7 @@ is an ordinary outcome.
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 102
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 175
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
 * [Mail (`STS-MAIL`)](#sts-mail) — 51
@@ -4477,6 +4477,7 @@ Raised from: oid4vc/.
 | `STS-VC-0185` | A bbs-2023 derived proof was refused because its presentation header is not this request's nonce: a bare derived proof must carry the nonce, and one inside a Verifiable Presentation may carry the nonce or nothing (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0186` | A bbs-2023 derived proof did not verify (W3C Data Integrity BBS Cryptosuites v1.0, section 3.3.5): the reveal document, the issuer key, the label map, the indexes or the presentation header is not what it was derived for, or the proof is malformed (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0187` | An mso_mdoc credential could not be built (#1862): the holder key the proof named is not P-256, or the document signer could not sign the Mobile Security Object. | OpenID4VCI section 8.3: the credential endpoint answers server_error |
+| `STS-VC-0188` | A Credential Request named a credential_configuration_id the access token does not authorize: the token's scope does not carry the configuration's scope, and its authorization_details have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). Product mode only; development issues it (mode.issuesUnauthorizedCredentialConfigurations()). | OpenID4VCI section 8.3.1.2: unknown_credential_configuration (HTTP 400) |
 
 ## STS-SSF
 

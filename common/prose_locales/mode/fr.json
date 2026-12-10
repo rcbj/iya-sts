@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Un jeton qui ne se vérifie pas avec la clé de signature de ce domaine, ou que ce domaine a révoqué, est refusé avec invalid_token (HTTP 401) avant que quoi que ce soit ne soit émis."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Le point de terminaison de credential n'émet qu'une configuration que le jeton d'accès autorise"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Une credential_configuration_id proposée par cet émetteur est émise sur n'importe quel jeton d'accès, car un jeton d'un autre serveur d'autorisation est lu sans vérification et son scope nomme les scopes de ce serveur."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Le scope du jeton doit contenir le scope de la configuration, ou ses authorization_details une entrée openid_credential pour cette credential_configuration_id ; sinon la requête est refusée unknown_credential_configuration (HTTP 400, STS-VC-0188) et rien n'est émis (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Un Security Event Token reçu dont la signature ne se vérifie pas est refusé"

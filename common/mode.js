@@ -1977,6 +1977,29 @@ function acceptsUnverifiedIssuerTokens() {
   return !isProduct();
 }
 
+// Does the OpenID4VCI credential endpoint issue a configuration the access
+// token does NOT authorize (#2583, ASVS 5.0.0 10.3.2)? OpenID4VCI 1.0
+// section 8.2 has a wallet name a `credential_configuration_id` whose
+// `scope` it asked for, or one its `authorization_details` named. Product
+// issues only that: a token whose `scope` does not carry the configuration's
+// scope, and whose `authorization_details` has no `openid_credential` entry
+// for it, is refused `unknown_credential_configuration`. Development issues
+// whatever exists, because it reads a token from ANY authorization server
+// unverified (`acceptsUnverifiedIssuerTokens()`), and such a token's
+// `scope` names that server's scopes, not this issuer's — checking claims
+// nobody verified would refuse a wallet under test and protect nothing.
+/**
+ * Tells whether the OpenID4VCI credential endpoint issues a credential
+ * configuration the access token does not authorize.
+ *
+ * @returns true in development mode
+ */
+function issuesUnauthorizedCredentialConfigurations() {
+  log.debug("Entering issuesUnauthorizedCredentialConfigurations().");
+  log.debug("Leaving issuesUnauthorizedCredentialConfigurations().");
+  return !isProduct();
+}
+
 // Does the RFC 8693 token exchange accept a `subject_token` or `actor_token`
 // this realm CANNOT VERIFY (2026-09-21)? Development says yes: it reads the
 // name out of a token from anywhere and exchanges it, which is what lets a
@@ -3155,6 +3178,19 @@ const REQUIREMENTS = [
              'key, or that this realm revoked, is refused invalid_token ' +
              '(HTTP 401) before anything is issued.',
     where: 'oid4vc/vc_issuer.ts, oauth-oidc/dpop.ts' },
+  { id: 'credential-configuration-authorized',
+    what: 'The credential endpoint issues only a configuration the access ' +
+          'token authorizes',
+    development: 'A credential_configuration_id this issuer offers is ' +
+                 'issued on any access token, because a token from another ' +
+                 'authorization server is read unverified and its scope ' +
+                 'names that server\'s scopes.',
+    product: 'The token\'s scope must carry the configuration\'s scope, ' +
+             'or its authorization_details an openid_credential entry for ' +
+             'that credential_configuration_id; otherwise the request is ' +
+             'refused unknown_credential_configuration (HTTP 400, ' +
+             'STS-VC-0188) and nothing is issued (#2583).',
+    where: 'oid4vc/vc_issuer.ts' },
   { id: 'unverified-signals',
     what: 'A received Security Event Token whose signature does not verify ' +
           'is refused',
@@ -5646,6 +5682,8 @@ module.exports = {
   opensIntrospection: opensIntrospection,
   opensRevocation: opensRevocation,
   acceptsUnverifiedIssuerTokens: acceptsUnverifiedIssuerTokens,
+  issuesUnauthorizedCredentialConfigurations:
+    issuesUnauthorizedCredentialConfigurations,
   exchangesUnverifiedTokens: exchangesUnverifiedTokens,
   authorizesDelegation: authorizesDelegation,
   grantsUndeclaredScopes: grantsUndeclaredScopes,

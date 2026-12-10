@@ -21280,6 +21280,15 @@ const CODES = [
       'could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
+  { code: 'STS-VC-0188',
+    summary: 'A Credential Request named a credential_configuration_id ' +
+      'the access token does not authorize: the token\'s scope does not ' +
+      'carry the configuration\'s scope, and its authorization_details ' +
+      'have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). ' +
+      'Product mode only; development issues it ' +
+      '(mode.issuesUnauthorizedCredentialConfigurations()).',
+    spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
+      '(HTTP 400)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
