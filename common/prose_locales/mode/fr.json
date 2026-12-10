@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "Seules P-256, P-384, P-521, brainpoolP256r1 et plus grandes vérifient, et secp256k1 là où keys.acceptedSigningAlgorithms ou keys.signingAlgorithms nomme ES256K ; toute autre courbe est refusée (STS-KEYS-0077) et un certificat sur l’une d’elles n’est pas enregistré."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Une signature XML n’est vérifiée qu’avec une clé RSA d’au moins saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Aucun plancher (saml.xmlSignatureMinRsaBits vaut 0) : un partenaire détenant une clé de 1024 bits peut donc être testé."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Une clé RSA de moins de 3072 bits est refusée (STS-KEYS-0255) et un certificat qui en porte une n’est pas enregistré (STS-KEYS-0256), sauf si son empreinte figure dans saml.xmlSignatureRsaExemptKeys. Une clé enregistrée avant la 1.2.0 continue de vérifier pendant la 1.2.x tant que saml.xmlSignatureRsaHonourGrandfathered est activé ; chacune est listée ci-dessous."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Aucune clé, aucun ticket ni aucun échange Kerberos n’utilise un enctype que RFC 8429 déprécie (rc4-hmac)"
@@ -572,8 +584,8 @@
     "text": "La politique d’authentification décide et, par défaut, un facteur matériel n’est pas exigé."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Une connexion par navigateur exige une clé d’accès, une clé de sécurité ou une carte à puce sur laquelle la personne agit, sauf si authn.allowOptionalAttestedHardware est activé. La fédération, l’administrateur intégré et une session de programme ne sont pas sollicités."
+    "en": "01cbab0336c35632",
+    "text": "La politique d’authentification décide, comme en développement, tant que authn.allowOptionalAttestedHardware est activé, la valeur par défaut. Désactivé, une connexion par navigateur exige une clé d’accès, une clé de sécurité ou une carte à puce sur laquelle la personne agit. La fédération, l’administrateur intégré et une session de programme ne sont pas concernés."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "ce paramètre est réservé au mode développement."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Une signature XML n’est vérifiée qu’avec une clé RSA d’au moins saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Aucun plancher (saml.xmlSignatureMinRsaBits vaut 0) : un partenaire détenant une clé de 1024 bits peut donc être testé."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Une clé RSA de moins de 3072 bits est refusée (STS-KEYS-0255) et un certificat qui en porte une n’est pas enregistré (STS-KEYS-0256), sauf si son empreinte figure dans saml.xmlSignatureRsaExemptKeys. Une clé enregistrée avant la 1.2.0 continue de vérifier pendant la 1.2.x tant que saml.xmlSignatureRsaHonourGrandfathered est activé ; chacune est listée ci-dessous."
   }
 }

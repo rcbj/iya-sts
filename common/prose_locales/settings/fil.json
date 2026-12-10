@@ -560,8 +560,8 @@
     "text": "Hayaang mag-sign in nang walang hardware factor na lumalaban sa phishing"
   },
   "authn.allowOptionalAttestedHardware|description": {
-    "en": "5954f001e0690272",
-    "text": "Sa product mode lang. Kapag naka-off, ang default, kailangan ng browser sign-in ng hardware factor na lumalaban sa phishing na ginagampanan ng tao: isang passkey o security key, o isang smart card. Ang walang hawak ay nag-e-enrol ng security key sa sign-in screen. Hindi tinatanong ang federated sign-in, ang built-in administrator, ang exempt na service account at ang program session. Tinatanggihan ng pinto na hindi makapagtanong ang sign-in. Kapag naka-on, ang authentication policy ang magpapasya. BABALA: kapag naka-on, natutugunan lang ang requirement 6.3.3 Level 3 ng ASVS 5.0.0 kung hinihingi ng policy ang attested hardware."
+    "en": "d8a7e4a76d5396f3",
+    "text": "Sa product mode lang. Kapag naka-on, ang default, ang authentication policy ang nagpapasya kung aling mga second factor ang tinatanggap ng browser sign-in, gaya bago ang 1.2.0: isang authenticator app (TOTP), isang recovery code, isang code o link na ipinadala sa email, isang passkey o security key, at ang iba pang pinapayagan ng policy. Kapag naka-off, kailangan ng browser sign-in ng hardware factor na lumalaban sa phishing na ginagampanan ng tao: isang passkey o security key, o isang smart card. Ang walang hawak ay nag-e-enrol ng security key sa sign-in screen. Hindi tinatanong ang federated sign-in, ang built-in na administrator, ang exempt na service account at ang program session. Tinatanggihan ng pintong hindi makapagtanong ang sign-in. Natutugunan lang ang ASVS 5.0.0 requirement 6.3.3 Level 3 kapag naka-off ito, o kung saan humihingi ang policy ng attested hardware."
   },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",

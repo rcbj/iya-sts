@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "Nur P-256, P-384, P-521 sowie brainpoolP256r1 und größere werden geprüft, und secp256k1 dort, wo keys.acceptedSigningAlgorithms oder keys.signingAlgorithms ES256K nennt; jede andere Kurve wird abgelehnt (STS-KEYS-0077), und ein Zertifikat auf einer solchen wird nicht registriert."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Eine XML-Signatur wird nur mit einem RSA-Schlüssel von mindestens saml.xmlSignatureMinRsaBits geprüft"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Keine Untergrenze (saml.xmlSignatureMinRsaBits ist 0), sodass ein Partner mit einem 1024-Bit-Schlüssel durchgespielt werden kann."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Ein RSA-Schlüssel unter 3072 Bit wird abgelehnt (STS-KEYS-0255) und ein Zertifikat mit einem solchen nicht registriert (STS-KEYS-0256), es sei denn, sein Digest steht in saml.xmlSignatureRsaExemptKeys. Ein vor 1.2.0 registrierter Schlüssel prüft weiterhin bis einschließlich 1.2.x, solange saml.xmlSignatureRsaHonourGrandfathered an ist; jeder ist unten aufgeführt."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Kein Kerberos-Schlüssel, kein Ticket und kein Austausch verwendet einen enctype, den RFC 8429 für veraltet erklärt (rc4-hmac)"
@@ -572,8 +584,8 @@
     "text": "Die Authentifizierungsrichtlinie entscheidet, und standardmäßig wird kein Hardwarefaktor verlangt."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Eine Browseranmeldung braucht einen Passkey, einen Sicherheitsschlüssel oder eine Chipkarte, auf die die Person einwirkt, sofern authn.allowOptionalAttestedHardware nicht on ist. Föderation, der eingebaute Administrator und eine Programmsitzung werden nicht gefragt."
+    "en": "01cbab0336c35632",
+    "text": "Die Authentifizierungsrichtlinie entscheidet, wie im Entwicklungsmodus, solange authn.allowOptionalAttestedHardware an ist, der Standard. Ist es aus, braucht eine Browseranmeldung einen Passkey, einen Sicherheitsschlüssel oder eine Chipkarte, auf die die Person einwirkt. Föderation, der eingebaute Administrator und eine Programmsitzung werden nicht gefragt."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "die Einstellung gilt nur für den Entwicklungsmodus."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Eine XML-Signatur wird nur mit einem RSA-Schlüssel von mindestens saml.xmlSignatureMinRsaBits geprüft"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Keine Untergrenze (saml.xmlSignatureMinRsaBits ist 0), sodass ein Partner mit einem 1024-Bit-Schlüssel durchgespielt werden kann."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Ein RSA-Schlüssel unter 3072 Bit wird abgelehnt (STS-KEYS-0255) und ein Zertifikat mit einem solchen nicht registriert (STS-KEYS-0256), es sei denn, sein Digest steht in saml.xmlSignatureRsaExemptKeys. Ein vor 1.2.0 registrierter Schlüssel prüft weiterhin bis einschließlich 1.2.x, solange saml.xmlSignatureRsaHonourGrandfathered an ist; jeder ist unten aufgeführt."
   }
 }

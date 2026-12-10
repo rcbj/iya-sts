@@ -47,7 +47,6 @@ Level 2. Turn one on only for the clients that need it.
 | `security.fileRoots` | Where a file an administrator names may be read from. Set only in the environment or appconfig file | Add the directory your certificates and tokens are mounted in |
 | `security.allowUnscopedPeople` | Any authenticated person at SCIM and Shared Signals, by a scheme with no scope | Test stacks; use OAuth scopes for real provisioning clients |
 | `authn.allowOptionalSecondFactor` | Signing in without a second factor where the authentication policy allows it | A deployment that accepts ASVS 6.3.3 not being met |
-| `authn.allowOptionalAttestedHardware` | Signing in without a phishing-resistant hardware factor where the authentication policy allows it, for example with a password and a TOTP code from an authenticator app, a recovery code, or an emailed link or code | A deployment that accepts ASVS 6.3.3 Level 3 not being met. This is an accepted configuration: see [Second factors without hardware](#second-factors-without-hardware) |
 | `oauth2.allowConfidentialWithoutPkce` | A confidential client omitting PKCE | A client that cannot send it |
 | `federation.allowUntypedLogoutToken` | A partner's Logout Token typed `jwt` or carrying no type | A partner that does not send `logout+jwt` |
 | `admin.logBootstrapPassword` | The generated first administrator password in the service log | Never outside a test stack |
@@ -70,6 +69,13 @@ in the same way:
 | `security.hstsIncludeSubDomains` | HSTS stops covering subdomains of the service's host name |
 | `tls.ocspStapling` | Set to `off`, no listener staples an OCSP response, so a client checking the certificate asks the responder itself or not at all |
 | `security.requestsPerAddressPerMinute` | Set to `0`, no ceiling on requests from one address (6000 a minute by default) |
+
+One setting is on by default for backwards compatibility, and turning it
+off strengthens product mode:
+
+| Setting | Off means |
+|---|---|
+| `authn.allowOptionalAttestedHardware` | Every browser sign-in needs a phishing-resistant hardware factor (ASVS 5.0.0 6.3.3 Level 3); see [Second factors without hardware](#second-factors-without-hardware) |
 
 Two switches exist to recover from a bad policy, and `/admin/mode` shows either
 one when it is off:
@@ -247,34 +253,6 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   [Authentication pathways](authentication-pathways.md).
 * **A TOTP code is good for one time step.** `totp.window` defaults to 0.
 
-### Second factors without hardware
-
-ASVS 5.0.0 requirement 6.3.3 asks at Level 3 that one factor be
-phishing-resistant hardware the person acts on, and product mode asks for
-it by default. **A TOTP code from an authenticator app, a recovery code,
-an emailed sign-in link and an emailed code are acceptable second factors
-for this service, and running product mode with
-`authn.allowOptionalAttestedHardware` on is an accepted configuration**
-(the owner's decision of 2026-12-09). With the setting on, the
-authentication policy decides which second factors are accepted. TOTP and
-recovery codes are on in the built-in policy. The two emailed factors are
-off by default, and an administrator turns them on in the policy once the
-realm can send mail (see [Authentication](authentication.md)). A second
-factor is still required of everybody unless
-`authn.allowOptionalSecondFactor` is on as well.
-
-A recovery code, an emailed code and an emailed link are also ways back
-into an account. For a person who holds a passkey, product mode's passkey
-policy (`recoveryAssurance`, `not-weaker`) treats a sign-in completed with
-one of them as a recovery: the sign-in screen asks the person to register
-a passkey and sign in with it before the session reaches an application
-(`STS-AUTHN-0381`). A person with no passkey is not asked. The decision accepts that
-the requirement's Level 3 hardware clause is not met in that configuration;
-it does not change what is checked, and the setting stays off by default.
-To keep a phishing-resistant factor for some applications only, leave the
-setting on and allow only `webauthn` or `attested-hardware` in those
-applications' named authentication policies (see
-[Authentication](authentication.md#named-authentication-policies)).
 * **Changing how somebody signs in needs a recent sign-in**, within
   `account.recentAuthMinutes` (15 minutes). On the portal that covers the second
   factors, recovery codes, passkeys, app passwords, certificates, signing keys,
@@ -309,6 +287,38 @@ applications' named authentication policies (see
 * **Clearing a lost factor needs a reason.** An administrator removing a
   person's authenticator app, passkeys, recovery codes or emailed factor must say
   how the person's identity was verified. It is kept on the audit row.
+
+### Second factors without hardware
+
+ASVS 5.0.0 requirement 6.3.3 asks at Level 3 that one factor be
+phishing-resistant hardware the person acts on. **By the owner's decision
+of 2026-12-09, every second factor this service accepted before 1.2.0 is
+still accepted by default**: a TOTP code from an authenticator app, a
+recovery code, an emailed sign-in link and an emailed code, besides
+passkeys and security keys. So `authn.allowOptionalAttestedHardware` is on
+by default, and the authentication policy decides which second factors
+are accepted. TOTP and recovery codes are on in the built-in policy. The
+two emailed factors are off there, and an administrator turns them on in
+the policy once the realm can send mail (see
+[Authentication](authentication.md)). A second factor is still required
+of everybody unless `authn.allowOptionalSecondFactor` is on.
+
+**The Level 3 hardware clause of 6.3.3 is met only when
+`authn.allowOptionalAttestedHardware` is off, or where the authentication
+policy requires attested hardware.** Turn the setting off to require a
+passkey, security key or smart card of every browser sign-in, as
+[Attested hardware for everybody](authentication.md#attested-hardware-for-everybody)
+describes. To require one for some applications only, leave the setting
+on and allow only `webauthn` or `attested-hardware` in those applications'
+named authentication policies (see
+[Authentication](authentication.md#named-authentication-policies)).
+
+A recovery code, an emailed code and an emailed link are also ways back
+into an account. For a person who holds a passkey, product mode's passkey
+policy (`recoveryAssurance`, `not-weaker`) treats a sign-in completed with
+one of them as a recovery: the sign-in screen asks the person to register
+a passkey and sign in with it before the session reaches an application
+(`STS-AUTHN-0381`). A person with no passkey is not asked.
 
 ## Sessions
 

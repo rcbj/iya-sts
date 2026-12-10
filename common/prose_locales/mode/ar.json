@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "لا يُتحقق إلا من P-256 وP-384 وP-521 وbrainpoolP256r1 وما هو أكبر، ومن secp256k1 حيث تسمّي keys.acceptedSigningAlgorithms أو keys.signingAlgorithms القيمة ES256K؛ ويُرفض أي منحنًى آخر (STS-KEYS-0077) ولا تُسجَّل شهادة عليه."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "لا يستخدم مفتاح Kerberos أو تذكرة أو تبادل enctype يُهمله RFC 8429 (rc4-hmac)"
@@ -572,8 +584,8 @@
     "text": "تقرّر سياسة المصادقة، وبشكل افتراضي لا يُشترط عامل عتاد."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "يحتاج تسجيل الدخول من المتصفح إلى مفتاح مرور أو مفتاح أمان أو بطاقة ذكية يتصرف الشخص عليها، ما لم يكن authn.allowOptionalAttestedHardware مفعّلًا. لا يُسأل الاتحاد، ولا المسؤول المدمج، ولا جلسة برنامج."
+    "en": "01cbab0336c35632",
+    "text": "تقرر سياسة المصادقة، كما في وضع التطوير، ما دام authn.allowOptionalAttestedHardware مفعّلًا، وهو الافتراضي. عند إيقافه، يحتاج تسجيل الدخول من المتصفح إلى مفتاح مرور أو مفتاح أمان أو بطاقة ذكية يتصرف الشخص بناءً عليها. لا يُسأل الاتحاد ولا المسؤول المدمج ولا جلسة البرنامج."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "الإعداد لوضع التطوير فقط."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   }
 }

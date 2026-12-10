@@ -10,11 +10,11 @@
 // 6.3.3 Level 3), in process.
 //
 // The stored policy stays `no` unless an administrator saved `always`.
-// Product mode asks on its own, unless authn.allowOptionalAttestedHardware
-// is on. What is held here:
+// Product mode asks on its own only where authn.allowOptionalAttestedHardware
+// is off; it is on by default (#2573). What is held here:
 //
-//   A. THE PREDICATE is on in product and off in development, and the
-//      opt-out turns the product question off.
+//   A. THE PREDICATE is off by default in either mode, on in product with
+//      the setting off, and never on in development.
 //   B. WHAT SATISFIES IT: a WebAuthn ceremony, a smart card, Kerberos
 //      that carries `sc`, or `hwk` without `pop` on a factor that is not
 //      a wallet, a certificate, Kerberos or federation.
@@ -62,9 +62,17 @@ function predicate(t) {
     t.equal(mode.requiresAttestedHardwareOfEveryone(), false,
             'A2. the opt-out does not turn it on in development');
   });
-  withMode('product', undefined, function () {
-    t.equal(mode.requiresAttestedHardwareOfEveryone(), true,
-            'A3. product requires it when the opt-out is off');
+  // The row's own default: this suite's env/npm-tests.js layer sets the
+  // setting on as well, so the value read here could not tell them apart.
+  const row = config.SETTINGS.find(function (one) {
+    return one.key === 'authn.allowOptionalAttestedHardware';
+  });
+  t.equal(row && row.dflt, true,
+          'A3. the setting is on by default (#2573), so product accepts ' +
+          'the second factors it accepted before #2547');
+  withMode('development', 'false', function () {
+    t.equal(mode.requiresAttestedHardwareOfEveryone(), false,
+            'A3b. development never requires it, the setting off');
   });
   withMode('product', 'true', function () {
     t.equal(mode.requiresAttestedHardwareOfEveryone(), false,
@@ -72,7 +80,7 @@ function predicate(t) {
   });
   withMode('product', 'false', function () {
     t.equal(mode.requiresAttestedHardwareOfEveryone(), true,
-            'A5. an explicit false keeps the product requirement');
+            'A5. the setting off makes product require it');
   });
   log.debug('Leaving predicate().');
 }
