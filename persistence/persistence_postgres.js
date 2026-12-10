@@ -126,6 +126,9 @@ const errorCodes = require('../common/error_codes');
 // A LEAF with no requires: the three-way merge a directory upsert is written
 // through when another node has changed the row (#46 section 3).
 const directoryMerge = require('./directory_merge');
+// A merge into an entry of a removed realm, superseded rather than failing
+// the flush (#2597).
+const removedRealmRows = require('./removed_realm_rows');
 // The engines this store's SQL is compiled for (#677). A LEAF; Knex is
 // required lazily inside its create().
 const sqlDialect = require('./sql_dialect');
@@ -2883,7 +2886,10 @@ function create(options) {
       let theirs = null;
       let base = null;
       try {
-        theirs = now ? entryFromRow(now) : null;
+        // A REMOVED REALM'S ROW IS SUPERSEDED, not a failure (#2597): its
+        // data key went with the realm and the removal deletes it.
+        theirs = now ? removedRealmRows.openOrSuperseded(entryFromRow, now)
+          : null;
         base = row.base ? JSON.parse(row.base) : null;
       } catch (e) {
         // The row does not open (STS-STORE-0072). saveDirectory() reads
@@ -2900,6 +2906,10 @@ function create(options) {
             outcomes[i].key === row.key) {
           outcomes.splice(i, 1);
         }
+      }
+      if (theirs === removedRealmRows.SUPERSEDED) {
+        log.debug("Leaving mergeLostRow(). Its realm was removed.");
+        return null;
       }
       const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
                                                 row.guard);
@@ -6506,6 +6516,8 @@ function create(options) {
         let chain = Promise.resolve();
         const moved = [];
         const stored = new Map();
+        // Merged rows of a removed realm, written by nobody (#2597).
+        const superseded = new Set();
         pendingLost.length = 0;
 
         const entryOf = function (row) {
@@ -6539,8 +6551,20 @@ function create(options) {
                 // keys went with it — so opening them threw STS-STORE-0072,
                 // rolled back the whole flush, and answered the removal 503
                 // (sts_scheduler and sts_xml_schema_validation, single-node).
+                //
+                // **AND A MERGED ROW OF A REMOVED REALM IS SUPERSEDED
+                // (#2597)**: it does not open for the same reason, and one
+                // such row failed every realm's writes in the flush. Only a
+                // realm this process saw removed; a live realm's row that
+                // does not open still throws (`removed_realm_rows.js`).
                 if (mergingIds.has(id)) {
-                  stored.set(id, entryOf(found));
+                  const theirs = removedRealmRows.openOrSuperseded(entryOf,
+                                                                   found);
+                  if (theirs === removedRealmRows.SUPERSEDED) {
+                    superseded.add(id);
+                  } else {
+                    stored.set(id, theirs);
+                  }
                 }
               });
             });
@@ -6587,6 +6611,9 @@ function create(options) {
             const row = one.row;
             if (!one.merge) {
               inserts.push({ row: row, entry: row.entry, blind: true });
+              return;
+            }
+            if (superseded.has(idOf(row.realm, row.key))) {
               return;
             }
             const theirs = stored.get(idOf(row.realm, row.key)) || null;

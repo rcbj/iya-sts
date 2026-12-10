@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6406** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6407** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 121
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 129
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 130
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -503,6 +503,7 @@ Raised from: persistence/.
 | `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
 | `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
 | `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
+| `STS-STORE-0191` | A directory flush left out a change to an entry of a realm this process saw removed: the stored row does not open, because its data key went with the realm, and the removal deletes the realm's rows. Every other row of the flush is written (#2597). | none — a warning in the log; the flush commits |
 
 ## STS-CLUSTER
 
