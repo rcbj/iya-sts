@@ -863,6 +863,7 @@ and the log line, and never sent to a client. See [error codes](error-codes.md).
 
 ## Related
 
+* [LDAP over LDAPS, in one video](ldap-video.md): binds, adds, searches, modifies and unbinds with the protocol debugger, and the audit rows
 * [SCIM](scim.md): provisioning into this directory over HTTP
 * [SPIFFE](spiffe.md): the registry under `ou=spiffe`
 * [TLS and mutual TLS](tls.md): the certificate 636 presents
