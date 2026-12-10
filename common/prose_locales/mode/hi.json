@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "केवल P-256, P-384, P-521 और brainpoolP256r1 तथा उससे बड़े सत्यापित होते हैं, और secp256k1 जहाँ keys.acceptedSigningAlgorithms या keys.signingAlgorithms ES256K का नाम लेते हैं; कोई अन्य वक्र अस्वीकार होता है (STS-KEYS-0077) और उस पर प्रमाणपत्र पंजीकृत नहीं होता।"
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "कोई Kerberos कुंजी, टिकट या एक्सचेंज ऐसे enctype का उपयोग नहीं करता जिसे RFC 8429 अप्रचलित करता है (rc4-hmac)"
@@ -572,8 +584,8 @@
     "text": "प्रमाणीकरण नीति निर्णय करती है, और डिफ़ॉल्ट रूप से हार्डवेयर कारक आवश्यक नहीं है।"
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "ब्राउज़र साइन-इन के लिए पासकी, सुरक्षा कुंजी या स्मार्ट कार्ड चाहिए जिस पर व्यक्ति कार्य करे, जब तक authn.allowOptionalAttestedHardware चालू न हो। फ़ेडरेशन, अंतर्निहित व्यवस्थापक और प्रोग्राम सत्र से नहीं पूछा जाता।"
+    "en": "01cbab0336c35632",
+    "text": "जब तक authn.allowOptionalAttestedHardware चालू है, जो डिफ़ॉल्ट है, प्रमाणीकरण नीति विकास मोड की तरह तय करती है। इसके बंद होने पर ब्राउज़र साइन-इन के लिए ऐसी पासकी, सुरक्षा कुंजी या स्मार्ट कार्ड चाहिए जिस पर व्यक्ति कार्य करे। फ़ेडरेशन, अंतर्निहित व्यवस्थापक और प्रोग्राम सत्र से नहीं पूछा जाता।"
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "यह सेटिंग केवल विकास मोड के लिए है।"
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
   }
 }

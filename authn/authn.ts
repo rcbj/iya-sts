@@ -8651,8 +8651,9 @@ class Authn {
     // -------------------------------------------------------------------------
     // A PHISHING-RESISTANT HARDWARE FACTOR IN PRODUCT (#2547, ASVS 5.0.0
     // 6.3.3 Level 3), asked on the line above's reason: every door reaches
-    // it. The stored policy stays `no`. Product asks unless an operator
-    // turned `authn.allowOptionalAttestedHardware` on. A browser sign-in
+    // it. The stored policy stays `no`. Product asks only where an operator
+    // turned `authn.allowOptionalAttestedHardware` off; it is on by default
+    // since #2573, so the factors accepted before #2547 still are. A browser sign-in
     // (`postLoginHold`, with a request) is HELD, not refused, and
     // `refusedSession()` draws a security-key assertion or enrolment. A
     // door that cannot draw it is refused (STS-AUTHN-0594). Federation, the

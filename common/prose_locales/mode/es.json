@@ -431,6 +431,18 @@
     "en": "83ca2ed6f0591c63",
     "text": "Solo verifican P-256, P-384, P-521, brainpoolP256r1 y mayores, y secp256k1 donde keys.acceptedSigningAlgorithms o keys.signingAlgorithms nombra ES256K; cualquier otra curva se rechaza (STS-KEYS-0077) y un certificado sobre una de ellas no se registra."
   },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
+  },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
     "text": "Ninguna clave, ticket o intercambio Kerberos usa un enctype que RFC 8429 declara obsoleto (rc4-hmac)"
@@ -572,8 +584,8 @@
     "text": "La política de autenticación decide y, de forma predeterminada, no se exige un factor de hardware."
   },
   "mode.requirements.attested-hardware-everyone.product": {
-    "en": "f86da5e5dcf6f503",
-    "text": "Un inicio de sesión en el navegador necesita una clave de acceso, una clave de seguridad o una tarjeta inteligente sobre la que la persona actúa, salvo que authn.allowOptionalAttestedHardware esté activado. La federación, el administrador integrado y una sesión de programa no se preguntan."
+    "en": "01cbab0336c35632",
+    "text": "La política de autenticación decide, como en desarrollo, mientras authn.allowOptionalAttestedHardware esté activado, el valor predeterminado. Desactivado, un inicio de sesión en el navegador necesita una clave de acceso, una llave de seguridad o una tarjeta inteligente sobre la que la persona actúa. No se pregunta a la federación, al administrador integrado ni a una sesión de programa."
   },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
@@ -1586,17 +1598,5 @@
   "mode.why.default": {
     "en": "108a941d7ea44a81",
     "text": "el ajuste es solo para el modo de desarrollo."
-  },
-  "mode.requirements.xml-rsa-floor.what": {
-    "en": "733c9f83d366bffd",
-    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
-  },
-  "mode.requirements.xml-rsa-floor.development": {
-    "en": "8a5a4d572a9e85ce",
-    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
-  },
-  "mode.requirements.xml-rsa-floor.product": {
-    "en": "ff5ca754c3f0f442",
-    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   }
 }
