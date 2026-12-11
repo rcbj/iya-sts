@@ -655,6 +655,70 @@ function verify(alg, pub, message, signature) {
 }
 
 // ---------------------------------------------------------------------------
+// A COMPOSITE SIGNATURE FROM TWO HALVES SIGNED ELSEWHERE (#2637).
+//
+// A composite key in a hardware security module is two token keys, and each
+// signs its half there: the ML-DSA key M' with the Label as its context
+// (CKM_ML_DSA), the P-384 key SHA-384 of M' (CKM_ECDSA, answering r || s,
+// as every PKCS#11 module does). What leaves the token is two signatures,
+// and this is where they become ONE, in -07's form, which is RFC 10073's
+// byte for byte: the ML-DSA signature, then the DER Ecdsa-Sig-Value. Each
+// half is held to its length first, so a token that answered a signature of
+// the wrong parameter set or curve is refused rather than assembled.
+// M' is `compositeMessage()` above, the same function `sign()` uses.
+// ---------------------------------------------------------------------------
+// A DER INTEGER, minimal: leading zero octets dropped, one put back where
+// the high bit would make the value negative.
+function derUnsigned(raw) {
+  log.debug('Entering derUnsigned().');
+  let v = Buffer.from(raw);
+  while (v.length > 1 && v[0] === 0 && (v[1] & 0x80) === 0) {
+    v = v.subarray(1);
+  }
+  if (v[0] & 0x80) {
+    v = Buffer.concat([Buffer.from([0x00]), v]);
+  }
+  log.debug('Leaving derUnsigned().');
+  return der(0x02, v);
+}
+
+/**
+ * Assembles a composite signature from its two halves: the raw ML-DSA
+ * signature, and the ECDSA signature as r || s (what CKM_ECDSA answers).
+ *
+ * @param alg - an ECDSA composite of `COMPOSITES` (`ML-DSA-87-ES384`,
+ *   `ML-DSA-65-ES384`)
+ * @param mlSig - the ML-DSA half
+ * @param ecdsaRaw - the ECDSA half as r || s
+ * @returns the composite signature, ML-DSA || DER Ecdsa-Sig-Value
+ * @throws Error when either half is not the length its algorithm makes
+ */
+function compositeFromHalves(alg, mlSig, ecdsaRaw) {
+  log.debug('Entering compositeFromHalves(). alg=' + alg);
+  const cfg = COMPOSITES[alg];
+  const spec = cfg ? TRAD[cfg.trad] : null;
+  if (!cfg || spec.kind !== 'ec') {
+    log.debug('Leaving compositeFromHalves(). Not an ECDSA composite.');
+    throw new Error('pq_jose: ' + alg + ' is not a composite with an ' +
+      'ECDSA half.');
+  }
+  const ml = Buffer.from(mlSig || []);
+  const ec = Buffer.from(ecdsaRaw || []);
+  if (ml.length !== ML_SIZES[cfg.ml].sig || ec.length !== spec.sigLen) {
+    log.debug('Leaving compositeFromHalves(). Wrong half length.');
+    throw new Error('a ' + alg + ' signature is ' + ML_SIZES[cfg.ml].sig +
+      ' octets of ' + cfg.ml + ' and an ECDSA signature of ' + spec.sigLen +
+      ' octets (r || s); the halves were ' + ml.length + ' and ' +
+      ec.length + ' octets.');
+  }
+  const half = spec.sigLen / 2;
+  const sequence = der(0x30, Buffer.concat([
+    derUnsigned(ec.subarray(0, half)), derUnsigned(ec.subarray(half))]));
+  log.debug('Leaving compositeFromHalves().');
+  return Buffer.concat([ml, sequence]);
+}
+
+// ---------------------------------------------------------------------------
 // THE SAME THREE OPERATIONS, OFF THIS PROCESS'S THREAD.
 //
 // Everything above is synchronous and stays that way. What is below is where
@@ -798,6 +862,8 @@ module.exports = {
   verify: verify,
   akpPublicJwk: akpPublicJwk,
   compositeMessage: compositeMessage,
+  compositeFromHalves: compositeFromHalves,
+  ML_SIZES: ML_SIZES,
   signAsync: signAsync,
   verifyAsync: verifyAsync,
   generateAsync: generateAsync

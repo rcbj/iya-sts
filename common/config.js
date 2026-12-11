@@ -5783,6 +5783,33 @@ const SETTINGS = [
                  'the event loop waits for the token. Settable per realm.' },
 
   // -------------------------------------------------------------------------
+  // COMPOSITE KEYS IN THE HSM (#2637). Off by default: nothing makes one
+  // unless an administrator turns this on. `common/crypto.js` (*Composite
+  // keys in the HSM*) holds ML-DSA-87-ES384 and ML-DSA-65-ES384 as two token
+  // keys under one reference; `helpers.js` asks for a realm's published
+  // composites, `pki.js` for a CA key whose algorithm is one of the two.
+  // -------------------------------------------------------------------------
+  { key: 'keys.pkcs11CompositeKeys', group: 'Key material',
+    label: 'Make composite keys in the HSM',
+    env: 'STS_KEYS_PKCS11_COMPOSITE_KEYS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Off, the default: every composite ML-DSA key is made in ' +
+                 'software. On, an ML-DSA-87-ES384 or ML-DSA-65-ES384 key ' +
+                 'is made in the HSM as two token keys, an ML-DSA key and ' +
+                 'an EC P-384 key, under one reference: each half signs ' +
+                 'there and the composite signature is assembled from the ' +
+                 'two, and no private half leaves the token. It covers a ' +
+                 'realm\'s published composite keys where ' +
+                 'keys.signingKeyStore is `pkcs11`, and a certificate ' +
+                 'authority key of one of those algorithms where ' +
+                 'pki.caKeysInHsm puts CA keys in the token. The token must ' +
+                 'offer CKM_ML_DSA with a context string ' +
+                 '(CK_SIGN_ADDITIONAL_CONTEXT) through a binding that can ' +
+                 'pass one; where it cannot (`STS-KEYS-0291`) the key is ' +
+                 'made in software and the log says why. It applies to a ' +
+                 'key made after the change. Settable per realm.' },
+
+  // -------------------------------------------------------------------------
   // THE CELL KEY-ENCRYPTION KEY (#98, 2026-09-28). What a cell stores of its
   // own — the people homed here and everything it mints — is sealed under a
   // key that lives only in the cell's region and is never replicated, so a

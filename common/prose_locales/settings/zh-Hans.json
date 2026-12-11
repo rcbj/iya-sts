@@ -2515,6 +2515,14 @@
     "en": "328ad6368a172a36",
     "text": "关闭（默认）：用 HSM 中领域密钥所做的任何事都不会在事件循环上等待。每个入口（JWS 或访问令牌、XML 签名、SAML 断言、WS-Federation 响应、WS-Trust 令牌、XML 或 JWE 解密、密钥集的证书）都使用绑定的异步 `C_SignAsync`、`C_DecryptAsync` 和 `C_DeriveKeyAsync`。阻塞调用会被拒绝（`STS-KEYS-0209`）：没有异步调用的模块得到的就是这个结果。开启：明确同意阻塞调用——这样的模块调用 `C_Sign`、`C_Decrypt` 或 `C_DeriveKey`，事件循环等待令牌。可按领域设置。"
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "在 HSM 中生成组合密钥"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "关闭（默认）：每个组合 ML-DSA 密钥都在软件中生成。开启后，ML-DSA-87-ES384 或 ML-DSA-65-ES384 密钥在 HSM 中以两个令牌密钥生成，即一个 ML-DSA 密钥和一个 EC P-384 密钥，共用一个引用：每一半在令牌内签名，组合签名由两者拼成，任何私钥一半都不会离开令牌。它适用于 keys.signingKeyStore 为 `pkcs11` 时领域发布的组合密钥，以及 pki.caKeysInHsm 将 CA 密钥放入令牌时使用上述算法之一的证书颁发机构密钥。令牌必须通过能够传递上下文字符串的绑定提供带上下文字符串（CK_SIGN_ADDITIONAL_CONTEXT）的 CKM_ML_DSA；做不到时（`STS-KEYS-0291`），密钥在软件中生成，日志会说明原因。适用于更改后生成的密钥。可按领域设置。"
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "单元密钥加密密钥的读取来源"

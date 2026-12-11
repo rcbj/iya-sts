@@ -2515,6 +2515,14 @@
     "en": "328ad6368a172a36",
     "text": "Av, standard: inget som görs med en av sfärens nycklar i HSM:en väntar på händelseloopen. Varje dörr (en JWS eller åtkomsttoken, en XML-signatur, ett SAML-intyg, ett WS-Federation-svar, en WS-Trust-token, en XML- eller JWE-dekryptering, en nyckeluppsättnings certifikat) använder bindningens asynkrona `C_SignAsync`, `C_DecryptAsync` och `C_DeriveKeyAsync`. Ett blockerande anrop vägras (`STS-KEYS-0209`): det är vad en modul utan asynkront anrop får. På, det uttryckliga medgivandet till blockerande anrop: en sådan modul anropar `C_Sign`, `C_Decrypt` eller `C_DeriveKey` och händelseloopen väntar på token. Kan ställas in per sfär."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Skapa sammansatta nycklar i HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Av, standard: varje sammansatt ML-DSA-nyckel skapas i programvara. På: en ML-DSA-87-ES384- eller ML-DSA-65-ES384-nyckel skapas i HSM:en som två tokennycklar, en ML-DSA-nyckel och en EC P-384-nyckel, under en referens: varje halva signerar där, den sammansatta signaturen sätts ihop av de två, och ingen privat halva lämnar token. Det gäller en sfärs publicerade sammansatta nycklar där keys.signingKeyStore är `pkcs11`, och en certifikatutfärdares nyckel med någon av de algoritmerna där pki.caKeysInHsm lägger CA-nycklar i token. Token måste erbjuda CKM_ML_DSA med en kontextsträng (CK_SIGN_ADDITIONAL_CONTEXT) genom en bindning som kan skicka den; där det inte går (`STS-KEYS-0291`) skapas nyckeln i programvara och loggen säger varför. Gäller en nyckel som skapas efter ändringen. Kan ställas in per sfär."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Varifrån cellens nyckelkrypteringsnyckel läses"

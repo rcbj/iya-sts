@@ -2515,6 +2515,14 @@
     "en": "328ad6368a172a36",
     "text": "Naka-off, ang default: walang anumang ginagawa gamit ang susi ng realm sa HSM ang naghihintay sa event loop. Bawat pinto (isang JWS o access token, isang XML signature, isang SAML assertion, isang tugon ng WS-Federation, isang token ng WS-Trust, isang XML o JWE decryption, ang mga sertipiko ng isang key set) ay gumagamit ng asynchronous na `C_SignAsync`, `C_DecryptAsync` at `C_DeriveKeyAsync` ng binding. Tinatanggihan ang isang humaharang na tawag (`STS-KEYS-0209`): iyon ang natatanggap ng module na walang asynchronous na tawag. Naka-on, ang tahasang pagpayag sa mga humaharang na tawag: tumatawag ang ganoong module ng `C_Sign`, `C_Decrypt` o `C_DeriveKey` at naghihintay ang event loop sa token. Maitatakda bawat realm."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Gumawa ng composite na key sa HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Naka-off, ang default: bawat composite na ML-DSA key ay ginagawa sa software. Kapag naka-on, ang ML-DSA-87-ES384 o ML-DSA-65-ES384 na key ay ginagawa sa HSM bilang dalawang key ng token, isang ML-DSA key at isang EC P-384 key, sa ilalim ng iisang reference: bawat kalahati ay pumipirma roon, binubuo ang composite na pirma mula sa dalawa, at walang pribadong kalahati ang lumalabas sa token. Saklaw nito ang mga na-publish na composite key ng realm kapag `pkcs11` ang keys.signingKeyStore, at ang key ng certificate authority na isa sa mga algorithm na iyon kapag inilalagay ng pki.caKeysInHsm ang mga CA key sa token. Dapat mag-alok ang token ng CKM_ML_DSA na may context string (CK_SIGN_ADDITIONAL_CONTEXT) sa pamamagitan ng binding na kayang ipasa ito; kung hindi kaya (`STS-KEYS-0291`), ginagawa ang key sa software at sinasabi ng log kung bakit. Para ito sa key na ginawa pagkatapos ng pagbabago. Maitatakda bawat realm."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Saan binabasa ang key-encryption key ng cell"

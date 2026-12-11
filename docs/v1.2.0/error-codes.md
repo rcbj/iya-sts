@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6419** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6423** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 246
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 250
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 316
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
@@ -940,6 +940,10 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0278` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its EncryptionMethod states no usable derivation: no HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, or a KeyLength that is not the content cipher's key (#2601). | RFC 5869; XML Encryption 1.1 section 5.4; the caller's own refusal |
 | `STS-KEYS-0279` | An XML Encryption EncryptedKey encapsulated with one ML-KEM parameter set was refused because the recipient's private key is of another type, before any decapsulation (#2601). | FIPS 203; the caller's own refusal |
 | `STS-KEYS-0280` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its HKDF derives with HMAC-SHA-1, which is used only while crypto.allowLegacyHashes is on (#2601). | ASVS 5.0.0 11.4.1; the caller's own refusal |
+| `STS-KEYS-0291` | A composite ML-DSA-87-ES384 or ML-DSA-65-ES384 key cannot be held in the HSM as two token keys, or its ML-DSA half cannot sign: the token does not offer CKM_ML_DSA (with its generation mechanism) or EC P-384 with CKM_ECDSA, or the PKCS#11 binding cannot pass CKM_ML_DSA a context string (CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js 2.1.7 cannot). Refused before C_SignInit or before any half is made; where keys.pkcs11CompositeKeys asked for one, the key is made in software and the line says why (#2637). | PKCS#11 3.2 CKM_ML_DSA; draft-ietf-jose-pq-composite-sigs-07; RFC 10073; nothing is signed |
+| `STS-KEYS-0292` | A half of a composite key in the HSM (its ML-DSA or its P-384 token key) is not on the token, found at the reference's resolution or at a signature. No signature is made with the other half alone (#2637). | the caller's own refusal; nothing is signed |
+| `STS-KEYS-0293` | The two token keys a composite key's reference names are not the pair it was made as (their public key is not the one it records, or a half is of another parameter set or curve), or a half's signature is not the length its algorithm makes. Refused, never assembled (#2637). | the caller's own refusal; nothing is signed |
+| `STS-KEYS-0294` | A composite key's P-384 half could not be made in the HSM after its ML-DSA half was: the ML-DSA half is destroyed and no key is made. Logged at error level where it could not be destroyed, naming its CKA_ID, an object no reference names (#2637). | none — the key is made in software or the build is refused |
 
 ## STS-PKI
 
