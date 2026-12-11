@@ -287,6 +287,14 @@
     "en": "6727b261f95f5eb1",
     "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），重新密封每個已解封且閒置 keys.caKeyIdleS 的憑證授權單位金鑰，並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
   },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "從稽核日誌讀取 keytab 匯出"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "每個領域執行一次，根據稽核日誌中的 krb5.keytab.person 記錄，標記在 1.2.0 之前匯出的 keytab 仍包含目前金鑰版本的每個人，以便在其下次登入取代之前發出警告；領域完成後即關閉（#2404）。"
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "krbtgt 金鑰輪替"
@@ -302,6 +310,14 @@
   "sched.jobs.krb5.krbtgt-rotate-now.describe": {
     "en": "6fffa44535aa160d",
     "text": "立即輪替此領域的 krbtgt 金鑰。若使用 invalidate，則不保留先前版本：在此之前核發的每個 TGT 都會被拒絕，並由一個 Shared Signals 事件通告。"
+  },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "舊反覆運算次數 Kerberos 金鑰的寬限期"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "按領域，一次性記錄低於 krb5.s2kIterations 衍生的 Kerberos 金鑰的寬限期何時開始，並每天統計一次仍持有此類金鑰的人；在 krb5.s2kIterationsGraceDays 之後，正式 KDC 拒絕這些金鑰 (#2618)。"
   },
   "sched.jobs.krb5.service-key-rotate.title": {
     "en": "16aadd75f4f7e6ab",
@@ -679,6 +695,14 @@
     "en": "758dfacad5326b05",
     "text": "在每個程序中：讓此程序正在匯入的資料集上傳保持新鮮，並從 risk.uploadDirectory 刪除已有 risk.importStallMinutes 沒有任何存活程序觸及的上傳——即中途停止匯入的程序所遺留的檔案。"
   },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "記錄低於 RSA 下限的 XML 簽章金鑰"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "每個領域執行一次，記錄其 SAML 應用、聯合合作方和已儲存憑證所持有的小於 3072 位元的 RSA 金鑰，使它們在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證 XML 簽章；領域記錄完成後即關閉（#2404）。"
+  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "SAML 服務提供者中繼資料更新"
@@ -855,6 +879,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "在主動-主動叢集中，取代所有節點 TLS 接聽程式共用的工作階段票證金鑰，讓某個節點核發的票證能在另一個節點上恢復。被取代的金鑰會被刪除，藉此限制能從票證中復原已恢復工作階段之秘密的時間長度。"
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "使交易過期"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "在安裝所共享的那一個登記處上，把已超過有效期的已簽發交易識別碼標為過期。"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "清除交易內容"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "把已超過內容保留期的終態交易列換成雜湊墓碑。仍在等待的核銷從不會被選中。"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "清除交易墓碑"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "刪除超過保留期的交易墓碑，以及超出 transactions.maxTombstones 的最舊墓碑，使登錄絕不會因空間不足而拒絕新識別碼。作用中的識別碼絕不會被刪除。"
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "停用被放棄的交易兌換"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "當已兌換的交易待處理時間超過 transactions.pendingRetireS 時，由於其回應從未結算，將其結果記錄為未知。識別碼仍為已使用。"
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA 到期"
@@ -942,53 +998,5 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "{{job}} 的一次執行已排入佇列（先前已有一次排入，就是這一次）。排程器的領導者會在下一次運作時啟動它。"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "記錄低於 RSA 下限的 XML 簽章金鑰"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "每個領域執行一次，記錄其 SAML 應用、聯合合作方和已儲存憑證所持有的小於 3072 位元的 RSA 金鑰，使它們在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證 XML 簽章；領域記錄完成後即關閉（#2404）。"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "從稽核日誌讀取 keytab 匯出"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "每個領域執行一次，根據稽核日誌中的 krb5.keytab.person 記錄，標記在 1.2.0 之前匯出的 keytab 仍包含目前金鑰版本的每個人，以便在其下次登入取代之前發出警告；領域完成後即關閉（#2404）。"
-  },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "使交易過期"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "在安裝所共享的那一個登記處上，把已超過有效期的已簽發交易識別碼標為過期。"
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "清除交易內容"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "把已超過內容保留期的終態交易列換成雜湊墓碑。仍在等待的核銷從不會被選中。"
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "清除交易墓碑"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "fb532893344e16e0",
-    "text": "刪除超過保留期的交易墓碑，以及超出 transactions.maxTombstones 的最舊墓碑，使登錄絕不會因空間不足而拒絕新識別碼。作用中的識別碼絕不會被刪除。"
-  },
-  "sched.jobs.transactions.retire-pending.title": {
-    "en": "777b7ea95c186dc7",
-    "text": "停用被放棄的交易兌換"
-  },
-  "sched.jobs.transactions.retire-pending.describe": {
-    "en": "944cdc94d493aefb",
-    "text": "當已兌換的交易待處理時間超過 transactions.pendingRetireS 時，由於其回應從未結算，將其結果記錄為未知。識別碼仍為已使用。"
   }
 }

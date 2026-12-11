@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6412** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6416** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 230
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 270
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
@@ -3586,7 +3586,7 @@ Raised from: kerberos/.
 | `STS-KRB-0219` | A Kerberos trust record was refused: a routed suffix is not a DNS name, or is this realm's own domain. | none (a refused administrative change) |
 | `STS-KRB-0220` | A Kerberos trust record was refused: its enctypes name none, one this KDC does not implement, one the mode withholds, or one a kept generated key was not made for. | none (a refused administrative change) |
 | `STS-KRB-0221` | A Kerberos trust record was refused: it holds neither an incoming nor an outgoing key, or a pairing named no direction. | none (a refused administrative change) |
-| `STS-KRB-0222` | A Kerberos trust record was refused: a key has no source, a trust password is too short, a given key is the wrong length, or a kvno is out of range. | none (a refused administrative change) |
+| `STS-KRB-0222` | A Kerberos trust record was refused: a key's source is not one this service knows, a trust password is too short, a given key is the wrong length, or a kvno is out of range. A key side given with no source is generated (#2618). | none (a refused administrative change) |
 | `STS-KRB-0223` | A Kerberos trust record was not written: its keys could not be sealed, or the directory refused the entry. | none (a refused administrative change) |
 | `STS-KRB-0224` | A stored Kerberos trust record was not used: its data is not JSON, names no partner, or its keys will not open. Said once per realm and record. | logged; no referral through it and no ticket accepted from it |
 | `STS-KRB-0225` | The Kerberos trust register was given a directory without all three of its functions, or could not be loaded at all; the KDC holds no trust there. | logged |
@@ -3632,6 +3632,9 @@ Raised from: kerberos/.
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 | `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
 | `STS-KRB-0267` | A PA-OTP-REQUEST's otp-value cannot be a one-time code: not six to ten digits, nor a YubiKey OTP. Refused before the PIN is derived, so a malformed request costs no PBKDF2 (#2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
+| `STS-KRB-0268` | In product, an AS-REQ would have been answered with a person's AES-SHA2 key derived with fewer PBKDF2 iterations than krb5.s2kIterations asks, and krb5.s2kIterationsGraceDays have passed since the realm first ran 1.2.0 (#2618). The person signs in on the web once, which derives the key again, and then kinit works. | RFC 4120 section 7.5.9: KDC_ERR_KEY_EXPIRED (23) |
+| `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
+| `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
 
 ## STS-LDAP
 

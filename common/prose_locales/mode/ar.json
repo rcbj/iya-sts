@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "لا يحيل سجل ثقة قيمة quarantined فيه off أحدًا ولا يقبل شيئًا (STS-KRB-0229 يسمّي السبب) ما دام krb5.requireSidFilteringInProduct مفعّلًا، وهو الافتراضي. إيقاف ذلك الإعداد على نطاق الثقة هو قبول المشغّل لمعرّفات SID الخاصة بالشريك."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "يُرفض مفتاح Kerberos لشخص اشتُق بتكرارات أقل مما يطلبه krb5.s2kIterations بعد فترة سماح"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "يُستخدم كل مفتاح مخزَّن، أيًّا كان العدد الذي أُنشئ به."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "بعد krb5.s2kIterationsGraceDays (90 افتراضيًا) من أول تشغيل للنطاق للإصدار 1.2.0، يُرفض طلب AS-REQ الذي سيُجاب بمثل هذا المفتاح AES-SHA2 بالرمز KDC_ERR_KEY_EXPIRED (23)، STS-KRB-0268، ويُطلب من الشخص تسجيل الدخول مرة واحدة على الويب، مما يعيد اشتقاق المفتاح. تبقى مفاتيح AES-SHA1 التي يحتفظ بها krb5.allowSha1Enctypes عند 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "لا يحصل من يحمل عاملًا ثانيًا أو يجب أن يحمله على تذكرة Kerberos بكلمة المرور وحدها"

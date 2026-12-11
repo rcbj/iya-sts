@@ -18,6 +18,7 @@
   "yes": "是",
   "no": "否",
   "notCurrentTitle": "項目上的密碼並非衍生這些金鑰所用的密碼，因此 KDC 會拒絕它們。下一次經驗證的登入會衍生新的金鑰。",
+  "outdatedCountTitle": "這些金鑰與密碼相符，但派生時使用的 PBKDF2 迭代次數少於 krb5.s2kIterations；領域的寬限期結束後，產品模式的 KDC 會拒絕它們。此人下一次在網頁上經驗證的登入會派生新的金鑰。",
   "clearKeys": "清除金鑰",
   "clearPersonTitle": "刪除此人的 Kerberos 金鑰，包括先前版本。其下一個 AS-REQ 將以「sign in once」被拒絕；其下一次經驗證的登入會以下一個 kvno 衍生新金鑰。",
   "dropPersonTitle": "立即停止接受 kvno {list} 下密封的票證——即此人上次變更密碼之前的金鑰。其目前金鑰及登入不受影響。",

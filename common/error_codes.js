@@ -17161,9 +17161,10 @@ const CODES = [
       'incoming nor an outgoing key, or a pairing named no direction.',
     spec: 'none (a refused administrative change)' },
   { code: 'STS-KRB-0222',
-    summary: 'A Kerberos trust record was refused: a key has no source, a ' +
-      'trust password is too short, a given key is the wrong length, or a ' +
-      'kvno is out of range.',
+    summary: 'A Kerberos trust record was refused: a key\'s source is not ' +
+      'one this service knows, a trust password is too short, a given key ' +
+      'is the wrong length, or a kvno is out of range. A key side given ' +
+      'with no source is generated (#2618).',
     spec: 'none (a refused administrative change)' },
   { code: 'STS-KRB-0223',
     summary: 'A Kerberos trust record was not written: its keys could not ' +
@@ -17397,6 +17398,26 @@ const CODES = [
       'not six to ten digits, nor a YubiKey OTP. Refused before the PIN ' +
       'is derived, so a malformed request costs no PBKDF2 (#2488).',
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
+  { code: 'STS-KRB-0268',
+    summary: 'In product, an AS-REQ would have been answered with a ' +
+      'person\'s AES-SHA2 key derived with fewer PBKDF2 iterations than ' +
+      'krb5.s2kIterations asks, and krb5.s2kIterationsGraceDays have ' +
+      'passed since the realm first ran 1.2.0 (#2618). The person signs in ' +
+      'on the web once, which derives the key again, and then kinit works.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_KEY_EXPIRED (23)' },
+  { code: 'STS-KRB-0269',
+    summary: 'The grace for old-count Kerberos keys could not be recorded ' +
+      'or read in a realm (the krb5.s2k-grace job, or the KDC asking it). ' +
+      'Nothing is refused for the old count until it can be; the job runs ' +
+      'again (#2618).',
+    spec: 'none (logged; the key is used)' },
+  { code: 'STS-KRB-0270',
+    summary: 'A Kerberos trust added, changed or rotated with a shared ' +
+      'password was refused because krb5.allowPasswordTrustKeys is off, ' +
+      'its product default (#2618). Give no key source, or keySource ' +
+      'generate, for a generated key; turn the setting on only for a ' +
+      'partner that can take nothing but a password.',
+    spec: 'none (a refused administrative change)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

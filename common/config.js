@@ -16925,6 +16925,27 @@ const SETTINGS = [
                  'affected. The specifications leave this open: [MS-SFU] ' +
                  'decides only whether the service may delegate.' },
 
+  // A PASSWORD-DERIVED TRUST KEY IS AN OPT-IN IN PRODUCT (#2618, rcbj's
+  // decision 2; ASVS 5.0.0 11.4.2 and 11.4.4). A shared trust password is
+  // turned into keys at the enctype's DEFAULT count (32,768 for RFC 8009),
+  // because that is what the partner KDC derives too, so the only secret
+  // between the two KDCs is as strong as the password. A generated key has
+  // no such ceiling. Off in product, so a new trust and a rotation take a
+  // generated key unless the operator says the partner can only take a
+  // password (Active Directory's trust wizard is the usual case); on in
+  // development, where the seeded trust with PARTNER.COM is a password.
+  // Asked only where a password is GIVEN: a stored password trust keeps
+  // working, and a mirror copies the key it already has.
+  { key: 'krb5.allowPasswordTrustKeys', group: 'Kerberos',
+    label: 'Allow password-derived trust keys',
+    env: 'KRB5_ALLOW_PASSWORD_TRUST_KEYS', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true, runtime: true,
+    description: 'Whether a Kerberos trust added or rotated here may take ' +
+                 'its key from a shared password. Off in product, so a ' +
+                 'trust gets a generated key; turn it on for a partner ' +
+                 'that can only take a password. A trust that already ' +
+                 'holds a password-derived key keeps working.' },
+
   { key: 'krb5.requireSidFilteringInProduct', group: 'Kerberos',
     label: 'Require SID filtering on trusts',
     env: 'KRB5_REQUIRE_SID_FILTERING_IN_PRODUCT', type: 'bool', dflt: true,
@@ -17267,6 +17288,25 @@ const SETTINGS = [
                  'time the person\'s password is set or verified here. The ' +
                  'RFC 3962 enctypes keep their 4096: the clients they are ' +
                  'kept for apply that default whatever s2kparams says.' },
+
+  // THE GRACE BEFORE AN OLD-COUNT KEY IS REFUSED (#2618, rcbj's decision 1).
+  // A person who signs in only with Kerberos never has their keys derived
+  // again, since an AS exchange carries no password; so in product, once
+  // this many days have passed since the realm first ran a release with
+  // this code (`kerberos/krb5_s2k_grace.js` records the instant), an AS-REQ
+  // answered with an RFC 8009 key below the count a new one gets is
+  // refused, telling the person to sign in on the web once. Development
+  // never refuses (`mode.refusesOutdatedKerberosKeys()`), whatever this is.
+  { key: 'krb5.s2kIterationsGraceDays', group: 'Kerberos',
+    label: 'Days before an old-count Kerberos key is refused',
+    env: 'KRB5_S2K_ITERATIONS_GRACE_DAYS', type: 'int', dflt: 90,
+    min: 0, max: 3650, runtime: true,
+    description: 'Product mode only. After this many days from the first ' +
+                 'start of release 1.2.0 in a realm, the KDC refuses a ' +
+                 'Kerberos sign-in that would use a person\'s ' +
+                 'AES-SHA2 key derived with fewer PBKDF2 iterations than ' +
+                 'krb5.s2kIterations asks; one verified sign-in on the ' +
+                 'web derives it again. 0 refuses from that start.' },
 
   // --- LDAP ----------------------------------------------------------------
   { key: 'ldap.port', group: 'LDAP', label: 'LDAP port',

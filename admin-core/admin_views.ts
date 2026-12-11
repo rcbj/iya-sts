@@ -8117,7 +8117,10 @@ class AdminViews {
         }),
         types: trusts.TYPES.slice(),
         directions: ['bidirectional', 'inbound', 'outbound'],
-        keySources: ['password', 'generate'],
+        // A password only where a trust may take one (#2618:
+        // krb5.allowPasswordTrustKeys, off in product).
+        keySources: trusts.passwordKeysAllowed()
+          ? ['password', 'generate'] : ['generate'],
         enctypes: named(krb5Principals.KDC_ETYPES),
         defaultEnctypes: trusts.DEFAULT_ENCTYPES.slice(),
         claimsTransformations: trusts.CLAIMS_TRANSFORMATIONS.slice(),

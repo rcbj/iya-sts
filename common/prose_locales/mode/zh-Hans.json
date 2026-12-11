@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "在 krb5.requireSidFilteringInProduct 开启时（默认如此），关闭 quarantined 的信任记录不引荐任何人，也不接受任何内容（STS-KRB-0229 说明原因）。在领域上关闭该设置，即运营者接受伙伴的 SID。"
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "某人以少于 krb5.s2kIterations 要求的迭代次数派生的 Kerberos 密钥在宽限期后被拒绝"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "使用每个已存储的密钥，无论其以何种迭代次数生成。"
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "自领域首次运行 1.2.0 起经过 krb5.s2kIterationsGraceDays（默认 90）后，将以此类 AES-SHA2 密钥应答的 AS-REQ 会以 KDC_ERR_KEY_EXPIRED (23)、STS-KRB-0268 被拒绝，并提示此人在网页上登录一次，从而重新派生密钥。krb5.allowSha1Enctypes 保留的 AES-SHA1 密钥仍为 4096。"
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "持有或必须持有第二因素的人，仅凭密码无法获得 Kerberos 票据"
