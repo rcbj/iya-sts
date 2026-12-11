@@ -1715,9 +1715,15 @@ async function theCryptoReportAgreesWithTheServiceItDescribes() {
     "JWE inward is post-quantum exactly when discovery advertises an ML-KEM " +
     "or post-quantum HPKE alg for decryption (keys.encryptionKemAlgs, empty " +
     "by default); advertised: " + JSON.stringify(pqInbound));
-  assert.strictEqual(surface("XML Encryption").state, "classical",
-    "XML Encryption stays classical: no post-quantum key transport is " +
-    "defined for it");
+  // XML Encryption is 'optional' since #2601: ML-KEM key encapsulation
+  // with an HKDF-derived content key is used for a recipient whose
+  // certificate holds an ML-KEM key, and RSA-OAEP or ECDH-ES otherwise, so
+  // post-quantum key establishment is an opt-in a party takes by holding
+  // such a certificate rather than something absent.
+  assert.strictEqual(surface("XML Encryption").state, "optional",
+    "XML Encryption is optional: ML-KEM key encapsulation for a " +
+    "recipient whose certificate holds an ML-KEM key (#2601), classical " +
+    "key transport otherwise");
   assert.ok(ke.postQuantum.indexOf("ML-KEM-768") >= 0 &&
             ke.hybrid.indexOf("HPKE-10-KE") >= 0 &&
             ke.hybrid.indexOf("ML-KEM-768") < 0,

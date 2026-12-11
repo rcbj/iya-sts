@@ -216,8 +216,8 @@
     "text": "XML Encryption — تأكيدات SAML وWS-Federation وWS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "نقل المفتاح RSA-OAEP أو اتفاق المفتاح ECDH-ES. لا يعرّف XML Encryption 1.1 أي KEM ولا نقل مفتاح ما بعد كمّي، ولم يُضف أي مستند W3C أو IETF واحدًا — وجواب CMS، وهو KEMRecipientInfo في RFC 9629، ليس له نظير XML. هذه فجوة في مكدس المواصفات، لا إعدادًا تُرك متوقفًا."
+    "en": "6aee13ed12fbe927",
+    "text": "نقل المفتاح RSA-OAEP أو اتفاق المفتاح ECDH-ES، وتغليف المفتاح ML-KEM مع مفتاح محتوى مشتق بـ HKDF لمستلم تحمل شهادته مفتاح ML-KEM (#2601) — شهادة التشفير لمزود خدمة SAML، أو مستلم استجابة WS-Trust، أو مفتاح فك تشفير WS-Trust لتطبيق. لا يعرّف XML Encryption 1.1 أي KEM: طرق ML-KEM مأخوذة من draft-eastlake-rfc9231bis-xmlsec-uris، وهو مسودة فردية (INDIVIDUAL)."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "هذا هو النصف الذي يهم في أقرب وقت: يُتحقق من التوقيع عند تقديمه، فخوارزمية توقيع تسقط في 2035 مشكلة في 2035، بينما يمكن الاحتفاظ بنص مشفّر التُقط اليوم وفتحه حين تصل الآلة. لدى JWE هنا إنشاء مفاتيح ما بعد كمّي وهجين PQ/T — ML-KEM، وHPKE فوق ML-KEM أو هجين (X-Wing هو HPKE-10) — ويضع TLS المجموعات الهجينة أولًا. ما يبقى كلاسيكيًا مذكور أدناه مع سببه، وكل واحدة من خوارزميات JWE هذه من Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "يحتاج XML Encryption إلى مواصفة قبل أن يكون له تنفيذ. تصبح خوارزميات JWE معيارًا حين تصبح مسوداتها كذلك؛ وحتى ذلك الحين يختار المسؤول إدخال نطاق في نشر مفتاح لها، ويختار العميل الدخول بتسجيل واحد."
+    "en": "2e910ae86a243be3",
+    "text": "تصبح خوارزميات XML Encryption وJWE قياسية عندما تصبح مسوداتها كذلك؛ وحتى ذلك الحين يختارها طرف بحمل شهادة ML-KEM (XML)، ويسمح مسؤول لنطاق بنشر مفتاح JWE ويختارها عميل بتسجيل واحد."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "حاوية الشهادة"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "تواقيع إثبات PIV التي يُتحقَّق منها"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "كل شهادة يصدرها، بمفتاح SCEP Issuing CA الخاص بنطاق الثقة هذا عبر common/pki.js's issueEnrolled()؛ وكل CertRep، بمفتاح RA — CMS SignedData على سمات موقَّعة مرتبة وفق DER، بخوارزمية sha256WithRSAEncryption (SHA-384/512 حين استخدمها الطلب)."
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "base32 وفق RFC 4648، من دون حشو، كما يتوقع otpauth Key Uri Format."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "تواقيع إثبات PIV التي يُتحقَّق منها"
   }
 }

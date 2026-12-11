@@ -116,6 +116,12 @@ const app = require('./http2_express').adapt(express());
 // debugger's own app has never sent one, and it tells every caller which
 // framework parses its requests.
 app.disable('x-powered-by');
+// EVERY REQUEST IS AN ACTIVITY OF THE THREAD HANDLING IT (#2614), so that a
+// blocked event loop's report (persistence.js, STS-STORE-0192) can say what
+// the thread had in flight. It wraps `app.handle` rather than registering a
+// middleware, so nothing is above the realm one, and it costs a Map set and
+// delete per request. `common/thread_activity.ts` argues it.
+require('./thread_activity').watchApp(app);
 
 // ---------------------------------------------------------------------------
 // THE TRUST REALM. FIRST OF ALL, AND NOTHING MAY BE REGISTERED ABOVE IT.

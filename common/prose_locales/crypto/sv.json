@@ -216,8 +216,8 @@
     "text": "XML Encryption — SAML-intyg, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP-nyckeltransport eller ECDH-ES-nyckelöverenskommelse. XML Encryption 1.1 definierar ingen KEM och ingen postkvantnyckeltransport, och inget W3C- eller IETF-dokument har lagt till någon — CMS-svaret, KEMRecipientInfo i RFC 9629, har ingen XML-motsvarighet. Detta är en lucka i specifikationsstacken, inte en inställning som lämnats av."
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP-nyckeltransport eller ECDH-ES-nyckelöverenskommelse, och ML-KEM-nyckelinkapsling med en innehållsnyckel härledd med HKDF för en mottagare vars certifikat innehåller en ML-KEM-nyckel (#2601) — en SAML-tjänsteleverantörs krypteringscertifikat, en WS-Trust-svarsmottagare, en applikations WS-Trust-dekrypteringsnyckel. XML Encryption 1.1 definierar ingen KEM: ML-KEM-metoderna kommer från draft-eastlake-rfc9231bis-xmlsec-uris, ett INDIVIDUELLT utkast."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "DET HÄR ÄR DEN HALVA SOM SPELAR ROLL SNABBAST: en signatur kontrolleras när den visas upp, så en signaturalgoritm som faller 2035 är ett problem 2035, medan chiffertext som fångas upp i dag kan sparas och öppnas när maskinen kommer. JWE här har postkvant- och PQ/T-hybrid nyckeletablering — ML-KEM, och HPKE över ML-KEM eller en hybrid (X-Wing är HPKE-10) — och TLS sätter hybridgrupperna först. Det som förblir klassiskt listas nedan med sitt skäl, och var och en av dessa JWE-algoritmer kommer från ett Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption behöver en specifikation innan den kan få en implementation. JWE-algoritmerna blir standard när deras utkast blir det; tills dess väljer en administratör att låta en sfär publicera en nyckel för dem, och en klient väljer det genom att registrera en."
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption- och JWE-algoritmerna blir standard när deras utkast blir det; till dess väljer en part dem genom att inneha ett ML-KEM-certifikat (XML), och en administratör låter en realm publicera en JWE-nyckel och en klient väljer det genom att registrera en."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "Certifikatbehållare"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Verifierade PIV-attesteringssignaturer"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "Varje certifikat den utfärdar, med den här sfärens nyckel för SCEP Issuing CA genom common/pki.js issueEnrolled(); och varje CertRep, med RA-nyckeln — CMS SignedData över DER-sorterade signerade attribut, sha256WithRSAEncryption (SHA-384/512 när begäran använde dem)."
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32, utan utfyllnad, som otpauth Key Uri Format förväntar sig."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "Verifierade PIV-attesteringssignaturer"
   }
 }

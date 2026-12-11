@@ -216,8 +216,8 @@
     "text": "XML Encryption — assertions SAML, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "Transport de clé RSA-OAEP ou accord de clé ECDH-ES. XML Encryption 1.1 ne définit aucun KEM ni aucun transport de clé post-quantique, et aucun document du W3C ou de l’IETF n’en a ajouté — la réponse CMS, le KEMRecipientInfo de la RFC 9629, n’a pas d’équivalent XML. Il s’agit d’une lacune dans l’ensemble des spécifications, et non d’un paramètre laissé désactivé."
+    "en": "6aee13ed12fbe927",
+    "text": "Transport de clé RSA-OAEP ou accord de clé ECDH-ES, et encapsulation de clé ML-KEM avec une clé de contenu dérivée par HKDF pour un destinataire dont le certificat contient une clé ML-KEM (#2601) — le certificat de chiffrement d'un fournisseur de services SAML, un destinataire de réponse WS-Trust, la clé de déchiffrement WS-Trust d'une application. XML Encryption 1.1 ne définit aucun KEM : les méthodes ML-KEM sont celles de draft-eastlake-rfc9231bis-xmlsec-uris, un brouillon INDIVIDUEL."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "C’EST LA MOITIÉ QUI COMPTE LE PLUS TÔT : une signature est vérifiée au moment où elle est présentée, si bien qu’un algorithme de signature qui tombe en 2035 pose problème en 2035, tandis qu’un texte chiffré capturé aujourd’hui peut être conservé et ouvert lorsque la machine arrivera. Le JWE dispose ici d’un établissement de clé post-quantique et hybride PQ/T — ML-KEM, et HPKE sur ML-KEM ou un hybride (X-Wing est HPKE-10) — et TLS place les groupes hybrides en premier. Ce qui reste classique est listé ci-dessous avec sa raison, et chacun de ces algorithmes JWE provient d’un Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption a besoin d’une spécification avant de pouvoir avoir une implémentation. Les algorithmes JWE deviendront standard lorsque leurs drafts le deviendront ; d’ici là, un administrateur inscrit un domaine pour publier une clé à leur intention, et un client s’inscrit en en enregistrant une."
+    "en": "2e910ae86a243be3",
+    "text": "Les algorithmes XML Encryption et JWE deviendront standard lorsque leurs brouillons le deviendront ; d'ici là, une partie y adhère en détenant un certificat ML-KEM (XML), un administrateur autorise un domaine à publier une clé JWE et un client y adhère en en enregistrant une."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "Conteneur de certificat"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Signatures d’attestation PIV vérifiées"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "Chaque certificat qu’il émet, avec la clé de l’Issuing CA SCEP de ce domaine via issueEnrolled() de common/pki.js ; et chaque CertRep, avec la clé de la RA — CMS SignedData sur des attributs signés triés selon DER, sha256WithRSAEncryption (SHA-384/512 lorsque la requête les a utilisés)."
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "base32 RFC 4648, sans remplissage, comme l’attend le format otpauth Key Uri."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "Signatures d’attestation PIV vérifiées"
   }
 }
