@@ -1616,8 +1616,8 @@
     "text": "提供的演算法"
   },
   "webauthn.algorithms|description": {
-    "en": "ee0ec08cb5f0b71d",
-    "text": "`pubKeyCredParams`，依偏好順序排列——本服務願意接受之認證所用的 COSE 演算法。名稱採用 JOSE 拼寫，並由 `authn/webauthn.js` 自己的表格對應到 COSE 識別碼，該模組也是驗證簽章的模組：RFC 9964 的後量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50）；RFC 9864 完整指定的 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）與 `Ed448`（-53），其曲線會與金鑰比對檢查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）與 `RS512`（-259）。演算法不在此清單上的認證會被拒絕（WebAuthn Level 3 第 7.1 節）。表格之外的名稱會被捨棄並發出警告，而不會被送出，因為提供本服務無法驗證的演算法，會產生一個能註冊卻永遠無法使用的認證。**預設依此順序要求七種演算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；驗證器會採用它支援的第一個，因此順序是一種偏好，其他任何演算法都可以勾選。Windows 上的某些瀏覽器與 `ES384` 不相容；在使用這些瀏覽器的地方，請取消勾選它。SHA-1 的 `RS1`（-65535）可以指名，但只有在 `webauthn.insecureAlgorithms` 開啟時（僅限開發）才會提供與接受；`webauthn.pqcOnly` 會將清單縮小為 ML-DSA。"
+    "en": "451d668f228090a4",
+    "text": "`pubKeyCredParams`，依偏好順序排列——本服務願意接受之認證所用的 COSE 演算法。名稱採用 JOSE 拼寫，並由 `authn/webauthn.js` 自己的表格對應到 COSE 識別碼，該模組也是驗證簽章的模組：RFC 9964 的後量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50）；RFC 9864 完整指定的 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）與 `Ed448`（-53），其曲線會與金鑰比對檢查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）與 `RS512`（-259）。演算法不在此清單上的認證會被拒絕（WebAuthn Level 3 第 7.1 節）。表格之外的名稱會被捨棄並發出警告，而不會被送出，因為提供本服務無法驗證的演算法，會產生一個能註冊卻永遠無法使用的認證。**預設依此順序要求七種演算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；驗證器會採用它支援的第一個，因此順序是一種偏好，其他任何演算法都可以勾選。Windows 上的某些瀏覽器與 `ES384` 不相容；在使用這些瀏覽器的地方，請取消勾選它。SHA-1 的 `RS1`（-65535）可以指名，但只有在 `webauthn.insecureAlgorithms` 開啟時（僅限開發）才會提供與接受；`webauthn.pqcOnly` 會將清單縮小為其中的後量子演算法。**混合複合演算法 `ML-DSA-87-ES384` 與 `ML-DSA-65-ES384`**（draft-ietf-jose-pq-composite-sigs-07，COSE -57 與 -56）預設從不要求，可以勾選：只有在簽章的 ML-DSA 部分與 ECDSA P-384 部分都驗證通過時，該簽章才算驗證通過。它們的 COSE 識別碼是該草案所申請的值，尚未由 IANA 指派，目前能產生此類密碼金鑰的驗證器也很少。"
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1699,6 +1699,14 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1，不安全——僅在 webauthn.insecureAlgorithms 開啟時要求（僅限開發）"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57（暫定） · 混合後量子：ML-DSA-87 與 ECDSA P-384，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56（暫定） · 混合後量子：ML-DSA-65 與 ECDSA P-384，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的演算法（僅限開發）"
@@ -1712,8 +1720,8 @@
     "text": "只要求後量子演算法"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "開啟時「只」要求後量子密碼金鑰演算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50）——取 `webauthn.algorithms` 所指名者，若都未指名則三者皆要求。此時新的密碼金鑰必須是 ML-DSA：以其他演算法建立的會在註冊時被拒絕（WebAuthn 第 7.1 節）。它縮小的是「要求」的範圍：已註冊的傳統金鑰仍可繼續登入。大多數驗證器目前尚不支援 ML-DSA，在此設定開啟時無法註冊。"
+    "en": "bcc393b8d8606476",
+    "text": "開啟時「只」要求後量子密碼金鑰演算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50），以及混合複合演算法 `ML-DSA-87-ES384` 與 `ML-DSA-65-ES384`——取 `webauthn.algorithms` 所指名者，若都未指名則要求三種 ML-DSA。此時新的密碼金鑰必須是後量子的：以其他演算法建立的會在註冊時被拒絕（WebAuthn 第 7.1 節）。它縮小的是「要求」的範圍：已註冊的傳統金鑰仍可繼續登入。大多數驗證器目前尚不支援 ML-DSA，在此設定開啟時無法註冊。"
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -8667,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "在 S4U2Self 與 S4U2Proxy（傳統或基於資源）下，KDC 以誰的角色對照服務條目所要求的角色（appRequiredRole）。user（預設值）：票證所屬的人——PA-FOR-USER 中指名的使用者，或證據票證的用戶端——在本領域中以其完整名稱查詢，若其經由信任而來，則以其經過篩選的 SID 查詢。service：提出請求的服務，即 TGT 的用戶端，這是此設定出現之前 KDC 所檢查的。兩種情況下拒絕皆為 KDC_ERR_POLICY。一般的 TGS 請求只有一個主體，不受影響。規範對此未作規定：[MS-SFU] 只決定服務是否可以委派。"
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "允許由密碼衍生的信任金鑰"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "在此新增或輪替的 Kerberos 信任是否可以從共用密碼衍生其金鑰。正式環境中關閉，因此信任會取得產生的金鑰；對於只能接受密碼的夥伴，請將其開啟。已持有由密碼衍生金鑰的信任仍可繼續使用。"
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "要求信任過濾 SID"
@@ -8810,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "衍生個人新 Kerberos 金鑰所用的 PBKDF2 迭代次數，適用於 RFC 8009 的加密類型（aes128-cts-hmac-sha256-128 與 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 本身的 32768，即開發模式的預設值；產品模式預設 600000。無論 krb5.s2kparams 如何設定，KDC 都會在 PA-ETYPE-INFO2 的 s2kparams 中公布非預設的次數，讓用戶端衍生出相同的金鑰。已儲存的金鑰保留其產生時的次數，並在下次於此處設定或驗證該人密碼時以下一個版本重新衍生。RFC 3962 的加密類型保留 4096：保留它們所服務的用戶端無論 s2kparams 如何都使用該預設值。"
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "舊反覆運算次數的 Kerberos 金鑰被拒絕前的天數"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "僅限正式模式。自某個領域首次啟動 1.2.0 版起經過此天數後，KDC 會拒絕使用某人以少於 krb5.s2kIterations 要求的 PBKDF2 反覆運算次數衍生之 AES-SHA2 金鑰的 Kerberos 登入；在網頁上進行一次經過驗證的登入即可重新衍生。0 表示從該次啟動起即拒絕。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

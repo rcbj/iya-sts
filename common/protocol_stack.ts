@@ -2198,6 +2198,11 @@ class ProtocolStack {
     // library, one scheduler job, no route; the audit log, the directory and
     // the person-key register reached lazily.
     require('../kerberos/krb5_keytab_backfill').install();
+    // 23b-iii-e. THE GRACE FOR OLD-COUNT KERBEROS KEYS (#2618): a library,
+    // one scheduler job (the instant a realm's grace began, recorded once,
+    // and a daily count), no route; the person-key register, the claims and
+    // the change log reached lazily, so the order is for a reader.
+    require('../kerberos/krb5_s2k_grace').install();
     // 23b-iv. OPENID PROVIDER COMMANDS (#151): the library — Command Tokens
     // on the shared outbound queue, tenant runs, the account-state register
     // — whose wire step registers the `oauth2.command-sweep` job and adds it

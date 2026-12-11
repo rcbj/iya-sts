@@ -1616,8 +1616,8 @@
     "text": "Algorithmes proposés"
   },
   "webauthn.algorithms|description": {
-    "en": "ee0ec08cb5f0b71d",
-    "text": "`pubKeyCredParams`, par ordre de préférence — les algorithmes COSE dans lesquels ce service acceptera un identifiant. Les noms sont des graphies JOSE et sont associés à des identifiants COSE par la table propre de `authn/webauthn.js`, le module qui vérifie la signature : les post-quantiques de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) ; les entièrement spécifiés de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) et `Ed448` (-53), dont la courbe est vérifiée par rapport à la clé ; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8) ; le `ES256K` de RFC 8812 (-47, secp256k1) ; et `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) et `RS512` (-259). Un identifiant dont l’algorithme ne figure pas dans cette liste est refusé (WebAuthn Level 3 section 7.1). Un nom hors de cette table est écarté avec un avertissement plutôt qu’envoyé, car proposer un algorithme que ce service ne peut pas vérifier produit un identifiant qui s’enrôle puis ne fonctionne jamais. **La valeur par défaut en demande sept, dans cet ordre : `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`** ; un authentificateur prend le premier qu’il prend en charge, l’ordre est donc une préférence, et tout autre algorithme peut être coché. Certains navigateurs sous Windows sont incompatibles avec `ES384` ; décochez-le là où ils sont utilisés. Le `RS1` de SHA-1 (-65535) peut être nommé, mais n’est proposé et accepté que tant que `webauthn.insecureAlgorithms` est activé (développement uniquement) ; `webauthn.pqcOnly` restreint la liste à ML-DSA."
+    "en": "451d668f228090a4",
+    "text": "`pubKeyCredParams`, par ordre de préférence — les algorithmes COSE dans lesquels ce service acceptera un identifiant. Les noms sont des graphies JOSE et sont associés à des identifiants COSE par la table propre de `authn/webauthn.js`, le module qui vérifie la signature : les post-quantiques de RFC 9964 `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) ; les entièrement spécifiés de RFC 9864 `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) et `Ed448` (-53), dont la courbe est vérifiée par rapport à la clé ; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8) ; le `ES256K` de RFC 8812 (-47, secp256k1) ; et `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) et `RS512` (-259). Un identifiant dont l’algorithme ne figure pas dans cette liste est refusé (WebAuthn Level 3 section 7.1). Un nom hors de cette table est écarté avec un avertissement plutôt qu’envoyé, car proposer un algorithme que ce service ne peut pas vérifier produit un identifiant qui s’enrôle puis ne fonctionne jamais. **La valeur par défaut en demande sept, dans cet ordre : `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`** ; un authentificateur prend le premier qu’il prend en charge, l’ordre est donc une préférence, et tout autre algorithme peut être coché. Certains navigateurs sous Windows sont incompatibles avec `ES384` ; décochez-le là où ils sont utilisés. Le `RS1` de SHA-1 (-65535) peut être nommé, mais n’est proposé et accepté que tant que `webauthn.insecureAlgorithms` est activé (développement uniquement) ; `webauthn.pqcOnly` restreint la liste à ses algorithmes post-quantiques. **Les composites hybrides `ML-DSA-87-ES384` et `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 et -56) ne sont jamais demandés par défaut et peuvent être cochés : une signature n’est vérifiée que lorsque sa moitié ML-DSA et sa moitié ECDSA P-384 le sont toutes deux. Leurs identifiants COSE sont ceux que demande le brouillon et ne sont pas encore attribués par l’IANA, et peu d’authentificateurs en créent encore."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1699,6 +1699,14 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1, NON SÛR — demandé uniquement tant que webauthn.insecureAlgorithms est activé (développement uniquement)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57 (provisoire) · post-quantique hybride : ML-DSA-87 et ECDSA P-384, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56 (provisoire) · post-quantique hybride : ML-DSA-65 et ECDSA P-384, tous deux vérifiés (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Utiliser des algorithmes non sûrs (développement uniquement)"
@@ -1712,8 +1720,8 @@
     "text": "Ne demander que des algorithmes post-quantiques"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "Activé, UNIQUEMENT les algorithmes de clé d’accès post-quantiques sont demandés — les `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) de RFC 9964 — ceux d’entre eux que nomme `webauthn.algorithms`, et les trois s’il n’en nomme aucun. Une nouvelle clé d’accès doit alors être ML-DSA : une clé créée avec un autre algorithme est refusée à l’enregistrement (WebAuthn section 7.1). Cela restreint ce qui est DEMANDÉ : une clé classique déjà enrôlée continue de permettre la connexion. La plupart des authentificateurs ne prennent encore en charge aucun ML-DSA et ne peuvent pas s’enregistrer tant que ce paramètre est activé."
+    "en": "bcc393b8d8606476",
+    "text": "Activé, UNIQUEMENT les algorithmes de clé d’accès post-quantiques sont demandés — les `ML-DSA-44` (-48), `ML-DSA-65` (-49) et `ML-DSA-87` (-50) de RFC 9964, et les composites hybrides `ML-DSA-87-ES384` et `ML-DSA-65-ES384` — ceux d’entre eux que nomme `webauthn.algorithms`, et les trois ML-DSA s’il n’en nomme aucun. Une nouvelle clé d’accès doit alors être post-quantique : une clé créée avec un autre algorithme est refusée à l’enregistrement (WebAuthn section 7.1). Cela restreint ce qui est DEMANDÉ : une clé classique déjà enrôlée continue de permettre la connexion. La plupart des authentificateurs ne prennent encore en charge aucun ML-DSA et ne peuvent pas s’enregistrer tant que ce paramètre est activé."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -8667,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "Sous S4U2Self et S4U2Proxy (classique ou basée sur les ressources), les rôles de qui le KDC compare au rôle qu’exige l’entrée d’un service (appRequiredRole). user (la valeur par défaut) : la personne à qui le ticket est destiné — l’utilisateur nommé dans PA-FOR-USER, ou le client du ticket de preuve — interrogée dans ce royaume par son nom complet, et par ses SID filtrés, lorsqu’elle est arrivée par une confiance. service : le service qui demande, le client du TGT, ce que le KDC vérifiait avant l’existence de ce paramètre. Un refus est KDC_ERR_POLICY dans les deux cas. Une requête TGS ordinaire a un seul sujet et n’est pas concernée. Les spécifications laissent la question ouverte : [MS-SFU] décide seulement si le service peut déléguer."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Autoriser les clés d'approbation dérivées d'un mot de passe"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Si une approbation Kerberos ajoutée ou renouvelée ici peut tirer sa clé d'un mot de passe partagé. Désactivé en production, donc une approbation reçoit une clé générée ; activez-le pour un partenaire qui n'accepte qu'un mot de passe. Une approbation qui détient déjà une clé dérivée d'un mot de passe continue de fonctionner."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Exiger le filtrage des SID sur les confiances"
@@ -8810,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Le nombre d’itérations PBKDF2 avec lequel les nouvelles clés Kerberos d’une personne sont dérivées, pour les types de chiffrement de la RFC 8009 (aes128-cts-hmac-sha256-128 et aes256-cts-hmac-sha384-192). 0 correspond aux 32768 de la RFC 8009, la valeur par défaut en développement ; le mode produit vaut 600000 par défaut. Le KDC annonce un nombre autre que celui par défaut dans les s2kparams de PA-ETYPE-INFO2 quoi que dise krb5.s2kparams, afin que le client dérive la même clé. Les clés déjà stockées gardent le nombre avec lequel elles ont été faites et sont dérivées de nouveau, à la version suivante, la prochaine fois que le mot de passe de la personne est défini ou vérifié ici. Les types de chiffrement de la RFC 3962 gardent leurs 4096 : les clients pour lesquels ils sont conservés appliquent cette valeur par défaut quoi que disent les s2kparams."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Jours avant le refus d'une clé Kerberos à l'ancien nombre d'itérations"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Mode production uniquement. Après ce nombre de jours depuis le premier démarrage de la version 1.2.0 dans un domaine, le KDC refuse une connexion Kerberos qui utiliserait une clé AES-SHA2 d'une personne dérivée avec moins d'itérations PBKDF2 que krb5.s2kIterations ne le demande ; une connexion vérifiée sur le web la dérive de nouveau. 0 refuse dès ce démarrage."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

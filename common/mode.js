@@ -900,6 +900,25 @@ function allowsCbcJwe() {
   return !isProduct() || config.value('crypto.allowCbcJwe') === true;
 }
 
+// May a cryptographic operation run on an implementation no industry
+// validation covers (#2617, ASVS 5.0.0 11.2.1)? TurboSHAKE128/256, the HPKE
+// KDFs 0x0012 and 0x0013, run in `@noble/hashes`, because OpenSSL 3.5 has no
+// TurboSHAKE. They are not broken — which is why this is not
+// `usesBrokenAlgorithms()` — but nothing validated computes them, so product
+// does not use them (`common/crypto.js`'s `hpkeKeySchedule()`,
+// STS-KEYS-0281). No setting turns them on: no JWE alg this service offers
+// names them, and an opt-in would be a door for nothing.
+/**
+ * Tells whether an operation may run on an unvalidated implementation.
+ *
+ * @returns true in development mode
+ */
+function usesUnvalidatedImplementations() {
+  log.debug("Entering usesUnvalidatedImplementations().");
+  log.debug("Leaving usesUnvalidatedImplementations().");
+  return !isProduct();
+}
+
 // Is a file an administrator names held to `security.fileRoots` (#1481,
 // ASVS 5.0.0 5.3.2)? `common/outbound_tls.ts` asks.
 /**
@@ -2396,6 +2415,25 @@ function issuesTicketsOnPasswordAlone() {
   return !isProduct();
 }
 
+// Is a person's Kerberos key derived below the iteration count a new one
+// gets refused at the AS once the realm's grace has passed (#2618, rcbj's
+// decision 1; ASVS 5.0.0 11.4.2)? Product says yes, after
+// krb5.s2kIterationsGraceDays from the realm's first start of 1.2.0
+// (`kerberos/krb5_s2k_grace.js`). Development never refuses one: its keys
+// are made at RFC 8009's own count, and a client there is exercised against
+// whatever it holds.
+/**
+ * Tells whether the KDC refuses a person's key derived below the count a
+ * new key would get, once the realm's grace has passed.
+ *
+ * @returns true in product mode
+ */
+function refusesOutdatedKerberosKeys() {
+  log.debug("Entering refusesOutdatedKerberosKeys().");
+  log.debug("Leaving refusesOutdatedKerberosKeys().");
+  return isProduct();
+}
+
 // Must a Kerberos trust FILTER SIDS to be used at all (#430, rcbj's decision
 // 4)? Product says yes: a trust record with `quarantined` off would let the
 // partner assert any SID it likes in a PAC this realm re-signs, and
@@ -3535,6 +3573,19 @@ const REQUIREMENTS = [
              'default. Turning that setting off on the realm is the ' +
              'operator accepting the partner\'s SIDs.',
     where: 'kerberos/krb5_trusts.ts, kerberos/krb5_kdc.js' },
+  { id: 'kerberos-key-iterations',
+    what: 'A person\'s Kerberos key derived with fewer iterations than ' +
+          'krb5.s2kIterations asks is refused after a grace period',
+    development: 'Every stored key is used, whatever count it was made ' +
+                 'with.',
+    product: 'From krb5.s2kIterationsGraceDays (90 by default) after the ' +
+             'realm first ran 1.2.0, an AS-REQ answered with such an ' +
+             'AES-SHA2 key is refused KDC_ERR_KEY_EXPIRED (23), ' +
+             'STS-KRB-0268, and the person is told to sign in on the web ' +
+             'once, which derives the key again. The AES-SHA1 keys ' +
+             'krb5.allowSha1Enctypes keeps stay at 4096.',
+    where: 'kerberos/krb5_person_keys.ts, kerberos/krb5_s2k_grace.js, ' +
+           'kerberos/krb5_kdc.js' },
   { id: 'kerberos-second-factor',
     what: 'A person who holds or must hold a second factor gets no Kerberos ' +
           'ticket on a password alone',
@@ -4056,6 +4107,16 @@ const REQUIREMENTS = [
     product: 'Only AES-GCM is offered or accepted, and it is used where a ' +
              'client names no enc, unless crypto.allowCbcJwe is on.',
     where: 'common/crypto.js, common/applications.js' },
+  // #2617 (ASVS 5.0.0 11.2.1).
+  { id: 'unvalidated-implementations',
+    what: 'Cryptography runs on validated implementations',
+    development: 'The HPKE KDFs TurboSHAKE128 and TurboSHAKE256, which run ' +
+                 'in JavaScript because OpenSSL has none, may be used. No ' +
+                 'JWE alg this service offers names them.',
+    product: 'They are refused before any secret reaches them ' +
+             '(STS-KEYS-0281). Every HPKE KDF a JWE alg here names is ' +
+             'HKDF or SHAKE256 on OpenSSL, so nothing else changes.',
+    where: 'common/crypto.js' },
   // #2124 (ASVS 5.0.0 11.3.3). The same in both modes; what product adds is
   // the report, carried on this row by `smimeCbcWaivers()`.
   { id: 'smime-authenticated-encryption',
@@ -5732,6 +5793,7 @@ module.exports = {
     acceptsPasswordAloneFromSecondFactorAccounts,
   issuesTicketsOnPasswordAlone: issuesTicketsOnPasswordAlone,
   requiresSidFilteringOnTrusts: requiresSidFilteringOnTrusts,
+  refusesOutdatedKerberosKeys: refusesOutdatedKerberosKeys,
   recoversWeakerThanPasskeys: recoversWeakerThanPasskeys,
   matchesFederatedNames: matchesFederatedNames,
   defaultsFederatedAutocreate: defaultsFederatedAutocreate,
@@ -5771,6 +5833,7 @@ module.exports = {
   restrictsUnscopedPeople: restrictsUnscopedPeople,
   confinesNamedFiles: confinesNamedFiles,
   allowsCbcJwe: allowsCbcJwe,
+  usesUnvalidatedImplementations: usesUnvalidatedImplementations,
   requiresPkceOfEveryClient: requiresPkceOfEveryClient,
   requiresSecondFactorOfEveryone: requiresSecondFactorOfEveryone,
   requiresAttestedHardwareOfEveryone: requiresAttestedHardwareOfEveryone,

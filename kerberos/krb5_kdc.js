@@ -3647,6 +3647,36 @@ async function answerAsReq(request, fast) {
     });
   }
 
+  // A KEY BELOW THE ITERATION COUNT, PAST THE REALM'S GRACE (#2618, rcbj's
+  // decision 1; ASVS 5.0.0 11.4.2). RFC 4120's KDC_ERR_KEY_EXPIRED (23) —
+  // "password has expired, change password to reset" — is the code whose
+  // remedy is the one asked of the person: present the password where it can
+  // be turned into a new key. Not KDC_ERR_ETYPE_NOSUPP (14): the enctype is
+  // supported and a re-derived key of it is accepted, and a client told 14
+  // would retry with an older enctype rather than tell the person anything.
+  // Not KDC_ERR_POLICY (12), which says nothing the person can act on. 23 is
+  // already this KDC's answer to a temporary password (STS-KRB-0257, above),
+  // and MIT's kinit prints the e-text beside it. AFTER pre-authentication,
+  // like those two, so nobody without the password learns the key is old;
+  // a request with none (a principal not requiring it) is refused all the
+  // same, since its AS-REP would be sealed in the old key. Never for PKINIT,
+  // whose reply key is not the long-term key. The reply's enctype is the one
+  // PA-ENCRYPTED-CHALLENGE proved, or the one negotiated.
+  if (!(preauth && preauth.pkinit) &&
+      typeof principals.outdatedKeyRefusal === 'function') {
+    const outdated = principals.outdatedKeyRefusal(client,
+      (preauth && preauth.replyEtype) || etype);
+    if (outdated) {
+      log.debug("Leaving answerAsReq(). A key below the iteration count.");
+      return errorReply(23, {
+        // error-code: none — the code is the source's own, STS-KRB-0268, chosen in krb5_person_keys.ts
+        errorCode: outdated.errorCode,
+        crealm: body.realm, cname: body.cname, sname: body.sname,
+        eText: outdated.eText
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------
   // A PASSWORD ALONE, FROM A PERSON WHO HOLDS OR OWES A SECOND FACTOR (#173).
   //

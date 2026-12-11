@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "在 krb5.requireSidFilteringInProduct 開啟時（預設如此），關閉 quarantined 的信任記錄不轉介任何人，也不接受任何內容（STS-KRB-0229 說明原因）。在領域上關閉該設定，即營運者接受夥伴的 SID。"
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "某人以少於 krb5.s2kIterations 要求的反覆運算次數衍生的 Kerberos 金鑰在寬限期後被拒絕"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "使用每個已儲存的金鑰，無論其以何種反覆運算次數產生。"
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "自領域首次執行 1.2.0 起經過 krb5.s2kIterationsGraceDays（預設 90）後，將以此類 AES-SHA2 金鑰回應的 AS-REQ 會以 KDC_ERR_KEY_EXPIRED (23)、STS-KRB-0268 被拒絕，並提示此人在網頁上登入一次，從而重新衍生金鑰。krb5.allowSha1Enctypes 保留的 AES-SHA1 金鑰仍為 4096。"
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "持有或必須持有第二因素的人，僅憑密碼無法取得 Kerberos 票證"
@@ -790,6 +802,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "僅提供或接受 AES-GCM，用戶端未指定 enc 時也使用它，除非開啟 crypto.allowCbcJwe。"
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "密碼運算在經過驗證的實作上執行"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "可以使用 HPKE KDF TurboSHAKE128 與 TurboSHAKE256，它們在 JavaScript 中執行，因為 OpenSSL 沒有提供。本服務提供的任何 JWE alg 都不使用它們。"
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "在任何機密到達它們之前即被拒絕（STS-KEYS-0281）。此處 JWE alg 所指定的每個 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不變。"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

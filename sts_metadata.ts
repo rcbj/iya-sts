@@ -2830,7 +2830,10 @@ const SPECS: Spec[] = [
               'credential id, the signature counter, and the signature over ' +
               'authenticatorData || SHA-256(clientDataJSON), for ES256/384/' +
               '512, RS256/384/512, PS256/384/512, EdDSA and ML-DSA-44/65/87 ' +
-              '(RFC 9964) keys. Since #105 the ATTESTATION STATEMENT is ' +
+              '(RFC 9964) keys, and since #2630 the hybrid ML-DSA-87-ES384 ' +
+              'and ML-DSA-65-ES384 (draft-ietf-jose-pq-composite-sigs-07, ' +
+              'its COSE identifiers not yet assigned; off by default). ' +
+              'Since #105 the ATTESTATION STATEMENT is ' +
               'verified in all eight section 8 formats (packed, tpm, ' +
               'android-key, android-safetynet, fido-u2f, none, apple, ' +
               'compound) under webauthn.attestationPolicy — by-mode is ' +

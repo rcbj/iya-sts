@@ -733,15 +733,32 @@ const RP_NAME_EXTRAS = ['none', 'realm', 'organisation',
 const POST_QUANTUM_REQUIRED_VALUES = ['off', 'sign-in',
                                       'registration-and-sign-in'];
 /**
- * The post-quantum WebAuthn signature algorithms (#718): RFC 9964's ML-DSA,
- * as JOSE names. THE ONE COPY: `authn/webauthn_policy.ts`'s `PQC_ALGS` is
- * this list, because that module requires this one and this one, a leaf,
- * cannot require it back. IN PREFERENCE ORDER, strongest first (#1078): it is
- * what a post-quantum-only or pq-first request offers when its list names no
- * ML-DSA, so it follows `webauthn.algorithms`' default.
+ * The post-quantum WebAuthn signature algorithms requested when a list names
+ * none (#718): RFC 9964's ML-DSA, as JOSE names. THE ONE COPY:
+ * `authn/webauthn_policy.ts`'s `PQC_DEFAULT_ALGS` is this list, because that
+ * module requires this one and this one, a leaf, cannot require it back. IN
+ * PREFERENCE ORDER, strongest first (#1078): it is what a post-quantum-only
+ * or pq-first request offers when its list names no post-quantum algorithm,
+ * so it follows `webauthn.algorithms`' default.
+ */
+const POST_QUANTUM_DEFAULT_ALGORITHMS: ReadonlyArray<string> =
+  Object.freeze(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+/**
+ * EVERY post-quantum WebAuthn signature algorithm, as JOSE names: the
+ * ML-DSA three and the hybrid composites of
+ * draft-ietf-jose-pq-composite-sigs-07 (#2630), ML-DSA-87-ES384 and
+ * ML-DSA-65-ES384. A composite is post-quantum because its ML-DSA half must
+ * verify too, so it counts wherever a post-quantum passkey is asked for (the
+ * `postQuantumRequired` rule, `webauthn.pqcOnly`, the post-quantum lane, the
+ * report). It is NOT in `POST_QUANTUM_DEFAULT_ALGORITHMS`: its COSE
+ * identifier is still a draft's request, and nothing asks a browser for one
+ * that an administrator did not tick. The order is the WebAuthn discussion's
+ * (w3c/webauthn#2521), strongest first; `webauthn_policy.ts` reads it as
+ * `PQC_ALGS`.
  */
 const POST_QUANTUM_ALGORITHMS: ReadonlyArray<string> =
-  Object.freeze(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+  Object.freeze(['ML-DSA-87-ES384', 'ML-DSA-65-ES384'].concat(
+    POST_QUANTUM_DEFAULT_ALGORITHMS));
 /**
  * What `attestationAlgorithms` may list (#941): `post-quantum` allows any
  * post-quantum signature (ML-DSA, SLH-DSA, composite ML-DSA), the others
@@ -1660,7 +1677,8 @@ class PasskeyPolicy {
 
   /**
    * Says whether a signature algorithm is post-quantum (#718): one of RFC
-   * 9964's ML-DSA-44, ML-DSA-65 and ML-DSA-87, by its JOSE name.
+   * 9964's ML-DSA-44, ML-DSA-65 and ML-DSA-87, or a hybrid composite of one
+   * (ML-DSA-87-ES384, ML-DSA-65-ES384; #2630), by its JOSE name.
    *
    * @param algorithm - the algorithm's JOSE name
    * @returns true where it is
@@ -3504,6 +3522,7 @@ export = {
   SCHEMA: PasskeyPolicy.SCHEMA,
   SENTENCES: PasskeyPolicy.SENTENCES,
   POST_QUANTUM_ALGORITHMS: POST_QUANTUM_ALGORITHMS,
+  POST_QUANTUM_DEFAULT_ALGORITHMS: POST_QUANTUM_DEFAULT_ALGORITHMS,
   POST_QUANTUM_REQUIRED_VALUES: POST_QUANTUM_REQUIRED_VALUES,
   isPostQuantum: PasskeyPolicy.isPostQuantum,
   requiresPostQuantum: slot.forward('requiresPostQuantum'),

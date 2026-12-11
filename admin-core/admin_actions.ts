@@ -14153,9 +14153,10 @@ class AdminActions {
       String(asked.direction);
     const source = String(asked.keySource || (typeof asked.password ===
       'string' && asked.password ? 'password' : ''));
-    const fresh = source === 'generate' ? { generate: true }
-      : (source === 'password' ? { password: String(asked.password || '') }
-         : undefined);
+    // NO SOURCE IS A GENERATED KEY (#2618, rcbj's decision 2): it was
+    // nothing, and a new trust with no key was refused STS-KRB-0221.
+    const fresh = source === 'password'
+      ? { password: String(asked.password || '') } : { generate: true };
     const wanted = direction === undefined
       ? (existing ? null : ['incoming', 'outgoing'])
       : (direction === 'inbound' ? ['incoming'] : direction === 'outbound' ?

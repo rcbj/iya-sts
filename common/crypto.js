@@ -6252,7 +6252,8 @@ function verifyJwsAsync(token, key, opts) {
 // HKDF, SHA3-256 and SHAKE are node's OpenSSL. KMAC256 is node's OpenSSL
 // through `crypto.createMac('kmac256')` (#2459). TurboSHAKE stays
 // `@noble/hashes`: OpenSSL 3.5 has none, and node's Web Crypto sponge is
-// not an EVP_MD.
+// not an EVP_MD. It is development only since #2617 (STS-KEYS-0281; the
+// KDF table below).
 //
 // **SYNCHRONOUS, AND THAT WAS MEASURED** (#82's note). A whole JWE —
 // encrypt and decrypt, key expansion from the seed included — cost
@@ -6547,6 +6548,19 @@ function montgomeryDh(group, sk, pk) {
 // suite_id explicitly — inside a KEM it names the KEM, in the key schedule
 // the whole suite, and a function that picked it up from ambient state would
 // be the place the two got mixed.
+//
+// TURBOSHAKE IS DEVELOPMENT ONLY (#2617, ASVS 5.0.0 11.2.1). `unvalidated`
+// marks a KDF that runs in a library no industry validation covers:
+// TurboSHAKE128/256 are `@noble/hashes`, because OpenSSL 3.5 has none. Every
+// other row here is node's OpenSSL. `hpkeKeySchedule()`, the one door every
+// HPKE context passes through, sender and receiver alike, refuses an
+// `unvalidated` KDF unless `mode.usesUnvalidatedImplementations()`
+// (STS-KEYS-0281). No JWE alg this service offers names one — HPKE-0 to
+// HPKE-16 fix their KDF to HKDF or SHAKE256 (section 4a's table) and no
+// setting, key or peer names a KDF id — so what reaches them is
+// draft-ietf-hpke-pq-05's vectors through the exported `hpke` primitives;
+// the refusal is there so that a suite added to the table later cannot
+// bring them into product unnoticed.
 // ---------------------------------------------------------------------------
 const HPKE_KDFS = {
   0x0001: { name: 'HKDF-SHA256', twoStage: true, hash: 'sha256', Nh: 32 },
@@ -6555,10 +6569,28 @@ const HPKE_KDFS = {
   0x0010: { name: 'SHAKE128', twoStage: false, xof: 'shake128', Nh: 32 },
   0x0011: { name: 'SHAKE256', twoStage: false, xof: 'shake256', Nh: 64 },
   0x0012: { name: 'TurboSHAKE128', twoStage: false, xof: 'turboshake128',
-            Nh: 32 },
+            Nh: 32, unvalidated: true },
   0x0013: { name: 'TurboSHAKE256', twoStage: false, xof: 'turboshake256',
-            Nh: 64 }
+            Nh: 64, unvalidated: true }
 };
+
+/**
+ * Tells whether an HPKE KDF may be used here: every KDF in development, and
+ * in product only those on node's OpenSSL (#2617).
+ *
+ * @param kdfId - an HPKE KDF identifier
+ * @returns false for TurboSHAKE128/256 in product, and for an unknown id
+ */
+function hpkeKdfUsable(kdfId) {
+  log.debug('Entering hpkeKdfUsable().');
+  const kdf = HPKE_KDFS[Number(kdfId)];
+  if (!kdf) {
+    log.debug('Leaving hpkeKdfUsable(). Unknown.');
+    return false;
+  }
+  log.debug('Leaving hpkeKdfUsable().');
+  return !kdf.unvalidated || mode.usesUnvalidatedImplementations();
+}
 
 const HPKE_V1 = Buffer.from('HPKE-v1', 'ascii');
 
@@ -7079,6 +7111,15 @@ function hpkeKeySchedule(suite, mode, sharedSecret, info, psk, pskId) {
     log.debug('Leaving hpkeKeySchedule(). Unknown suite.');
     throw new Error('no HPKE KDF 0x' + Number(suite.kdf).toString(16) +
                     ' or AEAD 0x' + Number(suite.aead).toString(16));
+  }
+  if (!hpkeKdfUsable(suite.kdf)) {
+    // Before any secret reaches the KDF, on the sending and the receiving
+    // side alike (#2617).
+    log.debug('Leaving hpkeKeySchedule(). Unvalidated KDF in product.');
+    throw new Error(errorCodes.tag('STS-KEYS-0281') + 'HPKE KDF ' +
+                    kdf.name + ' (0x' + Number(suite.kdf).toString(16) +
+                    ') runs on no validated implementation, and product ' +
+                    'mode does not use it');
   }
   const suiteId = hpkeSuiteId(suite.kem, suite.kdf, suite.aead);
   const pskBytes = Buffer.from(psk || '');
@@ -26288,6 +26329,7 @@ module.exports = {
   hpke: {
     KEMS: HPKE_KEMS,
     KDFS: HPKE_KDFS,
+    kdfUsable: hpkeKdfUsable,
     AEADS: HPKE_AEADS,
     deriveKeyPair: hpkeDeriveKeyPair,
     generateKeyPair: hpkeGenerateKeyPair,

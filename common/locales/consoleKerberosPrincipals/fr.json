@@ -18,6 +18,7 @@
   "yes": "oui",
   "no": "non",
   "notCurrentTitle": "Le mot de passe de l’entrée n’est pas celui dont ces clés ont été dérivées ; le KDC les refuse donc. La prochaine connexion vérifiée en dérivera de nouvelles.",
+  "outdatedCountTitle": "Les clés correspondent au mot de passe mais ont été dérivées avec moins d'itérations PBKDF2 que krb5.s2kIterations ; un KDC en mode produit les refuse une fois le délai de grâce du domaine écoulé. La prochaine connexion vérifiée de la personne sur le web en dérive de nouvelles.",
   "clearKeys": "Effacer les clés",
   "clearPersonTitle": "Supprime les clés Kerberos de cette personne, versions précédentes comprises. Sa prochaine AS-REQ est refusée avec « sign in once » ; sa prochaine connexion vérifiée dérive de nouvelles clés au kvno suivant.",
   "dropPersonTitle": "Cesse dès maintenant d’accepter les tickets scellés sous le kvno {list} — les clés de cette personne avant son dernier changement de mot de passe. Ses clés actuelles, et donc sa connexion, ne sont pas touchées.",

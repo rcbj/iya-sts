@@ -18,6 +18,7 @@
   "yes": "sí",
   "no": "no",
   "notCurrentTitle": "La contraseña de la entrada no es aquella de la que se derivaron estas claves, así que el KDC las rechaza. El siguiente inicio de sesión verificado derivará otras nuevas.",
+  "outdatedCountTitle": "Las claves coinciden con la contraseña, pero se derivaron con menos iteraciones de PBKDF2 que krb5.s2kIterations; un KDC en modo producto las rechaza una vez pasado el período de gracia del dominio. El próximo inicio de sesión verificado de la persona en la web deriva otras nuevas.",
   "clearKeys": "Borrar las claves",
   "clearPersonTitle": "Elimina las claves Kerberos de esta persona, incluidas las versiones anteriores. Su siguiente AS-REQ se rechaza con «sign in once»; su siguiente inicio de sesión verificado deriva claves nuevas con el siguiente kvno.",
   "dropPersonTitle": "Deja de aceptar ya los tickets sellados con kvno {list} —las claves de esta persona anteriores a su último cambio de contraseña—. Sus claves actuales, y por tanto su inicio de sesión, no se tocan.",

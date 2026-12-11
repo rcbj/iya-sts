@@ -18,6 +18,7 @@
   "yes": "ja",
   "no": "nej",
   "notCurrentTitle": "Lösenordet på posten är inte det som dessa nycklar härleddes från, så KDC:n avvisar dem. Nästa verifierade inloggning härleder nya.",
+  "outdatedCountTitle": "Nycklarna matchar lösenordet men härleddes med färre PBKDF2-iterationer än krb5.s2kIterations; en KDC i produktläge avvisar dem när sfärens frist har gått ut. Personens nästa verifierade inloggning på webben härleder nya.",
   "clearKeys": "Rensa nycklarna",
   "clearPersonTitle": "Tar bort personens Kerberos-nycklar, tidigare versioner inräknade. Personens nästa AS-REQ avvisas med ”sign in once”; nästa verifierade inloggning härleder nya nycklar med nästa kvno.",
   "dropPersonTitle": "Slutar acceptera biljetter förseglade under kvno {list} — personens nycklar från före det senaste lösenordsbytet — nu. Personens nuvarande nycklar, och därmed inloggningen, påverkas inte.",

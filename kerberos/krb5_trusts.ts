@@ -671,6 +671,63 @@ class Krb5Trusts {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // A PASSWORD-DERIVED TRUST KEY IS AN OPT-IN IN PRODUCT (#2618, rcbj's
+  // decision 2; ASVS 5.0.0 11.4.2 and 11.4.4). A shared trust password
+  // becomes keys at the enctype's DEFAULT count (`longTermKey()`), because
+  // the partner KDC derives the same key with nothing else to go on, so it
+  // cannot take krb5.s2kIterations; a generated key has no such ceiling.
+  // `krb5.allowPasswordTrustKeys` is off in product, so `add()`, `update()`,
+  // `pair()` and `rotateKey()` refuse a password the CALLER gives
+  // (STS-KRB-0270) and a side given with no source is generated. The
+  // console, `/admin-api` and every other door reach the record through
+  // those four, so this is the one place it is asked.
+  //
+  // **WHAT KEEPS WORKING.** A record already holding a password-derived key
+  // is never refused at use: the KDC derives from it as before, an update
+  // that leaves its keys alone keeps them, and `mirror()` copies the key it
+  // holds to the paired realm without asking (it is not a new password). A
+  // deployment that wants to rotate one to another password turns the
+  // setting on; rotating it to a generated key needs nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a trust added or rotated here may take a key from a shared
+   * password (`krb5.allowPasswordTrustKeys`, off in product).
+   *
+   * @returns true when it may
+   */
+  passwordKeysAllowed(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering Krb5Trusts.passwordKeysAllowed().");
+    const allowed = config.value('krb5.allowPasswordTrustKeys') === true;
+    log.debug("Leaving Krb5Trusts.passwordKeysAllowed(). " + allowed);
+    return allowed;
+  }
+
+  // The refusal for a password the caller GAVE — as `password`, or as a key
+  // side's `{ password }` — while they are not allowed; null otherwise.
+  private passwordRefusal(given: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.passwordRefusal().");
+    const g = given || {};
+    const sideHasPassword = function (side: Json): boolean {
+      return !!side && typeof side === 'object' &&
+        typeof side.password === 'string';
+    };
+    const asked = typeof g.password === 'string' ||
+      sideHasPassword(g.incoming) || sideHasPassword(g.outgoing);
+    if (!asked || this.passwordKeysAllowed()) {
+      log.debug("Leaving Krb5Trusts.passwordRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving Krb5Trusts.passwordRefusal(). Refused.");
+    return { ok: false, errors: [{ code: 'STS-KRB-0270', message: 'a ' +
+      'trust key derived from a shared password is not allowed here ' +
+      '(krb5.allowPasswordTrustKeys is off): give no key source, or ' +
+      'generate, for a generated key, or turn the setting on for a ' +
+      'partner that can only take a password' }] };
+  }
+
   // When a retired version's grace ends, in milliseconds since the epoch.
   private graceEnds(prev: Json): number {
     this.deps.log.debug("Entering Krb5Trusts.graceEnds().");
@@ -798,6 +855,19 @@ class Krb5Trusts {
     if (input === null || input === false) {
       log.debug("Leaving Krb5Trusts.keySide(). Not held.");
       return { side: null, secret: null };
+    }
+    // A SIDE GIVEN WITH NO SOURCE IS GENERATED (#2618, rcbj's decision 2):
+    // `true`, `{}` or `{ kvno }` — a key is wanted and nothing says where
+    // from, so it is the random one, which has no ceiling but its length.
+    // Until #2618 that was refused STS-KRB-0222 in every mode; a member
+    // this does not know (`{ secret: … }`) or a source it does not
+    // recognise (`{ generate: 'x' }`) still is.
+    if (input === true || (typeof input === 'object' &&
+        Object.keys(input).every(function (name: string): boolean {
+          return name === 'kvno';
+        }))) {
+      input = Object.assign({}, input === true ? {} : input,
+                            { generate: true });
     }
     const kvno = input.kvno === undefined ? 1 : Number(input.kvno);
     if (!Number.isInteger(kvno) || kvno < 0 || kvno > 0x7fffffff) {
@@ -1221,6 +1291,11 @@ class Krb5Trusts {
         'realm already holds ' + MAX_RECORDS + ' trusts, the most it ' +
         'may' }] };
     }
+    const noPassword = this.passwordRefusal(input);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.add(). A password, not allowed.");
+      return noPassword;
+    }
     const checked = this.validate(input, null);
     if (!checked.ok) {
       log.debug("Leaving Krb5Trusts.add(). Refused.");
@@ -1256,6 +1331,11 @@ class Krb5Trusts {
       return { ok: false, errors: [{ code: 'STS-KRB-0213', message: 'a ' +
         'trust\'s partner realm cannot change: every key is salted with ' +
         'it. Remove the trust and add another.' }] };
+    }
+    const noPassword = this.passwordRefusal(asked);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.update(). A password, not allowed.");
+      return noPassword;
     }
     const checked = this.validate(asked, existing);
     if (!checked.ok) {
@@ -1328,6 +1408,11 @@ class Krb5Trusts {
       return { ok: false, errors: [{ code: 'STS-KRB-0216', message: 'pair ' +
         'names another trust realm in this process whose Kerberos is on, ' +
         'and "' + otherRealmId + '" is not one' }] };
+    }
+    const noPassword = this.passwordRefusal(given);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.pair(). A password, not allowed.");
+      return noPassword;
     }
     const direction = String(given.direction || 'both');
     if (['both', 'outgoing', 'incoming'].indexOf(direction) === -1) {
@@ -1423,7 +1508,8 @@ class Krb5Trusts {
    * gives their side the same password (or the keys shown once).
    *
    * @param partner - the partner Kerberos realm
-   * @param input - `password` or `generate: true`; `side` (`both` — the
+   * @param input - `password` (where allowed) or `generate: true`, and
+   *   neither is a generated key; `side` (`both` — the
    *   default — `incoming` or `outgoing`, of the sides held); `mirror`
    * @returns `{ ok, trust, there, shown, errors }`
    */
@@ -1454,10 +1540,12 @@ class Krb5Trusts {
         'trust with ' + partner + ' holds no ' + (side === 'both' ? '' :
         side + ' ') + 'key to rotate' }] };
     }
-    if (typeof given.password !== 'string' && given.generate !== true) {
-      log.debug("Leaving Krb5Trusts.rotateKey(). No source.");
-      return { ok: false, errors: [{ code: 'STS-KRB-0241', message: 'a ' +
-        'rotation needs the new key\'s source: password, or generate' }] };
+    // NO SOURCE IS A GENERATED KEY (#2618, rcbj's decision 2); it was
+    // refused STS-KRB-0241 until then. A password is asked about first.
+    const noPassword = this.passwordRefusal(given);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.rotateKey(). A password, not allowed.");
+      return noPassword;
     }
     const mirror = given.mirror === true || String(given.mirror) === 'true';
     const other = mirror ? realms.get(String(r.partnerTrustRealm || '')) :
@@ -2995,6 +3083,7 @@ export = {
   rotateKey: slot.forward('rotateKey'),
   previousKey: slot.forward('previousKey'),
   graceSeconds: slot.forward('graceSeconds'),
+  passwordKeysAllowed: slot.forward('passwordKeysAllowed'),
   mirror: slot.forward('mirror'),
   health: slot.forward('health'),
   applicationAcross: slot.forward('applicationAcross'),

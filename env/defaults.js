@@ -1349,7 +1349,8 @@ var config = {
     pkinitKdcKeyAlgorithm: "ec-p384",                      // PKINIT KDC key algorithm
     anonymousPkinit: true,                                 // Anonymous PKINIT (FAST armor)
     spnegoLoginButton: true,                               // Offer Kerberos at the sign-in screen
-    s2kparams: "omit"                                      // Send s2kparams
+    s2kparams: "omit",                                     // Send s2kparams
+    s2kIterationsGraceDays: 90                             // Days before an old-count Kerberos key is refused
   },
 
   // --- SCIM ------------------------------------------------------------

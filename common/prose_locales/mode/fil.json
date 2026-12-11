@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Ang trust record na naka-off ang quarantined ay walang nire-refer at walang tinatanggap (sinasabi ng STS-KRB-0229 kung bakit) habang naka-on ang krb5.requireSidFilteringInProduct, na siyang default. Ang pag-off ng setting na iyon sa realm ay ang operator na tumatanggap ng mga SID ng partner."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "Ang Kerberos key ng isang tao na hinango sa mas kaunting iteration kaysa hinihingi ng krb5.s2kIterations ay tinatanggihan pagkatapos ng palugit"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Ginagamit ang bawat nakaimbak na key, anuman ang bilang na ginamit sa paggawa nito."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Mula sa krb5.s2kIterationsGraceDays (90 bilang default) pagkatapos unang patakbuhin ng realm ang 1.2.0, ang AS-REQ na sasagutin gamit ang ganoong AES-SHA2 key ay tinatanggihan ng KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, at sinasabihan ang tao na mag-sign in nang isang beses sa web, na muling humahango ng key. Ang mga AES-SHA1 key na pinananatili ng krb5.allowSha1Enctypes ay mananatili sa 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Ang taong may hawak o dapat may hawak ng second factor ay hindi nakakakuha ng Kerberos ticket sa password lang"
@@ -790,6 +802,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "AES-GCM lang ang iniaalok o tinatanggap, at ito ang ginagamit kapag walang enc na pinangalanan ang client, maliban kung naka-on ang crypto.allowCbcJwe."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "Tumatakbo ang kriptograpiya sa mga validated na implementasyon"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "Maaaring gamitin ang mga HPKE KDF na TurboSHAKE128 at TurboSHAKE256, na tumatakbo sa JavaScript dahil walang ganito ang OpenSSL. Walang JWE alg na inaalok ng serbisyong ito ang nagpapangalan sa mga ito."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "Tinatanggihan ang mga ito bago may lihim na makarating sa kanila (STS-KEYS-0281). Bawat HPKE KDF na pinapangalanan dito ng isang JWE alg ay HKDF o SHAKE256 sa OpenSSL, kaya walang ibang nagbabago."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

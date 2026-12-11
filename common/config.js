@@ -1025,6 +1025,10 @@ const OID4VP_RESPONSE_KEY_ALGS = ['ECDH-ES'].concat(
 // (draft-ietf-cose-sphincs-plus, draft-ietf-jose-pq-composite-sigs), and no
 // wallet in use accepts any of the eleven.
 const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
+// The provisional COSE identifiers of the hybrid composites and the draft
+// revision they come from (#2630): the passkey picker's notes read them here
+// rather than writing a number of their own.
+const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
 
 // THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
@@ -4112,10 +4116,14 @@ const SETTINGS = [
     // inverted.
     // The default's seven first, in its order (#1150, #2438), then the
     // rest in the order they had.
+    // THE TWO HYBRID COMPOSITES LAST (#2630), unticked: offered on the
+    // picker for an administrator to tick and order, never requested by
+    // default, because their COSE identifiers are still a draft's request.
     csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
                 'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1'],
+                'RS384', 'RS512', 'RS1', 'ML-DSA-87-ES384',
+                'ML-DSA-65-ES384'],
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -4131,7 +4139,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44'] }
+                                           'ML-DSA-44', 'ML-DSA-87-ES384',
+                                           'ML-DSA-65-ES384'] }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -4156,7 +4165,17 @@ const SETTINGS = [
       RS384: 'COSE -258 · RSASSA-PKCS1-v1_5 with SHA-384',
       RS512: 'COSE -259 · RSASSA-PKCS1-v1_5 with SHA-512',
       RS1: 'COSE -65535 · SHA-1, INSECURE — requested only while ' +
-           'webauthn.insecureAlgorithms is on (development only)'
+           'webauthn.insecureAlgorithms is on (development only)',
+      // The identifier is read from the registry, the one place a
+      // provisional one is written (#2630).
+      'ML-DSA-87-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
+                         ' (provisional) · hybrid post-quantum: ML-DSA-87 ' +
+                         'and ECDSA P-384, both verified (' +
+                         PROVISIONAL_COSE.revision + ')',
+      'ML-DSA-65-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                         ' (provisional) · hybrid post-quantum: ML-DSA-65 ' +
+                         'and ECDSA P-384, both verified (' +
+                         PROVISIONAL_COSE.revision + ')'
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -4185,7 +4204,17 @@ const SETTINGS = [
                  'SHA-1\'s `RS1` ' +
                  '(-65535) may be named but is offered and accepted only ' +
                  'while `webauthn.insecureAlgorithms` is on (development ' +
-                 'only); `webauthn.pqcOnly` narrows the list to ML-DSA.' },
+                 'only); `webauthn.pqcOnly` narrows the list to its ' +
+                 'post-quantum algorithms. ' +
+                 '**The hybrid composites `ML-DSA-87-ES384` and ' +
+                 '`ML-DSA-65-ES384`** (' + PROVISIONAL_COSE.revision +
+                 ', COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
+                 ' and ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                 ') are never requested by default and may be ticked: ' +
+                 'a signature verifies only when its ML-DSA half and its ' +
+                 'ECDSA P-384 half both do. Their COSE identifiers are the ' +
+                 'draft\'s request and not yet assigned by IANA, and few ' +
+                 'authenticators make one yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -4210,9 +4239,11 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50) — whichever of them ' +
-                 '`webauthn.algorithms` names, and all three where it names ' +
-                 'none. A new passkey must then be ML-DSA: one made with ' +
+                 '`ML-DSA-87` (-50), and the hybrid composites ' +
+                 '`ML-DSA-87-ES384` and `ML-DSA-65-ES384` — whichever of ' +
+                 'them `webauthn.algorithms` names, and the three ML-DSA ' +
+                 'where it names none. A new passkey must then be ' +
+                 'post-quantum: one made with ' +
                  'another algorithm is refused at registration (WebAuthn ' +
                  'section 7.1). It narrows what is REQUESTED: a classical ' +
                  'key already enrolled goes on signing in. Most ' +
@@ -16938,6 +16969,27 @@ const SETTINGS = [
                  'affected. The specifications leave this open: [MS-SFU] ' +
                  'decides only whether the service may delegate.' },
 
+  // A PASSWORD-DERIVED TRUST KEY IS AN OPT-IN IN PRODUCT (#2618, rcbj's
+  // decision 2; ASVS 5.0.0 11.4.2 and 11.4.4). A shared trust password is
+  // turned into keys at the enctype's DEFAULT count (32,768 for RFC 8009),
+  // because that is what the partner KDC derives too, so the only secret
+  // between the two KDCs is as strong as the password. A generated key has
+  // no such ceiling. Off in product, so a new trust and a rotation take a
+  // generated key unless the operator says the partner can only take a
+  // password (Active Directory's trust wizard is the usual case); on in
+  // development, where the seeded trust with PARTNER.COM is a password.
+  // Asked only where a password is GIVEN: a stored password trust keeps
+  // working, and a mirror copies the key it already has.
+  { key: 'krb5.allowPasswordTrustKeys', group: 'Kerberos',
+    label: 'Allow password-derived trust keys',
+    env: 'KRB5_ALLOW_PASSWORD_TRUST_KEYS', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true, runtime: true,
+    description: 'Whether a Kerberos trust added or rotated here may take ' +
+                 'its key from a shared password. Off in product, so a ' +
+                 'trust gets a generated key; turn it on for a partner ' +
+                 'that can only take a password. A trust that already ' +
+                 'holds a password-derived key keeps working.' },
+
   { key: 'krb5.requireSidFilteringInProduct', group: 'Kerberos',
     label: 'Require SID filtering on trusts',
     env: 'KRB5_REQUIRE_SID_FILTERING_IN_PRODUCT', type: 'bool', dflt: true,
@@ -17280,6 +17332,25 @@ const SETTINGS = [
                  'time the person\'s password is set or verified here. The ' +
                  'RFC 3962 enctypes keep their 4096: the clients they are ' +
                  'kept for apply that default whatever s2kparams says.' },
+
+  // THE GRACE BEFORE AN OLD-COUNT KEY IS REFUSED (#2618, rcbj's decision 1).
+  // A person who signs in only with Kerberos never has their keys derived
+  // again, since an AS exchange carries no password; so in product, once
+  // this many days have passed since the realm first ran a release with
+  // this code (`kerberos/krb5_s2k_grace.js` records the instant), an AS-REQ
+  // answered with an RFC 8009 key below the count a new one gets is
+  // refused, telling the person to sign in on the web once. Development
+  // never refuses (`mode.refusesOutdatedKerberosKeys()`), whatever this is.
+  { key: 'krb5.s2kIterationsGraceDays', group: 'Kerberos',
+    label: 'Days before an old-count Kerberos key is refused',
+    env: 'KRB5_S2K_ITERATIONS_GRACE_DAYS', type: 'int', dflt: 90,
+    min: 0, max: 3650, runtime: true,
+    description: 'Product mode only. After this many days from the first ' +
+                 'start of release 1.2.0 in a realm, the KDC refuses a ' +
+                 'Kerberos sign-in that would use a person\'s ' +
+                 'AES-SHA2 key derived with fewer PBKDF2 iterations than ' +
+                 'krb5.s2kIterations asks; one verified sign-in on the ' +
+                 'web derives it again. 0 refuses from that start.' },
 
   // --- LDAP ----------------------------------------------------------------
   { key: 'ldap.port', group: 'LDAP', label: 'LDAP port',
