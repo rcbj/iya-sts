@@ -210,7 +210,7 @@ async function lastMonitorRow(api) {
 // ---------------------------------------------------------------------------
 function device(commonName) {
   log.debug("Entering device().");
-  const key = client.rsaKey(2048);
+  const key = client.rsaKey(3072);
   log.debug("Leaving device().");
   return { key: key, certPem: client.selfSigned(key, commonName) };
 }
@@ -361,7 +361,7 @@ async function kemCsr(challenge) {
   log.debug("Entering kemCsr().");
   const forge = require("node-forge");
   const kem = await keys.generateKeyPair("ml-kem-768");
-  const good = client.csr(client.rsaKey(2048), { challenge: challenge });
+  const good = client.csr(client.rsaKey(3072), { challenge: challenge });
   const tree = forge.asn1.fromDer(good.toString("binary"));
   tree.value[0].value[2] = forge.asn1.fromDer(
     client.pemBody(kem.publicPem).toString("binary"));
@@ -685,7 +685,7 @@ async function test() {
           assert.ok(new nodeCrypto.X509Certificate(cert).subjectAltName
             .indexOf("URI:urn:sts:application:" + APP) >= 0);
         });
-  const renewKey = client.rsaKey(2048);
+  const renewKey = client.rsaKey(3072);
   const renewal = await operate({
     url: SCEP, ra: chain.ra, messageType: "17", signerPem: tls.cert,
     signerKeyPem: tls.dev.key.privateKeyPem,
@@ -748,7 +748,7 @@ async function test() {
   const byRevoked = await operate({
     url: SCEP, ra: chain.ra, messageType: "17", signerPem: codeCert,
     signerKeyPem: issued["code-signing"].dev.key.privateKeyPem,
-    inner: client.csr(client.rsaKey(2048), { commonName: ALICE })
+    inner: client.csr(client.rsaKey(3072), { commonName: ALICE })
   });
   await expectFailure("RenewalReq signed by a revoked certificate", byRevoked,
                       "badMessageCheck", "STS-SCEP-0040");
@@ -890,7 +890,7 @@ async function test() {
     url: SCEP, ra: chain.ra, signerPem: d7.certPem,
     signerKeyPem: d7.key.privateKeyPem, inner: forged
   }), "badMessageCheck", "STS-ENROLL-0033");
-  const other = client.rsaKey(2048);
+  const other = client.rsaKey(3072);
   await expectFailure("a PKCSReq signed by a key other than the CSR's",
                       await operate({
     url: SCEP, ra: chain.ra, signerPem: d7.certPem,
@@ -952,7 +952,7 @@ async function test() {
                       "realm B", await operate({
     url: SCEP_B, ra: chainB.ra, messageType: "17", signerPem: renewed,
     signerKeyPem: renewKey.privateKeyPem,
-    inner: client.csr(client.rsaKey(2048), { commonName: ALICE })
+    inner: client.csr(client.rsaKey(3072), { commonName: ALICE })
   }), "badMessageCheck", "STS-SCEP-0040", realmBApi);
   await expectFailure("realm B's RA does not open an envelope made for " +
                       "realm A's", await operate({

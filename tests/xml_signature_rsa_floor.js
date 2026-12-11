@@ -122,8 +122,10 @@ function spkiDigest(key) {
 // (STS-KEYS-0256): a service provider's signing certificate and a
 // federation relationship's fedSigningCertificate. Each door writes nothing;
 // the exempted key and a 3072-bit key register; a new 2048-bit key is
-// refused; development refuses none. A person's stored certificate is NOT
-// refused (the review of #2408, S5), a 2048-bit one included.
+// refused; development refuses none. A person's stored certificate is
+// refused under the floors too since #2602 (rcbj, superseding the review of
+// #2408's S5), with STS-ADMIN-1102 while keys.storedCertificateRsaFloor is
+// on, and stored as before with it off.
 // ---------------------------------------------------------------------------
 async function registration(t, small, mid, large) {
   log.debug("Entering registration().");
@@ -235,24 +237,44 @@ async function registration(t, small, mid, large) {
     return adminActions.usersAction({ action: 'add-certificate',
       user: person, certificate: pem }, { actor: 'test', via: 'test' });
   };
-  const prodStored = await kit.withSettings(config,
+  const heldNow = function () {
+    log.debug("Entering heldNow().");
+    log.debug("Leaving heldNow().");
+    return ((ldap.storedCertificatesOf('person', person) || {})
+      .certificates || []).length;
+  };
+  // REFUSED SINCE #2602 (rcbj 2026-12-10, superseding the review of #2408's
+  // S5): a stored certificate is the TLS sign-in binding and a WS-Trust
+  // signer, and both hold it to the floors.
+  const refusedSmall = await kit.withSettings(config,
     { 'global.mode': 'product' }, function () {
       return store(small.cert.pem);
     });
-  // NOT REFUSED (the review of #2408, S5): a stored certificate is also
-  // the TLS sign-in binding, so the floor stays at the SAML and federation
-  // signing doors; a WS-Trust request it signs still meets the floor where
-  // it is verified.
-  t.check(prodStored.ok && ((ldap.storedCertificatesOf('person', person) ||
-                             {}).certificates || []).length === 1,
-          'F8. in product a 1024-bit stored certificate is stored: the ' +
-          'floor is not applied at add-certificate', JSON.stringify(prodStored));
-  const midStored = await kit.withSettings(config,
+  const refusedMid = await kit.withSettings(config,
     { 'global.mode': 'product' }, function () {
       return store(mid.cert.pem);
     });
-  t.check(midStored.ok, 'F9. a 2048-bit one is stored',
-          JSON.stringify(midStored));
+  t.check(!refusedSmall.ok && !refusedMid.ok &&
+          errorCodes.codeOf(refusedMid) === 'STS-ADMIN-1102' &&
+          heldNow() === 0,
+          'F8. in product a 1024-bit and a 2048-bit stored certificate are ' +
+          'refused STS-ADMIN-1102, and nothing is written',
+          JSON.stringify(refusedMid));
+  const prodStored = await kit.withSettings(config,
+    { 'global.mode': 'product', 'keys.storedCertificateRsaFloor': false },
+    function () {
+      return store(small.cert.pem);
+    });
+  t.check(prodStored.ok && heldNow() === 1,
+          'F9. with keys.storedCertificateRsaFloor off a 1024-bit one is ' +
+          'stored, as before #2602', JSON.stringify(prodStored));
+  const largeStored = await kit.withSettings(config,
+    { 'global.mode': 'product' }, function () {
+      return store(large.cert.pem);
+    });
+  t.check(largeStored.ok && heldNow() === 2,
+          'F9b. with it on a 3072-bit one is stored',
+          JSON.stringify(largeStored));
   t.equal(stsCrypto.xmlRsaFloorRegistrationProblem(small.cert.b64), '',
           'F10. with no floor (development) the registration check is empty');
   log.debug("Leaving registration().");

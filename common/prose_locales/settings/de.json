@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "Ob ein RSA-Schlüssel eines Partners mit mindestens 2048 Bit, der bereits registriert war, als 1.2.0 in diesem Realm zum ersten Mal lief (ein JWK an einer Anwendung, ein Zertifikat an einem Partner oder einer Person), unter keys.peerRsaMinBits weiter verifiziert. Bis der Eintrag des Realms erstellt ist, wird jeder solche Schlüssel anerkannt. Der Standard folgt saml.xmlSignatureRsaHonourGrandfathered, das dies regelte, bevor es einen eigenen Namen hatte."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Gespeichertes Zertifikat an die RSA-Mindestgrößen binden"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Ob das Speichern eines externen Zertifikats bei einer Person oder einer Anwendung (add-certificate, in der Konsole oder über /admin-api) ein Zertifikat ablehnt, dessen RSA-Schlüssel unter keys.peerRsaMinBits oder saml.xmlSignatureMinRsaBits liegt, den Mindestgrößen, denen es bei einer Zertifikatsanmeldung und bei einer signierten WS-Trust-Anfrage begegnet. Standardmäßig aktiviert, damit ein Zertifikat, dessen jede Verwendung abgelehnt würde, nicht gespeichert wird. Deaktiviert wird es wie bisher gespeichert, und jede Verwendung lehnt es weiterhin ab. Ein bereits gespeichertes Zertifikat wird nie neu beurteilt."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA-Signierung"
@@ -8675,6 +8683,14 @@
     "en": "497e1cff316db4ba",
     "text": "Unter S4U2Self und S4U2Proxy (klassisch oder ressourcenbasiert), wessen Rollen der KDC gegen die Rolle prüft, die der Eintrag eines Dienstes verlangt (appRequiredRole). user (die Vorgabe): die Person, für die das Ticket bestimmt ist — der in PA-FOR-USER genannte Benutzer oder der Client des Nachweistickets —, in diesem Bereich unter ihrem vollständigen Namen angefragt und, wenn sie über eine Vertrauensstellung kam, über ihre gefilterten SIDs. service: der anfragende Dienst, der Client des TGT, und das ist, was der KDC geprüft hat, bevor es diese Einstellung gab. Eine Ablehnung ist so oder so KDC_ERR_POLICY. Eine gewöhnliche TGS-Anfrage hat ein Subjekt und ist nicht betroffen. Die Spezifikationen lassen dies offen: [MS-SFU] entscheidet nur, ob der Dienst delegieren darf."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Aus Kennwörtern abgeleitete Vertrauensschlüssel zulassen"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Ob eine hier hinzugefügte oder rotierte Kerberos-Vertrauensstellung ihren Schlüssel aus einem gemeinsamen Kennwort ableiten darf. In der Produktion aus, sodass eine Vertrauensstellung einen generierten Schlüssel erhält; schalten Sie es für einen Partner ein, der nur ein Kennwort annehmen kann. Eine Vertrauensstellung, die bereits einen aus einem Kennwort abgeleiteten Schlüssel hat, funktioniert weiter."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "SID-Filterung auf Vertrauensstellungen verlangen"
@@ -8818,6 +8834,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Die Anzahl der PBKDF2-Iterationen, mit der die neuen Kerberos-Schlüssel einer Person abgeleitet werden, für die Verschlüsselungstypen aus RFC 8009 (aes128-cts-hmac-sha256-128 und aes256-cts-hmac-sha384-192). 0 steht für die 32768 aus RFC 8009, den Standard im Entwicklungsmodus; im Produktivmodus ist der Standard 600000. Der KDC kündigt eine vom Standard abweichende Anzahl in den s2kparams von PA-ETYPE-INFO2 an, unabhängig davon, was krb5.s2kparams sagt, damit ein Client denselben Schlüssel ableitet. Bereits gespeicherte Schlüssel behalten die Anzahl, mit der sie erstellt wurden, und werden in der nächsten Version neu abgeleitet, wenn das Passwort der Person hier das nächste Mal gesetzt oder geprüft wird. Die Verschlüsselungstypen aus RFC 3962 behalten ihre 4096: Die Clients, für die sie beibehalten werden, verwenden diesen Standard, unabhängig davon, was die s2kparams sagen."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Tage, bis ein Kerberos-Schlüssel mit alter Iterationszahl abgelehnt wird"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Nur im Produktionsmodus. Nach so vielen Tagen ab dem ersten Start von Version 1.2.0 in einem Bereich lehnt das KDC eine Kerberos-Anmeldung ab, die den AES-SHA2-Schlüssel einer Person verwenden würde, der mit weniger PBKDF2-Iterationen abgeleitet wurde, als krb5.s2kIterations verlangt; eine verifizierte Anmeldung im Web leitet ihn neu ab. 0 lehnt ab diesem Start ab."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

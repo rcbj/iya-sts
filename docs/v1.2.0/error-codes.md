@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6423** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
 
 ## Where a code appears
 
@@ -49,66 +49,66 @@ is an ordinary outcome.
 
 ## Contents
 
-* [HTTP front door (`STS-HTTP`)](#sts-http) — 32
-* [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
-* [Service core (`STS-CORE`)](#sts-core) — 121
-* [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 131
-* [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
-* [Cells and residency (`STS-CELL`)](#sts-cell) — 93
-* [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 250
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 316
-* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
-* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
-* [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
-* [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 467
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 779
-* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
-* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
-* [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
-* [Federation (`STS-FED`)](#sts-fed) — 232
-* [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
-* [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
-* [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
-* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
-* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
-* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 102
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 175
-* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
-* [Risk scoring (`STS-RISK`)](#sts-risk) — 58
-* [Mail (`STS-MAIL`)](#sts-mail) — 51
-* [Languages and locales (`STS-I18N`)](#sts-i18n) — 16
-* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
-* [Device register (`STS-DEVICE`)](#sts-device) — 54
-* [Hardware tokens (`STS-HWTOKEN`)](#sts-hwtoken) — 17
-* [OATH one-time code tokens (`STS-OATH`)](#sts-oath) — 36
-* [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp) — 35
-* [PIV key attestation (`STS-PIV`)](#sts-piv) — 30
-* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca) — 13
-* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp) — 41
-* [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 53
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 276
-* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 147
-* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
-* [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
-* [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 327
-* [Management API (`STS-API`)](#sts-api) — 98
-* [User portal (`STS-PORTAL`)](#sts-portal) — 127
-* [Account API (`STS-ACCOUNT`)](#sts-account) — 29
-* [Sign-out (`STS-LOGOUT`)](#sts-logout) — 16
-* [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 195
-* [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
-* [Reporting (`STS-REPORT`)](#sts-report) — 62
-* [Audit export (`STS-AUDIT`)](#sts-audit) — 24
-* [Data retention (`STS-RETAIN`)](#sts-retain) — 9
-* [Transaction replay protection (`STS-TXN`)](#sts-txn) — 25
+* [HTTP front door (`STS-HTTP`)](#sts-http)
+* [PROXY protocol (`STS-PROXY`)](#sts-proxy)
+* [Service core (`STS-CORE`)](#sts-core)
+* [Worker pools (`STS-WORKER`)](#sts-worker)
+* [Persistence and coordination (`STS-STORE`)](#sts-store)
+* [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster)
+* [Cells and residency (`STS-CELL`)](#sts-cell)
+* [Scheduler (`STS-SCHED`)](#sts-sched)
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys)
+* [Certificate authority (`STS-PKI`)](#sts-pki)
+* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll)
+* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme)
+* [EST (RFC 7030) (`STS-EST`)](#sts-est)
+* [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep)
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn)
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth)
+* [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml)
+* [WS-Trust (`STS-WSTRUST`)](#sts-wstrust)
+* [WS-Federation (`STS-WSFED`)](#sts-wsfed)
+* [Federation (`STS-FED`)](#sts-fed)
+* [OpenID Federation (`STS-OIDFED`)](#sts-oidfed)
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb)
+* [LDAP directory (`STS-LDAP`)](#sts-ldap)
+* [Attribute sources (`STS-ATTR`)](#sts-attr)
+* [Secret push destinations (`STS-SECDEST`)](#sts-secdest)
+* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc)
+* [SCIM 2.0 (`STS-SCIM`)](#sts-scim)
+* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe)
+* [TLS and client certificates (`STS-TLS`)](#sts-tls)
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc)
+* [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf)
+* [Risk scoring (`STS-RISK`)](#sts-risk)
+* [Mail (`STS-MAIL`)](#sts-mail)
+* [Languages and locales (`STS-I18N`)](#sts-i18n)
+* [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap)
+* [Device register (`STS-DEVICE`)](#sts-device)
+* [Hardware tokens (`STS-HWTOKEN`)](#sts-hwtoken)
+* [OATH one-time code tokens (`STS-OATH`)](#sts-oath)
+* [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp)
+* [PIV key attestation (`STS-PIV`)](#sts-piv)
+* [OpenSSH user certificates (`STS-SSHCA`)](#sts-sshca)
+* [OpenPGP keys and mail encryption (`STS-OPENPGP`)](#sts-openpgp)
+* [Service accounts (`STS-SVCACCT`)](#sts-svcacct)
+* [XACML and access policy (`STS-XACML`)](#sts-xacml)
+* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep)
+* [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen)
+* [Fine-grained authorization (`STS-FGA`)](#sts-fga)
+* [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma)
+* [Admin console (`STS-ADMIN`)](#sts-admin)
+* [Management API (`STS-API`)](#sts-api)
+* [User portal (`STS-PORTAL`)](#sts-portal)
+* [Account API (`STS-ACCOUNT`)](#sts-account)
+* [Sign-out (`STS-LOGOUT`)](#sts-logout)
+* [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch)
+* [Registries (`STS-REG`)](#sts-reg)
+* [Protocol debugger (`STS-DBG`)](#sts-dbg)
+* [Reporting (`STS-REPORT`)](#sts-report)
+* [Audit export (`STS-AUDIT`)](#sts-audit)
+* [Data retention (`STS-RETAIN`)](#sts-retain)
+* [Transaction replay protection (`STS-TXN`)](#sts-txn)
 
 ## STS-HTTP
 
@@ -940,6 +940,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0278` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its EncryptionMethod states no usable derivation: no HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, or a KeyLength that is not the content cipher's key (#2601). | RFC 5869; XML Encryption 1.1 section 5.4; the caller's own refusal |
 | `STS-KEYS-0279` | An XML Encryption EncryptedKey encapsulated with one ML-KEM parameter set was refused because the recipient's private key is of another type, before any decapsulation (#2601). | FIPS 203; the caller's own refusal |
 | `STS-KEYS-0280` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its HKDF derives with HMAC-SHA-1, which is used only while crypto.allowLegacyHashes is on (#2601). | ASVS 5.0.0 11.4.1; the caller's own refusal |
+| `STS-KEYS-0281` | An HPKE context was refused in product mode because its suite names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), which run in JavaScript on no industry-validated implementation (OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before any secret reached the KDF. No JWE alg this service offers names either; development mode uses them (#2617). | the caller's refusal, as for a JWE it cannot encrypt or decrypt |
 | `STS-KEYS-0291` | A composite ML-DSA-87-ES384 or ML-DSA-65-ES384 key cannot be held in the HSM as two token keys, or its ML-DSA half cannot sign: the token does not offer CKM_ML_DSA (with its generation mechanism) or EC P-384 with CKM_ECDSA, or the PKCS#11 binding cannot pass CKM_ML_DSA a context string (CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js 2.1.7 cannot). Refused before C_SignInit or before any half is made; where keys.pkcs11CompositeKeys asked for one, the key is made in software and the line says why (#2637). | PKCS#11 3.2 CKM_ML_DSA; draft-ietf-jose-pq-composite-sigs-07; RFC 10073; nothing is signed |
 | `STS-KEYS-0292` | A half of a composite key in the HSM (its ML-DSA or its P-384 token key) is not on the token, found at the reference's resolution or at a signature. No signature is made with the other half alone (#2637). | the caller's own refusal; nothing is signed |
 | `STS-KEYS-0293` | The two token keys a composite key's reference names are not the pair it was made as (their public key is not the one it records, or a half is of another parameter set or curve), or a half's signature is not the length its algorithm makes. Refused, never assembled (#2637). | the caller's own refusal; nothing is signed |
@@ -1336,6 +1337,7 @@ Raised from: common/cert_enrollment.ts, common/enrollment_monitor.ts.
 | `STS-ENROLL-0096` | EST refused an application an authentication method or /serverkeygen that its own estBasicAuthentication, estCertificateAuthentication or estServerKeyGeneration turns off. | RFC 7030 HTTP 403 |
 | `STS-ENROLL-0097` | An enrollment request, or the certificate presented to re-enroll, names a person as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. | ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest |
 | `STS-ENROLL-0098` | An ACME External Account Binding key was not made because the entry already keeps 50 EAB keys, bound and unused together (ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it describes, so binding each and making another grew the entry without bound. Delete one first. | HTTP 429 on the portal, the console or /admin-api |
+| `STS-ENROLL-0099` | A certificate request over ACME, EST or SCEP carries an RSA key under the floor the realm holds a certificate of that profile to wherever it is used: keys.peerRsaMinBits, which every enrolled certificate meets when it is presented back to the realm (#2602). | ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg |
 
 ## STS-ACME
 
@@ -3291,6 +3293,7 @@ Raised from: federation/.
 | `STS-FED-0255` | A back-channel request to a federation partner (a token, UserInfo, JWKS or discovery address a relationship names) was not made under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | HTTP 502 or 500 page for the federated sign-in it was part of |
 | `STS-FED-0256` *(retired)* | A switch, added and removed before 1.2.0 was released, that refused internal addresses in product was on; it was a warning. security.outboundAllowedHosts names the internal addresses this service may dial (#2587). | — |
 | `STS-FED-0257` | A write of security.outboundAllowedHosts was refused because an entry is none of the things the list names: a host name, a domain with a leading dot, an IP address, a CIDR, a group (private, loopback, link-local, reserved) or * (#2587). A URL, a port, a wildcard other than * alone and a malformed CIDR are refused. | 400; nothing is written |
+| `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
 
 ## STS-OIDFED
 
@@ -3597,7 +3600,7 @@ Raised from: kerberos/.
 | `STS-KRB-0219` | A Kerberos trust record was refused: a routed suffix is not a DNS name, or is this realm's own domain. | none (a refused administrative change) |
 | `STS-KRB-0220` | A Kerberos trust record was refused: its enctypes name none, one this KDC does not implement, one the mode withholds, or one a kept generated key was not made for. | none (a refused administrative change) |
 | `STS-KRB-0221` | A Kerberos trust record was refused: it holds neither an incoming nor an outgoing key, or a pairing named no direction. | none (a refused administrative change) |
-| `STS-KRB-0222` | A Kerberos trust record was refused: a key has no source, a trust password is too short, a given key is the wrong length, or a kvno is out of range. | none (a refused administrative change) |
+| `STS-KRB-0222` | A Kerberos trust record was refused: a key's source is not one this service knows, a trust password is too short, a given key is the wrong length, or a kvno is out of range. A key side given with no source is generated (#2618). | none (a refused administrative change) |
 | `STS-KRB-0223` | A Kerberos trust record was not written: its keys could not be sealed, or the directory refused the entry. | none (a refused administrative change) |
 | `STS-KRB-0224` | A stored Kerberos trust record was not used: its data is not JSON, names no partner, or its keys will not open. Said once per realm and record. | logged; no referral through it and no ticket accepted from it |
 | `STS-KRB-0225` | The Kerberos trust register was given a directory without all three of its functions, or could not be loaded at all; the KDC holds no trust there. | logged |
@@ -3643,6 +3646,9 @@ Raised from: kerberos/.
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 | `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
 | `STS-KRB-0267` | A PA-OTP-REQUEST's otp-value cannot be a one-time code: not six to ten digits, nor a YubiKey OTP. Refused before the PIN is derived, so a malformed request costs no PBKDF2 (#2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
+| `STS-KRB-0268` | In product, an AS-REQ would have been answered with a person's AES-SHA2 key derived with fewer PBKDF2 iterations than krb5.s2kIterations asks, and krb5.s2kIterationsGraceDays have passed since the realm first ran 1.2.0 (#2618). The person signs in on the web once, which derives the key again, and then kinit works. | RFC 4120 section 7.5.9: KDC_ERR_KEY_EXPIRED (23) |
+| `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
+| `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
 
 ## STS-LDAP
 
@@ -3841,6 +3847,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
 | `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
+| `STS-LDAP-0305` | A federation relationship's fedClientCertificate (its FAPI 1.0 Advanced TLS client certificate) was replaced or removed by a directory write that is not federation.writeClientCertificate(), its one writer. The line names both certificates and the frames that wrote; the write stands. Evidence for #2615, where a relationship presented a certificate no logged issuance made. | none — a warning |
 
 ## STS-ATTR
 
@@ -6571,6 +6578,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0999` | A person's previous Kerberos key versions were not dropped: another request worker or node changed their keys (a derivation, a drop) after this one read them, and the store decided the write against the stored keys (#2503). Nothing was dropped; the keys the other process wrote stand. Look at them again and retry. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1102` | Storing a certificate on a person's or an application's entry was refused: its RSA key is under keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the floors a stored certificate meets at a certificate sign-in and on a signed WS-Trust request, and keys.storedCertificateRsaFloor is on (#2602). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

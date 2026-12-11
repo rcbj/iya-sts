@@ -2964,6 +2964,54 @@ function personDisabled(nameComponents, realm) {
 }
 
 // ---------------------------------------------------------------------------
+// IS THIS PERSON'S KEY BELOW THE ITERATION COUNT, PAST THE GRACE? (#2618,
+// rcbj's decision 1). Asked by the KDC after pre-authentication, before an
+// AS-REP is sealed in the person's long-term key, for a principal keyed
+// from the directory: the source (`krb5_person_keys.ts`) answers
+// `{ errorCode, eText }` when the key of the reply's enctype was derived
+// below krb5.s2kIterations and the realm's grace has passed, null
+// otherwise. A source without the function, one that threw, a principal
+// not keyed from the directory (a fixture, a service, a keyless PKINIT
+// person) or one of another realm refuses nobody: this check only takes
+// away what it can show is outdated.
+// ---------------------------------------------------------------------------
+/**
+ * Asks whether an AS-REQ answered with this person's key of `etype` is
+ * refused because that key is below the iteration count a new one gets
+ * and the realm's grace has passed.
+ *
+ * @param client - the client principal record
+ * @param etype - the enctype the reply would be encrypted in
+ * @returns `{ errorCode, eText }`, or null
+ */
+function outdatedKeyRefusal(client, etype) {
+  log.debug('Entering outdatedKeyRefusal().');
+  const ctx = current();
+  if (!keySource || typeof keySource.outdatedKeyRefusal !== 'function' ||
+      !client || !client.directoryKeys || client.keyless ||
+      !Array.isArray(client.name) || client.name.length !== 1 ||
+      !client.name[0] || client.realm !== ctx.REALM) {
+    log.debug('Leaving outdatedKeyRefusal(). Not asked.');
+    return null;
+  }
+  const held = client.iterations && client.iterations[etype] != null
+    ? Number(client.iterations[etype]) : null;
+  let answer = null;
+  try {
+    answer = keySource.outdatedKeyRefusal(String(client.name[0]),
+                                          Number(etype), held) || null;
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KRB-0269') + 'krb5: asking whether ' +
+              client.name[0] + '\'s key is below the iteration count ' +
+              'threw, so it is used: ' + ((e && e.message) || e));
+    answer = null;
+  }
+  log.debug('Leaving outdatedKeyRefusal(). ' + (answer ? 'Refused.' :
+                                                'Answered.'));
+  return answer;
+}
+
+// ---------------------------------------------------------------------------
 // DOES THIS PERSON HOLD, OR OWE, A SECOND FACTOR? (#173, 2026-09-22). Asked by
 // the KDC AFTER pre-authentication verified a password alone, for the same
 // names `personDisabled()` is asked about: one component, this KDC's own
@@ -4518,6 +4566,7 @@ module.exports = {
   lookupUser: lookupUser,
   personDisabled: personDisabled,
   personSecondFactor: personSecondFactor,
+  outdatedKeyRefusal: outdatedKeyRefusal,
   decideSignIn: decideSignIn,
   preauthProvider: preauthProvider,
   pkinitProvider: pkinitProvider,

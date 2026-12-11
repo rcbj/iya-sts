@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "Kung ang RSA key ng kapareha na hindi bababa sa 2048 bits na nakarehistro na noong unang tumakbo ang 1.2.0 sa realm na ito (isang JWK sa isang application, isang certificate sa isang kapareha o tao) ay patuloy na nabe-verify sa ilalim ng keys.peerRsaMinBits. Hangga't hindi pa nagagawa ang talaan ng realm, iginagalang ang bawat ganitong key. Sinusunod ng default ang saml.xmlSignatureRsaHonourGrandfathered, na siyang namamahala rito bago ito nagkaroon ng sariling pangalan."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Ipailalim ang nakaimbak na certificate sa mga RSA floor"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Kung ang pag-iimbak ng panlabas na certificate sa isang tao o application (add-certificate, sa console o sa /admin-api) ay tumatanggi sa isang certificate na ang RSA key ay mas mababa sa keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, ang mga floor na kinakaharap nito sa pag-sign in gamit ang certificate at sa isang naka-sign na WS-Trust request. Naka-on bilang default, kaya hindi iniimbak ang certificate na tatanggihan sa bawat paggamit. Kapag naka-off, iniimbak ito gaya ng dati, at tinatanggihan pa rin ito sa bawat paggamit. Hindi na muling sinusuri ang certificate na nakaimbak na."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA signing"
@@ -8675,6 +8683,14 @@
     "en": "497e1cff316db4ba",
     "text": "Sa ilalim ng S4U2Self at S4U2Proxy (classic o resource-based), kaninong mga role ang sinusuri ng KDC laban sa role na hinihingi ng entry ng isang service (appRequiredRole). user (ang default): ang taong para sa kanya ang ticket — ang user na pinangalanan sa PA-FOR-USER, o ang client ng evidence ticket — tinatanong sa realm na ito ayon sa buo niyang pangalan, at ayon sa kanyang mga na-filter na SID, kapag dumating siya sa pamamagitan ng isang trust. service: ang service na humihiling, ang client ng TGT, na siyang sinusuri ng KDC bago umiral ang setting na ito. Ang pagtanggi ay KDC_ERR_POLICY alinman ang piliin. Ang karaniwang TGS request ay may iisang subject at hindi naaapektuhan. Iniiwang bukas ito ng mga specification: ang [MS-SFU] ay nagpapasya lamang kung maaaring mag-delegate ang service."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Payagan ang mga trust key na hango sa password"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Kung ang isang Kerberos trust na idinagdag o pinalitan dito ay maaaring kumuha ng key mula sa isang shared password. Naka-off sa product, kaya ang trust ay makakakuha ng generated key; i-on ito para sa partner na password lang ang tinatanggap. Ang trust na may hawak nang key na hango sa password ay patuloy na gumagana."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Hingin ang SID filtering sa mga trust"
@@ -8818,6 +8834,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Ang bilang ng PBKDF2 iteration na ginagamit sa pag-derive ng mga bagong Kerberos key ng isang tao, para sa mga enctype ng RFC 8009 (aes128-cts-hmac-sha256-128 at aes256-cts-hmac-sha384-192). Ang 0 ay ang sariling 32768 ng RFC 8009, ang default sa development; ang default sa product mode ay 600000. Ina-advertise ng KDC ang bilang na iba sa default sa s2kparams ng PA-ETYPE-INFO2 anuman ang sabihin ng krb5.s2kparams, para ma-derive ng client ang parehong key. Pinapanatili ng mga naka-store nang key ang bilang na ginamit sa paggawa sa kanila at dine-derive muli, sa susunod na version, sa susunod na pagkakataong itakda o i-verify dito ang password ng tao. Pinapanatili ng mga enctype ng RFC 3962 ang kanilang 4096: ang mga client na dahilan ng pagpapanatili sa kanila ay gumagamit ng default na iyon anuman ang sabihin ng s2kparams."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Mga araw bago tanggihan ang Kerberos key na may lumang bilang"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Sa product mode lamang. Pagkalipas ng ganitong dami ng araw mula sa unang pagsisimula ng release 1.2.0 sa isang realm, tinatanggihan ng KDC ang Kerberos sign-in na gagamit ng AES-SHA2 key ng isang tao na hinango sa mas kaunting PBKDF2 iteration kaysa hinihingi ng krb5.s2kIterations; muling hinahango ito ng isang beripikadong sign-in sa web. Ang 0 ay tumatanggi mula sa pagsisimulang iyon."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

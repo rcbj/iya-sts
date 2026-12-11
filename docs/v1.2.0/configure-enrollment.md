@@ -245,7 +245,7 @@ lego accounts register --server $DIR --accept-tos -m bob@example.test \
   --eab --eab.kid "$KID" --eab.hmac="$HMAC"
 lego run --server $DIR -m bob@example.test --profile tls-server -c web \
   -d www.bob.test -d api.bob.test --http --http.address 127.0.0.1:18889
-lego accounts keyrollover --server $DIR -m bob@example.test --key-type RSA2048
+lego accounts keyrollover --server $DIR -m bob@example.test --key-type RSA3072
 lego certificates revoke --server $DIR -m bob@example.test -c web --reason 4 --keep
 ```
 
@@ -290,7 +290,17 @@ api config/set '{"key":"acme.allowedProfiles","value":"tls-client"}'
 api config/reset '{"key":"acme.allowedProfiles"}'
 ```
 
-An order naming any other profile is then refused `invalidProfile`. The
+An order naming any other profile is then refused `invalidProfile`.
+
+**RSA key size.** In all three protocols a request whose RSA key is under
+the realm's `keys.peerRsaMinBits` (3072 in product mode, 2048 in
+development) is refused (`STS-ENROLL-0099`; ACME `badPublicKey`, EST 400,
+SCEP `badAlg`): every enrolled certificate is presented back to the realm at
+a sign-in, a re-enrollment or a renewal, where that floor applies. Use RSA
+3072 or an elliptic-curve key (`openssl req -newkey rsa:3072`, lego
+`--key-type RSA3072`, certbot `--rsa-key-size 3072`).
+
+The
 certificate lifetime is `acme.certificateLifetimeDays` (90). For a per-application
 override, see [Rules for one application](#rules-for-one-application).
 
@@ -340,7 +350,7 @@ estclient -q -s localhost -p 8081 -o out -x <key> -u alice -h "$PASSWORD" \
 label, with a request made by `openssl`:
 
 ```bash
-openssl req -new -newkey rsa:2048 -nodes -keyout web.key -out web.csr \
+openssl req -new -newkey rsa:3072 -nodes -keyout web.key -out web.csr \
   -subj /CN=dev.alice.test -addext subjectAltName=DNS:dev.alice.test
 estclient -e -s localhost -p 8081 -o out --path-seg tls-server -y web.csr \
   --pem-output -u alice -h "$PASSWORD"
@@ -428,7 +438,10 @@ api est/issue-server-key '{"kind":"person","identifier":"alice",
 
 The reply carries `privateKeyPem`, once. `keyAlg` is one of the
 `keyAlgorithms` that `GET /admin-api/est` lists; an ML-KEM key is certified
-for `key-encipherment` only. `est.serverKeyGeneration` turns this off.
+for `key-encipherment` only, and an RSA size under `keys.peerRsaMinBits` is
+refused. A `/serverkeygen` request whose template names no key the service
+generates gets EC P-256, or RSA for `key-encipherment` at the smallest size
+the realm admits (RSA-2048 in development, RSA-3072 in product). `est.serverKeyGeneration` turns this off.
 
 ---
 
@@ -487,7 +500,7 @@ C=US
 [attrs]
 challengePassword=$CHALLENGE
 EOF
-openssl req -new -newkey rsa:2048 -nodes -keyout carol.key -out carol.csr \
+openssl req -new -newkey rsa:3072 -nodes -keyout carol.key -out carol.csr \
   -config req.cnf -addext subjectAltName=URI:urn:sts:person:carol
 
 sscep enroll -u $URL -c ca.crt-0 -e ca.crt-0 -k carol.key -r carol.csr \

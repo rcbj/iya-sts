@@ -39,9 +39,11 @@
 //    RFC 8009 MACs the CIPHERTEXT with the IV in front (IV|C). Reading one and
 //    implementing the other gives an implementation that talks only to itself.
 //
-// The oracle for all of it is the RFCs' own published vectors, in
-// tests/krb5_crypto.js: RFC 3961 appendix A (n-fold, DR/DK), RFC 3962
-// appendix B (string-to-key, CTS), RFC 8009 appendix A (KDF, encryption). A
+// The oracle for all of it is the RFCs' own published vectors: RFC 3961
+// appendix A.1 (n-fold) and RFC 3962 appendix B (string-to-key, CTS) in
+// tests/kerberos_rfc_vectors.js (#2617), RFC 8009 appendix A's string-to-key
+// in tests/kerberos_s2k_iterations.js; the parent project's
+// tests/krb5_crypto_vectors.js carries the rest of RFC 8009's. A
 // Kerberos implementation tested only against its own mock KDC is
 // self-consistently wrong, which is indistinguishable from correct until it
 // meets a domain controller.

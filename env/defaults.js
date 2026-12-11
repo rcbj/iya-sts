@@ -657,6 +657,7 @@ var config = {
     encryptionKeyOverlapDays: 30,              // A replaced request decryption key still decrypts for (days)
     offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
     postQuantumSigning: true,                  // Post-quantum signing
+    storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
     eddsaSigning: false,                       // EdDSA signing
     signingAlgorithms: "",                     // Signing algorithms this realm uses
     pqcOnly: false,                            // Sign post-quantum only
@@ -1347,7 +1348,8 @@ var config = {
     pkinitKdcKeyAlgorithm: "ec-p384",                      // PKINIT KDC key algorithm
     anonymousPkinit: true,                                 // Anonymous PKINIT (FAST armor)
     spnegoLoginButton: true,                               // Offer Kerberos at the sign-in screen
-    s2kparams: "omit"                                      // Send s2kparams
+    s2kparams: "omit",                                     // Send s2kparams
+    s2kIterationsGraceDays: 90                             // Days before an old-count Kerberos key is refused
   },
 
   // --- SCIM ------------------------------------------------------------
