@@ -2660,9 +2660,23 @@ postgres driver writes and reads every entry through it.
   in both engines' flush and lost-row merge: only when it does not open AND
   `realms.acceptsRows()` is false for its realm. A live realm's row, or one
   of a realm defined again under the same id, still throws, so no live row
-  is dropped. A process the removal has not reached yet still refuses as
-  before, and drops the row on the next flush after it arrives.
-  `tests/directory_unopenable_rows.js` C–E.
+  is dropped. `tests/directory_unopenable_rows.js` C–E.
+  **And a process the removal has not reached yet asks the STORE (#2621,
+  rcbj 2026-12-10).** On STS-STORE-0072 for a realm this process holds live,
+  the driver asks, on the transaction that holds the row's lock (a
+  SAVEPOINT on PostgreSQL), whether `sts_realms` has no row for it AND
+  `sts_audit_realm_gone` holds its tombstone (#2585's trigger: set by a
+  DELETE, cleared by the realm written again). Both, and the row is
+  superseded. An id the store never had (no tombstone), a live or retiring
+  realm (row present), a realm defined again (row present, tombstone
+  cleared) and a probe that fails all keep the throw. A realm's registry row
+  commits before any of its directory rows (`persistence.js`), so a change
+  cannot belong to an incarnation the store does not list yet.
+  **A cell never asks its own database**, whose `sts_realms` is the
+  conversion's snapshot: `persistence_tiered.js` sets the cell driver's
+  `setRegistryProbe()` to the global driver's `realmGoneInRegistry()`.
+  `removed_realm_rows.js`'s header argues the orders;
+  `tests/directory_removal_window.js` F–I (two drivers on one store).
 * **THE RE-ENCRYPTION JOB WALKS THE DIRECTORY.** A blob hides the values
   sealed inside it (a TOTP secret, Kerberos keys) from LIKE, and a key counted
   as unused is destroyed. `countSealed()`, `countAllSealed()` and

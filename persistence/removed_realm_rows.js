@@ -40,9 +40,77 @@
 // same flush or already deleted: its realm's rows, its registry row and its
 // data key all go with the realm.
 //
-// What is left: a process that has not yet heard of a removal another node
-// made still retries and refuses as before, and drops the row on a later
-// flush once the removal has arrived.
+// ---------------------------------------------------------------------------
+// AND THE STORE IS ASKED WHEN THIS PROCESS HAS NOT HEARD YET (#2621, rcbj's
+// decision of 2026-12-10 to close the window #2610 left).
+//
+// On a cluster or in cells the removal is made on one node and reaches the
+// others a poll later. Until #2621 a node in that window still saw the realm
+// live, so its flush retried six times and answered 503 to every request in
+// it, in every realm; it dropped the row only at a later flush. Now, when a
+// merged row does not open and this process still holds the realm live, the
+// driver asks THE STORE, on the transaction's own connection — the one that
+// holds the row's lock — whether the realm is gone there. The row is
+// superseded (the same STS-STORE-0191, worded to say the store knew) only
+// when BOTH of these hold in one statement:
+//
+//   * `sts_realms` has no row for the id, and
+//   * `sts_audit_realm_gone` has one for it with `gone_at` set.
+//
+// The second is the store's own TOMBSTONE, and it is what keeps "never had"
+// apart from "had and removed". Only the schema owner's trigger on
+// `sts_realms` writes it (#2585): a DELETE of the realm's row sets `gone_at`,
+// and a row written again with `retiring_at` NULL — the realm defined again
+// under the same id — clears it. So:
+//
+//   * AN ID THE STORE NEVER HAD has no tombstone: not superseded, the old
+//     throw and retry. A store without the table or the trigger (an older
+//     schema, a role that cannot read it, a test double) answers the same,
+//     because a probe that fails or finds nothing supersedes nothing.
+//   * A LIVE REALM has its `sts_realms` row: not superseded. That includes a
+//     RETIRING realm, whose row is still there with `retiring_at` set (its
+//     tombstone carries a time, but the row says it is not gone yet).
+//   * A REALM REMOVED AND CREATED AGAIN under the same id: once the new row
+//     commits it is live (row present, tombstone cleared). Before it commits,
+//     the store says gone — and then the change this process holds belongs to
+//     the REMOVED incarnation, because it cannot belong to the new one: a
+//     realm's registry row commits before any of its directory rows are
+//     written (`persistence.js`, "THE REALM AND SETTINGS ROWS COMMIT BEFORE
+//     THE DIRECTORY", 2026-10-27), and another process learns of a realm only
+//     by reading that row (`realms.js`, #1938). The new incarnation's key is
+//     not the old one either, which is why the row does not open.
+//   * THE DEFAULT REALM is never asked: it has no row in `sts_realms` and is
+//     never removed.
+//
+// THE ORDER ACROSS PROCESSES. The removing node takes the realm out of its
+// registry, which deletes the `sts_realms` row (`saveRealms()`), and its
+// flush deletes the realm's directory rows and the registry row again in one
+// transaction; the purges destroy the data key. Those land in some order,
+// and each order is safe:
+//
+//   * the key goes first, the registry row is still there: the store says
+//     live, the flush throws and retries as before; a retry that runs after
+//     the row is deleted supersedes.
+//   * the registry row goes first: a row that still opens is merged as
+//     always (and deleted by the removal's own flush); one that does not is
+//     superseded.
+//   * the directory rows go first: the lock finds nothing, so nothing is
+//     opened and nothing here is asked.
+//
+// A probe runs at most once per realm per transaction (`storeAsker()`), and
+// only on the path that would otherwise throw STS-STORE-0072, so a flush that
+// opens every row sends no extra statement. In PostgreSQL it runs under a
+// SAVEPOINT, because a failing statement there aborts the whole transaction;
+// MariaDB rolls back the failing statement alone.
+//
+// CELLS: a cell database's own `sts_realms` is empty or the snapshot the
+// conversion left, so it is not asked at all — a stale tombstone there could
+// call a realm defined again since the conversion "gone". The tiered driver
+// gives the cell driver a probe that asks the GLOBAL registry
+// (`setRegistryProbe()`), outside the cell's transaction. That read is still
+// safe: a removal is final for the incarnation it removed, and a change this
+// process holds cannot belong to an incarnation whose registry row had not
+// committed when the probe read (the creation order above).
 // ===========================================================================
 
 const errorCodes = require('../common/error_codes');
@@ -53,6 +121,17 @@ const log = require('bunyan').createLogger({
 
 // What `openOrSuperseded()` answers for a row the removal supersedes.
 const SUPERSEDED = Object.freeze({ superseded: true });
+
+// THE STORE'S QUESTION, one statement, the id bound twice: no registry row
+// AND a tombstone. PostgreSQL answers a boolean, MariaDB 1 or 0.
+const REGISTRY_GONE_SQL = Object.freeze({
+  postgres: 'SELECT (NOT EXISTS (SELECT 1 FROM sts_realms WHERE id = $1)) ' +
+    'AND EXISTS (SELECT 1 FROM sts_audit_realm_gone WHERE realm = $1 AND ' +
+    'gone_at IS NOT NULL) AS gone',
+  mariadb: 'SELECT (NOT EXISTS (SELECT 1 FROM sts_realms WHERE id = ?)) ' +
+    'AND EXISTS (SELECT 1 FROM sts_audit_realm_gone WHERE realm = ? AND ' +
+    'gone_at IS NOT NULL) AS gone'
+});
 
 /**
  * Whether `realmId` names a realm this process saw removed and has not
@@ -80,40 +159,138 @@ function realmRemoved(realmId) {
 }
 
 /**
+ * Whether the store may be asked about `realmId` at all: never the default
+ * realm (no registry row, never removed) and never an empty id.
+ *
+ * @param {any} realmId - the stored row's realm
+ * @returns {boolean} true when a probe may be sent
+ */
+function askable(realmId) {
+  log.debug("Entering askable().");
+  const id = realmId === null || realmId === undefined ? '' : String(realmId);
+  log.debug("Leaving askable().");
+  return id !== '' && id !== 'default';
+}
+
+/**
+ * Whether a probe's answer row says gone: `true` from PostgreSQL, 1 (a
+ * number, a string or a bigint) from MariaDB. Anything else is not gone.
+ *
+ * @param {any} row - the first row of the probe's answer, or undefined
+ * @returns {boolean} true only for an unambiguous yes
+ */
+function goneOfRow(row) {
+  log.debug("Entering goneOfRow().");
+  const value = row ? row.gone : undefined;
+  const gone = value === true || value === 1 || value === '1' ||
+    value === 't' || (typeof value === 'bigint' && value === BigInt(1));
+  log.debug("Leaving goneOfRow(). " + gone);
+  return gone;
+}
+
+/**
+ * A probe asked at most once per realm: a transaction that meets several
+ * unopenable rows of one realm sends one statement. Build one per
+ * transaction body, so a retry asks again. A probe that rejects answers
+ * false (nothing is superseded on a store that cannot be asked).
+ *
+ * @param {(realmId: string) => Promise<boolean>} probe - the driver's
+ * @returns {(realmId: string) => Promise<boolean>} the memoised probe
+ */
+function storeAsker(probe) {
+  log.debug("Entering storeAsker().");
+  const asked = new Map();
+  const ask = function storeAsk(realmId) {
+    log.debug("Entering storeAsk().");
+    const id = String(realmId);
+    if (!asked.has(id)) {
+      asked.set(id, Promise.resolve().then(function () {
+        return probe(id);
+      }).then(function (gone) {
+        return gone === true;
+      }, function (e) {
+        log.debug("Caught in storeAsk(): " + ((e && e.message) || e));
+        return false;
+      }));
+    }
+    log.debug("Leaving storeAsk().");
+    return asked.get(id);
+  };
+  log.debug("Leaving storeAsker().");
+  return ask;
+}
+
+/**
+ * The warning for a superseded row, saying who knew of the removal.
+ *
+ * @param {any} stored - the locked row
+ * @param {boolean} byStore - true when the store knew and this process not
+ */
+function warnSuperseded(stored, byStore) {
+  log.debug("Entering warnSuperseded().");
+  const who = byStore
+    ? 'removed realm "' + String(stored.realm) + '", which the store ' +
+      'already lists as removed although this process has not heard of ' +
+      'the removal yet (#2621),'
+    : 'removed realm "' + String(stored.realm) + '"';
+  log.warn(errorCodes.tag('STS-STORE-0191') + 'persistence: a change to ' +
+           'the directory entry ' + String(stored.dn_key) + ' of the ' +
+           who + ' was left out of the flush. Its data key went with the ' +
+           'realm, so the stored row does not open, and the removal ' +
+           'deletes the realm\'s rows. Every other row of the flush is ' +
+           'written (#2597).');
+  log.debug("Leaving warnSuperseded().");
+}
+
+/**
  * Opens a stored row being merged, or answers `SUPERSEDED` when it does not
- * open because its realm was removed. Anything else `entryFromRow()` throws
- * is thrown on, STS-STORE-0072 for a live realm's row included.
+ * open because its realm was removed: removed in this process, or — asked
+ * only then, and only with `askStore` — removed in the store (#2621).
+ * Anything else `entryFromRow()` throws is thrown on, STS-STORE-0072 for a
+ * live realm's row included.
  *
  * @param {(row: any) => any} entryFromRow - the driver's opener
  * @param {any} stored - the locked row (`realm`, `dn_key`, ...)
- * @returns {any} the opened entry, or `SUPERSEDED`
+ * @param {((realmId: string) => Promise<boolean>)|null} [askStore] - the
+ *   driver's probe on the transaction that holds the lock (`storeAsker()`)
+ * @returns {Promise<any>} the opened entry, or `SUPERSEDED`
  */
-function openOrSuperseded(entryFromRow, stored) {
+async function openOrSuperseded(entryFromRow, stored, askStore) {
   log.debug("Entering openOrSuperseded().");
+  let failure = null;
   try {
     const entry = entryFromRow(stored);
     log.debug("Leaving openOrSuperseded(). Opened.");
     return entry;
   } catch (e) {
     log.debug("Caught in openOrSuperseded(): " + ((e && e.message) || e));
-    if (errorCodes.codeOf(e) !== 'STS-STORE-0072' ||
-        !realmRemoved(stored && stored.realm)) {
-      log.debug("Leaving openOrSuperseded(). Thrown on.");
-      throw e;
-    }
-    log.warn(errorCodes.tag('STS-STORE-0191') + 'persistence: a change to ' +
-             'the directory entry ' + String(stored.dn_key) + ' of the ' +
-             'removed realm "' + String(stored.realm) + '" was left out of ' +
-             'the flush. Its data key went with the realm, so the stored ' +
-             'row does not open, and the removal deletes the realm\'s rows. ' +
-             'Every other row of the flush is written (#2597).');
+    failure = e;
+  }
+  if (errorCodes.codeOf(failure) !== 'STS-STORE-0072') {
+    log.debug("Leaving openOrSuperseded(). Thrown on.");
+    throw failure;
+  }
+  if (realmRemoved(stored && stored.realm)) {
+    warnSuperseded(stored, false);
     log.debug("Leaving openOrSuperseded(). Superseded.");
     return SUPERSEDED;
   }
+  if (typeof askStore === 'function' && askable(stored && stored.realm) &&
+      await askStore(String(stored.realm)) === true) {
+    warnSuperseded(stored, true);
+    log.debug("Leaving openOrSuperseded(). Superseded by the store.");
+    return SUPERSEDED;
+  }
+  log.debug("Leaving openOrSuperseded(). Thrown on.");
+  throw failure;
 }
 
 module.exports = {
   SUPERSEDED: SUPERSEDED,
+  REGISTRY_GONE_SQL: REGISTRY_GONE_SQL,
   realmRemoved: realmRemoved,
+  askable: askable,
+  goneOfRow: goneOfRow,
+  storeAsker: storeAsker,
   openOrSuperseded: openOrSuperseded
 };
