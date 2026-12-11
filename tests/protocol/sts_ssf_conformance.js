@@ -247,10 +247,11 @@ function typeOf(set) {
 // issuer, addressed to the stream's aud, with the state and a txn — and the
 // header the receiver asked for, which the peer refuses a push without.
 // Answers how many checks ran; none, saying so, in a run with no peer.
-// In a product stack the push is refused instead (STS-SSF-0158, with
-// security.blockPrivateAddresses on, and the peer on a private address),
-// and that refusal is what is asserted, as sts_backchannel_logout.js's
-// product realm does. The default would dial the peer.
+// In a product stack the push is refused instead (STS-SSF-0158, with a
+// security.outboundAllowedHosts that names the peer and admits no internal
+// address, and the peer on a private address), and that refusal is what is
+// asserted, as sts_backchannel_logout.js's product realm does. The default
+// `private,loopback` would dial the peer.
 // ---------------------------------------------------------------------------
 async function pushToTheTestPeer(issuer) {
   log.debug("Entering pushToTheTestPeer().");
@@ -287,21 +288,27 @@ async function pushToTheTestPeer(issuer) {
   });
   const product = await serviceFacts.isProduct(realmApi);
   if (product) {
-    // WITH security.blockPrivateAddresses, PRODUCT DOES NOT DIAL A PRIVATE
-    // ADDRESS (#1492, ASVS 5.0.0 1.3.6), and every test stack keeps the
-    // peer on one, so what is asserted there is the refusal (rcbj,
-    // 2026-11-10; sts_backchannel_logout.js's product realm makes the same
-    // argument): the push lands on the stream's dead-letter queue under
-    // STS-SSF-0158 and nothing reaches the peer. The default would dial it.
+    // WITH A LIST THAT ADMITS NO INTERNAL ADDRESS, PRODUCT DOES NOT DIAL A
+    // PRIVATE ONE (#1492, #2587, ASVS 5.0.0 1.3.6), and every test stack
+    // keeps the peer on one, so what is asserted there is the refusal
+    // (rcbj, 2026-11-10; sts_backchannel_logout.js's product realm makes
+    // the same argument): the push lands on the stream's dead-letter queue
+    // under STS-SSF-0158 and nothing reaches the peer. The list names the
+    // peer, so the refusal is for its address and not its name. The
+    // default `private,loopback` would dial it.
     //
     // SET BEFORE THE VERIFICATION REQUEST, whose SET is the push (#2481).
     // It was set after it, and the push raced it: while a product stack's
     // outbound list was empty the peer was refused as unlisted under the
     // same code, which hid the order, and once the stacks named
     // `test-peer` the verification went out before the block landed.
+    const peerHost = new URL(testPeer.url()).hostname;
     await ok(realmApi + "/config/set",
-             { key: "security.blockPrivateAddresses", value: "true" },
-             "blocked private addresses for the product push");
+             { key: "security.outboundAllowedHosts",
+               value: require("net").isIP(peerHost) ? "unlisted.invalid" :
+                 peerHost },
+             "named the peer and admitted no internal address for the " +
+             "product push");
   }
   const since = await testPeer.mark(view.tenant);
   r = await carol.send("POST", "/ssf/verify", { stream_id: stream,
@@ -341,8 +348,8 @@ async function pushToTheTestPeer(issuer) {
     await ok(realmApi + "/config/reset", { key: "ssf.pushCaFile" },
              "reset ssf.pushCaFile");
     await ok(realmApi + "/config/reset",
-             { key: "security.blockPrivateAddresses" },
-             "reset security.blockPrivateAddresses");
+             { key: "security.outboundAllowedHosts" },
+             "reset security.outboundAllowedHosts");
     log.debug("Leaving pushToTheTestPeer(). Product refused the push.");
     return 4;
   }

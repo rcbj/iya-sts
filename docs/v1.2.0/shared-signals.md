@@ -355,11 +355,12 @@ product reaches a privately certified receiver through `ssf.pushCaFile` — and
 every push has a timeout, a cap on the response size and **no redirects**. The
 receiver's host must be in `security.outboundAllowedHosts` in either mode
 when it is a public IP address or a domain name. `*` allows any host name
-and is the development default; product defaults the list to empty, and an
-empty list blocks every public IP and domain name. A `*` entry does not name
+and is the development default; product defaults the list to
+`private,loopback`, which names no host name, and a list that names none
+blocks every public IP and domain name. A `*` entry does not name
 a public IP address. In product mode it is also held to the rules every
 outbound request follows: a private address is dialled and the push goes to
-the address that was checked, unless `security.blockPrivateAddresses` is on,
+the address that was checked, when `security.outboundAllowedHosts` admits it,
 and an unlisted public IP or a cloud metadata address is refused
 (`STS-SSF-0158`). A listed public IP is dialled and pinned. With push
 turned off, SSF still works in full over poll, and `delivery_methods_supported`

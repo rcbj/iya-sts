@@ -132,6 +132,18 @@ async function checkDecide(t) {
   } finally {
     config.clearOverride('security.outboundAllowedHosts');
   }
+  // The list's address entries (#2587) are not host names a link can
+  // name: a group word or a CIDR is left off the trusted hosts, and a host
+  // beside them stays.
+  config.setOverride('security.outboundAllowedHosts',
+                     'private,loopback,10.0.0.0/8,docs.partner.test');
+  try {
+    t.equal(JSON.stringify(LeavingNotice.outboundAllowedHosts()),
+            JSON.stringify(['docs.partner.test']),
+            'A16c. groups and CIDRs are not trusted hosts; a name is');
+  } finally {
+    config.clearOverride('security.outboundAllowedHosts');
+  }
   log.debug("Leaving checkDecide().");
 }
 

@@ -865,12 +865,11 @@ class PepNotifier {
         // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every
         // outbound call checks the list), on top of this file's own
         // `xacml.pepNotifyAllowedHosts`. A PEP commonly sits on a private
-        // network, so a private address stays diallable as before
-        // (`internalAllowed`); the list, the product metadata refusal and
-        // the pin to the vetted address are what is new.
+        // network: a private address is diallable when the list admits it
+        // (#2587); the product metadata refusal and the pin to the vetted
+        // address apply.
         const fedHttp = require('../federation/federation_http');
-        return Promise.resolve(fedHttp.vetHost(parsed.hostname,
-                                               { internalAllowed: true }))
+        return Promise.resolve(fedHttp.vetHost(parsed.hostname))
           .then(function (vetted: any) {
             if (!vetted || !vetted.ok) {
               log.debug('Leaving nudge(). Host refused.');

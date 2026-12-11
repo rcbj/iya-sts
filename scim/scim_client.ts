@@ -2021,13 +2021,12 @@ class ScimClients {
     const send = transport || ScimClients.httpRequest;
     // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
     // call checks the list), before anything is sent: the base URI and the
-    // token endpoint alike. An administrator configured the address, so a
-    // private one stays diallable as before (`internalAllowed`); the list,
-    // the product metadata refusal and the pin are what is new. Lazily:
-    // the federation module requires `helpers`.
+    // token endpoint alike. An administrator configured the address; a
+    // private one is diallable when the list admits it (#2587), and the
+    // product metadata refusal and the pin apply. Lazily: the federation
+    // module requires `helpers`.
     const fedHttp = require('../federation/federation_http');
-    return Promise.resolve(fedHttp.vetHost(options.hostname,
-                                           { internalAllowed: true }))
+    return Promise.resolve(fedHttp.vetHost(options.hostname))
       .then(function (vetted: Json): Json {
         if (!vetted || !vetted.ok) {
           return { ok: false, kind: 'url', status: 0,

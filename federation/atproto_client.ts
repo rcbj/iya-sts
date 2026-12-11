@@ -31,7 +31,7 @@
 // would be a host a caller's kind of value names, and the PLC directory is one
 // address an operator chose (`federation.atprotoPlcDirectory`). What a DID's
 // document names is dialled through `fetchPublished()`, so product dials a
-// private address and pins it unless security.blockPrivateAddresses is on,
+// private address and pins it when security.outboundAllowedHosts admits it,
 // and refuses a literal public IP or cloud metadata address: the
 // twenty-fourth URL in `federation/CLAUDE.md`.
 //

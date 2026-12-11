@@ -86,7 +86,7 @@ long:
 
 Most of these go through one dialer, `federation/federation_http.ts`. It
 follows no redirect, stops reading at a size cap, and in product mode dials
-a private address and pins it unless `security.blockPrivateAddresses` is on,
+a private address and pins it when `security.outboundAllowedHosts` admits it,
 and refuses a literal public IP or cloud metadata address, for a location a
 partner or caller can name (see
 [Communications](communications.md#outbound-locations-a-caller-can-name)).

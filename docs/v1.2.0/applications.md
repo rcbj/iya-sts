@@ -820,8 +820,8 @@ fetched.
   `federation.maxResponseBytes`, `federation.outboundTimeoutMs` — and needs
   Admin Write, because the URL is one an administrator names.
 * **In product mode** a private, loopback, link-local or reserved address is
-  dialled and the connection pinned to the address that was checked, unless
-  `security.blockPrivateAddresses` is on. A literal public IP address and a
+  dialled and the connection pinned to the address that was checked, when
+  `security.outboundAllowedHosts` admits it. A literal public IP address and a
   cloud metadata address are refused. A document whose `resource` is not the
   identifier its well-known URL was built from (section 3.3), or is not https,
   is refused. Development mode reports both and imports anyway. A malformed
@@ -1507,7 +1507,7 @@ does not read this field. See
 | The client secret and declared authentication method | checked in RFC 9700, OAuth 2.1 and FAPI mode | checked |
 | An unknown `client_id` | accepted, and an entry is recorded | refused |
 | Software statements from an undeclared issuer | refused (both modes) while `oauth2.softwareStatementRequireTrustedIssuer` is on | the same; a trusted statement also opens a closed registration endpoint |
-| RFC 9728 import from a URL | a private address and a literal public IP are dialled; a mismatched `resource` is reported, then imported | a private address is dialled and pinned unless `security.blockPrivateAddresses` is on; a literal public IP, cloud metadata and a mismatched `resource` are refused |
+| RFC 9728 import from a URL | a private address and a literal public IP are dialled; a mismatched `resource` is reported, then imported | a private address is dialled and pinned when `security.outboundAllowedHosts` admits it; a literal public IP, cloud metadata and a mismatched `resource` are refused |
 | Credential attributes over LDAP | readable by a search | never returned by a search, filter or compare |
 | SAML 2.0 per-SP paths for an unregistered SP | answered | refused |
 | A WS-Trust `AppliesTo` or a WS-Federation `wtrealm` nobody registered, or no `AppliesTo` | a token is issued, and an entry is recorded | refused before anything is issued or recorded (#496); an entry a development sighting recorded is not a registration |

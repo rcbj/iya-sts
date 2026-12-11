@@ -15,7 +15,7 @@
 // answering each command from a script — so the token it receives and the
 // answers it gives are the job's to choose. In a throwaway DEVELOPMENT
 // realm (a product process would otherwise be the realm's mode; product
-// dials a private address unless security.blockPrivateAddresses is on):
+// dials a private address when security.outboundAllowedHosts admits it):
 //
 //   1. THE COMMAND TOKEN (section 5), read off a metadata command: typ
 //      command+jwt, aud and client_id the client, tenant the realm, iss the

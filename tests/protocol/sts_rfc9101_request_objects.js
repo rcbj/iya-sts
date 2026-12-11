@@ -634,7 +634,10 @@ async function productRows() {
     application: "r91", attribute: "oauthRequestUri", value: secure } });
   assert.strictEqual(w.status, 200, K.shown(w));
   await K.set(D, "global.mode", "product");
-  await K.set(D, "security.blockPrivateAddresses", true);
+  // A list that names the runner's host and admits no internal address
+  // (#2587), so the request_uri is refused for its address.
+  await K.set(D, "security.outboundAllowedHosts",
+              require("net").isIP(K.HOST) ? "unlisted.invalid" : K.HOST);
   let a;
   let b;
   let c;
@@ -650,7 +653,7 @@ async function productRows() {
       .json || {};
   } finally {
     await K.set(D, "global.mode", "development");
-    await K.unset(D, "security.blockPrivateAddresses");
+    await K.unset(D, "security.outboundAllowedHosts");
   }
   check("c5. product: an unsigned request object is refused", function () {
     assert.ok(refused(a, "invalid_request_object", /product mode/),

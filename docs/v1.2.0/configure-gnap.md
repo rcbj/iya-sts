@@ -544,18 +544,19 @@ instead of redirecting the browser. Taken from `sts_gnap_core.js` (section 6).
   its path. The job does this rather than skipping verification, so that it
   passes in product mode.
 * In product mode a private, loopback, link-local or reserved address is
-  dialled and pinned unless `security.blockPrivateAddresses` is on. A public
+  dialled and pinned when `security.outboundAllowedHosts` admits it. A public
   IP address or a domain name is dialled only when
   `security.outboundAllowedHosts` names it. `*` allows any host name and is
-  the development default; product defaults the list to empty, and an empty
-  list blocks every public IP and domain name. A `*` entry does not name a
+  the development default; product defaults the list to `private,loopback`,
+  which names no host name, and a list that names none blocks every public
+  IP and domain name. A `*` entry does not name a
   public IP address. A cloud metadata address is refused in product.
   `federation.outbound` off sends no push at all. A grant request naming a
   refused URI is refused `invalid_interaction`, and the push itself goes only
   to the address that was checked. `gnap.pushAllowHttp` allows plain http to
   a loopback address in product (RFC 9635 section 2.5.2.1); that push is
-  delivered unless `security.blockPrivateAddresses` is on. An empty host
-  list does not stop it.
+  delivered when `security.outboundAllowedHosts` admits it, as the product
+  default `loopback` entry does.
 * `gnap.pushAllowedHosts` limits the hosts a push may go to.
   `gnap.pushTimeoutMs` (5000) bounds it. `gnap.pushFinish` off stops every push.
 
