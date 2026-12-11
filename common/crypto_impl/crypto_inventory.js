@@ -1618,7 +1618,8 @@ const IN_JAVASCRIPT = [
     where: ['kerberos/krb5_primitives.js#md5',
             'kerberos/krb5_primitives.js#hmacMd5',
             'kerberos/krb5_crypto.js#hmac',
-            'kerberos/krb5_crypto.js#checksum'],
+            'kerberos/krb5_kdc.js#resolveS4u',
+            'common/crypto_impl/door_kerberos.js#krb5Checksum'],
     input: 'secret', standing: 'legacy',
     why: 'etype 23 is development only; the PA-FOR-USER checksum runs in ' +
       'development and, in product, only with crypto.allowLegacyHashes on ' +
