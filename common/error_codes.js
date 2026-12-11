@@ -2533,6 +2533,12 @@ const CODES = [
       'are already waiting for the store to decide them, which only a ' +
       'store that has stopped committing allows (#2503).',
     spec: 'none — a warning in the log; the door refuses' },
+  { code: 'STS-STORE-0191',
+    summary: 'A directory flush left out a change to an entry of a realm ' +
+      'this process saw removed: the stored row does not open, because its ' +
+      'data key went with the realm, and the removal deletes the realm\'s ' +
+      'rows. Every other row of the flush is written (#2597).',
+    spec: 'none — a warning in the log; the flush commits' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
