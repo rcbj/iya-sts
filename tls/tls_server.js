@@ -1221,7 +1221,8 @@ function suppliedServerCertificate() {
   // surfaces as an OpenSSL message three layers down.
   let pair = false;
   try {
-    pair = leaf.checkPrivateKey(stsCrypto.privateKeyFrom(keyPem));
+    pair = stsCrypto.certificateHoldsPrivateKey(leaf,
+      stsCrypto.privateKeyFrom(keyPem));
   } catch (e) {
     throw new Error(errorCodes.tag('STS-TLS-0005') +
       'tls: ' + keyFile + ' is not a readable private key: ' +
@@ -2149,8 +2150,8 @@ function notifyCertificateObservers(algorithm) {
     publicKeyPem: function () {
       log.debug("Entering publicKeyPem().");
       log.debug("Leaving publicKeyPem().");
-      return stsCrypto.publicKeyOf(settleListenerKey(SERVER_CERTIFICATE))
-        .export({ type: 'spki', format: 'pem' });
+      return stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyOf(settleListenerKey(SERVER_CERTIFICATE)));
     },
     heldCertificate: function () {
       log.debug("Entering heldCertificate().");
@@ -2204,8 +2205,8 @@ function notifyCertificateObservers(algorithm) {
       publicKeyPem: function () {
         log.debug("Entering publicKeyPem().");
         log.debug("Leaving publicKeyPem().");
-        return stsCrypto.publicKeyOf(settleListenerKey(record))
-          .export({ type: 'spki', format: 'pem' });
+        return stsCrypto.exportSpkiPem(
+          stsCrypto.publicKeyOf(settleListenerKey(record)));
       },
       heldCertificate: function () {
         log.debug("Entering heldCertificate().");

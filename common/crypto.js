@@ -23231,6 +23231,9 @@ function presentedAnchorProblem(cert, purpose) {
 // bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P3: the PKI layer's door (x509.js, key_material.js, pqc.js,
+// pqc_x509.js), and rule 4's methods of a cryptographic object.
+const doorPki = require('./crypto_impl/door_pki');
 
 /**
  * Opens a PKCS#11 token: loads the module once per path and thread, finds
@@ -25977,6 +25980,70 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * @namespace
  */
 module.exports = {
+  // #2647 P3: the PKI layer, and the methods of a cryptographic object
+  // (common/crypto_impl/door_pki.js).
+  X509_SIG_ALGS: doorPki.X509_SIG_ALGS,
+  X509_DN_ATTRS: doorPki.X509_DN_ATTRS,
+  X509_EXT_OIDS: doorPki.X509_EXT_OIDS,
+  X509_KEY_USAGE_BITS: doorPki.X509_KEY_USAGE_BITS,
+  X509_EKU_OIDS: doorPki.X509_EKU_OIDS,
+  X509_AIA_METHODS: doorPki.X509_AIA_METHODS,
+  X509_NS_CERT_TYPE_BITS: doorPki.X509_NS_CERT_TYPE_BITS,
+  X509_DEFAULT_DN: doorPki.X509_DEFAULT_DN,
+  x509SigAlg: doorPki.x509SigAlg,
+  x509SignatureAlgorithmsFor: doorPki.x509SignatureAlgorithmsFor,
+  x509DefaultSignatureAlgorithm: doorPki.x509DefaultSignatureAlgorithm,
+  x509SigAlgForOid: doorPki.x509SigAlgForOid,
+  x509Profile: doorPki.x509Profile,
+  x509ProfileIds: doorPki.x509ProfileIds,
+  x509DefaultExtensions: doorPki.x509DefaultExtensions,
+  x509DefaultSubjectCN: doorPki.x509DefaultSubjectCN,
+  x509IsDefaultSubjectCN: doorPki.x509IsDefaultSubjectCN,
+  x509DefaultSubjectAltName: doorPki.x509DefaultSubjectAltName,
+  x509IsDefaultSubjectAltName: doorPki.x509IsDefaultSubjectAltName,
+  x509RandomSerialHex: doorPki.x509RandomSerialHex,
+  x509IssueCertificate: doorPki.x509IssueCertificate,
+  x509CertificationRequest: doorPki.x509CertificationRequest,
+  x509DescribeCertificate: doorPki.x509DescribeCertificate,
+  x509KeyUsagePermits: doorPki.x509KeyUsagePermits,
+  x509VerifyChain: doorPki.x509VerifyChain,
+  x509VerifySignature: doorPki.x509VerifySignature,
+  x509VerifyBytes: doorPki.x509VerifyBytes,
+  x509SignBytes: doorPki.x509SignBytes,
+  x509HeldAlgorithmIdentifier: doorPki.x509HeldAlgorithmIdentifier,
+  x509HeldExternally: doorPki.x509HeldExternally,
+  x509SetExternalSigner: doorPki.x509SetExternalSigner,
+  KEY_MATERIAL_KEY_ALGS: doorPki.KEY_MATERIAL_KEY_ALGS,
+  keyMaterialKeyAlg: doorPki.keyMaterialKeyAlg,
+  keyMaterialKeyAlgIds: doorPki.keyMaterialKeyAlgIds,
+  keyMaterialGenerateKeyPair: doorPki.keyMaterialGenerateKeyPair,
+  keyMaterialPubToJwk: doorPki.keyMaterialPubToJwk,
+  keyMaterialKeysToJwk: doorPki.keyMaterialKeysToJwk,
+  keyMaterialDescribePublicPem: doorPki.keyMaterialDescribePublicPem,
+  keyMaterialKeystoreFormats: doorPki.keyMaterialKeystoreFormats,
+  keyMaterialExportKeyPair: doorPki.keyMaterialExportKeyPair,
+  keyMaterialAsPublicPem: doorPki.keyMaterialAsPublicPem,
+  keyMaterialAsPrivatePem: doorPki.keyMaterialAsPrivatePem,
+  PQC_X509_COMPOSITE_ALGS: doorPki.PQC_X509_COMPOSITE_ALGS,
+  PQC_SIGNATURE_ALGS: doorPki.PQC_SIGNATURE_ALGS,
+  pqcX509DecodeSpki: doorPki.pqcX509DecodeSpki,
+  pqcX509DecodePkcs8: doorPki.pqcX509DecodePkcs8,
+  pqcX509PublicPem: doorPki.pqcX509PublicPem,
+  pqcX509PublicFromPrivate: doorPki.pqcX509PublicFromPrivate,
+  pqcX509Alg: doorPki.pqcX509Alg,
+  pqcSignatureAlg: doorPki.pqcSignatureAlg,
+  pqcAkpPublicJwk: doorPki.pqcAkpPublicJwk,
+  exportSpkiPem: doorPki.exportSpkiPem,
+  exportSpkiDer: doorPki.exportSpkiDer,
+  exportJwk: doorPki.exportJwk,
+  exportPkcs8Pem: doorPki.exportPkcs8Pem,
+  exportPem: doorPki.exportPem,
+  exportSecretKey: doorPki.exportSecretKey,
+  certificateHoldsPrivateKey: doorPki.certificateHoldsPrivateKey,
+  pkijsSignCrl: doorPki.pkijsSignCrl,
+  pkijsSignOcspResponse: doorPki.pkijsSignOcspResponse,
+  pkijsVerifyCrl: doorPki.pkijsVerifyCrl,
+  pkijsVerifyCertificationRequest: doorPki.pkijsVerifyCertificationRequest,
   // --- section 19: OpenPGP and S/MIME (#1955 P6) ---
   OPENPGP_SIGNING_ALGORITHMS: OPENPGP_SIGNING_ALGORITHMS,
   OPENPGP_ENCRYPTION_ALGORITHMS: OPENPGP_ENCRYPTION_ALGORITHMS,

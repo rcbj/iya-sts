@@ -132,7 +132,8 @@ async function certificateFor(desired) {
     let serialHex = '';
     try {
       const x = stsCrypto.parseCertificate(cert);
-      if (!x.checkPrivateKey(stsCrypto.privateKeyFrom(key))) {
+      if (!stsCrypto.certificateHoldsPrivateKey(x,
+             stsCrypto.privateKeyFrom(key))) {
         log.debug("Leaving certificateFor(). The key is not the cert's.");
         return errorCodes.mark({ ok: false,
           why: 'privateKeyFile is not the key of the first certificate in ' +

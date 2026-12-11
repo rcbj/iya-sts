@@ -468,7 +468,7 @@ class TokenZcap {
     }
     let jwk = k.publicJwk;
     if (!jwk && k.publicKey && typeof k.publicKey.export === 'function') {
-      jwk = k.publicKey.export({ format: 'jwk' });
+      jwk = stsCrypto.exportJwk(k.publicKey);
     }
     let publicJwk = null;
     try {

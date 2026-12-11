@@ -1804,8 +1804,7 @@ class SpiffeApi {
     log.debug('Entering SpiffeApi.derFromJwk().');
     try {
       log.debug('Leaving SpiffeApi.derFromJwk().');
-      return crypto.publicKeyFromJwk(jwk)
-        .export({ type: 'spki', format: 'der' });
+      return crypto.exportSpkiDer(crypto.publicKeyFromJwk(jwk));
     } catch (e) {
       // A key this node cannot import. Empty rather than fatal: the rest of the
       // bundle is still usable, and a caller sees a key with no material rather
@@ -1889,7 +1888,7 @@ class SpiffeApi {
       let jwk: any = {};
       try {
         const cert = crypto.parseCertificate(der);
-        jwk = cert.publicKey.export({ format: 'jwk' });
+        jwk = crypto.exportJwk(cert.publicKey);
         delete jwk.key_ops;
         delete jwk.ext;
       } catch (e) {
@@ -1909,9 +1908,9 @@ class SpiffeApi {
       const der = Buffer.from(authority.public_key || []);
       if (!der.length) return;
       try {
-        const jwk = crypto.publicKeyOf({ key: der, format: 'der',
-                                         type: 'spki' })
-          .export({ format: 'jwk' });
+        const jwk = crypto.exportJwk(crypto.publicKeyOf({ key: der,
+                                                          format: 'der',
+                                                          type: 'spki' }));
         delete jwk.key_ops;
         delete jwk.ext;
         jwk.use = 'jwt-svid';

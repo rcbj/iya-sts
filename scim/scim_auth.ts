@@ -2829,7 +2829,7 @@ class ScimAuth {
                 'better than leaving it to be discovered.' });
     }
 
-    const der = key.export({ format: 'der', type: 'spki' });
+    const der = stsCrypto.exportSpkiDer(key);
     // The key id. RFC 7486 lets the client choose one and gives `kidtype` for
     // saying what it is; a hash of the key itself is the default here for the
     // reason the signing key's `kid` is derived from its material in helpers.js

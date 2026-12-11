@@ -1717,10 +1717,10 @@ class OidcRelyingParty {
     log.debug("Entering OidcRelyingParty.dpopKey().");
     const pair = stsCrypto.generateKeyPairSync('ec',
                                                { namedCurve: 'P-256' });
-    const jwk = pair.publicKey.export({ format: 'jwk' });
+    const jwk = stsCrypto.exportJwk(pair.publicKey);
     log.debug("Leaving OidcRelyingParty.dpopKey().");
     return {
-      privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+      privateKeyPem: stsCrypto.exportPkcs8Pem(pair.privateKey),
       // The PUBLIC members only, in the order RFC 7638 thumbprints them. A
       // private member in a proof's `jwk` header is refused by
       // `verifyProof()`, and rightly — it would be this client publishing its
@@ -2175,8 +2175,7 @@ class OidcRelyingParty {
     let verified: any = null;
     try {
       const key = spec.family === 'pq' ? jwk
-        : stsCrypto.publicKeyFromJwk(jwk)
-          .export({ type: 'spki', format: 'pem' });
+        : stsCrypto.exportSpkiPem(stsCrypto.publicKeyFromJwk(jwk));
       verified = stsCrypto.verifyCompactJws(jwt, key, { algorithms: [alg] });
     } catch (e) {
       log.debug("Caught in OidcRelyingParty.openJarmResponse(): " +

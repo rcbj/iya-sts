@@ -2380,10 +2380,9 @@ class VcVerifier {
       if (alg === 'ECDH-ES') {
         const pair = stsCrypto.generateKeyPairSync('ec',
                                                    { namedCurve: 'P-256' });
-        publicJwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+        publicJwk = Object.assign(stsCrypto.exportJwk(pair.publicKey),
                                   { use: 'enc', alg: 'ECDH-ES', kid: kid });
-        secret = String(pair.privateKey.export(
-          { type: 'pkcs8', format: 'pem' }));
+        secret = String(stsCrypto.exportPkcs8Pem(pair.privateKey));
         kind = 'pem';
       } else {
         const pair = stsCrypto.generateJweKemKeyPair(alg, kid);

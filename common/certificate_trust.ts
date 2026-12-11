@@ -2231,8 +2231,9 @@ class CertificateTrust {
     let selfSigned = false;
     if (facts.selfIssued) {
       try {
-        selfSigned = stsCrypto.parseCertificate(der)
-          .verify(stsCrypto.parseCertificate(der).publicKey);
+        selfSigned = stsCrypto.certificateSignedWith(
+          stsCrypto.parseCertificate(der),
+          stsCrypto.parseCertificate(der).publicKey);
       } catch (e) {
         // A key node cannot read: the name is what is left to go on, and the
         // signature that brought this here was verified with that key.

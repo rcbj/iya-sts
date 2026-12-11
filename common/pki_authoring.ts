@@ -120,11 +120,11 @@ import stsCrypto = require('./crypto');
 // marked non-enumerably on the Error, so `issue()` can say WHICH grammar; a
 // refusal returned to a caller carries its code the same way.
 import errorCodes = require('./error_codes');
-// The debugger's own PKI code, byte-identical. DO NOT EDIT THEM HERE — see
-// `common/crypto_impl/CLAUDE.md`. One encoder for this page and for that
-// project's, which is the whole point of vendoring them.
-import x509 = require('./crypto_impl/x509');
-import keyMaterial = require('./crypto_impl/key_material');
+// No engine is imported (#2647 P3): the X.509 encoder's tables, profiles,
+// certificates and PKCS#10 requests, and the key material's algorithms,
+// key pairs and keystores, are `crypto.js`'s `x509…` and `keyMaterial…`
+// functions and tables — those engines' own, forwarded unchanged
+// (`crypto_impl/door_pki.js`).
 import InstanceSlot = require('./instance_slot');
 
 // ---------------------------------------------------------------------------
@@ -314,13 +314,13 @@ const FIELDS: FieldSpec[] = [
   // written out, which is `crypto_metadata.js`'s rule applied to a form: a bit
   // the encoder gains appears on this page the day it is added, and a checkbox
   // for a bit the encoder does not have cannot exist.
-  .concat(x509.KEY_USAGE_BITS.map(function (bit) {
+  .concat(stsCrypto.X509_KEY_USAGE_BITS.map(function (bit) {
     return { name: 'pki_ku_' + bit.name, kind: 'flag', dflt: false };
   }))
-  .concat(Object.keys(x509.EKU_OIDS).map(function (name) {
+  .concat(Object.keys(stsCrypto.X509_EKU_OIDS).map(function (name) {
     return { name: 'pki_eku_' + name, kind: 'flag', dflt: false };
   }))
-  .concat(x509.NS_CERT_TYPE_BITS.map(function (bit) {
+  .concat(stsCrypto.X509_NS_CERT_TYPE_BITS.map(function (bit) {
     return { name: 'pki_ns_' + bit.name, kind: 'flag', dflt: false };
   }));
 
@@ -381,8 +381,6 @@ interface PkiAuthoringDeps {
   config: { value(key: string): any };
   pki: typeof pki;
   errorCodes: typeof errorCodes;
-  x509: typeof x509;
-  keyMaterial: typeof keyMaterial;
   stsCrypto: typeof stsCrypto;
 }
 
@@ -447,8 +445,6 @@ class PkiAuthoring {
       config: config,
       pki: pki,
       errorCodes: errorCodes,
-      x509: x509,
-      keyMaterial: keyMaterial,
       stsCrypto: stsCrypto
     };
   }
@@ -799,7 +795,7 @@ class PkiAuthoring {
    */
   subjectFrom(draft: Draft) {
     const self = this;
-    const { log, errorCodes, x509 } = this.deps;
+    const { log, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.subjectFrom().');
     const out = [];
     DN_FIELDS.forEach(function (field) {
@@ -817,7 +813,7 @@ class PkiAuthoring {
       }
       const name = line.slice(0, eq).trim();
       const value = line.slice(eq + 1).trim();
-      if (x509.DN_ATTRS[name]) {
+      if (stsCrypto.X509_DN_ATTRS[name]) {
         out.push({ name: name, value: value });
       } else {
         out.push({ oid: name, value: value });
@@ -844,7 +840,7 @@ class PkiAuthoring {
    */
   extensionsFrom(draft: Draft) {
     const self = this;
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.extensionsFrom().');
     const ticked = function (prefix, names) {
       log.debug("Entering ticked().");
@@ -864,14 +860,15 @@ class PkiAuthoring {
       },
       keyUsage: {
         present: self.flagOf(draft, 'pki_ext_ku'),
-        usages: ticked('pki_ku_', x509.KEY_USAGE_BITS.map(function (bit) {
+        usages: ticked('pki_ku_',
+          stsCrypto.X509_KEY_USAGE_BITS.map(function (bit) {
           return bit.name;
         })),
         critical: self.flagOf(draft, 'pki_ku_critical')
       },
       extKeyUsage: {
         present: self.flagOf(draft, 'pki_ext_eku'),
-        usages: ticked('pki_eku_', Object.keys(x509.EKU_OIDS))
+        usages: ticked('pki_eku_', Object.keys(stsCrypto.X509_EKU_OIDS))
           .concat(self.linesOf(draft, 'pki_eku_extra')),
         critical: self.flagOf(draft, 'pki_eku_critical')
       },
@@ -962,7 +959,8 @@ class PkiAuthoring {
       },
       netscapeCertType: {
         present: self.flagOf(draft, 'pki_ext_ns_cert_type'),
-        types: ticked('pki_ns_', x509.NS_CERT_TYPE_BITS.map(function (bit) {
+        types: ticked('pki_ns_',
+          stsCrypto.X509_NS_CERT_TYPE_BITS.map(function (bit) {
           return bit.name;
         })),
         critical: false
@@ -988,11 +986,11 @@ class PkiAuthoring {
    * @returns one row per profile
    */
   profiles() {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering PkiAuthoring.profiles().");
     log.debug("Leaving PkiAuthoring.profiles().");
-    return x509.profileIds().map(function (id) {
-      const p = x509.profile(id) || {};
+    return stsCrypto.x509ProfileIds().map(function (id) {
+      const p = stsCrypto.x509Profile(id) || {};
       return { id: id, label: p.label || id, ca: !!p.ca,
                selfSigned: !!p.selfSigned, years: p.years || 1,
                keyUsage: (p.keyUsage || []).slice(),
@@ -1009,10 +1007,10 @@ class PkiAuthoring {
    * @returns the profile, or null
    */
   profileFor(profileId: unknown) {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering PkiAuthoring.profileFor().");
     log.debug("Leaving PkiAuthoring.profileFor().");
-    return x509.profile(String(profileId || '')) || null;
+    return stsCrypto.x509Profile(String(profileId || '')) || null;
   }
 
   /**
@@ -1021,10 +1019,10 @@ class PkiAuthoring {
    * @returns the profile id
    */
   defaultProfileId() {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering PkiAuthoring.defaultProfileId().");
     log.debug("Leaving PkiAuthoring.defaultProfileId().");
-    return x509.profileIds()[0];
+    return stsCrypto.x509ProfileIds()[0];
   }
 
   // **THE FORM IS THE EXTENSION SET**, so applying a profile REWRITES the boxes
@@ -1048,13 +1046,13 @@ class PkiAuthoring {
    */
   applyProfile(draft: Draft, profileId: unknown): Draft {
     const self = this;
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.applyProfile(). profile=' + profileId);
     const id = self.profileFor(profileId) ? String(profileId)
                                           : self.defaultProfileId();
     const out = Object.assign({}, draft, { pki_profile: id });
-    const ext = x509.defaultExtensions(id);
-    const p = x509.profile(id) || {};
+    const ext = stsCrypto.x509DefaultExtensions(id);
+    const p = stsCrypto.x509Profile(id) || {};
 
     out.pki_ext_bc = !!ext.basicConstraints.present;
     out.pki_bc_ca = !!ext.basicConstraints.ca;
@@ -1065,13 +1063,13 @@ class PkiAuthoring {
 
     out.pki_ext_ku = !!ext.keyUsage.present;
     out.pki_ku_critical = !!ext.keyUsage.critical;
-    x509.KEY_USAGE_BITS.forEach(function (bit) {
+    stsCrypto.X509_KEY_USAGE_BITS.forEach(function (bit) {
       out['pki_ku_' + bit.name] = ext.keyUsage.usages.indexOf(bit.name) >= 0;
     });
 
     out.pki_ext_eku = !!ext.extKeyUsage.present;
     out.pki_eku_critical = !!ext.extKeyUsage.critical;
-    Object.keys(x509.EKU_OIDS).forEach(function (name) {
+    Object.keys(stsCrypto.X509_EKU_OIDS).forEach(function (name) {
       out['pki_eku_' + name] = ext.extKeyUsage.usages.indexOf(name) >= 0;
     });
 
@@ -1092,8 +1090,8 @@ class PkiAuthoring {
     // "RootCA", which chains correctly and reads as a bug for as long as it
     // takes somebody to notice.
     const cn = self.textOf(draft, 'pki_dn_cn');
-    if (!cn || x509.isDefaultSubjectCN(cn)) {
-      out.pki_dn_cn = x509.defaultSubjectCN(id);
+    if (!cn || stsCrypto.x509IsDefaultSubjectCN(cn)) {
+      out.pki_dn_cn = stsCrypto.x509DefaultSubjectCN(id);
     }
 
     // The rest of the DN is filled ONCE into whatever is empty: it does not
@@ -1102,7 +1100,7 @@ class PkiAuthoring {
     [['O', 'pki_dn_o'], ['OU', 'pki_dn_ou'], ['L', 'pki_dn_l'],
      ['ST', 'pki_dn_st'], ['C', 'pki_dn_c']].forEach(function (pair) {
       if (!self.textOf(out, pair[1])) {
-        out[pair[1]] = x509.DEFAULT_DN[pair[0]] || '';
+        out[pair[1]] = stsCrypto.X509_DEFAULT_DN[pair[0]] || '';
       }
     });
 
@@ -1113,10 +1111,10 @@ class PkiAuthoring {
     // only where it is still ours: any profile's default, or exactly what the
     // CN says.
     const san = self.textOf(draft, 'pki_san');
-    const ours = !san || x509.isDefaultSubjectAltName(san) ||
+    const ours = !san || stsCrypto.x509IsDefaultSubjectAltName(san) ||
                  (!!out.pki_dn_cn && san === 'dns:' + out.pki_dn_cn);
     if (ours) {
-      let wanted = x509.defaultSubjectAltName(id);
+      let wanted = stsCrypto.x509DefaultSubjectAltName(id);
       if (wanted && out.pki_dn_cn) {
         wanted = 'dns:' + out.pki_dn_cn;
       }
@@ -1167,14 +1165,14 @@ class PkiAuthoring {
    */
   closedFieldProblem(draft: Draft): Outcome | null {
     const self = this;
-    const { log, x509, keyMaterial, errorCodes } = this.deps;
+    const { log, stsCrypto, errorCodes } = this.deps;
     log.debug("Entering PkiAuthoring.closedFieldProblem().");
     const sets: Array<[string, string[]]> = [
-      ['pki_profile', x509.profileIds()],
+      ['pki_profile', stsCrypto.x509ProfileIds()],
       ['pki_pq_mode', PQ_MODE_IDS.slice()],
-      ['pki_key_alg', keyMaterial.keyAlgIds()],
-      ['pki_alt_key_alg', keyMaterial.keyAlgIds()],
-      ['pki_ks_format', keyMaterial.keystoreFormats()]
+      ['pki_key_alg', stsCrypto.keyMaterialKeyAlgIds()],
+      ['pki_alt_key_alg', stsCrypto.keyMaterialKeyAlgIds()],
+      ['pki_ks_format', stsCrypto.keyMaterialKeystoreFormats()]
     ];
     for (let i = 0; i < sets.length; i++) {
       const name = sets[i][0];
@@ -1236,17 +1234,17 @@ class PkiAuthoring {
    */
   keyAlgorithms(pqModeId: unknown) {
     const self = this;
-    const { log, keyMaterial, pki } = this.deps;
+    const { log, stsCrypto, pki } = this.deps;
     log.debug('Entering PkiAuthoring.keyAlgorithms(). mode=' + pqModeId);
     const mode = self.pqModeFor(pqModeId);
-    const out = keyMaterial.keyAlgIds().filter(function (id) {
-      const desc = keyMaterial.KEY_ALGS[id];
+    const out = stsCrypto.keyMaterialKeyAlgIds().filter(function (id) {
+      const desc = stsCrypto.KEY_MATERIAL_KEY_ALGS[id];
       if (desc.kind !== 'pqc') {
         return mode.classical;
       }
       return mode.families.indexOf(desc.family) >= 0;
     }).map(function (id) {
-      const desc = keyMaterial.KEY_ALGS[id];
+      const desc = stsCrypto.KEY_MATERIAL_KEY_ALGS[id];
       return { id: id, label: desc.label,
                family: desc.kind === 'pqc' ? desc.family : 'Classical',
                kind: desc.kind,
@@ -1301,23 +1299,25 @@ class PkiAuthoring {
    */
   signerDescriptorFor(realmId: string, draft: Draft) {
     const self = this;
-    const { log, pki, keyMaterial } = this.deps;
+    const { log, pki, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.signerDescriptorFor().');
     const p = self.profileFor(self.textOf(draft, 'pki_profile'));
     if (p && p.selfSigned) {
       log.debug('Leaving PkiAuthoring.signerDescriptorFor(). ' +
                 'Self-signed: the subject key.');
-      return keyMaterial.keyAlg(self.textOf(draft, 'pki_key_alg')) || null;
+      return stsCrypto.keyMaterialKeyAlg(
+        self.textOf(draft, 'pki_key_alg')) || null;
     }
     const issuer = pki.issuerFor(realmId, self.textOf(draft, 'pki_issuer'));
     if (issuer) {
       log.debug('Leaving PkiAuthoring.signerDescriptorFor(). The ' +
                 'issuer\'s key.');
-      return keyMaterial.keyAlg(issuer.keyAlg) || null;
+      return stsCrypto.keyMaterialKeyAlg(issuer.keyAlg) || null;
     }
     log.debug('Leaving PkiAuthoring.signerDescriptorFor(). ' +
               'No issuer chosen yet.');
-    return keyMaterial.keyAlg(self.textOf(draft, 'pki_key_alg')) || null;
+    return stsCrypto.keyMaterialKeyAlg(
+      self.textOf(draft, 'pki_key_alg')) || null;
   }
 
   // The signature algorithms that signing key can produce. An RSA key cannot
@@ -1330,11 +1330,11 @@ class PkiAuthoring {
    * @returns `{ id, label, weak, kind }` rows
    */
   signatureAlgorithms(signerDesc: any) {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.signatureAlgorithms().');
-    const out = x509.signatureAlgorithmsFor(signerDesc || {})
+    const out = stsCrypto.x509SignatureAlgorithmsFor(signerDesc || {})
       .map(function (id) {
-        const spec = x509.SIG_ALGS[id] || {};
+        const spec = stsCrypto.X509_SIG_ALGS[id] || {};
         return { id: id, label: spec.label || id, weak: !!spec.weak,
                  kind: spec.kind };
       });
@@ -1361,14 +1361,14 @@ class PkiAuthoring {
    */
   async generateKeys(draft: Draft, which?: string): Promise<Outcome> {
     const self = this;
-    const { log, config, pki, errorCodes, keyMaterial } = this.deps;
+    const { log, config, pki, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.generateKeys(). which=' + which);
     const alternative = which === 'alt';
     const algField = alternative ? 'pki_alt_key_alg' : 'pki_key_alg';
     const algId = self.textOf(draft, algField) ||
                   (alternative ? (self.alternativeKeyAlgorithms()[0] || {}).id
                                : config.value('pki.keyAlgorithm'));
-    const desc = keyMaterial.keyAlg(algId);
+    const desc = stsCrypto.keyMaterialKeyAlg(algId);
     if (!desc) {
       log.debug('Leaving PkiAuthoring.generateKeys(). Unknown algorithm.');
       return errorCodes.mark({ ok: false,
@@ -1377,7 +1377,7 @@ class PkiAuthoring {
     }
     let pair;
     try {
-      pair = await keyMaterial.generateKeyPair(algId);
+      pair = await stsCrypto.keyMaterialGenerateKeyPair(algId);
     } catch (e) {
       log.error(errorCodes.tag('STS-PKI-0075') + 'pki_authoring: a ' + algId +
                 ' ' +
@@ -1415,15 +1415,15 @@ class PkiAuthoring {
                         desc: any):
       Promise<{ privateText: string; publicText: string }> {
     const self = this;
-    const { log, errorCodes, keyMaterial } = this.deps;
+    const { log, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.asShown().');
     if (!self.flagOf(draft, 'pki_key_jwk') || desc.kind === 'pqc') {
       log.debug('Leaving PkiAuthoring.asShown(). PEM.');
       return { privateText: pair.privatePem, publicText: pair.publicPem };
     }
     try {
-      const jwks = await keyMaterial.keysToJwk(pair.privatePem, pair.publicPem,
-                                               desc);
+      const jwks = await stsCrypto.keyMaterialKeysToJwk(pair.privatePem,
+                                                        pair.publicPem, desc);
       log.debug('Leaving PkiAuthoring.asShown(). JWK.');
       return { privateText: JSON.stringify(jwks.privateKey, null, 2),
                publicText: JSON.stringify(jwks.publicKey, null, 2) };
@@ -1459,7 +1459,7 @@ class PkiAuthoring {
    */
   async issue(realmId: string, draft: Draft): Promise<Outcome> {
     const self = this;
-    const { log, config, pki, errorCodes, x509, keyMaterial } = this.deps;
+    const { log, config, pki, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.issue().');
     const profileId = self.textOf(draft, 'pki_profile') ||
                       self.defaultProfileId();
@@ -1469,7 +1469,8 @@ class PkiAuthoring {
       return errorCodes.mark({ ok: false,
                errors: ['"' + profileId + '" is not a certificate profile ' +
                         'this service knows. They are ' +
-                        x509.profileIds().join(', ') + '.'] }, 'STS-PKI-0077');
+                        stsCrypto.x509ProfileIds().join(', ') + '.'] },
+                        'STS-PKI-0077');
     }
 
     let subject;
@@ -1515,7 +1516,7 @@ class PkiAuthoring {
     // --- the key pair ------------------------------------------------------
     const keyAlgId = self.textOf(draft, 'pki_key_alg') ||
                      config.value('pki.keyAlgorithm');
-    const keyDesc = keyMaterial.keyAlg(keyAlgId);
+    const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
     if (!keyDesc) {
       log.debug('Leaving PkiAuthoring.issue(). Unknown key algorithm.');
       return errorCodes.mark({ ok: false,
@@ -1540,8 +1541,8 @@ class PkiAuthoring {
       try {
         // The boxes may hold JWK — the format toggle — and everything below is
         // PEM. One conversion, here, rather than at three call sites.
-        privatePem = await keyMaterial.asPrivatePem(priv, keyDesc);
-        publicPem = await keyMaterial.asPublicPem(pub, keyDesc);
+        privatePem = await stsCrypto.keyMaterialAsPrivatePem(priv, keyDesc);
+        publicPem = await stsCrypto.keyMaterialAsPublicPem(pub, keyDesc);
       } catch (e) {
         log.debug('Leaving PkiAuthoring.issue(). ' +
                   'The pasted key would not read.');
@@ -1553,7 +1554,7 @@ class PkiAuthoring {
       }
     } else {
       try {
-        const pair = await keyMaterial.generateKeyPair(keyAlgId);
+        const pair = await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
         privatePem = pair.privatePem;
         publicPem = pair.publicPem;
       } catch (e) {
@@ -1592,17 +1593,18 @@ class PkiAuthoring {
     }
 
     // --- the signature algorithm -------------------------------------------
-    const signerDesc = issuer ? keyMaterial.keyAlg(issuer.keyAlg) : keyDesc;
+    const signerDesc = issuer ? stsCrypto.keyMaterialKeyAlg(issuer.keyAlg)
+                              : keyDesc;
     const sigAlgId = self.textOf(draft, 'pki_sig_alg') ||
-                     x509.defaultSignatureAlgorithm(signerDesc || {});
-    const sig = x509.SIG_ALGS[sigAlgId];
+                     stsCrypto.x509DefaultSignatureAlgorithm(signerDesc || {});
+    const sig = stsCrypto.X509_SIG_ALGS[sigAlgId];
     if (!sig) {
       log.debug('Leaving PkiAuthoring.issue(). Unknown signature algorithm.');
       return errorCodes.mark({ ok: false,
                errors: ['"' + sigAlgId + '" is not a signature algorithm ' +
                         'this service can produce.'] }, 'STS-PKI-0003');
     }
-    const allowed = x509.signatureAlgorithmsFor(signerDesc || {});
+    const allowed = stsCrypto.x509SignatureAlgorithmsFor(signerDesc || {});
     if (allowed.indexOf(sigAlgId) < 0) {
       // Refused here rather than left to the primitive, which reports it as a
       // key-usage error naming neither the key nor the algorithm. The list is
@@ -1656,7 +1658,8 @@ class PkiAuthoring {
     }
 
     const keepPrivate = self.flagOf(draft, 'pki_save_keys');
-    const serial = self.textOf(draft, 'pki_serial') || x509.randomSerialHex(16);
+    const serial = self.textOf(draft, 'pki_serial') ||
+                   stsCrypto.x509RandomSerialHex(16);
     const spec: Record<string, any> = {
       profile: profileId,
       subject: subject,
@@ -1698,12 +1701,13 @@ class PkiAuthoring {
                               privateKeyPem: altSignerPem,
                               keyAlg: altSignerAlg };
         altNote = ' It also carries an alternative ' +
-                  (keyMaterial.KEY_ALGS[alt.algId] || {}).label +
+                  (stsCrypto.KEY_MATERIAL_KEY_ALGS[alt.algId] || {}).label +
                   ' key and a SECOND signature by ' +
-                  (keyMaterial.KEY_ALGS[altSignerAlg] || {}).label + '.';
+                  (stsCrypto.KEY_MATERIAL_KEY_ALGS[altSignerAlg] || {}).label +
+                  '.';
       } else {
         altNote = ' It carries an alternative ' +
-                  (keyMaterial.KEY_ALGS[alt.algId] || {}).label +
+                  (stsCrypto.KEY_MATERIAL_KEY_ALGS[alt.algId] || {}).label +
                   ' key and NO alternative signature, because the issuer has ' +
                   'no alternative key of its own.';
       }
@@ -1711,7 +1715,7 @@ class PkiAuthoring {
 
     let result;
     try {
-      result = await x509.issueCertificate(spec);
+      result = await stsCrypto.x509IssueCertificate(spec);
     } catch (e) {
       log.error(errorCodes.tag('STS-PKI-0092') + 'pki_authoring: a ' +
                 'certificate for "' +
@@ -1738,7 +1742,7 @@ class PkiAuthoring {
     let csrNote = '';
     if (self.flagOf(draft, 'pki_gen_csr')) {
       try {
-        const request = await x509.certificationRequest({
+        const request = await stsCrypto.x509CertificationRequest({
           subject: subject,
           publicKeyPem: publicPem,
           privateKeyPem: privatePem,
@@ -1812,7 +1816,7 @@ class PkiAuthoring {
     // are indistinguishable to anything that revokes, caches or pins by
     // (issuer, serial).
     const next = Object.assign({}, draft, {
-      pki_serial: x509.randomSerialHex(16),
+      pki_serial: stsCrypto.x509RandomSerialHex(16),
       pki_csr: csrPem,
       pki_selected: object.id
     });
@@ -1854,11 +1858,11 @@ class PkiAuthoring {
   // when the box says so, generated otherwise.
   private async alternativePairFor(draft: Draft): Promise<Outcome> {
     const self = this;
-    const { log, errorCodes, keyMaterial } = this.deps;
+    const { log, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.alternativePairFor().');
     const algId = self.textOf(draft, 'pki_alt_key_alg') ||
                   (self.alternativeKeyAlgorithms()[0] || {}).id;
-    const desc = keyMaterial.keyAlg(algId);
+    const desc = stsCrypto.keyMaterialKeyAlg(algId);
     if (!desc) {
       log.debug('Leaving PkiAuthoring.alternativePairFor(). ' +
                 'Unknown algorithm.');
@@ -1882,7 +1886,7 @@ class PkiAuthoring {
                                  publicPem: pub } };
     }
     try {
-      const pair = await keyMaterial.generateKeyPair(algId);
+      const pair = await stsCrypto.keyMaterialGenerateKeyPair(algId);
       log.debug('Leaving PkiAuthoring.alternativePairFor(). Generated.');
       return { ok: true, pair: { algId: algId, privatePem: pair.privatePem,
                                  publicPem: pair.publicPem } };
@@ -1925,7 +1929,7 @@ class PkiAuthoring {
   async useStoredKey(realmId: string, draft: Draft,
                      objectId: string): Promise<Outcome> {
     const self = this;
-    const { log, pki, errorCodes, keyMaterial } = this.deps;
+    const { log, pki, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.useStoredKey(). id=' + objectId);
     const object = pki.objectFor(realmId, objectId);
     if (!object) {
@@ -1940,7 +1944,7 @@ class PkiAuthoring {
                errors: ['"' + object.subject + '" has no private key here, ' +
                         'so there is no pair to reuse.'] }, 'STS-PKI-0096');
     }
-    const desc = keyMaterial.keyAlg(object.keyAlg) || {};
+    const desc = stsCrypto.keyMaterialKeyAlg(object.keyAlg) || {};
     const shown = await self.asShown(draft,
                                      { privatePem: object.privateKeyPem,
                                        publicPem: object.publicKeyPem },
@@ -2069,14 +2073,15 @@ class PkiAuthoring {
   async exportKeys(realmId: string, draft: Draft,
                    objectId?: string): Promise<Outcome> {
     const self = this;
-    const { log, config, pki, errorCodes, keyMaterial } = this.deps;
+    const { log, config, pki, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.exportKeys(). object=' + objectId);
     const format = self.textOf(draft, 'pki_ks_format') || 'pem';
-    if (keyMaterial.keystoreFormats().indexOf(format) < 0) {
+    if (stsCrypto.keyMaterialKeystoreFormats().indexOf(format) < 0) {
       log.debug('Leaving PkiAuthoring.exportKeys(). Unknown format.');
       return errorCodes.mark({ ok: false,
                errors: ['"' + format + '" is not a keystore format. They are ' +
-                        keyMaterial.keystoreFormats().join(', ') + '.'] },
+                        stsCrypto.keyMaterialKeystoreFormats().join(', ') +
+                        '.'] },
                              'STS-PKI-0098');
     }
     const password = String(draft.pki_ks_password || '');
@@ -2094,7 +2099,7 @@ class PkiAuthoring {
     const keyAlgId = object ? object.keyAlg
       : (self.textOf(draft, 'pki_key_alg') ||
          config.value('pki.keyAlgorithm'));
-    const desc = keyMaterial.keyAlg(keyAlgId);
+    const desc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
     if (!desc) {
       log.debug("Leaving PkiAuthoring.exportKeys().");
       return errorCodes.mark({ ok: false,
@@ -2125,7 +2130,7 @@ class PkiAuthoring {
     }
     let written;
     try {
-      written = await keyMaterial.exportKeyPair({
+      written = await stsCrypto.keyMaterialExportKeyPair({
         format: format,
         password: password,
         privatePem: privateText,
@@ -2178,7 +2183,7 @@ class PkiAuthoring {
    */
   view(realmId: string, draft?: Draft | null) {
     const self = this;
-    const { log, pki, x509, keyMaterial } = this.deps;
+    const { log, pki, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.view().');
     const current = draft || self.defaultDraft(realmId);
     const signerDesc = self.signerDescriptorFor(realmId, current);
@@ -2192,17 +2197,18 @@ class PkiAuthoring {
       alternativeKeyAlgorithms: self.alternativeKeyAlgorithms(),
       signatureAlgorithms: self.signatureAlgorithms(signerDesc),
       signerLabel: signerDesc ? (signerDesc.label || signerDesc.kind) : '',
-      keystoreFormats: keyMaterial.keystoreFormats(),
-      keyUsageBits: x509.KEY_USAGE_BITS.map(function (bit) {
+      keystoreFormats: stsCrypto.keyMaterialKeystoreFormats(),
+      keyUsageBits: stsCrypto.X509_KEY_USAGE_BITS.map(function (bit) {
         return { name: bit.name, what: bit.what || '' };
       }),
-      extendedKeyUsages: Object.keys(x509.EKU_OIDS).map(function (name) {
-        return { name: name, oid: x509.EKU_OIDS[name] };
+      extendedKeyUsages: Object.keys(stsCrypto.X509_EKU_OIDS)
+        .map(function (name) {
+        return { name: name, oid: stsCrypto.X509_EKU_OIDS[name] };
       }),
-      netscapeTypes: x509.NS_CERT_TYPE_BITS.map(function (bit) {
+      netscapeTypes: stsCrypto.X509_NS_CERT_TYPE_BITS.map(function (bit) {
         return { name: bit.name };
       }),
-      accessMethods: Object.keys(x509.AIA_METHODS),
+      accessMethods: Object.keys(stsCrypto.X509_AIA_METHODS),
       dnFields: DN_FIELDS.slice(),
       issuers: pki.issuers(realmId).map(function (one) {
         return { id: one.id, label: one.label, subject: one.subject,
@@ -2284,12 +2290,12 @@ class PkiAuthoring {
    */
   defaultDraft(realmId: string): Draft {
     const self = this;
-    const { log, config, pki, x509 } = this.deps;
+    const { log, config, pki, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.defaultDraft().');
     const draft = self.draftFrom({});
     draft.pki_key_alg = config.value('pki.keyAlgorithm');
     draft.pki_alt_key_alg = (self.alternativeKeyAlgorithms()[0] || {}).id || '';
-    draft.pki_serial = x509.randomSerialHex(16);
+    draft.pki_serial = stsCrypto.x509RandomSerialHex(16);
     draft.pki_ks_include_chain = true;
     draft.pki_save_keys = true;
     draft.pki_dn_o = config.value('pki.organisation');

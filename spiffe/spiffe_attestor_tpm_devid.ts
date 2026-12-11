@@ -290,8 +290,8 @@ class TpmDevidAttestor {
     // The EK certificate's key IS the EK.
     let ekMatches = false;
     try {
-      const fromCert: any = ekCert.x509.publicKey.export({ format: 'jwk' });
-      const fromTpm: any = tpm.keyOf(ekPub).export({ format: 'jwk' });
+      const fromCert: any = stsCrypto.exportJwk(ekCert.x509.publicKey);
+      const fromTpm: any = stsCrypto.exportJwk(tpm.keyOf(ekPub));
       ekMatches = fromCert.kty === 'RSA' && fromTpm.kty === 'RSA' &&
                   fromCert.n === fromTpm.n && fromCert.e === fromTpm.e;
     } catch (e) {
@@ -355,8 +355,8 @@ class TpmDevidAttestor {
     // the same way, before any challenge is sent.
     let devidBound = false;
     try {
-      const fromCert: any = devidLeaf.x509.publicKey.export({ format: 'jwk' });
-      const fromTpm: any = tpm.keyOf(devidPub).export({ format: 'jwk' });
+      const fromCert: any = stsCrypto.exportJwk(devidLeaf.x509.publicKey);
+      const fromTpm: any = stsCrypto.exportJwk(tpm.keyOf(devidPub));
       devidBound = fromCert.kty === fromTpm.kty &&
         (fromCert.kty === 'RSA'
           ? fromCert.n === fromTpm.n && fromCert.e === fromTpm.e

@@ -176,7 +176,7 @@ class VcEcdsaSd {
       '06082a8648ce3d030107032200', 'hex'), bytes.subarray(2)]);
     const key = stsCrypto.publicKeyOf({ key: spki, format: 'der',
                                         type: 'spki' });
-    const jwk: any = key.export({ format: 'jwk' });
+    const jwk: any = stsCrypto.exportJwk(key);
     log.debug("Leaving VcEcdsaSd.p256JwkOfMultikeyBytes().");
     return { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y };
   }
@@ -716,7 +716,7 @@ class VcEcdsaSd {
       return this.ecdsa(scoped.privateKey, Buffer.from(nq, 'utf8'));
     });
     const publicKey = this.p256MultikeyBytes(
-      scoped.publicKey.export({ format: 'jwk' }));
+      stsCrypto.exportJwk(scoped.publicKey));
     const baseSignature = this.ecdsa(o.privateKey,
       Buffer.concat([proofHash, publicKey, mandatoryHash]));
     const value = Buffer.concat([BASE_HEADER, cborEncode([baseSignature,

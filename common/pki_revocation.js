@@ -84,8 +84,10 @@ const realms = require('./realms');
 // code non-enumerably, so an OCSP answer or a console reply serialised whole
 // never shows it; `pki/pki_service.ts` marks its response from `codeOf()`.
 const errorCodes = require('./error_codes');
-const keyMaterial = require('./crypto_impl/key_material');
-const x509 = require('./crypto_impl/x509');
+// No engine (#2647 P3): the key descriptions, the signature algorithms and
+// the X.509 encoder's signature are `crypto.js`'s `keyMaterial…` and `x509…`
+// functions, and pkijs's `sign()` and `verify()` are its `pkijsSignCrl()`,
+// `pkijsSignOcspResponse()` and `pkijsVerifyCrl()`.
 // A CA tier's key leased sealed-to-unsealed for one signature (#2361's
 // follow-up). `keystore.js` requires nothing of this file.
 const keystore = require('./keystore');
@@ -1009,8 +1011,8 @@ function derFromPem(pem) {
 // bad signature, naming neither.
 function signingParamsFor(tier) {
   log.debug("Entering signingParamsFor().");
-  const desc = keyMaterial.keyAlg(tier.keyAlg) || {};
-  const sig = x509.sigAlg(tier.signatureAlg) || {};
+  const desc = stsCrypto.keyMaterialKeyAlg(tier.keyAlg) || {};
+  const sig = stsCrypto.x509SigAlg(tier.signatureAlg) || {};
   if (desc.kind === 'ec') {
     log.debug("Leaving signingParamsFor().");
     return { name: 'ECDSA', hash: { name: sig.hash || 'SHA-256' } };
@@ -1046,7 +1048,7 @@ const ED25519_OID = '1.3.101.112';
 
 function engineSigAlgOf(tier) {
   log.debug("Entering engineSigAlgOf().");
-  const sig = x509.sigAlg(tier && tier.keyAlg);
+  const sig = stsCrypto.x509SigAlg(tier && tier.keyAlg);
   if (!sig || (sig.kind !== 'pqc' && sig.kind !== 'okp')) {
     log.debug("Leaving engineSigAlgOf(). pkijs signs it.");
     return null;
@@ -1084,7 +1086,7 @@ function signingKeyOf(tier) {
 // Whether the key is an HSM's, asked without making a PEM of a KeyObject.
 function inHsm(key) {
   log.debug("Entering inHsm().");
-  const out = !key.object && !key.der && x509.heldExternally(key.pem);
+  const out = !key.object && !key.der && stsCrypto.x509HeldExternally(key.pem);
   log.debug("Leaving inHsm(). " + out);
   return out;
 }
@@ -1095,8 +1097,9 @@ async function engineSignature(tier, tbs, key) {
   // A post-quantum tier's key is unsealed into its DER, never a KeyObject
   // (`keystore.js`'s `sealTierKey()`), so only an EdDSA one hands the
   // object on.
-  const value = await x509.signBytes(sig, sig.kind !== 'pqc' && key.object
-    ? key.object : (key.der || key.pem), null, tbs);
+  const value = await stsCrypto.x509SignBytes(sig,
+    sig.kind !== 'pqc' && key.object ? key.object : (key.der || key.pem),
+    null, tbs);
   log.debug("Leaving engineSignature().");
   return { algorithm: new pkijs.AlgorithmIdentifier({
              algorithmId: sig.oid }),
@@ -1107,8 +1110,9 @@ async function engineSignature(tier, tbs, key) {
 // A CA KEY IN THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). Its "PEM" is a
 // reference Web Crypto cannot import, so a CRL or an OCSP answer it signs is
 // made the engine's way below — the algorithm named, the TBS encoded, its
-// octets signed — by `x509.signBytes()`, which hands them to the HSM through
-// x509.js's external signer (`common/pki.js` fills it). The algorithm is the
+// octets signed — by `x509.signBytes()` (`crypto.js`'s `x509SignBytes()`),
+// which hands them to the HSM through x509.js's external signer
+// (`common/pki.js` fills it, through `crypto.js`). The algorithm is the
 // one pkijs would have used for this tier (`signingParamsFor()`), so moving
 // a key into the HSM changes no CRL's or OCSP answer's algorithm; an
 // Ed25519 or post-quantum tier already takes the engine's path.
@@ -1121,16 +1125,16 @@ function heldSigAlgOf(tier) {
     : params.name === 'RSA-PSS' ? 'sha' + bits + '-rsapss'
     : 'sha' + bits + '-rsa';
   log.debug("Leaving heldSigAlgOf(). " + id);
-  return x509.sigAlg(id);
+  return stsCrypto.x509SigAlg(id);
 }
 
 async function heldSignature(tier, tbs, key) {
   log.debug("Entering heldSignature().");
   const sig = heldSigAlgOf(tier);
-  const value = await x509.signBytes(sig, key.pem,
-                                     keyMaterial.keyAlg(tier.keyAlg), tbs);
+  const value = await stsCrypto.x509SignBytes(sig, key.pem,
+    stsCrypto.keyMaterialKeyAlg(tier.keyAlg), tbs);
   log.debug("Leaving heldSignature().");
-  return { algorithm: x509.heldAlgorithmIdentifier(sig),
+  return { algorithm: stsCrypto.x509HeldAlgorithmIdentifier(sig),
            value: new asn1js.BitString({ valueHex: Uint8Array.from(value)
              .buffer }) };
 }
@@ -1150,8 +1154,8 @@ async function signCrlUnder(crl, tier, signer) {
   log.debug("Entering signCrlUnder().");
   if (!engineSigAlgOf(tier) && inHsm(signer)) {
     const sig = heldSigAlgOf(tier);
-    crl.signature = x509.heldAlgorithmIdentifier(sig);
-    crl.signatureAlgorithm = x509.heldAlgorithmIdentifier(sig);
+    crl.signature = stsCrypto.x509HeldAlgorithmIdentifier(sig);
+    crl.signatureAlgorithm = stsCrypto.x509HeldAlgorithmIdentifier(sig);
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
     crl.signatureValue = (await heldSignature(tier, crl.tbsView,
                                               signer)).value;
@@ -1172,7 +1176,7 @@ async function signCrlUnder(crl, tier, signer) {
     return;
   }
   const key = await importSigningKey(tier, signer);
-  await crl.sign(key, signingParamsFor(tier).hash
+  await stsCrypto.pkijsSignCrl(crl, key, signingParamsFor(tier).hash
     ? signingParamsFor(tier).hash.name : undefined);
   log.debug("Leaving signCrlUnder().");
 }
@@ -1214,13 +1218,14 @@ async function signOcspResponseUnder(basic, tier, signer) {
   }
   const key = await importSigningKey(tier, signer);
   const params = signingParamsFor(tier);
-  await basic.sign(key, params.hash ? params.hash.name : undefined);
+  await stsCrypto.pkijsSignOcspResponse(basic, key,
+    params.hash ? params.hash.name : undefined);
   log.debug("Leaving signOcspResponseUnder().");
 }
 
 async function importSigningKey(tier, signer) {
   log.debug("Entering importSigningKey().");
-  const desc = keyMaterial.keyAlg(tier.keyAlg);
+  const desc = stsCrypto.keyMaterialKeyAlg(tier.keyAlg);
   const params = signingParamsFor(tier);
   // The caller's lease (and its `release()`): this function is always
   // handed one, so it never unseals a key it would not release.
@@ -1758,7 +1763,7 @@ async function stillCurrent(one, nowMs) {
     }
     const issuer = pkijs.Certificate.fromBER(
       derFromPem(one.tier.certificatePem));
-    const verified = await crl.verify({ issuerCertificate: issuer });
+    const verified = await stsCrypto.pkijsVerifyCrl(crl, issuer);
     log.debug("Leaving stillCurrent(). " + (verified === true));
     return verified === true;
   } catch (e) {
@@ -2407,8 +2412,7 @@ async function answerOcsp(scopeId, caId, requestDer) {
 async function stapleFor(leafPems, issuerPem) {
   log.debug("Entering stapleFor().");
   const issuer = stsCrypto.parseCertificate(issuerPem);
-  const issuerSpki = issuer.publicKey
-    .export({ type: 'spki', format: 'der' });
+  const issuerSpki = stsCrypto.exportSpkiDer(issuer.publicKey);
   const authority = authorities(pki.knownScopes()).filter(function (one) {
     if (!one.tier || !one.tier.certificatePem) {
       return false;
@@ -2425,8 +2429,7 @@ async function stapleFor(leafPems, issuerPem) {
     // over its key (#2220) signs with the key the leaf names, and the
     // response is signed by that key whichever certificate is current.
     return held.subject === issuer.subject &&
-           held.publicKey.export({ type: 'spki', format: 'der' })
-             .equals(issuerSpki);
+           stsCrypto.exportSpkiDer(held.publicKey).equals(issuerSpki);
   })[0];
   if (!authority) {
     log.debug("Leaving stapleFor(). Not an issuer of this service.");
