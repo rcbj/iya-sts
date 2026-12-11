@@ -23226,11 +23226,15 @@ function presentedAnchorProblem(cert, purpose) {
 //     which `helpers.js` makes through `pkcs11SigningKey()` and every signing
 //     choke point in this file recognises by `isHsmKey()`.
 //
-// STILL A LEAF. The binding (`pkcs11js`) is loaded by `secrets.js`, which
-// owns the missing-package sentence, and handed in; the engine requires node,
-// bunyan and `error_codes.js`.
+// STILL A LEAF. The binding (`pkcs11js`) is loaded by the key-encryption
+// key's door (`crypto_impl/door_kek.js`, `kekSdk('pkcs11')`, #2647 P4),
+// which `secrets.js` asks — it owns the missing-package sentence — and hands
+// in here; the engine requires node, bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P4: every call on a remote key service or a PKCS#11 token for the
+// key-encryption key (`secrets.js`), and the packages they need. A leaf.
+const kekDoor = require('./crypto_impl/door_kek');
 
 /**
  * Opens a PKCS#11 token: loads the module once per path and thread, finds
@@ -25977,6 +25981,43 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * @namespace
  */
 module.exports = {
+  // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).
+  setKekSdkLoader: kekDoor.setKekSdkLoader,
+  kekSdkPackage: kekDoor.kekSdkPackage,
+  kekSdk: kekDoor.kekSdk,
+  kekVaultClient: kekDoor.kekVaultClient,
+  kekTransitKey: kekDoor.kekTransitKey,
+  kekTransitEncrypt: kekDoor.kekTransitEncrypt,
+  kekTransitDecrypt: kekDoor.kekTransitDecrypt,
+  kekTransitRotate: kekDoor.kekTransitRotate,
+  kekAwsKmsConnect: kekDoor.kekAwsKmsConnect,
+  kekAwsKmsDescribeKey: kekDoor.kekAwsKmsDescribeKey,
+  kekAwsKmsEncrypt: kekDoor.kekAwsKmsEncrypt,
+  kekAwsKmsDecrypt: kekDoor.kekAwsKmsDecrypt,
+  kekAwsKmsRotateOnDemand: kekDoor.kekAwsKmsRotateOnDemand,
+  kekAwsKmsListRotations: kekDoor.kekAwsKmsListRotations,
+  kekAwsKmsRotationStatus: kekDoor.kekAwsKmsRotationStatus,
+  kekGcpKmsClient: kekDoor.kekGcpKmsClient,
+  kekGcpKmsGetKey: kekDoor.kekGcpKmsGetKey,
+  kekGcpKmsEncrypt: kekDoor.kekGcpKmsEncrypt,
+  kekGcpKmsDecrypt: kekDoor.kekGcpKmsDecrypt,
+  kekGcpKmsNewVersion: kekDoor.kekGcpKmsNewVersion,
+  kekGcpKmsSetPrimary: kekDoor.kekGcpKmsSetPrimary,
+  kekAzureConnect: kekDoor.kekAzureConnect,
+  kekAzureCryptoClient: kekDoor.kekAzureCryptoClient,
+  kekAzureGetKey: kekDoor.kekAzureGetKey,
+  kekAzureRotateKey: kekDoor.kekAzureRotateKey,
+  kekAzureRotationPolicy: kekDoor.kekAzureRotationPolicy,
+  kekAzureEncrypt: kekDoor.kekAzureEncrypt,
+  kekAzureDecrypt: kekDoor.kekAzureDecrypt,
+  kekAzureWrapKey: kekDoor.kekAzureWrapKey,
+  kekAzureUnwrapKey: kekDoor.kekAzureUnwrapKey,
+  kekPkcs11Key: kekDoor.kekPkcs11Key,
+  kekPkcs11Mechanism: kekDoor.kekPkcs11Mechanism,
+  kekPkcs11Wrap: kekDoor.kekPkcs11Wrap,
+  kekPkcs11Unwrap: kekDoor.kekPkcs11Unwrap,
+  kekPkcs11KeyFacts: kekDoor.kekPkcs11KeyFacts,
+  closePkcs11Token: kekDoor.closePkcs11Token,
   // --- section 19: OpenPGP and S/MIME (#1955 P6) ---
   OPENPGP_SIGNING_ALGORITHMS: OPENPGP_SIGNING_ALGORITHMS,
   OPENPGP_ENCRYPTION_ALGORITHMS: OPENPGP_ENCRYPTION_ALGORITHMS,
