@@ -138,6 +138,8 @@ const clusterPortable = require('./cluster_portable');
 // The smaller tables' statements and the change log's, the same way (#677).
 // A LIBRARY, built in create() only when they are used.
 const storePortable = require('./store_portable');
+// What a flush, a minted write and a key row cost the store (#1590 P0).
+const storeMetrics = require('./store_metrics');
 // What this service mints, in statements a second engine runs (#677, 3b).
 // A LIBRARY, built in create() only when it is used.
 const mintedPortable = require('./minted_portable');
@@ -5209,6 +5211,7 @@ function create(options) {
                      : 'a deadlock') + ' and was rolled back by ' +
                  'the database; running it again (attempt ' + (attempt + 2) +
                  ' of ' + (DEADLOCK_RETRIES + 1) + ').');
+        storeMetrics.retried();
         await new Promise(function (resolve) {
           // node's generator, as every random value here is (tests/
           // random_values.js); a jitter needs no more, and asks no less.
@@ -12333,6 +12336,40 @@ function create(options) {
     // @ts-ignore a property added to this engine's driver only
     api.lendsNoBridge = true;
   }
+
+  /**
+   * Replaces each named method of a driver with one that runs it as an
+   * operation of `store_metrics.js`, answering what it answered.
+   *
+   * @param target - the driver
+   * @param kinds - method name to the kind it is measured as
+   */
+  function measureOperations(target, kinds) {
+    log.debug("Entering measureOperations().");
+    Object.keys(kinds).forEach(function (name) {
+      const inner = target[name];
+      if (typeof inner !== 'function') {
+        return;
+      }
+      target[name] = function () {
+        const self = this;
+        const args = arguments;
+        return storeMetrics.measure(kinds[name], function () {
+          return inner.apply(self, args);
+        });
+      };
+    });
+    log.debug("Leaving measureOperations().");
+  }
+
+  // WHAT A KEY ROW AND A MINTED WRITE COST THE STORE (#1590 P0): each call
+  // is one operation of `store_metrics.js`, counted with every connection,
+  // statement and retry it asked for — on either engine, because the
+  // portable statements run inside the same call. Wrapped here, once, rather
+  // than in each body, so no exit of a body can leave its measure open.
+  measureOperations(api, { saveKeys: 'keyRow', mergeKeys: 'keyRow',
+                           deleteKeys: 'keyRow',
+                           saveMinted: 'mintedFlush' });
   return api;
 }
 

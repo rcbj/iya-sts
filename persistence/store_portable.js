@@ -65,11 +65,13 @@
 //     here is safe to run twice, because a rolled-back attempt left nothing.
 //
 // A LIBRARY: handed the dialect, the pools and the driver's transaction
-// helpers; it requires only the error-code table and bunyan, and holds no
+// helpers; it requires only the error-code table, bunyan and
+// `store_metrics.js` (a retry is counted there, #1590 P0), and holds no
 // state.
 // ---------------------------------------------------------------------------
 
 const errorCodes = require('../common/error_codes');
+const storeMetrics = require('./store_metrics');
 
 const log = require('bunyan').createLogger({
   name: 'sts-store-portable',
@@ -213,6 +215,8 @@ function create(deps) {
         }
         log.debug("Caught in retrying(): " + ((err && err.message) || err) +
                   "; " + what + " again.");
+        // Counted against the operation it belongs to (#1590 P0).
+        storeMetrics.retried();
         return new Promise(function (resolve) {
           setTimeout(resolve, 5 + require('../common/crypto').randomInt(0, 20));
         }).then(function () {

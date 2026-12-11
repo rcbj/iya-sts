@@ -799,6 +799,15 @@ reports:
 * `eventLoop`: how long the process's event loop was blocked, from the
   `persistence.event-loop-lag` job. Over five seconds, it is also logged as
   `STS-STORE-0068`.
+* `flush`: what the writes have cost the database since this process
+  started. A database store reports transactions, round trips, deadlock
+  retries, connections, and connection-hold and pool-wait milliseconds. They
+  are given per flush (`flush`), per minted write (`mintedFlush`), per
+  signing-key row (`keyRow`) and for everything else (`other`). `recent` gives
+  the mean, median, 95th percentile and maximum per operation over the latest
+  `window` operations. A minted write made by a flush counts in both. Every
+  request worker has its own pools, so the numbers are those of the process
+  that answered.
 
 ## Design decisions
 
