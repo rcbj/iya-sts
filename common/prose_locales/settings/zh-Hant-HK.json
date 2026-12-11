@@ -2083,10 +2083,6 @@
     "en": "c4786a66b1867a00",
     "text": "未提供 RFC 8636 KDF 的 PKINIT 客戶端，是否可改以 RFC 4556 的 octetstring2key 衍生其回覆金鑰。關閉（預設值）時，這類客戶端會以 KDC_ERR_NO_ACCEPTABLE_KDF 拒絕。警告：舊的衍生方式既不將 AS-REQ 也不將回覆綁入金鑰，因此在此方式下，要求的完整性取決於 SHA-1 paChecksum（RFC 8636 section 3）。請只為舊到無法傳送 supportedKDFs 的客戶端開啟它。"
   },
-  "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
-  },
   "krb5.anonymousPkinit|description": {
     "en": "a0d0e34c654808a9",
     "text": "KDC 是否向不驗證任何人的客戶端簽發 RFC 8062 匿名票證——`kinit -n`——讓沒有主機 keytab 的機器擁有供 `kinit -T` 使用的 FAST armor。匿名票證只是此領域的 TGT，不指名任何人，也換不到任何其他票證：TGS 會拒絕它。需要 krb5.pkinit。"

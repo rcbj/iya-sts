@@ -352,6 +352,8 @@ const SITES = {
   'common/crypto.js#certificateSpkiThumbprint':
     ['certificates', { createHash: 1 }],
   'common/crypto.js#certificateThumbprint': ['certificates', { createHash: 3 }],
+  'common/crypto.js#cmsCompositeSignedData': ['cms', { createHash: 1 }],
+  'common/crypto.js#cmsCompositeVerify': ['cms', { createHash: 1 }],
   'common/crypto.js#cmsKeyTransportDecrypt': ['cms', { privateDecrypt: 2 }],
   'common/crypto.js#cmsKeyTransportEncrypt': ['cms', { publicEncrypt: 1 }],
   'common/crypto.js#concatKdf': ['jose-encryption', { createHash: 1 }],

@@ -3646,6 +3646,7 @@ Raised from: kerberos/.
 | `STS-KRB-0268` | In product, an AS-REQ would have been answered with a person's AES-SHA2 key derived with fewer PBKDF2 iterations than krb5.s2kIterations asks, and krb5.s2kIterationsGraceDays have passed since the realm first ran 1.2.0 (#2618). The person signs in on the web once, which derives the key again, and then kinit works. | RFC 4120 section 7.5.9: KDC_ERR_KEY_EXPIRED (23) |
 | `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
 | `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
+| `STS-KRB-0271` | A PKINIT AuthPack was signed with an RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while keys.postQuantumSigning is off in the realm, which refuses every composite signature in both directions (#2636). | RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082 |
 
 ## STS-LDAP
 

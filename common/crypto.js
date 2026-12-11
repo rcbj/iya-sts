@@ -21607,6 +21607,11 @@ function pkinitReadSignedData(contentInfoDer) {
           attrs.contentType = pkinitOidOf(values[0]);
         } else if (type === PKINIT_OID.messageDigest) {
           attrs.messageDigest = pkinitOctets(values[0]);
+        } else if (type === CMS_COMPOSITE_OID.algorithmProtection) {
+          // RFC 6211 section 2: at most one. A second is kept as a
+          // marker the verifier refuses, not silently overwritten.
+          attrs.algorithmProtection = attrs.algorithmProtection
+            ? 'repeated' : pkinitRaw(values[0]);
         }
       });
       k++;
@@ -21617,10 +21622,15 @@ function pkinitReadSignedData(contentInfoDer) {
         : { issuer: pkinitRaw(pkinitKids(sid)[0]),
             serial: pkinitRaw(pkinitKids(sid)[1]) },
       digestAlg: pkinitOidOf(pkinitKids(f[2])[0]),
+      // Whether each AlgorithmIdentifier carries parameters, which RFC
+      // 10082 (#2636) requires absent for a composite and its digest.
+      digestAlgHasParams: pkinitKids(f[2]).length > 1,
       signedAttrsRaw: signedAttrsRaw,
       contentTypeAttr: attrs.contentType || '',
       messageDigestAttr: attrs.messageDigest || null,
+      algorithmProtection: attrs.algorithmProtection || null,
       signatureAlg: pkinitOidOf(pkinitKids(f[k])[0]),
+      signatureAlgHasParams: pkinitKids(f[k]).length > 1,
       signature: pkinitOctets(f[k + 1])
     };
   });
@@ -21693,6 +21703,14 @@ function pkinitVerifySignedData(signed, certDer) {
                   '; this KDC accepts SHA-256, SHA-384 and SHA-512' };
   }
   const pqSig = PKINIT_CMS_SIGNATURES[signer.signatureAlg];
+  if (pqSig && pqSig.key === 'composite') {
+    // RFC 10082 (#2636). RFC 4556 section 3.2.1 item 2 requires the
+    // content-type signed attribute, so signed attributes are required.
+    const composite = cmsCompositeVerify(signed, signer, certDer,
+                                         { requireSignedAttrs: true });
+    log.debug("Leaving pkinitVerifySignedData(). Composite.");
+    return composite;
+  }
   if (pqSig && pqSig.key === 'pq') {
     const checked = pkinitVerifyMlDsaSignedData(signed, signer, certDer,
                                                 digest, pqSig);
@@ -21793,6 +21811,12 @@ function pkinitSignedData(opts) {
     const signed = pkinitSignedDataMlDsa(opts, content);
     log.debug("Leaving pkinitSignedData(). ML-DSA.");
     return signed;
+  }
+  if (cmsCompositeForKeyAlg(opts.keyAlg)) {
+    // RFC 10082 (#2636): the one composite signer, SHA-512.
+    const composite = cmsCompositeSignedData(opts);
+    log.debug("Leaving pkinitSignedData(). Composite.");
+    return composite;
   }
   const key = nodeCrypto.createPrivateKey(opts.privateKey);
   const kind = key.asymmetricKeyType;
@@ -22013,6 +22037,401 @@ function pkinitVerifyMlDsaSignedData(signed, signer, certDer, digest, sig) {
   }
   log.debug("Leaving pkinitVerifyMlDsaSignedData(). " + digest.label);
   return { ok: true, digest: digest.id };
+}
+
+// ---------------------------------------------------------------------------
+// COMPOSITE ML-DSA IN CMS (RFC 10082, #2636): ML-DSA-87-ES384,
+// ML-DSA-65-ES384 and ML-DSA-65-ES256, the three rows whose registry entry
+// has a `cms` member. One signer and one verifier, which PKINIT and the
+// passkey evidence's timestamp tokens both call; neither has a composite
+// path of its own.
+//
+// WHAT RFC 10082 FIXES, AND WHERE IT IS ENFORCED BELOW:
+//
+//   * Section 2: the signatureAlgorithm is RFC 10073's OID with the
+//     parameters ABSENT. A SignerInfo whose AlgorithmIdentifier carries
+//     parameters is refused.
+//   * Section 3.1: a composite is pre-hash only, and CMS's digest SHALL be
+//     the composite's own pre-hash. Section 3.4 and Table 1: the
+//     SignerInfo's digestAlgorithm MUST be that digest (SHA-512 for all
+//     three), with its parameters omitted. Section 5 lets a verifier take a
+//     mismatch "for backwards compatibility"; there is nothing here to be
+//     compatible with, so a mismatch is refused, as a `digest` reason the
+//     caller can name (PKINIT's KDC_ERR_DIGEST_IN_SIGNED_DATA_NOT_ACCEPTED).
+//   * Section 3.2: the SignedData's digestAlgorithms SHOULD list it. The
+//     signer lists it; the verifier does not require it, because a one-pass
+//     reader is the only party it helps.
+//   * Section 3.3: with signed attributes the signature is over their
+//     complete DER with the SET OF tag (0x31), as RFC 9882 has ML-DSA do;
+//     without them, over the eContent's octets. The content-type and
+//     message-digest attributes are required, and the message-digest is
+//     recomputed. The composite's own context string is EMPTY, which is the
+//     X.509 form `pq_jose.js` already signs: M' is "CompositeAlgorithm
+//     Signatures2025" || Label || 0x00 || SHA-512(signed bytes), the ML-DSA
+//     half signs it with the Label as its context, the ECDSA half signs it
+//     with SHA-384 (P-384) or SHA-256 (P-256) and is a DER Ecdsa-Sig-Value.
+//   * Section 5: CMSAlgorithmProtection (RFC 6211) SHOULD be signed. The
+//     signer always signs it; the verifier checks it whenever it is there
+//     (RFC 6211 section 3: it MUST then agree with the SignerInfo).
+//
+// **THE ECDSA HALF IS HELD TO RFC 10073's DER.** `pq_jose.verify()` also
+// reads draft -03's raw r || s and raw x || y, for JOSE tokens signed before
+// #2545. CMS never had those forms, so the verifier below requires the
+// certificate's 0x04 point and a DER signature before it asks `pq_jose`.
+//
+// **`keys.postQuantumSigning` IS THE SWITCH, BOTH WAYS**, as #2632 asks of
+// every hybrid surface: while it is off in the ambient realm nothing is
+// signed with a composite here and none is accepted (`disabled`). Pure
+// ML-DSA in CMS (RFC 9882) is not under it and is not moved by this.
+//
+// No state: every call is pure over its arguments, so a worker or a node
+// verifies what any other would.
+// ---------------------------------------------------------------------------
+
+/** The OIDs the composite signer writes beyond PKINIT's. */
+const CMS_COMPOSITE_OID = {
+  data: '1.2.840.113549.1.7.1',
+  // RFC 6211's id-aa-CMSAlgorithmProtection.
+  algorithmProtection: '1.2.840.113549.1.9.52',
+  sha512: '2.16.840.1.101.3.4.2.3'
+};
+
+/**
+ * The composite rows of `PKINIT_CMS_SIGNATURES`, by signatureAlgorithm OID:
+ * `{ key: 'composite', digest, label, alg, pki }`.
+ */
+const CMS_COMPOSITE_SIGNATURES = (function compositeRows() {
+  log.debug("Entering compositeRows().");
+  const out = {};
+  Object.keys(PKINIT_CMS_SIGNATURES).forEach(function (oid) {
+    if (PKINIT_CMS_SIGNATURES[oid].key === 'composite') {
+      out[oid] = PKINIT_CMS_SIGNATURES[oid];
+    }
+  });
+  log.debug("Leaving compositeRows().");
+  return Object.freeze(out);
+})();
+
+/**
+ * The RFC 10082 composite a CMS signatureAlgorithm OID names, or null.
+ *
+ * @param oid - the dotted OID
+ * @returns `{ oid, key, digest, label, alg, pki }`, or null
+ */
+function cmsCompositeSignature(oid) {
+  log.debug("Entering cmsCompositeSignature(). " + oid);
+  const row = Object.prototype.hasOwnProperty.call(CMS_COMPOSITE_SIGNATURES,
+                                                   String(oid))
+    ? Object.assign({ oid: String(oid) }, CMS_COMPOSITE_SIGNATURES[oid])
+    : null;
+  log.debug("Leaving cmsCompositeSignature(). " + !!row);
+  return row;
+}
+
+/**
+ * The RFC 10082 composite a key-material id (`mldsa87-ecdsa-p384-sha512`)
+ * signs CMS with, or null.
+ *
+ * @param keyAlg - a key-material id
+ * @returns the row, as `cmsCompositeSignature()` answers it, or null
+ */
+function cmsCompositeForKeyAlg(keyAlg) {
+  log.debug("Entering cmsCompositeForKeyAlg(). " + keyAlg);
+  const wanted = String(keyAlg || '').toLowerCase();
+  const oid = Object.keys(CMS_COMPOSITE_SIGNATURES).filter(function (one) {
+    return CMS_COMPOSITE_SIGNATURES[one].pki === wanted;
+  })[0];
+  log.debug("Leaving cmsCompositeForKeyAlg(). " + (oid || 'none'));
+  return oid ? cmsCompositeSignature(oid) : null;
+}
+
+// RFC 6211's CMSAlgorithmProtection as this signer writes it: the digest
+// AlgorithmIdentifier, then the signature one under IMPLICIT [1]; both with
+// their parameters absent, as RFC 10082 and RFC 5754 require.
+function cmsAlgorithmProtectionValue(digestOid, signatureOid) {
+  log.debug("Entering cmsAlgorithmProtectionValue().");
+  const out = pkinitTlv(0x30, [
+    pkinitTlv(0x30, [pkinitOidDer(digestOid)]),
+    pkinitTlv(0xa1, [pkinitOidDer(signatureOid)])
+  ]);
+  log.debug("Leaving cmsAlgorithmProtectionValue().");
+  return out;
+}
+
+// The composite private key a PKCS #8 PEM holds: the 32-byte ML-DSA seed
+// followed by the RFC 5915 ECPrivateKey (RFC 10073 section 5.1), which is
+// the form `pq_jose.sign()` takes for a -07 key.
+function cmsCompositePrivateKey(privateKeyPem, row) {
+  log.debug("Entering cmsCompositePrivateKey(). " + row.pki);
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(Buffer.from(stripPem(privateKeyPem),
+                                              'base64'));
+  } catch (e) {
+    // Not a key pqc_x509 reads: answered as the refusal below.
+    log.debug("Caught in cmsCompositePrivateKey(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.pki || !decoded.priv) {
+    log.debug("Leaving cmsCompositePrivateKey(). Not this composite.");
+    // error-code: none — a programming error; the caller records its own
+    throw new Error('cms: this private key is not a ' + row.label +
+                    ' key (it is ' + ((decoded && decoded.alg) ||
+                                     'not a composite') + ')');
+  }
+  log.debug("Leaving cmsCompositePrivateKey().");
+  return Buffer.from(decoded.priv);
+}
+
+// ---------------------------------------------------------------------------
+// WRITE a SignedData with one composite signer: SHA-512, the content-type,
+// message-digest and CMSAlgorithmProtection signed attributes, the signer's
+// certificate and the chain handed in.
+// ---------------------------------------------------------------------------
+/**
+ * Writes a CMS ContentInfo holding a SignedData over `content`, signed by
+ * one RFC 10082 composite signer.
+ *
+ * @param opts - `contentType` (an OID), `content` (bytes), `signerCertDer`,
+ *   `chainDers` (more certificates), `privateKey` (the composite's PKCS #8
+ *   PEM) and `keyAlg` (its key-material id)
+ * @returns the ContentInfo's DER
+ * @throws Error when `keyAlg` is not an RFC 10082 composite, the key is not
+ *   one, or `keys.postQuantumSigning` is off
+ */
+function cmsCompositeSignedData(opts) {
+  log.debug("Entering cmsCompositeSignedData(). " + opts.keyAlg);
+  const row = cmsCompositeForKeyAlg(opts.keyAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeSignedData(). Not a composite.");
+    // error-code: none — a programming error; the caller chose the key
+    throw new Error('cms: ' + opts.keyAlg + ' is not a composite this ' +
+                    'service signs CMS with');
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeSignedData(). Switched off.");
+    // error-code: none — the caller records its own (PKINIT: STS-KRB-0197)
+    throw new Error('cms: a ' + row.label + ' signature is not made ' +
+                    'while keys.postQuantumSigning is off');
+  }
+  const priv = cmsCompositePrivateKey(opts.privateKey, row);
+  const content = Buffer.from(opts.content);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.sha512)]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const signedAttrs = pkinitSetOf([
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04,
+                       nodeCrypto.createHash('sha512').update(content)
+                         .digest())])]),
+    pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.algorithmProtection),
+                     pkinitSetOf([cmsAlgorithmProtectionValue(
+                       CMS_COMPOSITE_OID.sha512, row.oid)])])
+  ]);
+  const signature = Buffer.from(pqJose.sign(row.alg, priv, signedAttrs));
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    // RFC 5652 section 5.1: 3 when the content is not id-data, else 1.
+    pkinitUnsignedIntegerDer([opts.contentType === CMS_COMPOSITE_OID.data
+      ? 1 : 3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving cmsCompositeSignedData(). " + row.label);
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// Is this an Ecdsa-Sig-Value in DER, and nothing after it: a SEQUENCE of
+// exactly two INTEGERs? `pq_jose.verify()` would also read -03's r || s.
+function cmsEcdsaHalfIsDer(half) {
+  log.debug("Entering cmsEcdsaHalfIsDer().");
+  let node = null;
+  try {
+    node = pkinitReadOne(half, 'the ECDSA half');
+  } catch (e) {
+    // Not one DER value: the answer is no.
+    log.debug("Caught in cmsEcdsaHalfIsDer(): " + ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const ok = !!node && pkinitIs(node, 1, 16) && kids.length === 2 &&
+    pkinitIs(kids[0], 1, 2) && pkinitIs(kids[1], 1, 2);
+  log.debug("Leaving cmsEcdsaHalfIsDer(). " + ok);
+  return ok;
+}
+
+// RFC 6211 section 3: a CMSAlgorithmProtection that is present must name
+// the SignerInfo's digestAlgorithm and signatureAlgorithm, and no MAC.
+function cmsAlgorithmProtectionAgrees(raw, signer) {
+  log.debug("Entering cmsAlgorithmProtectionAgrees().");
+  let node = null;
+  try {
+    node = pkinitReadOne(raw, 'the CMSAlgorithmProtection');
+  } catch (e) {
+    // Unreadable: it does not agree.
+    log.debug("Caught in cmsAlgorithmProtectionAgrees(): " +
+              ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const digestOk = kids.length >= 1 && pkinitIs(kids[0], 1, 16) &&
+    pkinitOidOf(pkinitKids(kids[0])[0]) === signer.digestAlg;
+  const sig = kids.filter(function (one) {
+    return pkinitIs(one, 3, 1);
+  });
+  const mac = kids.filter(function (one) {
+    return pkinitIs(one, 3, 2);
+  });
+  const ok = !!node && pkinitIs(node, 1, 16) && digestOk &&
+    sig.length === 1 && mac.length === 0 && kids.length === 2 &&
+    pkinitOidOf(pkinitKids(sig[0])[0]) === signer.signatureAlg;
+  log.debug("Leaving cmsAlgorithmProtectionAgrees(). " + ok);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// VERIFY one composite SignerInfo of a `pkinitReadSignedData()` answer with
+// the signer's certificate. `{ ok: true, digest }`, or `{ ok: false,
+// reason, why }` with a reason of `disabled` (the switch is off), `digest`
+// (Table 1) or `signature` (everything else).
+// ---------------------------------------------------------------------------
+/**
+ * Verifies an RFC 10082 composite SignerInfo: the switch, the parameters,
+ * Table 1's digest, the content-type, message-digest and
+ * CMSAlgorithmProtection attributes, the certificate's composite key and
+ * both halves of the signature.
+ *
+ * @param signed - a `pkinitReadSignedData()` answer
+ * @param signer - one of its `signerInfos`
+ * @param certDer - the signer's certificate
+ * @param options - `requireSignedAttrs` (PKINIT's rule) when set
+ * @returns `{ ok: true, digest }`, or `{ ok: false, reason, why }`
+ */
+function cmsCompositeVerify(signed, signer, certDer, options) {
+  log.debug("Entering cmsCompositeVerify(). " + signer.signatureAlg);
+  const opts = options || {};
+  const row = cmsCompositeSignature(signer.signatureAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeVerify(). Not a composite.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an RFC 10082 composite this service verifies' };
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeVerify(). Switched off.");
+    return { ok: false, reason: 'disabled',
+             why: 'a ' + row.label + ' signature is not accepted while ' +
+                  'keys.postQuantumSigning is off' };
+  }
+  if (signer.signatureAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Parameters present.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signatureAlgorithm carries ' +
+                  'parameters, which RFC 10082 section 2 requires absent' };
+  }
+  const digest = PKINIT_CMS_DIGEST_OIDS[signer.digestAlg];
+  if (!digest || digest.id !== row.digest || signer.digestAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.label + ' requires SHA-512, parameters omitted, as ' +
+                  'the SignerInfo digestAlgorithm (RFC 10082 section 3.4, ' +
+                  'Table 1); this one names ' +
+                  (digest ? digest.label : signer.digestAlg) +
+                  (signer.digestAlgHasParams ? ' with parameters' : '') };
+  }
+  let signedBytes;
+  if (signer.signedAttrsRaw) {
+    if (signer.contentTypeAttr !== signed.eContentType) {
+      log.debug("Leaving cmsCompositeVerify(). content-type.");
+      return { ok: false, reason: 'signature',
+               why: 'the SignedData carries no content-type signed ' +
+                    'attribute naming its content (' + signed.eContentType +
+                    ')' };
+    }
+    const computed = nodeCrypto.createHash('sha512')
+      .update(signed.eContent || Buffer.alloc(0)).digest();
+    const claimed = signer.messageDigestAttr;
+    if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
+      log.debug("Leaving cmsCompositeVerify(). message-digest.");
+      return { ok: false, reason: 'signature',
+               why: 'the message-digest signed attribute is not the ' +
+                    'SHA-512 of the signed content' };
+    }
+    if (signer.algorithmProtection &&
+        (signer.algorithmProtection === 'repeated' ||
+         !cmsAlgorithmProtectionAgrees(signer.algorithmProtection, signer))) {
+      log.debug("Leaving cmsCompositeVerify(). CMSAlgorithmProtection.");
+      return { ok: false, reason: 'signature',
+               why: 'the CMSAlgorithmProtection signed attribute does not ' +
+                    'name this SignerInfo\'s digest and signature ' +
+                    'algorithms (RFC 6211 section 3)' };
+    }
+    signedBytes = Buffer.from(signer.signedAttrsRaw);
+    signedBytes[0] = 0x31;
+  } else if (opts.requireSignedAttrs) {
+    log.debug("Leaving cmsCompositeVerify(). No signed attributes.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignerInfo carries no signed attributes' };
+  } else {
+    signedBytes = Buffer.from(signed.eContent || Buffer.alloc(0));
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // A certificate that is not one fails closed, as a bad signature.
+    log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  const cfg = pqJose.COMPOSITES[row.alg];
+  const trad = cfg && pqJose.TRAD[cfg.trad];
+  const mlPub = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.publicKey;
+  const mlSig = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.signature;
+  const pub = decoded && decoded.pub ? Buffer.from(decoded.pub) : null;
+  if (!decoded || decoded.alg !== row.pki || !pub || !trad ||
+      pub.length !== mlPub + 1 + trad.pubLen || pub[mlPub] !== 0x04) {
+    log.debug("Leaving cmsCompositeVerify(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry a ' + row.label +
+                  ' public key' };
+  }
+  const signature = Buffer.from(signer.signature || Buffer.alloc(0));
+  let verified = false;
+  if (signature.length > mlSig &&
+      cmsEcdsaHalfIsDer(signature.subarray(mlSig))) {
+    try {
+      verified = pqJose.verify(row.alg, pub, signedBytes, signature);
+    } catch (e) {
+      log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+      verified = false;
+    }
+  }
+  if (!verified) {
+    log.debug("Leaving cmsCompositeVerify(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signature does not verify with ' +
+                  'the signer\'s certificate: both halves must' };
+  }
+  log.debug("Leaving cmsCompositeVerify(). " + row.label);
+  return { ok: true, digest: 'sha512' };
 }
 
 // ---------------------------------------------------------------------------
@@ -26152,6 +26571,12 @@ module.exports = {
   pkinitSignerIdentifies: pkinitSignerIdentifies,
   pkinitVerifySignedData: pkinitVerifySignedData,
   pkinitSignedData: pkinitSignedData,
+  // RFC 10082's composites in CMS (#2636), for every consumer.
+  CMS_COMPOSITE_SIGNATURES: CMS_COMPOSITE_SIGNATURES,
+  cmsCompositeSignature: cmsCompositeSignature,
+  cmsCompositeForKeyAlg: cmsCompositeForKeyAlg,
+  cmsCompositeSignedData: cmsCompositeSignedData,
+  cmsCompositeVerify: cmsCompositeVerify,
   pkinitKeyAgreement: pkinitKeyAgreement,
   pkinitKemHkdf: pkinitKemHkdf,
   pkinitDhParameters: pkinitDhParameters,

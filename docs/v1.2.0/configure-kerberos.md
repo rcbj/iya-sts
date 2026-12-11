@@ -487,7 +487,9 @@ kinit -T FILE:/tmp/armor bob@EXAMPLE.COM
 `krb5.pkinitLegacyKdf` (off) are the safe values. Change them only for a
 client too old to work otherwise. `krb5.pkinitKdcKeyAlgorithm` (`ec-p384`)
 is the key the KDC signs its replies with. It may be `ml-dsa-44`,
-`ml-dsa-65` or `ml-dsa-87`. The default is `ec-p384`, a classical key: no shipping
+`ml-dsa-65` or `ml-dsa-87`, or a hybrid composite under RFC 10082,
+`mldsa87-ecdsa-p384-sha512` or `mldsa65-ecdsa-p384-sha512`, which signs
+only while `keys.postQuantumSigning` is on. The default is `ec-p384`, a classical key: no shipping
 PKINIT client verifies an ML-DSA signature yet, and an ML-KEM exchange
 under that default is confidentiality only.
 

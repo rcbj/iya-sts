@@ -8792,8 +8792,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。两种混合复合算法 mldsa87-ecdsa-p384-sha512 和 mldsa65-ecdsa-p384-sha512 按 RFC 10082 签名，且仅在 keys.postQuantumSigning 开启时签名：关闭时 KDC 拒绝签署应答（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

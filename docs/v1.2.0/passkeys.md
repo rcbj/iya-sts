@@ -502,7 +502,11 @@ timestamp tokens. Evidence is not backfilled for existing passkeys. The
 default digest is SHA-256. The TSA URL and trust anchors are available under
 **Protocols → WebAuthn** and in `GET /admin-api/webauthn`; the TSA URL must use
 HTTPS, and its signing certificate must chain to the configured anchors and
-have the critical `id-kp-timeStamping` purpose.
+have the critical `id-kp-timeStamping` purpose. A TSA that signs with an
+RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256)
+is accepted while `keys.postQuantumSigning` is on, provided the
+authorities above its certificate are classical
+([#2636](https://github.com/rcbj/iya-sts/issues/2636)).
 
 ### Enterprise attestation
 

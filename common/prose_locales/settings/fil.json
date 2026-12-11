@@ -8792,8 +8792,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
+    "en": "3be524cf28c2dfc9",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality. Ang dalawang hybrid composite, mldsa87-ecdsa-p384-sha512 at mldsa65-ecdsa-p384-sha512, ay pumipirma ayon sa RFC 10082, at habang naka-on lamang ang keys.postQuantumSigning: kapag naka-off ito, tumatanggi ang KDC na pumirma ng reply (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
