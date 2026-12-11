@@ -404,13 +404,17 @@ async function product() {
                              { json: { sp: op } });
   await K.set(P, "saml2.mdqBaseUrl", L.origin.replace(/^http:/, "https:") +
               "/mdq/");
-  await K.set(P, "security.blockPrivateAddresses", true);
+  // A list that names the runner's host and admits no internal address
+  // (#2587), so the responder is refused for its address.
+  const runner = new URL(L.origin).hostname;
+  await K.set(P, "security.outboundAllowedHosts",
+              require("net").isIP(runner) ? "unlisted.invalid" : runner);
   const policy = await K.coded(P, "STS-SAML-0079", function () {
     return K.send(K.rb(P) + "/admin-api/saml2/mdq-import",
                   { json: { sp: op } });
   });
   await K.unset(P, "saml2.mdqImportWithoutAnchors");
-  await K.unset(P, "security.blockPrivateAddresses");
+  await K.unset(P, "security.outboundAllowedHosts");
   if (allowed.status === 200) {
     await K.unset(P, "federation.outboundAllowHttp");
   }

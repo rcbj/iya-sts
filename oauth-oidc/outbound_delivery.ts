@@ -38,7 +38,7 @@
 // **3. IT GOES OUT THROUGH THE OUTBOUND POLICY.** `federation_http`'s
 // `deliverForm()` / `deliverJson()` — the kill switch, https with the
 // certificate verified, no redirect, a private address dialled and pinned
-// unless security.blockPrivateAddresses is on, a literal public IP and a
+// when security.outboundAllowedHosts admits it, a literal public IP and a
 // cloud metadata address refused, the cap.
 //
 // **4. ONLY WHAT IS WORTH REPEATING IS RETRIED**: a timeout, a connection

@@ -478,17 +478,20 @@ async function product(plainHost) {
   const secure = await clientHost(await testCa.listenerCertificate(ca, HOST));
   try {
     await makeClient(PROD, secure);
-    // A PRODUCT REALM WITH security.blockPrivateAddresses DIALS NOTHING AT
-    // A PRIVATE ADDRESS (2026-10-13). The jwks_uri, and since ASVS 5.0.0
-    // 1.3.6 the request_uri itself, go through the federation outbound
-    // policy, which then resolves the name once and refuses a loopback,
-    // private, link-local or reserved address. The compose stacks' `tests`
-    // container is such an address, so there the product half turns the
-    // setting on and asserts that refusal; only a job host with a public
-    // address can see the object verified (the first full run on develop
-    // 754d4c29 failed asserting the success). The default dials it.
+    // A PRODUCT REALM WHOSE OUTBOUND LIST ADMITS NO PRIVATE ADDRESS DIALS
+    // NOTHING AT ONE (2026-10-13, #2587). The jwks_uri, and since ASVS
+    // 5.0.0 1.3.6 the request_uri itself, go through the federation
+    // outbound policy, which then resolves the name once and refuses a
+    // loopback, private, link-local or reserved address
+    // security.outboundAllowedHosts does not admit. The compose stacks'
+    // `tests` container is such an address, so there the product half
+    // writes a list that names HOST and admits no internal address, and
+    // asserts that refusal; only a job host with a public address can see
+    // the object verified (the first full run on develop 754d4c29 failed
+    // asserting the success). The default list dials it.
     if (await isPrivateHost(HOST)) {
-      await setting(PROD, "security.blockPrivateAddresses", true);
+      await setting(PROD, "security.outboundAllowedHosts",
+                    net.isIP(HOST) ? "unlisted.invalid" : HOST);
       await privateKeysRefused(PROD, secure);
     } else {
       await goodRequest(PROD, secure);
@@ -574,9 +577,12 @@ async function test() {
              // Product's empty outbound list (#2481) would refuse the
              // client's host by name before the private-address rule
              // `privateKeysRefused()` asserts, and before the request on a
-             // public host; the realm names it, as an operator would.
+             // public host; the realm names it, as an operator would, and
+             // keeps the default's internal groups (#2587), since the host's
+             // address on the stack's network is private.
              overrides: { "global.mode": "product",
-                          "security.outboundAllowedHosts": HOST } },
+                          "security.outboundAllowedHosts":
+                            HOST + ",private,loopback" } },
            "created the product realm");
   await ok(base + "/admin-api/realms/create",
            { id: DEV, domain: DEV + ".example.net",

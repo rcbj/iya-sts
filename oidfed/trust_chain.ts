@@ -44,8 +44,8 @@
 //   * every fetch goes through `federation/federation_http.ts`'s
 //     `fetchPublished()` — https with the certificate verified, no redirect,
 //     a body cap and a timeout, the outbound kill switch honoured, and in
-//     product a private address dialled and pinned unless
-//     security.blockPrivateAddresses is on, with a literal public IP or
+//     product a private address dialled and pinned when
+//     security.outboundAllowedHosts admits it, with a literal public IP or
 //     cloud metadata address refused.
 //
 // And nothing an UNAUTHENTICATED request asks for starts a walk: the resolve

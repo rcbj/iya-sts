@@ -477,9 +477,10 @@ async function callersFollow(t, realms) {
       'mail.acsEndpoint': 'https://r.communication.azure.com' }, false],
     // The relay is a host the realm's outbound list names, and one that
     // resolves here: since #2481 the SMTP relay is vetted against
-    // `security.outboundAllowedHosts` when its transport is built.
+    // `security.outboundAllowedHosts` when its transport is built, and
+    // since #2587 the loopback address it resolves to must be admitted too.
     ['9b', 'builds (the control)', { 'mail.smtpHost': 'localhost',
-      'security.outboundAllowedHosts': 'localhost' }, true]
+      'security.outboundAllowedHosts': 'localhost,loopback' }, true]
   ];
   for (const one of cases) {
     await withRealm(t, realms, 'mail-callers-' + one[0],

@@ -376,32 +376,24 @@
     "text": "Hosts, die dieser Dienst anwählen darf"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "e06d92d1ec6dfafa",
-    "text": "`*` erlaubt jeden Hostnamen und ist der Standard in der Entwicklung. Das Produkt beginnt leer. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt die Hosts. Jeder ausgehende Aufruf dieses Dienstes fragt diese Liste: Eine öffentliche IP-Adresse oder ein Domänenname wird nur angewählt, wenn er auf ihr steht. Ein `*` Eintrag nennt keine öffentliche IP-Adresse; schreiben Sie die Adresse selbst. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine private Adresse wird angewählt, ohne auf der Liste zu stehen. `security.blockPrivateAddresses` lehnt eine nur ab, wo ein Aufrufer oder ein veröffentlichtes Dokument sie nannte, nie bei einer Adresse, die ein Administrator konfiguriert hat. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt. Das SDK eines Cloud-Anbieters erreicht die eigenen Dienstdomänen dieses Anbieters ohne Eintrag. Nicht erfasst: die Datenbank und der Geheimnisspeicher, aus denen dieser Dienst startet, die gRPC-Clients von Google Cloud, die Anmeldedatenanbieter der Cloud, die Metadaten seiner eigenen Task und seine Partnerzellen."
+    "en": "ade1ea23a082463b",
+    "text": "Jeder ausgehende Aufruf dieses Dienstes fragt diese Liste. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt Hosts: Ein Domänenname wird nur angewählt, wenn er auf der Liste steht. Eine öffentliche IP-Adresse wird nur angewählt, wenn sie oder ein CIDR, der sie enthält (203.0.113.0/24), auf der Liste steht. Im Produktmodus wird eine private, Loopback-, Link-Local- oder reservierte Adresse, ob geschrieben oder aus einem Namen aufgelöst, nur angewählt, wenn die Liste sie zulässt: über ihre Gruppe (`private`, `loopback`, `link-local`, `reserved`), einen CIDR oder die Adresse selbst. `*` erlaubt jeden Hostnamen und jede interne Adresse und ist der Standard in der Entwicklung; es nennt keine öffentliche IP-Adresse. Das Produkt verwendet standardmäßig `private,loopback`, daher sollte eine für das Produkt geschriebene Liste diese beiden Wörter behalten, um diese Adressen weiterhin anzuwählen. Die Entwicklung wählt eine interne Adresse an, ob sie auf der Liste steht oder nicht. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt. Das SDK eines Cloud-Anbieters erreicht die eigenen Dienstdomänen dieses Anbieters ohne Eintrag. Ein fehlerhafter Eintrag wird abgelehnt. Nicht erfasst: die Datenbank und der Geheimnisspeicher, aus denen dieser Dienst startet, die gRPC-Clients von Google Cloud, die Anmeldedatenanbieter der Cloud, die Metadaten seiner eigenen Task und seine Partnerzellen."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "Eine leere Hostliste als jeden Host lesen"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "ebb506a1eb3a0599",
-    "text": "Ein: Eine leere `security.outboundAllowedHosts` wird als `*` gelesen, also jeder Hostname, so wie Release 1.1.x sie gelesen hat, und eine Warnung sagt das einmal. Die Upgrade-Skripte von 1.1.x schalten dies ein; eine neue Installation lässt es aus. Eine Liste, die Hosts nennt, wird in jedem Fall so verwendet, wie sie geschrieben ist. Aus, der Standard: Eine leere Liste lehnt jede öffentliche IP-Adresse und jeden Domänennamen ab. Schalten Sie es aus oder nennen Sie die Hosts, um eine aktualisierte Installation zu verschärfen."
-  },
-  "security.blockPrivateAddresses|label": {
-    "en": "907f1578a2877feb",
-    "text": "Private Adressen sperren"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "0a564ab8158ec398",
-    "text": "Aus, der Standard, darf eine ausgehende Anfrage eine private, Loopback-, Link-Local- oder reservierte Adresse erreichen, und der Produktmodus bindet die Verbindung an die geprüfte Adresse. Eingeschaltet lehnt der Produktmodus diese Adressen ab, wo ein Aufrufer oder ein veröffentlichtes Dokument sie nannte, außer den Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl`. Eine Adresse, die ein Administrator konfiguriert hat, etwa ein Föderationspartner, ein Mail-Relay oder eine Datenbank, wird weiterhin angewählt. Eine Cloud-Metadatenadresse wird in jedem Fall abgelehnt. Eine wörtliche öffentliche IP-Adresse wird im Produktmodus nur angewählt, wenn diese Adresse in `security.outboundAllowedHosts` steht. Der Entwicklungsmodus wählt eine private Adresse an, gleich was hier steht, und eine Adresse, die die Liste erlaubt, ohne Bindung."
+    "en": "fbed7e88b98bb513",
+    "text": "Ein: `security.outboundAllowedHosts` wird so gelesen, wie Release 1.1.x sie gelesen hat, und eine Warnung sagt das einmal: Eine Liste, die keinen Hostnamen, keine Domäne und keine öffentliche IP-Adresse nennt, wird als `*` gelesen, also jeder Hostname, und eine Liste, die Hosts, aber keine interne Adresse nennt, lässt jede interne Adresse zu. Die Upgrade-Skripte von 1.1.x schalten dies ein; eine neue Installation lässt es aus. Eine Liste, die beides nennt, wird in jedem Fall so verwendet, wie sie geschrieben ist. Aus, der Standard: Die Liste wird so gelesen, wie sie geschrieben ist. Schalten Sie es aus oder nennen Sie die Hosts und die internen Adressen, um eine aktualisierte Installation zu verschärfen."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Den Hinweis beim Verlassen für die Hosts überspringen, die dieser Dienst kontaktieren darf"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "48b8568f7be81d2a",
-    "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ein einzelnes Sternchen, der Standard dieser Liste, nennt jeden Host, sodass das Einschalten ohne Einengen der Liste jeder externen Website vertraut. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
+    "en": "028bb16ce14ef0be",
+    "text": "Ein Link im Portal, auf der Startseite, in der Berichtsanwendung oder in der Konsole, der zu einer Website außerhalb dieses Dienstes führt, zeigt zuerst, wohin er führt, mit Fortfahren und Abbrechen. Eingeschaltet öffnet sich ein Link zu einem Host, der unter Hosts, die dieser Dienst kontaktieren darf, genannt ist, ohne den Hinweis, und diese Liste wird in diese Seiten geschrieben, damit der Browser sie lesen kann. Ein einzelnes Sternchen nennt jeden Host, sodass das Einschalten, während die Liste ein einzelnes Sternchen ist, jeder externen Website vertraut. Dieses Sternchen ist der Standard in der Entwicklung; das Produkt setzt die Liste standardmäßig auf `private,loopback`, was keinen Host nennt. Ausgeschaltet, die Voreinstellung, fragt jede externe Website zuerst."
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3944,8 +3936,8 @@
     "text": "Adresse der Statusliste für die Android-Attestierung"
   },
   "devices.androidStatusUrl|description": {
-    "en": "1cd127a60627a7e7",
-    "text": "Woher der Job `devices.android-status-refresh` die Statusliste der Android-Schlüsselattestierung von Google herunterlädt (#256): standardmäßig Googles eigene Adresse. Geholt über die Ausgangsregeln, die für jedes veröffentlichte Dokument gelten (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung und mit einer eigenen Obergrenze. Leer wählt niemanden an; die Liste kann weiterhin unter Überwachung → Risiko hochgeladen werden."
+    "en": "11023bdf6b6330ae",
+    "text": "Woher der Job `devices.android-status-refresh` die Statusliste der Android-Schlüsselattestierung von Google herunterlädt (#256): standardmäßig Googles eigene Adresse. Geholt über die Ausgangsregeln, die für jedes veröffentlichte Dokument gelten (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, wenn `security.outboundAllowedHosts` sie zulässt; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung und mit einer eigenen Obergrenze. Leer wählt niemanden an; die Liste kann weiterhin unter Überwachung → Risiko hochgeladen werden."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4832,8 +4824,8 @@
     "text": "Interne Hosts, von denen Sperrinformationen abgerufen werden dürfen"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "b0dff70f1852b20b",
-    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; eingeschaltet wird ein solcher Host abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und gebunden, und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine hier aufgeführte wörtliche öffentliche IP-Adresse wird angewählt und gebunden. Eine nur in `security.outboundAllowedHosts` genannte wird im Produktmodus angewählt und gebunden, und eine in keiner der beiden Listen genannte wird abgelehnt. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt eine Adresse, die die Ausgangsliste erlaubt, ungebunden an, gleich was hier steht."
+    "en": "0891fcf16795e33f",
+    "text": "Im Produktmodus wird ein CRL-Verteilungspunkt, ein OCSP-Responder oder ein LDAP-Verzeichnis, das ein Zertifikat nennt, angewählt, wenn sein Host eine private, Loopback-, Link-Local- oder reservierte Adresse ist, und die Verbindung wird an die geprüfte Adresse gebunden, wenn `security.outboundAllowedHosts` sie zulässt; einer, den die Liste nicht zulässt, wird abgelehnt (STS-PKI-0326). Hier aufgeführte Hosts werden trotzdem angewählt und gebunden, und weiterhin abgelehnt, wenn einer eine Cloud-Metadatenadresse ist oder zu einer aufgelöst wird: durch Kommas getrennt, ein exakter Name oder ein führender Punkt für eine ganze Domäne, etwa .pki.example.internal. Eine hier aufgeführte wörtliche öffentliche IP-Adresse wird angewählt und gebunden. Eine nur in `security.outboundAllowedHosts` genannte wird im Produktmodus angewählt und gebunden, und eine in keiner der beiden Listen genannte wird abgelehnt. Leer, der Standard, nennt keinen. Der Entwicklungsmodus wählt eine Adresse, die die Ausgangsliste erlaubt, ungebunden an, gleich was hier steht."
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5756,8 +5748,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "c518c1bdec2e17db",
-    "text": "OpenID Connect Back-Channel Logout 1.0 bekannt geben und ausführen. Ist es ein: das Discovery-Dokument sagt backchannel_logout_supported und backchannel_logout_session_supported, ein auf einer Browser-Anmeldesitzung ausgestelltes ID Token trägt `sid`, und wenn eine Sitzung durch irgendeine Abmeldung endet — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, die Konsole und /admin-api — wird jeder Relying Party darauf, die eine backchannel_logout_uri registriert hat, ein Logout Token per POST gesendet, signiert wie ihr ID Token. Die POSTs gehen hinaus, nachdem die Abmeldung geantwortet hat, über die ausgehende Richtlinie (federation.outbound, https mit geprüftem Zertifikat und im Produktmodus eine private Adresse gewählt und an die geprüfte Adresse gebunden, sofern security.blockPrivateAddresses nicht an ist, während eine wörtliche öffentliche IP-Adresse und eine Cloud-Metadatenadresse abgelehnt werden), und jedes Ergebnis ist eine Audit-Zeile. Eine Sitzung, die ABLAUFT, sendet ebenfalls, solange oauth2.backchannelLogoutOnExpiry ein ist, und ebenso eine, die ein Administrator deaktiviert. Jede Zustellung ist eine persistierte Zeile, die genau ein Prozess des Clusters sendet, von jedem Knoten über Neustarts hinweg erneut versucht und bei einem endgültigen Fehlschlag als Dead Letter abgelegt (aufgelistet und erneut versucht auf /admin/logout). Aus geschieht nichts davon; `sid` bleibt, solange oauth2.frontchannelLogout ein ist."
+    "en": "85efb71ce71daa32",
+    "text": "OpenID Connect Back-Channel Logout 1.0 bekannt geben und ausführen. Ist es ein: das Discovery-Dokument sagt backchannel_logout_supported und backchannel_logout_session_supported, ein auf einer Browser-Anmeldesitzung ausgestelltes ID Token trägt `sid`, und wenn eine Sitzung durch irgendeine Abmeldung endet — /oauth2/logout, /logout, wsignout1.0, SAML Single Logout, die Konsole und /admin-api — wird jeder Relying Party darauf, die eine backchannel_logout_uri registriert hat, ein Logout Token per POST gesendet, signiert wie ihr ID Token. Die POSTs gehen hinaus, nachdem die Abmeldung geantwortet hat, über die ausgehende Richtlinie (federation.outbound, https mit geprüftem Zertifikat und im Produktmodus eine private Adresse gewählt und an die geprüfte Adresse gebunden, wenn security.outboundAllowedHosts sie zulässt, während eine wörtliche öffentliche IP-Adresse und eine Cloud-Metadatenadresse abgelehnt werden), und jedes Ergebnis ist eine Audit-Zeile. Eine Sitzung, die ABLAUFT, sendet ebenfalls, solange oauth2.backchannelLogoutOnExpiry ein ist, und ebenso eine, die ein Administrator deaktiviert. Jede Zustellung ist eine persistierte Zeile, die genau ein Prozess des Clusters sendet, von jedem Knoten über Neustarts hinweg erneut versucht und bei einem endgültigen Fehlschlag als Dead Letter abgelegt (aufgelistet und erneut versucht auf /admin/logout). Aus geschieht nichts davon; `sid` bleibt, solange oauth2.frontchannelLogout ein ist."
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10548,8 +10540,8 @@
     "text": "Range-API von Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "ecd9bde4ccd26068",
-    "text": "Wohin das Präfix aus fünf Zeichen gesendet wird; das Präfix wird daran angehängt. Die Adresse des Operators — ein Spiegel oder eine interne Kopie des Dienstes —, nie die eines Aufrufers. Jede Anfrage geht durch die Regeln für ausgehenden Verkehr (`federation.outbound`, TLS im Produktmodus geprüft). Dieser Host bleibt anwählbar, wenn eine öffentliche IP-Adresse abgelehnt wird oder `security.blockPrivateAddresses` eingeschaltet ist."
+    "en": "902a3218ab990054",
+    "text": "Wohin das Präfix aus fünf Zeichen gesendet wird; das Präfix wird daran angehängt. Die Adresse des Operators — ein Spiegel oder eine interne Kopie des Dienstes —, nie die eines Aufrufers. Jede Anfrage geht durch die Regeln für ausgehenden Verkehr (`federation.outbound`, TLS im Produktmodus geprüft). Dieser Host bleibt anwählbar, wenn eine öffentliche IP-Adresse abgelehnt wird oder `security.outboundAllowedHosts` ihn nicht nennt oder seine Adresse nicht zulässt."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10588,8 +10580,8 @@
     "text": "Adresse des FIDO-Metadaten-BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "42c642b6e6c03536",
-    "text": "Woher der Job `risk.mds-refresh` das BLOB nach FIDO MDS3 herunterlädt (#105) — https://mds3.fidoalliance.org/ ist die Adresse von FIDO. MDS3 Abschnitt 3.2 sagt, ein FIDO-Server MUSS es herunterladen können. Leer — der Standard — wählt niemanden an, und das BLOB kommt wie zuvor per Upload, über das Datensatzverzeichnis oder den Lader zur Installationszeit. Geholt durch die Regeln für ausgehenden Verkehr, durch die jedes veröffentlichte Dokument geht (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, sofern `security.blockPrivateAddresses` nicht eingeschaltet ist; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung, und nur importiert unter einer aufgezeichneten Annahme der Bedingungen von `fido-mds3` und nach der vollständigen Prüfung nach MDS3; eine ältere oder gleiche Seriennummer ist ein Rollback und wird abgelehnt."
+    "en": "81a33ae85e0bcaa8",
+    "text": "Woher der Job `risk.mds-refresh` das BLOB nach FIDO MDS3 herunterlädt (#105) — https://mds3.fidoalliance.org/ ist die Adresse von FIDO. MDS3 Abschnitt 3.2 sagt, ein FIDO-Server MUSS es herunterladen können. Leer — der Standard — wählt niemanden an, und das BLOB kommt wie zuvor per Upload, über das Datensatzverzeichnis oder den Lader zur Installationszeit. Geholt durch die Regeln für ausgehenden Verkehr, durch die jedes veröffentlichte Dokument geht (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, wenn `security.outboundAllowedHosts` sie zulässt; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung, und nur importiert unter einer aufgezeichneten Annahme der Bedingungen von `fido-mds3` und nach der vollständigen Prüfung nach MDS3; eine ältere oder gleiche Seriennummer ist ein Rollback und wird abgelehnt."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

@@ -1301,8 +1301,8 @@ consumption; with none, halfway to validUntil), or **fresh**.
   REGISTER depends on who started the lookup** (#112) — see the last section.
 * **The address rule now applies here too**: every fetch asks
   `federation_http.ts`'s `vetHost()`, so product mode dials a private
-  address and pins the connection to the address it checked, unless
-  `security.blockPrivateAddresses` is on (`STS-SAML-0079`). A literal
+  address and pins the connection to the address it checked, when
+  `security.outboundAllowedHosts` admits it (`STS-SAML-0079`). A literal
   public IP or cloud metadata address is refused. The SP-metadata fetcher
   had never asked.
 

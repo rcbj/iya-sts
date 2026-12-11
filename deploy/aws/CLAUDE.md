@@ -168,7 +168,7 @@ turns revocation checking back on presents certificates whose CRL the JOB
 serves (`tests/protocol/test_crl_host.js`), and in the callback task that is
 the task's private address. Product dials a private revocation host and pins
 it. A host in `pki.revocationInternalHosts` is dialled although private, and
-is still dialled when `security.blockPrivateAddresses` is on, unless it is
+is dialled even when `security.outboundAllowedHosts` does not admit it, unless it is
 or resolves to a cloud metadata address such as the ECS task credentials
 endpoint 169.254.170.2 (#2480)
 (`STS-PKI-0326`). The address is not known until the task starts, so

@@ -351,7 +351,10 @@ async function test() {
   });
 
   await setting(DEV, "global.mode", "product");
-  await setting(DEV, "security.blockPrivateAddresses", true);
+  // A list that names this job's host and admits no private or loopback
+  // address (#2587), so a push to the listener is refused by its address.
+  await setting(DEV, "security.outboundAllowedHosts",
+                require("net").isIP(HOST) ? "unlisted.invalid" : HOST);
   r = await call("GET", realmBase(DEV) + "/admin-api/xacml/peps");
   check("product: the XACML view reports the stored nudge skip as NOT in " +
         "force", function () {
@@ -431,7 +434,9 @@ async function test() {
     assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
   });
   await setting(DEV, "global.mode", "development");
-  await setting(DEV, "security.blockPrivateAddresses", false);
+  await ok(realmBase(DEV) + "/admin-api/config/reset",
+           { key: "security.outboundAllowedHosts" },
+           "reset security.outboundAllowedHosts in " + DEV);
   r = await create(token, "http://" + HOST + ":9/events");
   check("development: the same stream is created with it on", function () {
     assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));
