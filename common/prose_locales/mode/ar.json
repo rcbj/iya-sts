@@ -791,6 +791,18 @@
     "en": "b8bdc8b82bb08a9e",
     "text": "لا يُعرَض ولا يُقبل إلا AES-GCM، ويُستخدم حيث لا يسمّي العميل enc، ما لم يكن crypto.allowCbcJwe مفعّلًا."
   },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "يعمل التشفير على تطبيقات معتمدة"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "يمكن استخدام دالتي اشتقاق المفاتيح TurboSHAKE128 وTurboSHAKE256 في HPKE، اللتين تعملان في JavaScript لأن OpenSSL لا يوفرهما. لا تسمّيهما أي خوارزمية alg لـ JWE تقدمها هذه الخدمة."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "8d7d5fca39e746f7",
+    "text": "تُرفضان قبل أن يصل إليهما أي سر (STS-KEYS-0277). كل دالة اشتقاق مفاتيح HPKE تسمّيها خوارزمية alg لـ JWE هنا هي HKDF أو SHAKE256 على OpenSSL، لذا لا يتغير شيء آخر."
+  },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
     "text": "بريد S/MIME تشفير مصادَق عليه"

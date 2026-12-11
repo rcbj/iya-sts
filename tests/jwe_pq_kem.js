@@ -40,6 +40,8 @@
 //      setting's value list against crypto.js's table, a derived key
 //      pair's determinism, and the cost that decided the worker pool
 //      question. TurboSHAKE stays `@noble/hashes`.
+//   G. TurboSHAKE in product (#2617): both sides of its key schedule refused
+//      (STS-KEYS-0277), SHAKE256 and every offered JWE alg unaffected.
 //
 // The A-C corpora are fetched when the tests image is built
 // (tests/tools/fetch-vectors.sh, into tests/vectors/hpke/); STS_HPKE_DIR
@@ -641,6 +643,69 @@ function kdfAndSettings(t) {
   log.debug('Leaving kdfAndSettings().');
 }
 
+// ---------------------------------------------------------------------------
+// G. TURBOSHAKE IS DEVELOPMENT MODE'S (#2617, ASVS 5.0.0 11.2.1). The HPKE
+// KDFs 0x0012 and 0x0013 run in @noble/hashes, on no validated
+// implementation: development seals and opens with them, product refuses
+// both the sending and the receiving key schedule (STS-KEYS-0277), and
+// every JWE alg this service offers still works there, none naming them.
+// ---------------------------------------------------------------------------
+function turboShakeInProduct(t) {
+  log.debug('Entering turboShakeInProduct().');
+  const config = require('../common/config');
+  const h = crypto.hpke;
+  const kp = h.deriveKeyPair(0x0020, nodeCrypto.randomBytes(32));
+  const suites = [0x0012, 0x0013].map(function (kdf) {
+    return { kem: 0x0020, kdf: kdf, aead: 0x0001 };
+  });
+  const sealed = suites.map(function (suite) {
+    const s = h.setupSender(suite, kp.pk, { info: Buffer.from('g') });
+    const r = h.setupReceiver(suite, s.enc, kp.sk,
+                              { info: Buffer.from('g') });
+    t.check(s.sharedSecret.equals(r.sharedSecret) &&
+            h.kdfUsable(suite.kdf), 'G1. development: ' +
+            h.KDFS[suite.kdf].name + ' sets up both sides');
+    return s.enc;
+  });
+  config.setOverride('global.mode', 'product');
+  try {
+    suites.forEach(function (suite, i) {
+      const name = h.KDFS[suite.kdf].name;
+      t.check(!h.kdfUsable(suite.kdf), 'G2. product: ' + name +
+              ' is not usable');
+      refuses(t, function () {
+        h.setupSender(suite, kp.pk, {});
+      }, /STS-KEYS-0277/, 'product: a sender over ' + name);
+      refuses(t, function () {
+        h.setupReceiver(suite, sealed[i], kp.sk, { info: Buffer.from('g') });
+      }, /STS-KEYS-0277/, 'product: a receiver over ' + name);
+    });
+    const shake = { kem: 0x0020, kdf: 0x0011, aead: 0x0001 };
+    const s = h.setupSender(shake, kp.pk, {});
+    t.check(h.setupReceiver(shake, s.enc, kp.sk, {}).sharedSecret
+      .equals(s.sharedSecret), 'G3. product: SHAKE256 (OpenSSL) still ' +
+            'sets up both sides');
+    const kdfIdByName = {};
+    Object.keys(h.KDFS).forEach(function (id) {
+      kdfIdByName[h.KDFS[id].name] = Number(id);
+    });
+    const unusable = crypto.JWE_HPKE_ALGS.filter(function (alg) {
+      return !h.kdfUsable(kdfIdByName[crypto.describeJweKemAlg(alg).kdf]);
+    });
+    t.check(unusable.length === 0, 'G4. product: no JWE alg offered names ' +
+            'a refused KDF (' + crypto.JWE_HPKE_ALGS.length + ' algs)',
+    unusable.join(', '));
+    const pair = crypto.generateJweKemKeyPair('HPKE-10-KE');
+    const jwe = crypto.encryptJweCompact('p', { alg: 'HPKE-10-KE',
+      enc: 'A256GCM', jwk: pair.publicJwk });
+    t.check(crypto.decryptJweCompact(jwe, { privateJwk: pair.privateJwk })
+      .plaintext === 'p', 'G5. product: an HPKE-10-KE JWE round-trips');
+  } finally {
+    config.clearOverride('global.mode');
+  }
+  log.debug('Leaving turboShakeInProduct().');
+}
+
 module.exports = {
   name: 'jwe_pq_kem',
   describe: 'ML-KEM and HPKE (PQ, hybrid, classical) as JWE key ' +
@@ -667,6 +732,7 @@ module.exports = {
     againstOpenSsl(t);
     roundTrips(t);
     kdfAndSettings(t);
+    turboShakeInProduct(t);
     log.debug('Leaving run().');
   }
 };

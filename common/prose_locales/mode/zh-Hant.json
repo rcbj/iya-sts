@@ -791,6 +791,18 @@
     "en": "b8bdc8b82bb08a9e",
     "text": "僅提供或接受 AES-GCM，用戶端未指定 enc 時也使用它，除非開啟 crypto.allowCbcJwe。"
   },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "密碼運算在經過驗證的實作上執行"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "可以使用 HPKE KDF TurboSHAKE128 與 TurboSHAKE256，它們在 JavaScript 中執行，因為 OpenSSL 沒有提供。本服務提供的任何 JWE alg 都不使用它們。"
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "8d7d5fca39e746f7",
+    "text": "在任何機密到達它們之前即被拒絕（STS-KEYS-0277）。此處 JWE alg 所指定的每個 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不變。"
+  },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
     "text": "S/MIME 郵件採用認證加密"

@@ -4632,6 +4632,14 @@ const CODES = [
       'names it (#2584).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
+  { code: 'STS-KEYS-0277',
+    summary: 'An HPKE context was refused in product mode because its suite ' +
+      'names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), ' +
+      'which run in JavaScript on no industry-validated implementation ' +
+      '(OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before ' +
+      'any secret reached the KDF. No JWE alg this service offers names ' +
+      'either; development mode uses them (#2617).',
+    spec: 'the caller\'s refusal, as for a JWE it cannot encrypt or decrypt' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

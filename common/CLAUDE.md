@@ -998,6 +998,22 @@ introspection. OID4VCI's response checks it directly.
 * Curves, AES-GCM, ChaCha20-Poly1305, HKDF and SHA-3 are node's OpenSSL.
   KMAC256 is too, through `crypto.createMac('kmac256')` (#2459).
   TurboSHAKE stays `@noble/hashes`: OpenSSL 3.5 has none.
+* **TURBOSHAKE IS DEVELOPMENT MODE'S (#2617, ASVS 5.0.0 11.2.1).** Not
+  broken, but on no industry-validated implementation, so its predicate is
+  `mode.usesUnvalidatedImplementations()`, NOT `usesBrokenAlgorithms()`
+  (REQUIREMENTS `unvalidated-implementations`). `HPKE_KDFS` marks 0x0012 and
+  0x0013 `unvalidated`, and `hpkeKeySchedule()` — the one door sender and
+  receiver both pass — refuses them in product before any secret reaches
+  the KDF (`STS-KEYS-0277`; `hpkeKdfUsable()`, exported as
+  `hpke.kdfUsable`). There was nothing to refuse at configuration time: no
+  JWE alg in section 4a's table names a TurboSHAKE KDF, and no setting, key
+  or peer names a KDF id, so only hpke-pq-05's vectors reach it. **A suite
+  added to the table later with a TurboSHAKE KDF is refused in product by
+  that door**; if one is ever offered, its alg value list owes an
+  `onlyWhile: 'usesUnvalidatedImplementations'` row too, so the write is
+  refused rather than the use. No opt-in setting: there is nothing to opt in
+  to. 1.1.0 shipped the KDFs in the same unreachable place, so no stored
+  value can name them and nothing has to keep starting.
 * **Not the worker pool, and that was measured.** One encrypt+decrypt costs
   RSA-OAEP-256 0.5 ms, ML-KEM-768 1.3 ms, X-Wing 3.4 ms, and
   ML-KEM-1024+P-384 7.4 ms. The pool is for SLH-DSA's seconds.

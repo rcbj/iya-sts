@@ -1136,9 +1136,9 @@ const LIBRARIES = {
     kind: 'algorithm',
     entry: 'jose-kem',
     why:
-      'TurboSHAKE128/256 for the HPKE KDFs (OpenSSL 3.5 has no ' +
-      'TurboSHAKE; KMAC256 is crypto.createMac), and the SHA-2 and ' +
-      'SHAKE256 pre-hash of a composite signature\'s message',
+      'TurboSHAKE128/256 for the HPKE KDFs, in development only (OpenSSL ' +
+      '3.5 has no TurboSHAKE; KMAC256 is crypto.createMac), and the SHA-2 ' +
+      'and SHAKE256 pre-hash of a composite signature\'s message',
     files: [
       'common/crypto.js',
       'common/crypto_impl/pqc.js',
@@ -1594,8 +1594,13 @@ const IN_JAVASCRIPT = [
       'secret',
     library: '@noble/hashes',
     where: ['common/crypto.js#xofDerive'],
-    input: 'secret', standing: 'by-design',
-    why: 'OpenSSL 3.5 has no TurboSHAKE (the unreleased 4.2 does), and ' +
+    input: 'secret', standing: 'unreached',
+    why: 'development only: product refuses KDFs 0x0012 and 0x0013 before ' +
+      'any secret reaches them (STS-KEYS-0277, ' +
+      'mode.usesUnvalidatedImplementations(), ASVS 5.0.0 11.2.1), and no ' +
+      'JWE alg this service offers names them (HPKE-0 to 16 use HKDF or ' +
+      'SHAKE256), so only draft-ietf-hpke-pq\'s vectors reach them. ' +
+      'OpenSSL 3.5 has no TurboSHAKE (the unreleased 4.2 does), and ' +
       'node\'s Web Crypto sponge is not an EVP_MD and is refused when ' +
       'FIPS is on. The sponge is Keccak-p[1600, 12], on 32-bit words, ' +
       'with no secret-dependent branch or table index' },
@@ -1778,6 +1783,25 @@ function docs() {
                  return '`' + w + '`';
                }).join(', ') + ' | ' + cell(row.why) + ' |');
   });
+  lines.push('');
+  // #2617 (ASVS 5.0.0 11.2.1): why the Kerberos AES enctypes are not a row.
+  lines.push('**The Kerberos AES enctypes are composed on OpenSSL, not ' +
+             'computed in JavaScript.** In `kerberos/krb5_crypto.js`, ' +
+             'every AES block operation, HMAC and PBKDF2 of enctypes 17 ' +
+             'to 20 runs through Web Crypto, which is OpenSSL in Node.js. ' +
+             'What the module adds on top is the arrangement RFC 3961 and ' +
+             'RFC 3962 define, as MIT krb5 does over its own AES: CBC ' +
+             'ciphertext stealing (swapping and truncating the last two ' +
+             'CBC blocks), n-fold of a public constant, and string-to-key ' +
+             '(PBKDF2, then the RFC 3961 derivation). None of the three is ' +
+             'a cipher or a hash of its own, and n-fold reads only public ' +
+             'constants (`kerberos`, the key usage). A composition can still ' +
+             'be wrong while every primitive under it is right, so ' +
+             '`tests/kerberos_rfc_vectors.js` holds it to the published ' +
+             'answers: ciphertext stealing, both directions, against RFC ' +
+             '3962 Appendix B; string-to-key for enctypes 17 and 18 against ' +
+             'RFC 3962 Appendix B; and n-fold against RFC 3961 Appendix ' +
+             'A.1. Enctype 23 is the exception, in the last rows above.');
   lines.push('');
   lines.push('## Cryptography outside `common/crypto.js`');
   lines.push('');
