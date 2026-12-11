@@ -4501,7 +4501,7 @@ Scope: `admin:write`.
 
 Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:person:<username>` as its subjectAltName (`urn:sts:sa:<username>` for a service account, #1827). A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the person as its requester; it signs nobody in over TLS. An administrator's act: the person has no door to it on the user portal (#521).
 
-**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, and in a realm with no certificate authority.
+**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` (ML-DSA since #2601: a WS-Trust request signed with it is verified under draft-eastlake-rfc9231bis-xmlsec-uris's SignatureMethod), and in a realm with no certificate authority.
 
 **Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.
 
@@ -4520,7 +4520,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `confirm` | string |  |  |
 | `days` | integer |  |  |
-| `keyAlg` | one of `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384` |  |  |
+| `keyAlg` | one of `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` |  |  |
 | `label` | string |  |  |
 | `password` | string | yes |  |
 | `replaces` | list |  | The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires. |

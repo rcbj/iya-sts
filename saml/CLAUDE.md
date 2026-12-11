@@ -488,7 +488,11 @@ encrypted to by ECDH-ES key agreement** (ConcatKDF, `kw-aes256`; XML Encryption
 1.1 section 5.6.4) whatever the key transport says; until #168 that certificate
 made the encryption throw and the assertion went out in clear
 (`STS-SAML-0012`). The default key transport is still `rsa-oaep-mgf1p`, which
-is what most deployed service providers read.
+is what most deployed service providers read. **One whose encryption
+certificate is ML-KEM is encapsulated to** (#2601; `common/CLAUDE.md`, *XML
+Encryption with ML-KEM*): `sp_metadata.ts`' `certificateProblem()` takes RSA
+or ML-KEM and nothing else, so an ML-DSA or EC key in an unqualified
+KeyDescriptor is still a signing key only.
 
 **`rsa-1_5` IS BLEICHENBACHER-BROKEN AND IS OFFERED ANYWAY — IN DEVELOPMENT
 MODE**, because a great many deployed service providers accept nothing else and

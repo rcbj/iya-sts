@@ -721,11 +721,15 @@ class SpMetadata {
       return 'it is empty';
     }
     try {
+      // RSA, or ML-KEM (#2601), which `crypto.encryptElement()`
+      // encapsulates to: an ML-KEM certificate is an encryption certificate
+      // and nothing else, so one in a signing slot is not a case.
       const key = stsCrypto.parseCertificate(pem).publicKey;
-      if (!key || key.asymmetricKeyType !== 'rsa') {
+      const type = String((key && key.asymmetricKeyType) || '');
+      if (type !== 'rsa' && !/^ml-kem-(512|768|1024)$/.test(type)) {
         log.debug("Leaving SpMetadata.certificateProblem().");
-        return 'its public key is not an RSA key, and XML Encryption key ' +
-               'transport here wraps to RSA';
+        return 'its public key is not an RSA or ML-KEM key, and XML ' +
+               'Encryption here wraps to RSA or encapsulates to ML-KEM';
       }
       log.debug("Leaving SpMetadata.certificateProblem().");
       return '';
@@ -1319,8 +1323,8 @@ class SpMetadata {
 
     // The encryption certificate. One marked use="encryption" that cannot be
     // encrypted to refuses the document, as it always did; an UNQUALIFIED key
-    // that is not RSA is a signing key (EC, EdDSA, post-quantum) and is simply
-    // not used for encryption.
+    // that is neither RSA nor ML-KEM is a signing key (EC, EdDSA, ML-DSA) and
+    // is simply not used for encryption.
     const skipped = (parsed.skipped || []).slice(0);
     if (parsed.certificate) {
       const bad = this.certificateProblem(parsed.certificate);

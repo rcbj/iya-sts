@@ -12327,6 +12327,14 @@
     "en": "fe511fad2e40a74b",
     "text": "/admin/database 背后任一语句可运行多长时间，作为 PostgreSQL 自己的 statement_timeout 设置在该页面借用的那一个连接上。其中每条语句都是对目录视图的读取；设定此界限是为了让打开控制台页面永远不会占住本服务用于应答协议流量的连接池中的连接。它在服务器上设置，而不是在此处作为计时器，因为计时器会放弃 promise，使语句和连接都原样留在那里。"
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "事件循环阻塞报告阈值（毫秒）"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "当某个线程（前端进程或某个请求工作线程）的事件循环在 10 秒窗口内被阻塞超过此毫秒数时，日志会列出该线程当时正在处理的内容（每个请求的方法和路径，不含查询字符串，以及每个调度器作业主体及其领域），以及该窗口内完成的耗时最长的几项（STS-STORE-0192）。这是一条日志诊断，不作任何决定。0 关闭该列表。"
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "每个进程的数据库连接数"

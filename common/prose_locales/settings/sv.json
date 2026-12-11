@@ -12327,6 +12327,14 @@
     "en": "fe511fad2e40a74b",
     "text": "Hur länge en enskild sats bakom /admin/database får köras, som PostgreSQL:s egen statement_timeout på den enda anslutning som sidan lånar. Var och en av dem är en läsning av en katalogvy; gränsen finns så att öppnandet av en konsolsida aldrig kan låsa fast en anslutning ur en pool som den här tjänsten besvarar protokolltrafik från. Den sätts på servern snarare än som en timer här, eftersom en timer skulle överge promise-objektet och lämna både satsen och anslutningen precis där de var."
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "Tröskel för rapport om blockerad händelseloop (ms)"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "När en tråds händelseloop (frontprocessen eller en request-worker) var blockerad längre än så här många millisekunder inom ett fönster på 10 sekunder anger loggen vad tråden hade pågående (varje förfrågans metod och sökväg, utan frågesträng, och varje schemaläggarjobbs kropp med sin realm) och de längsta som avslutades i fönstret (STS-STORE-0192). Det är en diagnos på en loggrad och avgör ingenting. 0 stänger av listan."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Databasanslutningar per process"

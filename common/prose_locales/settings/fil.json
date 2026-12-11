@@ -12327,6 +12327,14 @@
     "en": "fe511fad2e40a74b",
     "text": "Gaano katagal maaaring tumakbo ang alinmang statement sa likod ng /admin/database, bilang sariling statement_timeout ng PostgreSQL sa nag-iisang connection na hinihiram ng pahinang iyon. Bawat isa ay pagbasa ng isang catalog view; nariyan ang limit para hindi kailanman ma-pin ng pagbubukas ng console page ang isang connection mula sa pool na pinagsasagutan ng serbisyong ito ng protocol traffic. Itinatakda ito sa server sa halip na bilang timer dito, dahil iiwan ng timer ang promise at iiwan ang statement at ang connection kung nasaan sila mismo."
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "Threshold ng ulat sa naka-block na event loop (ms)"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "Kapag ang event loop ng isang thread (ang front process o isang request worker) ay naka-block nang mas matagal kaysa sa ganitong dami ng millisecond sa loob ng 10-segundong window, sinasabi ng log kung ano ang tumatakbo sa thread na iyon (ang method at path ng bawat request, nang walang query string nito, at bawat katawan ng scheduler job kasama ang realm nito) at ang mga pinakamatagal na natapos sa window (STS-STORE-0192). Isa itong diagnostic sa isang linya ng log at wala itong pinagpapasyahan. Pinapatay ng 0 ang listahan."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Mga database connection bawat process"

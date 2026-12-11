@@ -48,8 +48,8 @@
     "text": "混合群組（X25519MLKEM768、SecP256r1MLKEM768、SecP384r1MLKEM1024）在 `tls.groups` 中排在最前（#212），而服務映像中的 node——OpenSSL 3.5——會與任何提供這些群組的客戶端協商使用。"
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption 必須先有規格才能有實作。JWE 演算法會在其草案成為標準時成為標準；在那之前，由管理員選擇讓領域為其發布金鑰，客戶端則以註冊方式選擇加入。"
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption 與 JWE 演算法將在其草案成為標準時成為標準；在此之前，一方藉由持有 ML-KEM 憑證（XML）選擇使用，管理員允許某個領域發布 JWE 金鑰，用戶端藉由註冊一把金鑰選擇使用。"
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
