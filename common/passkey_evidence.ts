@@ -278,8 +278,10 @@ class PasskeyEvidence {
     // pkijs will not verify an id-ct-TSTInfo token until the stamped
     // bytes are supplied, and it reports that as a missing detached
     // input. The imprint check above is the same comparison; this
-    // argument is what lets the CMS signature and the chain run.
-    const verified = await signed.verify({ signer: 0,
+    // argument is what lets the CMS signature and the chain run. The
+    // verification is pkijs's own `SignedData.verify()`, asked through
+    // `common/crypto.js` (#2647): this file parses, crypto.js verifies.
+    const verified = await crypto.verifySignedDataObject(signed, { signer: 0,
       data: bytes(data), trustedCerts: trust, checkChain: true,
       checkDate: info.genTime });
     if (verified !== true) {

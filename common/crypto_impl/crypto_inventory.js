@@ -927,31 +927,14 @@ const ENGINE_USES = {
   'common/crypto_impl/key_material': {
     entry: 'certificates',
     files: {
-      'admin-core/admin_views.ts':
-        'the key algorithm names, for a console view',
-      'admin-ui/crypto_metadata.ts':
-        'the keystore formats and key algorithms, for /admin/crypto-' +
-        'metadata',
-      'common/cert_enrollment.ts':
-        'generates the key pair of a certificate issued with a server-' +
-        'made key (EST serverkeygen, ACME and SCEP profiles)',
       'common/pki.js':
         'generates every CA and leaf key pair and describes public keys',
       'common/pki_authoring.ts':
         'generates and exports the Certificate Workbench\'s key pairs',
       'common/pki_revocation.js':
         'reads a signing key\'s algorithm for a CRL or OCSP response',
-      'common/tls_client_certificates.js':
-        'generates and exports a TLS client certificate\'s key pair ' +
-        '(PKCS#12)',
-      'est/est.ts': 'the key algorithm names an EST request may ask for',
-      'est/est_api.ts': 'the key algorithm names, for the management API',
-      'est/est_console.ts': 'the key algorithm names, for the console',
-      'oid4vc/mdoc_authority.ts':
-        'generates the mdoc issuing authority\'s key pair',
       'openbao/generate-tls.js':
-        'generates the secret store\'s listener key pair',
-      'spiffe/spiffe_ca.ts': 'generates X509-SVID key pairs'
+        'generates the secret store\'s listener key pair'
     }
   },
   'common/crypto_impl/pqc': {
@@ -965,56 +948,26 @@ const ENGINE_USES = {
   'common/crypto_impl/pqc_x509': {
     entry: 'certificates',
     files: {
-      'common/certificate_details.ts':
-        'names a post-quantum key or signature by its OID',
       'common/pki.js':
         'decodes post-quantum and composite keys and writes their ' +
-        'SubjectPublicKeyInfo',
-      'common/pqc_support.ts': 'recognises a post-quantum key by its OID'
+        'SubjectPublicKeyInfo'
     }
   },
   'common/crypto_impl/x509': {
     entry: 'certificates',
     files: {
-      'admin-core/certificate_views.ts': 'renders a distinguished name',
-      'common/cert_enrollment.ts':
-        'verifies a PKCS#10 request\'s proof of possession',
-      'common/certificate_details.ts':
-        'parses a certificate into its fields for the details dialog',
       'common/pki.js': 'issues and verifies certificates',
       'common/pki_authoring.ts':
         'builds the Certificate Workbench\'s certificates and PKCS#10 ' +
         'requests',
       'common/pki_revocation.js': 'signs CRLs and OCSP responses',
-      'common/tls_client_certificates.js':
-        'reads an issued client certificate\'s fields',
-      'est/est.ts': 'the extended key usage and profile names',
       'openbao/generate-tls.js':
-        'issues the secret store\'s listener certificate',
-      'spiffe/spiffe_ca.ts': 'reads an X509-SVID\'s validity'
-    }
-  },
-  'common/pq_jose': {
-    entry: 'post-quantum-primitives',
-    files: {
-      'admin-ui/crypto_metadata.ts':
-        'the post-quantum JOSE algorithm tables, for /admin/crypto-' +
-        'metadata',
-      'common/credential_signer.js':
-        'generates a credential signer\'s post-quantum key',
-      'common/helpers.js':
-        'generates a realm\'s post-quantum JOSE keys and publishes them ' +
-        'as AKP JWKs',
-      'common/pqc_support.ts': 'the composite algorithm table'
+        'issues the secret store\'s listener certificate'
     }
   },
   'kerberos/krb5_crypto': {
     entry: 'kerberos',
     files: {
-      'admin-core/admin_views.ts':
-        'an encryption type\'s name, for a console view',
-      'admin-ui/crypto_metadata.ts':
-        'the encryption type table, for /admin/crypto-metadata',
       'kerberos/krb5_delegation.ts':
         'encrypts and decrypts the tickets of a delegation (S4U)',
       'kerberos/krb5_fast.ts':
@@ -1254,10 +1207,11 @@ const LIBRARIES = {
     entry: 'data-integrity',
     why:
       'RDF Dataset Canonicalization (SHA-256 blank-node hashing) under ' +
-      'Data Integrity proofs',
+      'Data Integrity proofs; oid4vc/vc_jsonld.ts asks crypto.js ' +
+      '(door_keys.js) for it since #2647',
     files: [
       'common/crypto_impl/bbs2023.js',
-      'oid4vc/vc_jsonld.ts'
+      'common/crypto_impl/door_keys.js'
     ]
   },
   'jsonld-signatures': {
@@ -1432,29 +1386,20 @@ const OUTSIDE = {
   'acme/acme_jws.ts': ['tables',
     'parses a certificate with pkijs to read its key; the signature ' +
     'checks are crypto.js\'s'],
-  'admin-core/admin_views.ts': ['tables',
-    'names key algorithms and Kerberos encryption types for a console ' +
-    'view'],
   'admin-core/certificate_views.ts': ['tables',
-    'parses certificates with pkijs and renders names; digests are ' +
-    'crypto.js\'s'],
-  'admin-ui/crypto_metadata.ts': ['tables',
-    'reads the engines\' algorithm tables for /admin/crypto-metadata'],
-  'common/cert_enrollment.ts': ['outside',
-    'generates server-made key pairs through key_material.js and ' +
-    'verifies a PKCS#10 proof of possession through x509.js'],
+    'parses certificates with pkijs; names and digests are crypto.js\'s'],
+  'common/cert_enrollment.ts': ['tables',
+    'parses PKCS#10 requests with pkijs; server-made key pairs are ' +
+    'crypto.js\'s and the proof of possession pki.js\'s (#2647)'],
   'common/certificate_details.ts': ['tables',
-    'parses a certificate into its fields; the chain\'s signatures are ' +
-    'checked through crypto.js'],
-  'common/credential_signer.js': ['outside',
-    'generates a credential signer\'s post-quantum key through pq_jose.js'],
+    'parses a certificate into its fields with pkijs; the inspector\'s ' +
+    'reading and the chain\'s signatures are crypto.js\'s'],
   'common/healthcheck_probe.js': ['standalone',
     'the container healthcheck, a process of its own that loads no ' +
     'configuration; parses the Root it verifies TLS against'],
-  'common/helpers.js': ['outside',
-    'generates a realm\'s post-quantum JOSE keys through pq_jose.js'],
-  'common/passkey_evidence.ts': ['outside',
-    'verifies an RFC 3161 time-stamp token\'s CMS signature with pkijs'],
+  'common/passkey_evidence.ts': ['tables',
+    'parses an RFC 3161 time-stamp token with pkijs; its CMS signature is ' +
+    'verified through crypto.js (#2647)'],
   'common/pki.js': ['pki-layer',
     'the certificate authority: issues and verifies through x509.js, ' +
     'key_material.js, pqc.js, pqc_x509.js and pkijs'],
@@ -1468,25 +1413,20 @@ const OUTSIDE = {
     'ML-DSA, SLH-DSA and ML-KEM on node\'s OpenSSL, under pq_jose.js and ' +
     'pqc.js'],
   'common/pqc_support.ts': ['tables',
-    'recognises a post-quantum key by its algorithm or OID'],
+    'parses a certificate with pkijs to recognise a post-quantum key by its ' +
+    'OID; the registries are crypto.js\'s'],
   'common/revocation_status.js': ['tables',
     'parses OCSP responses and CRLs with pkijs; their signatures are ' +
     'checked through crypto.js'],
   'common/secrets.js': ['outside',
     'reaches the remote key services and the PKCS#11 binding that hold ' +
     'the key-encryption key; the wrap is performed there'],
-  'common/tls_client_certificates.js': ['outside',
-    'generates a TLS client certificate\'s key pair and exports it as ' +
-    'PKCS#12 through key_material.js'],
   'common/web_spa_client.ts': ['browser',
     'runs in the browser: PKCE, the DPoP key and proofs, and the JARM ' +
     'signature check use Web Crypto'],
   'est/est.ts': ['tables',
-    'names the key algorithms and profiles an EST request may ask for'],
-  'est/est_api.ts': ['tables',
-    'names key algorithms for the management API'],
-  'est/est_console.ts': ['tables',
-    'names key algorithms for the console'],
+    'parses a certificate with pkijs; the key algorithms and profiles an ' +
+    'EST request may ask for are crypto.js\'s'],
   'kerberos/krb5_crypto.js': ['engine',
     'the RFC 3961 engine, one of the Kerberos codecs ' +
     'tests/crypto_centralised.js exempts: AES-CBC, HMAC-SHA-1/256/384, ' +
@@ -1514,12 +1454,6 @@ const OUTSIDE = {
     'WS-Trust\'s Kerberos tokens through krb5_crypto.js'],
   'kerberos/krb5_trusts.ts': ['outside',
     'derives cross-realm trust keys through krb5_crypto.js'],
-  'oid4vc/mdoc_authority.ts': ['outside',
-    'generates the mdoc issuing authority\'s key pair through ' +
-    'key_material.js'],
-  'oid4vc/vc_jsonld.ts': ['outside',
-    'canonicalizes documents with jsonld (RDFC-1.0 hashes blank nodes ' +
-    'with SHA-256)'],
   'openbao/generate-seal.js': ['standalone',
     'makes the secret store\'s 32-byte seal key in its own container'],
   'openbao/generate-tls.js': ['standalone',
@@ -1530,8 +1464,9 @@ const OUTSIDE = {
   'spiffe/spiffe_api.ts': ['tables',
     'reads certificate requests with pkijs; signatures are checked ' +
     'through crypto.js'],
-  'spiffe/spiffe_ca.ts': ['outside',
-    'generates X509-SVID key pairs through key_material.js'],
+  'spiffe/spiffe_ca.ts': ['tables',
+    'reads certificate requests with pkijs; X509-SVID key pairs are ' +
+    'crypto.js\'s (#2647)'],
   'spiffe/workload_agent.ts': ['standalone',
     'the Workload API sidecar, a process of its own: its CSR key and the' +
     ' JWT-SVID checks are its own'],

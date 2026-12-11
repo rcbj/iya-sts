@@ -41,8 +41,9 @@
 // holder of the private key can do.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `pkijs`,
-// `asn1js`, `pq_jose.js` and the vendored PQC registry, none of which requires
-// it back, so it is a LEAF.
+// `asn1js`, the algorithm registry and `common/crypto.js` — through which it
+// reads `pq_jose.js`'s composite table and the vendored PQC registry since
+// #2647 — none of which requires it back, so it is a LEAF.
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `PqcSupport` takes the logger, the
@@ -67,14 +68,14 @@ const log = bunyan.createLogger({
 
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
-// This service's own JOSE reading of the post-quantum algorithms, for the
-// JOSE composite names the X.509 registry does not use.
-import pqJose = require('./pq_jose');
 import algorithmRegistry = require('./crypto_impl/algorithm_registry');
-// The vendored registry: every post-quantum algorithm by id, name and OID.
-import pqcX509 = require('./crypto_impl/pqc_x509');
-// The JWE key establishment table (#82), for the JOSE KEM names — ML-KEM's
-// key-wrapping forms and the HPKE suites — the X.509 registry does not use.
+// THIS SERVICE'S ONE CRYPTOGRAPHIC MODULE, for three tables (#2647): its own
+// JOSE reading of the post-quantum algorithms (`PQ_JOSE_COMPOSITES`, for the
+// JOSE composite names the X.509 registry does not use); the vendored
+// registry, every post-quantum algorithm by id, name and OID
+// (`pqcAlgorithm()`, `pqcAlgorithmForOid()`); and the JWE key establishment
+// table (#82), for the JOSE KEM names — ML-KEM's key-wrapping forms and the
+// HPKE suites — the X.509 registry does not use.
 import stsCrypto = require('./crypto');
 import InstanceSlot = require('./instance_slot');
 import PqcBadgeView = require('../admin-ui/web_pqc_badge');
@@ -182,14 +183,15 @@ class PqcSupport {
     algorithmRegistry.joseNames(function (row: { kind: string }) {
       return row.kind === 'composite';
     }).forEach(function (alg: string) {
-      joseComposites[alg] = pqJose.COMPOSITES[alg];
+      joseComposites[alg] = stsCrypto.PQ_JOSE_COMPOSITES[alg];
     });
     log.debug("Leaving PqcSupport.defaultDeps().");
     return {
       log: log,
       joseComposites: joseComposites,
       joseKem: stsCrypto.describeJweKemAlg,
-      registry: pqcX509
+      registry: { alg: stsCrypto.pqcAlgorithm,
+                  algForOid: stsCrypto.pqcAlgorithmForOid }
     };
   }
 

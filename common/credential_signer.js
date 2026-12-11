@@ -83,7 +83,7 @@
 // default, is everything above.
 //
 // A LEAF in the require graph below `helpers.js`, which wires it: it requires
-// `config`, `crypto`, `keystore`, `pq_jose`, `realms`, `listener_map`,
+// `config`, `crypto`, `keystore`, `realms`, `listener_map`,
 // `hosted_applications`, `error_codes` and `mode`, never `helpers`, and
 // reaches `pki` and `cluster/cluster_claims` lazily.
 // ===========================================================================
@@ -92,7 +92,6 @@ const bunyan = require('bunyan');
 const config = require('./config');
 const stsCrypto = require('./crypto');
 const keystore = require('./keystore');
-const pqJose = require('./pq_jose');
 const realms = require('./realms');
 const listenerMap = require('./listener_map');
 const hostedApplications = require('./hosted_applications');
@@ -174,7 +173,7 @@ function familyOf(alg, curveSpecs) {
     return { slot: 'RSA', kind: 'rsa', alg: 'RS256', curveSpec: null,
              keyAlg: 'rsa-' + require('./mode').defaultRsaBits() };
   }
-  if (pqJose.isPqAlg(name)) {
+  if (stsCrypto.isPqJoseAlg(name)) {
     log.debug("Leaving familyOf(). Post-quantum.");
     return { slot: name, kind: 'pq', alg: name, curveSpec: null,
              keyAlg: name.toLowerCase() };
@@ -241,12 +240,12 @@ function kidOf(slot, material) {
 async function makeMember(family) {
   log.debug("Entering makeMember(). " + family.slot);
   if (family.kind === 'pq') {
-    const raw = await pqJose.generateAsync(family.alg);
+    const raw = await stsCrypto.generatePqJoseKeyAsync(family.alg);
     const kid = kidOf(family.slot, Buffer.from(raw.pub).toString('base64'));
     log.debug("Leaving makeMember(). Post-quantum.");
     return { group: GROUP, slot: family.slot, alg: family.alg, kind: 'pq',
              pairedSlot: null, privateKey: raw.priv,
-             publicJwk: pqJose.akpPublicJwk(family.alg, raw.pub, kid) };
+             publicJwk: stsCrypto.akpPublicJwk(family.alg, raw.pub, kid) };
   }
   const pair = family.kind === 'rsa'
     ? await stsCrypto.generateKeyPairAsync('rsa', {

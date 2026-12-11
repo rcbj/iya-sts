@@ -55,22 +55,23 @@
 // decides nothing about where that came from; `admin-core/certificate_views.ts`
 // is what guarantees every certificate reaching it is one this service holds.
 //
-// A LIBRARY (rule 3): it registers no route. It requires `config`, node's
-// `crypto`, `pkijs`, `asn1js` and the vendored `x509` and `pqc_x509` modules —
-// none of which requires it back — so it is a LEAF and anything here may
-// require it.
+// A LIBRARY (rule 3): it registers no route. It requires `config`,
+// `common/crypto.js`, `pkijs` and `asn1js` — none of which requires it back —
+// so it is a LEAF and anything here may require it. The vendored `x509` and
+// `pqc_x509` inspectors are read through `common/crypto.js` since #2647.
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `CertificateDetails` takes the
-// logger, node's `crypto`, `pkijs`, `asn1js` and the two vendored modules
-// through its constructor, as `CertificateDetailsDeps`, and builds its table of
-// DN attributes by OID from the vendored module it is handed. The module still
-// exports `MAX_PATH`, `fingerprintOf`, `splitPem`, `extensionLabel`,
-// `describe`, `pathFor` and `detailsFor`, for `admin-core/certificate_views.ts`
-// and the tests. Since #50's R2 the composition root builds the instance
-// (`CertificateDetails.defaultDeps()`) and installs it; the module's old export
-// names are FACADES that forward to it, for the JavaScript callers, and a
-// process without the root builds a default when this module finishes loading.
+// logger, `common/crypto.js`, `pkijs` and `asn1js` through its constructor, as
+// `CertificateDetailsDeps`, and builds its table of DN attributes by OID from
+// the vendored inspector's, which `common/crypto.js` hands out (#2647). The
+// module still exports `MAX_PATH`, `fingerprintOf`, `splitPem`,
+// `extensionLabel`, `describe`, `pathFor` and `detailsFor`, for
+// `admin-core/certificate_views.ts` and the tests. Since #50's R2 the
+// composition root builds the instance (`CertificateDetails.defaultDeps()`)
+// and installs it; the module's old export names are FACADES that forward to
+// it, for the JavaScript callers, and a process without the root builds a
+// default when this module finishes loading.
 // ===========================================================================
 
 import bunyan = require('bunyan');
@@ -82,15 +83,13 @@ const log = bunyan.createLogger({
 });
 
 // This service's one cryptographic module (#453): the fingerprints and the
-// key import the key facts are read through.
+// key import the key facts are read through, and since #2647 the vendored
+// X.509 inspector (`crypto_impl/x509.js`: names, extensions, signature
+// algorithms) and its post-quantum registry, for the one thing the
+// inspector's summary gets wrong — see `publicKeyLabel()`.
 import stsCrypto = require('./crypto');
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
-// The parent project's own inspector, byte-identical. DO NOT EDIT IT HERE.
-import x509 = require('./crypto_impl/x509');
-// Its post-quantum registry, for the one thing the inspector's summary gets
-// wrong — see `publicKeyLabel()`.
-import pqcX509 = require('./crypto_impl/pqc_x509');
 import InstanceSlot = require('./instance_slot');
 
 interface Logger {
@@ -104,8 +103,6 @@ interface CertificateDetailsDeps {
   stsCrypto: typeof stsCrypto;
   pkijs: typeof pkijs;
   asn1js: typeof asn1js;
-  x509: typeof x509;
-  pqcX509: typeof pqcX509;
 }
 
 // One certificate the path walk may use.
@@ -212,19 +209,17 @@ class CertificateDetails {
       log: log,
       stsCrypto: stsCrypto,
       pkijs: pkijs,
-      asn1js: asn1js,
-      x509: x509,
-      pqcX509: pqcX509
+      asn1js: asn1js
     };
   }
 
   private static buildDnByOid(deps: CertificateDetailsDeps):
       Record<string, { short: string; label: string }> {
-    const { log, x509 } = deps;
+    const { log, stsCrypto } = deps;
     log.debug("Entering CertificateDetails.buildDnByOid().");
     const out: Record<string, { short: string; label: string }> = {};
-    Object.keys(x509.DN_ATTRS || {}).forEach(function (short) {
-      const entry = x509.DN_ATTRS[short];
+    Object.keys(stsCrypto.X509_DN_ATTRS || {}).forEach(function (short) {
+      const entry = stsCrypto.X509_DN_ATTRS[short];
       out[entry.oid] = { short: short, label: entry.label };
     });
     log.debug("Leaving CertificateDetails.buildDnByOid().");
@@ -323,7 +318,7 @@ class CertificateDetails {
   }
 
   private nameOf(name: pkijs.RelativeDistinguishedNames) {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const dnByOid = this.dnByOid;
     log.debug("Entering CertificateDetails.nameOf().");
     const rdns = (name.typesAndValues || []).map(function (one) {
@@ -342,7 +337,8 @@ class CertificateDetails {
     });
     log.debug("Leaving CertificateDetails.nameOf(). " + rdns.length +
               " attribute(s).");
-    return { text: x509.dnToString(name) as string, attributes: rdns };
+    return { text: stsCrypto.distinguishedNameText(name) as string,
+             attributes: rdns };
   }
 
   // A validity bound, with the ASN.1 type it is written in. RFC 5280 section
@@ -361,10 +357,10 @@ class CertificateDetails {
 
   private algorithmOf(identifier: pkijs.AlgorithmIdentifier):
       { oid: string; name: string; parameters: string } {
-    const { log, x509, asn1js } = this.deps;
+    const { log, stsCrypto, asn1js } = this.deps;
     log.debug("Entering CertificateDetails.algorithmOf().");
     const oid = identifier.algorithmId;
-    const sig = x509.sigAlgForOid ? x509.sigAlgForOid(oid) : null;
+    const sig = stsCrypto.x509SignatureAlgorithmForOid(oid);
     const params = identifier.algorithmParams;
     let parameters = 'absent';
     if (params instanceof asn1js.Null) {
@@ -422,11 +418,11 @@ class CertificateDetails {
   // and every other key keeps the inspector's answer.
   // -------------------------------------------------------------------------
   private publicKeyLabel(oid: string, inspectorSays: string): string {
-    const { log, pqcX509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CertificateDetails.publicKeyLabel().");
-    const pq = pqcX509.algForOid(oid);
+    const pq = stsCrypto.pqcAlgorithmForOid(oid);
     log.debug("Leaving CertificateDetails.publicKeyLabel().");
-    return pq ? pqcX509.labelFor(pq.id) : inspectorSays;
+    return pq ? stsCrypto.pqcAlgorithmLabel(pq.id) : inspectorSays;
   }
 
   // -------------------------------------------------------------------------
@@ -446,12 +442,12 @@ class CertificateDetails {
    *   signature algorithms
    */
   async describe(pem: string) {
-    const { log, x509, stsCrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertificateDetails.describe().");
     const parsed = this.parse(pem);
     const cert = parsed.cert;
-    const summary = await x509.describeCertificate(
+    const summary = await stsCrypto.describeCertificateFields(
       new Uint8Array(parsed.der));
     const spki = cert.subjectPublicKeyInfo;
     const spkiDer = Buffer.from(spki.toSchema().toBER(false));
@@ -479,7 +475,7 @@ class CertificateDetails {
         label: self.extensionLabel(one.name, one.oid),
         critical: !!one.critical,
         value: one.value === undefined ? null : one.value,
-        text: x509.extensionValueText(one),
+        text: stsCrypto.extensionValueText(one),
         parseError: one.parseError || null
       };
     });
@@ -593,7 +589,7 @@ class CertificateDetails {
 
   private async signedBy(childPem: string, parentPem: string):
       Promise<boolean> {
-    const { log, x509 } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering CertificateDetails.signedBy().");
     try {
       const links = await this.chainLinks([childPem, parentPem]);
@@ -623,7 +619,7 @@ class CertificateDetails {
    */
   async pathFor(pem: string, candidates?: Candidate[] | null):
       Promise<PathResult> {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertificateDetails.pathFor().");
     const pool: PathLink[] = [];
@@ -638,8 +634,8 @@ class CertificateDetails {
       try {
         fp = self.fingerprintOf(text);
         const cert = self.parse(text).cert;
-        names = { subject: x509.dnToString(cert.subject),
-                  issuer: x509.dnToString(cert.issuer) };
+        names = { subject: stsCrypto.distinguishedNameText(cert.subject),
+                  issuer: stsCrypto.distinguishedNameText(cert.issuer) };
       } catch (e) {
         log.debug("Caught in CertificateDetails.pathFor(): " +
                   ((e && e.message) || e));
@@ -655,8 +651,10 @@ class CertificateDetails {
 
     const start = this.parse(pem).cert;
     const path: PathLink[] = [{ pem: pem, fingerprint: this.fingerprintOf(pem),
-                                subject: x509.dnToString(start.subject),
-                                issuer: x509.dnToString(start.issuer) }];
+                                subject: stsCrypto.distinguishedNameText(
+                                  start.subject),
+                                issuer: stsCrypto.distinguishedNameText(
+                                  start.issuer) }];
     let status: PathStatus = 'complete';
     let reason = '';
     while (true) {
@@ -728,7 +726,7 @@ class CertificateDetails {
    */
   async detailsFor(pem: string, candidates?: Candidate[] | null,
                    options?: DetailsOptions | null) {
-    const { log, x509 } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CertificateDetails.detailsFor().");
     const opts = options || {};
     const anchors = opts.anchors || {};
@@ -763,7 +761,7 @@ class CertificateDetails {
         expired: !!link.expired,
         notYetValid: !!link.notYetValid,
         issuerMayCertify: usage
-          ? x509.keyUsagePermits(usage, 'keyCertSign') : null,
+          ? stsCrypto.keyUsagePermits(usage, 'keyCertSign') : null,
         anchor: endsSelfSigned ? (anchors[one.fingerprint] || null) : null,
         certificate: described
       });

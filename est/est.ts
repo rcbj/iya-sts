@@ -119,8 +119,6 @@ import validation = require('../common/validation');
 import applications = require('../common/applications');
 import core = require('../common/cert_enrollment');
 import monitor = require('../common/enrollment_monitor');
-import keyMaterial = require('../common/crypto_impl/key_material');
-import x509 = require('../common/crypto_impl/x509');
 import mtls = require('../oauth-oidc/mtls');
 import codec = require('./est_codec');
 import InstanceSlot = require('../common/instance_slot');
@@ -246,8 +244,6 @@ interface EstDeps {
   applications: typeof applications;
   core: typeof core;
   monitor: typeof monitor;
-  keyMaterial: typeof keyMaterial;
-  x509: typeof x509;
   mtls: typeof mtls;
   codec: typeof codec;
   cells: typeof cells;
@@ -306,8 +302,6 @@ class Est {
       applications: applications,
       core: core,
       monitor: monitor,
-      keyMaterial: keyMaterial,
-      x509: x509,
       mtls: mtls,
       codec: codec,
       cells: cells,
@@ -1414,9 +1408,9 @@ class Est {
    * @returns the key algorithm's id
    */
   serverKeyAlgorithm(csr, profile) {
-    const { log, keyMaterial, core } = this.deps;
+    const { log, stsCrypto, core } = this.deps;
     log.debug("Entering Est.serverKeyAlgorithm().");
-    const ids = keyMaterial.keyAlgIds();
+    const ids = stsCrypto.certificateKeyAlgorithmIds();
     const alg = ids.indexOf(String(csr.keyAlg)) >= 0
       ? String(csr.keyAlg)
       : (profile === 'key-encipherment' ? 'rsa-2048' : 'ec-p256');
@@ -1438,7 +1432,7 @@ class Est {
    * @returns a promise that settles when it has answered
    */
   async serverkeygen(req, res, ctx) {
-    const { log, config, errorCodes, codec, keyMaterial, core } = this.deps;
+    const { log, config, errorCodes, codec, stsCrypto, core } = this.deps;
     log.debug("Entering Est.serverkeygen().");
     // Off for the realm refuses ONCE THE CALLER IS AUTHENTICATED, and before
     // the template is read — unless the caller is an application whose own
@@ -1492,7 +1486,7 @@ class Est {
       return;
     }
     const keyAlg = this.serverKeyAlgorithm(csr, ctx.profile);
-    const described = keyMaterial.keyAlg(keyAlg) || {};
+    const described = stsCrypto.certificateKeyAlgorithm(keyAlg) || {};
     if (described.kind === 'pqc' && described.use === 'kem' &&
         ctx.profile !== 'key-encipherment') {
       errorCodes.mark(res, 'STS-EST-0017');
@@ -1552,15 +1546,15 @@ class Est {
    * @returns the items, as `est_codec.ts`'s `csrAttrs()` takes them
    */
   csrAttributesFor(profileId) {
-    const { log, codec, x509 } = this.deps;
+    const { log, codec, stsCrypto } = this.deps;
     log.debug("Entering Est.csrAttributesFor(). profile=" + profileId);
     const items: any[] = codec.SIGNATURE_ALGORITHMS.map(function (one) {
       return { oid: one.oid };
     });
     items.push({ oid: codec.OIDS.extensionRequest });
-    const profile = x509.profile(profileId) || {};
+    const profile = stsCrypto.certificateProfile(profileId) || {};
     const ekus = (profile.extKeyUsage || []).map(function (name) {
-      return x509.EKU_OIDS[name];
+      return stsCrypto.X509_EKU_OIDS[name];
     }).filter(function (one) {
       return !!one;
     });
