@@ -36,8 +36,9 @@
 //                  `<module>`.
 //   ENGINE_USES  — every require of one of this repository's crypto engines
 //                  (`common/crypto_impl/*`, `common/pq_native.js`,
-//                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`) from a
-//                  file outside the engine layer, with what it is used for.
+//                  `common/pq_jose.js`, `kerberos/krb5_crypto.js`,
+//                  `kerberos/krb5_primitives.js`) from a file outside the
+//                  engine layer, with what it is used for.
 //   LIBRARIES    — every package a service file requires or loads by name,
 //                  node's built-ins included. `kind` says what it does with
 //                  cryptography: `algorithm` (computes it itself), `tls`
@@ -1014,26 +1015,7 @@ const ENGINE_USES = {
       'admin-core/admin_views.ts':
         'an encryption type\'s name, for a console view',
       'admin-ui/crypto_metadata.ts':
-        'the encryption type table, for /admin/crypto-metadata',
-      'kerberos/krb5_delegation.ts':
-        'encrypts and decrypts the tickets of a delegation (S4U)',
-      'kerberos/krb5_fast.ts':
-        'FAST armour: encryption, checksums and random keys',
-      'kerberos/krb5_home.ts':
-        'the encryption types of a request homed at another cell',
-      'kerberos/krb5_kdc.js':
-        'the KDC\'s ticket and reply encryption, checksums and session ' +
-        'keys',
-      'kerberos/krb5_person_keys.ts':
-        'derives a person\'s long-term keys (string-to-key) and random ' +
-        'keys',
-      'kerberos/krb5_pkinit.ts': 'the PKINIT reply key\'s encryption type',
-      'kerberos/krb5_principals.js': 'derives principals\' long-term keys',
-      'kerberos/krb5_service.js':
-        'the acceptor\'s ticket decryption, checksums and subkeys',
-      'kerberos/krb5_tokens.ts':
-        'encrypts and decrypts the tickets of WS-Trust\'s Kerberos tokens',
-      'kerberos/krb5_trusts.ts': 'derives the keys of a cross-realm trust'
+        'the encryption type table, for /admin/crypto-metadata'
     }
   }
 };
@@ -1488,32 +1470,11 @@ const OUTSIDE = {
   'est/est_console.ts': ['tables',
     'names key algorithms for the console'],
   'kerberos/krb5_crypto.js': ['engine',
-    'the RFC 3961 engine, one of the Kerberos codecs ' +
-    'tests/crypto_centralised.js exempts: AES-CBC, HMAC-SHA-1/256/384, ' +
+    'the RFC 3961 engine, required by crypto.js alone through ' +
+    'crypto_impl/door_kerberos.js (#2647): AES-CBC, HMAC-SHA-1/256/384, ' +
     'PBKDF2 and random values on Web Crypto; CBC ciphertext stealing over ' +
     'Web Crypto\'s AES and n-fold in JavaScript; and etype 23\'s MD4, MD5, ' +
     'HMAC-MD5 and RC4 from the hand-written kerberos/krb5_primitives.js'],
-  'kerberos/krb5_delegation.ts': ['outside',
-    'encrypts and decrypts S4U tickets through krb5_crypto.js'],
-  'kerberos/krb5_fast.ts': ['outside',
-    'FAST armour through krb5_crypto.js'],
-  'kerberos/krb5_home.ts': ['tables',
-    'reads encryption types for a request homed at another cell'],
-  'kerberos/krb5_kdc.js': ['outside',
-    'the KDC encrypts tickets and replies through krb5_crypto.js'],
-  'kerberos/krb5_person_keys.ts': ['outside',
-    'derives people\'s long-term keys through krb5_crypto.js'],
-  'kerberos/krb5_pkinit.ts': ['outside',
-    'the PKINIT reply key\'s encryption type through krb5_crypto.js; the ' +
-    'CMS and DH halves are crypto.js\'s'],
-  'kerberos/krb5_principals.js': ['outside',
-    'derives principals\' long-term keys through krb5_crypto.js'],
-  'kerberos/krb5_service.js': ['outside',
-    'the acceptor decrypts tickets through krb5_crypto.js'],
-  'kerberos/krb5_tokens.ts': ['outside',
-    'WS-Trust\'s Kerberos tokens through krb5_crypto.js'],
-  'kerberos/krb5_trusts.ts': ['outside',
-    'derives cross-realm trust keys through krb5_crypto.js'],
   'oid4vc/mdoc_authority.ts': ['outside',
     'generates the mdoc issuing authority\'s key pair through ' +
     'key_material.js'],
@@ -1656,13 +1617,15 @@ const IN_JAVASCRIPT = [
     where: ['kerberos/krb5_primitives.js#md5',
             'kerberos/krb5_primitives.js#hmacMd5',
             'kerberos/krb5_crypto.js#hmac',
-            'kerberos/krb5_kdc.js#resolveS4u'],
+            'kerberos/krb5_crypto.js#checksum'],
     input: 'secret', standing: 'legacy',
     why: 'etype 23 is development only; the PA-FOR-USER checksum runs in ' +
       'development and, in product, only with crypto.allowLegacyHashes on ' +
       '(STS-KRB-0256 otherwise). Web Crypto has no MD5, and the module ' +
       'does not use node\'s. No secret-dependent branch or table index; ' +
-      'the comparison is constant time (equalConstantTime())' }
+      'the comparisons are constant time (the engine\'s ' +
+      'equalConstantTime(), and crypto.js\'s bytesEqualConstantTime() ' +
+      'where the KDC checks PA-FOR-USER through krb5Checksum(), #2647)' }
 ];
 
 // The words `IN_JAVASCRIPT`'s `standing` may hold (its header says what

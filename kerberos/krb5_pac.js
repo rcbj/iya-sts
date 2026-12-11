@@ -80,8 +80,10 @@
 // reducing four different facts to one green tick.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
-var kcrypto = require("./krb5_crypto.js");
+var kbytes = require("./krb5_bytes.js");
+// The cryptography is `common/crypto.js`'s (#2647 P2): it alone requires
+// the RFC 3961 engine, and this codec asks it.
+var cryptoLib = require("../common/crypto.js");
 var asn1 = require("./krb5_asn1.js");
 var msgs = require("./krb5_messages.js");
 var ndr = require("./krb5_ndr.js");
@@ -238,7 +240,7 @@ function profileForSignatureType(signatureType) {
       " ([MS-PAC] section 2.8 defines -138, 15 and 16)");
   }
   log.debug("Leaving profileForSignatureType().");
-  return kcrypto.etypeById(etype);
+  return cryptoLib.krb5Etype(etype);
 }
 
 function signatureTypeName(t) {
@@ -497,7 +499,7 @@ function findPacs(authorizationData) {
       }                    // a bounded walk over foreign bytes
       var here = path.concat([adTypeName(ad.type)]);
       if (ad.type === AD_TYPE.WIN2K_PAC) {
-        found.push({ bytes: prim.toBytes(ad.data), path: here.join(" → ") });
+        found.push({ bytes: kbytes.toBytes(ad.data), path: here.join(" → ") });
         return;
       }
       if (ad.type === AD_TYPE.IF_RELEVANT ||
@@ -506,7 +508,7 @@ function findPacs(authorizationData) {
         try {
           // readAuthorizationData wants a parsed TLV, not the raw OCTET STRING
           // contents — the container's ad-data is a nested DER document.
-          walk(msgs.readAuthorizationData(asn1.readTlv(prim.toBytes(ad.data),
+          walk(msgs.readAuthorizationData(asn1.readTlv(kbytes.toBytes(ad.data),
               0, 0)),
             here, depth + 1);
         } catch (e) {
@@ -536,7 +538,7 @@ var MAX_BUFFERS = 64;
 // every buffer offset a multiple of 8.
 function parsePac(bytes) {
   log.debug("Entering parsePac().");
-  var all = prim.toBytes(bytes);
+  var all = kbytes.toBytes(bytes);
   var r = ndr.createReader(all);
   var problems = [];
 
@@ -722,7 +724,7 @@ function parseBuffer(type, bytes) {
 // PAC_SIGNATURE_DATA, [MS-PAC] section 2.8.
 function parseSignature(bytes) {
   log.debug("Entering parseSignature().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   if (b.length < 4) {
     log.debug("Leaving parseSignature().");
     throw new Error("krb5: a signature buffer of " + b.length + " bytes");
@@ -795,7 +797,7 @@ function parseClientInfo(bytes) {
 // decode as noise.
 function parseUpnDnsInfo(bytes) {
   log.debug("Entering parseUpnDnsInfo().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   var r = ndr.createReader(b);
   var upnLength = r.u16();
   var upnOffset = r.u16();
@@ -896,7 +898,7 @@ function parseRequestorSid(bytes) {
 
 function parseRequestorGuid(bytes) {
   log.debug("Entering parseRequestorGuid().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   if (b.length < 16) {
     log.debug("Leaving parseRequestorGuid().");
     throw new Error("krb5: a GUID buffer of " + b.length + " bytes; 16 are " +
@@ -1466,7 +1468,7 @@ function parseClaimsSet(bytes) {
   var reserved = null;
   if (reservedPresent) {
     var rn = r.arrayCount("reserved byte(s)");
-    reserved = prim.toHex(r.bytes(rn));
+    reserved = kbytes.toHex(r.bytes(rn));
   }
   arrays.forEach(function (array) { delete array.present; });
   // The stream is padded to a multiple of 8 (as encodeClaimsSet() pads it);
@@ -1490,7 +1492,7 @@ function parseClaimsSet(bytes) {
 // nothing — so it is answered as such rather than as truncated NDR.
 function parseClaimsInfo(bytes) {
   log.debug("Entering parseClaimsInfo().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   if (!b.length) {
     log.debug("Leaving parseClaimsInfo(). Empty.");
     return { empty: true, compressionFormat: null, claimsSet: null,
@@ -1645,7 +1647,7 @@ function buildXpressHuffmanTable(tableBytes) {
 
 function decompressXpressHuffman(input, outputSize) {
   log.debug("Entering decompressXpressHuffman(). out=" + outputSize);
-  var src = prim.toBytes(input);
+  var src = kbytes.toBytes(input);
   if (!(outputSize > 0) || outputSize > CLAIMS_MAX_SIZE) {
     log.debug("Leaving decompressXpressHuffman().");
     throw new Error("krb5: a compressed claims set declares an uncompressed " +
@@ -2056,7 +2058,7 @@ function signatureCoverage(pac, ticketBytes) {
     {
       type: TYPE.TICKET_CHECKSUM,
       role: "krbtgt key",
-      data: ticketBytes ? prim.toBytes(ticketBytes) : null,
+      data: ticketBytes ? kbytes.toBytes(ticketBytes) : null,
       missing: "the EncTicketPart it covers was not supplied. It is the DER " +
           "of the ticket with " +
         "this PAC's ad-data replaced by a single zero byte, so it binds the " +
@@ -2128,7 +2130,7 @@ async function verifySignatures(pac, keys) {
         log.debug("Leaving check().");
         return;
       }
-      out.verified = await profile.verifyChecksum(key.key,
+      out.verified = await cryptoLib.krb5VerifyChecksum(profile.id, key.key,
           KERB_NON_KERB_CKSUM_SALT, data,
         entry.parsed.signature);
       out.note = out.verified
@@ -2252,7 +2254,7 @@ async function verifySignaturesWithAnyKey(pac, keys, opts) {
       continue;
     }
     for (var j = 0; j < eligible.length; j++) {
-      var ok = await profile.verifyChecksum(eligible[j].key,
+      var ok = await cryptoLib.krb5VerifyChecksum(profile.id, eligible[j].key,
           KERB_NON_KERB_CKSUM_SALT, c.data,
         entry.parsed.signature);
       if (ok) {
@@ -2515,7 +2517,7 @@ function assemblePac(entries) {
   var headerBytes = 8 + entries.length * 16;
   var offset = headerBytes + ((8 - (headerBytes % 8)) % 8);
   var placed = entries.map(function (e) {
-    var b = prim.toBytes(e.bytes);
+    var b = kbytes.toBytes(e.bytes);
     var at = offset;
     offset += b.length;
     offset += (8 - (offset % 8)) % 8;
@@ -2554,8 +2556,8 @@ function assemblePac(entries) {
 async function buildPac(spec) {
   log.debug("Entering buildPac(). client=" + (spec.clientInfo &&
       spec.clientInfo.name));
-  var serverProfile = kcrypto.etypeById(spec.serverKey.etype);
-  var kdcProfile = kcrypto.etypeById(spec.kdcKey.etype);
+  var serverProfile = cryptoLib.krb5Etype(spec.serverKey.etype);
+  var kdcProfile = cryptoLib.krb5Etype(spec.kdcKey.etype);
   var serverSigType = serverProfile.checksumType;
   var kdcSigType = kdcProfile.checksumType;
 
@@ -2637,8 +2639,8 @@ async function buildPac(spec) {
 // indistinguishable from a wrong key.
 async function signAssembled(assembled, spec) {
   log.debug("Entering signAssembled().");
-  var serverProfile = kcrypto.etypeById(spec.serverKey.etype);
-  var kdcProfile = kcrypto.etypeById(spec.kdcKey.etype);
+  var serverProfile = cryptoLib.krb5Etype(spec.serverKey.etype);
+  var kdcProfile = cryptoLib.krb5Etype(spec.kdcKey.etype);
   var bytes = assembled.bytes;
 
   function signatureAt(type) {
@@ -2682,26 +2684,27 @@ async function signAssembled(assembled, spec) {
             "this PAC's ad-data " +
         "replaced by a single zero byte, which the caller has to build.");
     }
-    write(TYPE.TICKET_CHECKSUM, await kdcProfile.checksum(spec.kdcKey.key,
-      KERB_NON_KERB_CKSUM_SALT, prim.toBytes(spec.ticketBytes)));
+    write(TYPE.TICKET_CHECKSUM, await cryptoLib.krb5Checksum(kdcProfile.id,
+      spec.kdcKey.key, KERB_NON_KERB_CKSUM_SALT,
+      kbytes.toBytes(spec.ticketBytes)));
   }
 
   // 2. The extended KDC signature, over the whole PAC while the server and KDC
   //    signatures are still zero — which they are, at this point in the order.
   if (has(TYPE.EXTENDED_KDC_CHECKSUM)) {
-    write(TYPE.EXTENDED_KDC_CHECKSUM, await kdcProfile.checksum(spec.kdcKey.key,
-      KERB_NON_KERB_CKSUM_SALT, bytes));
+    write(TYPE.EXTENDED_KDC_CHECKSUM, await cryptoLib.krb5Checksum(
+      kdcProfile.id, spec.kdcKey.key, KERB_NON_KERB_CKSUM_SALT, bytes));
   }
 
   // 3. The server signature, over the whole PAC — the extended signature is now
   //    populated and is covered; the server and KDC fields are still zero.
-  var serverSig = await serverProfile.checksum(spec.serverKey.key,
-      KERB_NON_KERB_CKSUM_SALT, bytes);
+  var serverSig = await cryptoLib.krb5Checksum(serverProfile.id,
+      spec.serverKey.key, KERB_NON_KERB_CKSUM_SALT, bytes);
   write(TYPE.SERVER_CHECKSUM, serverSig);
 
   // 4. The KDC signature, over the server signature's bytes alone.
-  write(TYPE.KDC_CHECKSUM, await kdcProfile.checksum(spec.kdcKey.key,
-    KERB_NON_KERB_CKSUM_SALT, serverSig));
+  write(TYPE.KDC_CHECKSUM, await cryptoLib.krb5Checksum(kdcProfile.id,
+    spec.kdcKey.key, KERB_NON_KERB_CKSUM_SALT, serverSig));
 
   log.debug("Leaving signAssembled().");
   return bytes;
@@ -2739,8 +2742,8 @@ async function signAssembled(assembled, spec) {
 async function resignPac(pacBytes, spec) {
   log.debug("Entering resignPac().");
   var existing = parsePac(pacBytes);
-  var kdcProfile = kcrypto.etypeById(spec.kdcKey.etype);
-  var serverProfile = kcrypto.etypeById(spec.serverKey.etype);
+  var kdcProfile = cryptoLib.krb5Etype(spec.kdcKey.etype);
+  var serverProfile = cryptoLib.krb5Etype(spec.serverKey.etype);
 
   // Every buffer that is not a signature, in its original order and bytes.
   var entries = existing.buffers

@@ -84,7 +84,7 @@ const stsCrypto = require('../common/crypto');
 // For the two limits below. `helpers.js` above already requires it, so this
 // adds no file to what this module loads.
 const config = require('../common/config');
-const prim = require('./krb5_primitives.js');
+const kbytes = require('./krb5_bytes.js');
 const gss = require('./krb5_gss.js');
 const spnego = require('./krb5_spnego.js');
 const principals = require('./krb5_principals.js');
@@ -414,13 +414,13 @@ function pendingIdOf(req) {
 function keyToRow(key) {
   log.debug("Entering keyToRow().");
   log.debug("Leaving keyToRow().");
-  return key ? { etype: key.etype, key: prim.toHex(key.key) } : null;
+  return key ? { etype: key.etype, key: kbytes.toHex(key.key) } : null;
 }
 
 function keyFromRow(row) {
   log.debug("Entering keyFromRow().");
   log.debug("Leaving keyFromRow().");
-  return row ? { etype: row.etype, key: prim.fromHex(row.key) } : null;
+  return row ? { etype: row.etype, key: kbytes.fromHex(row.key) } : null;
 }
 
 function prunePending(nowMs) {
@@ -769,7 +769,7 @@ async function negotiate(req, opts) {
       id: stsCrypto.credentialDigest(pendingId),
       door: door,
       address: whoIs(req),
-      mechListDer: prim.toHex(mechListDer),
+      mechListDer: kbytes.toHex(mechListDer),
       selected: selected,
       initiatorKey: keyToRow(initiatorKey),
       acceptorSubkey: keyToRow(result.acceptorSubkey || null),
@@ -911,7 +911,7 @@ async function continuation(req, door, parsed) {
                    ', sequence ' + verdict.sequenceNumber }]
     },
     selected: entry.selected,
-    mechListDer: prim.fromHex(entry.mechListDer),
+    mechListDer: kbytes.fromHex(entry.mechListDer),
     requirement: { required: true,
                    reason: 'This acceptor asked for it with request-mic.' },
     rawKerberos: false,
@@ -936,7 +936,7 @@ async function verifyContinuation(entry, parsed) {
       key: key.key,
       etype: key.etype,
       mic: parsed.mechListMic,
-      mechListDer: prim.fromHex(entry.mechListDer)
+      mechListDer: kbytes.fromHex(entry.mechListDer)
     });
   } catch (e) {
     log.debug('Caught in verifyContinuation(): ' + ((e && e.message) || e));

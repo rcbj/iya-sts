@@ -23231,6 +23231,8 @@ function presentedAnchorProblem(cert, purpose) {
 // bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P2: every Kerberos operation (door_kerberos.js says why).
+const kerberosDoor = require('./crypto_impl/door_kerberos');
 
 /**
  * Opens a PKCS#11 token: loads the module once per path and thread, finds
@@ -25977,6 +25979,20 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * @namespace
  */
 module.exports = {
+  // #2647 P2: Kerberos.
+  KRB5_KEY_USAGE: kerberosDoor.KRB5_KEY_USAGE,
+  KRB5_DEFAULT_ETYPE_PREFERENCE: kerberosDoor.KRB5_DEFAULT_ETYPE_PREFERENCE,
+  KRB5_ETYPE_IDS: kerberosDoor.KRB5_ETYPE_IDS,
+  krb5Etype: kerberosDoor.krb5Etype,
+  krb5EtypeName: kerberosDoor.krb5EtypeName,
+  krb5IsSupportedEtype: kerberosDoor.krb5IsSupportedEtype,
+  krb5Encrypt: kerberosDoor.krb5Encrypt,
+  krb5Decrypt: kerberosDoor.krb5Decrypt,
+  krb5Checksum: kerberosDoor.krb5Checksum,
+  krb5VerifyChecksum: kerberosDoor.krb5VerifyChecksum,
+  krb5StringToKey: kerberosDoor.krb5StringToKey,
+  krb5RandomBytes: kerberosDoor.krb5RandomBytes,
+  krb5RandomKey: kerberosDoor.krb5RandomKey,
   // --- section 19: OpenPGP and S/MIME (#1955 P6) ---
   OPENPGP_SIGNING_ALGORITHMS: OPENPGP_SIGNING_ALGORITHMS,
   OPENPGP_ENCRYPTION_ALGORITHMS: OPENPGP_ENCRYPTION_ALGORITHMS,

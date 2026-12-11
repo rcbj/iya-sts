@@ -72,14 +72,16 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded', 'tests',
 const THE_MODULE = ['common/crypto.js', 'common/pq_native.js',
                     'common/pq_jose.js'];
 
-// The Kerberos codec modules (#431), exempt for the same reason as
-// common/crypto_impl/: they are the RFC 3961/3962/8009 engines the KDC runs
-// on, not callers that could ask crypto.js. This service's own since #1280.
+// The two Kerberos ENGINES (#431), exempt for the same reason as
+// common/crypto_impl/: they are the RFC 3961/3962/8009 engine the KDC runs
+// on and the hand-written primitives under it, which crypto.js requires
+// (through crypto_impl/door_kerberos.js) rather than callers that could ask
+// it. This service's own since #1280. Until #2647 P2 (2026-12-11) the list
+// named all eight codec modules; the other six (asn1, messages, ndr, pac,
+// gss, spnego) ask crypto.js for every Kerberos operation now, so they are
+// held to the claim like any other module.
 const KERBEROS_COPIES = ['kerberos/krb5_primitives.js',
-                         'kerberos/krb5_asn1.js', 'kerberos/krb5_crypto.js',
-                         'kerberos/krb5_messages.js', 'kerberos/krb5_ndr.js',
-                         'kerberos/krb5_pac.js', 'kerberos/krb5_gss.js',
-                         'kerberos/krb5_spnego.js'];
+                         'kerberos/krb5_crypto.js'];
 
 // Files still allowed while a decision about them is open, each with the
 // reason. It may only shrink (claim 3).

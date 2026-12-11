@@ -617,11 +617,8 @@ class Krb5Tokens {
       return ticket;
     }
     let delegated: Uint8Array = null;
-    const subkeyProfile = require('./krb5_crypto.js').etypeById(
-      ticket.sessionKey.etype);
     const subkey = { etype: ticket.sessionKey.etype,
-                     key: require('./krb5_crypto.js').randomBytes(
-                       subkeyProfile.keyBytes) };
+                     key: crypto.krb5RandomKey(ticket.sessionKey.etype) };
     if (spec.forwardTgt) {
       const forwarded = await Krb5Tokens.forwardedCredential(
         subjectComponents, subjectRealm, subkey);
@@ -670,8 +667,7 @@ class Krb5Tokens {
     log.debug("Entering Krb5Tokens.apRequest().");
     const msgs = require('./krb5_messages.js');
     const gss = require('./krb5_gss.js');
-    const kcrypto = require('./krb5_crypto.js');
-    const profile = kcrypto.etypeById(ticket.sessionKey.etype);
+    const profile = crypto.krb5Etype(ticket.sessionKey.etype);
     const gssForm = Krb5Tokens.isGssType(valueType);
     const at = new Date();
     const ctime = new Date(Math.floor(at.getTime() / 1000) * 1000);
@@ -685,7 +681,7 @@ class Krb5Tokens {
                                            channelBindings: null,
                                            delegation: delegated || null }) }
       : null;
-    const seq = kcrypto.randomBytes(4);
+    const seq = crypto.krb5RandomBytes(4);
     const authenticator = msgs.encAuthenticator({
       crealm: ticket.crealm,
       cname: ticket.cname,
@@ -701,8 +697,8 @@ class Krb5Tokens {
       ticket: ticket.ticket,
       authenticator: {
         etype: ticket.sessionKey.etype,
-        cipher: await profile.encrypt(ticket.sessionKey.key,
-                                      kcrypto.KEY_USAGE.AP_REQ_AUTH,
+        cipher: await crypto.krb5Encrypt(profile.id, ticket.sessionKey.key,
+                                      crypto.KRB5_KEY_USAGE.AP_REQ_AUTH,
                                       authenticator)
       }
     });
@@ -734,7 +730,6 @@ class Krb5Tokens {
     log.debug("Entering Krb5Tokens.forwardedCredential().");
     const kdc = require('./krb5_kdc.js');
     const msgs = require('./krb5_messages.js');
-    const kcrypto = require('./krb5_crypto.js');
     const principals = require('./krb5_principals.js');
     const localRealm = String(principals.REALM || '');
     const tgt = await kdc.mintTicket({
@@ -761,12 +756,12 @@ class Krb5Tokens {
       timestamp: new Date(Math.floor(Date.now() / 1000) * 1000),
       usec: 0
     });
-    const profile = kcrypto.etypeById(subkey.etype);
+    const profile = crypto.krb5Etype(subkey.etype);
     const krbCred = msgs.encKrbCred({
       tickets: [tgt.ticket],
       encPart: { etype: subkey.etype,
-                 cipher: await profile.encrypt(subkey.key, KRB_CRED_ENCPART,
-                                               encPart) }
+                 cipher: await crypto.krb5Encrypt(profile.id, subkey.key,
+                                                  KRB_CRED_ENCPART, encPart) }
     });
     log.debug("Leaving Krb5Tokens.forwardedCredential().");
     return { ok: true, krbCred: new Uint8Array(krbCred) };
@@ -808,7 +803,6 @@ class Krb5Tokens {
     log.debug("Entering Krb5Tokens.acrossTrusts(). to " + spec.target.realm);
     const kdc = require('./krb5_kdc.js');
     const msgs = require('./krb5_messages.js');
-    const kcrypto = require('./krb5_crypto.js');
     const principals = require('./krb5_principals.js');
     const targetRealm = String(spec.target.realm);
     const register = principals.trustRegister();
@@ -845,8 +839,8 @@ class Krb5Tokens {
                          'trust realm of this service, and no trust record ' +
                          'carries the address of its KDC' };
       }
-      const exchange = await Krb5Tokens.tgsExchange(kdc, msgs, kcrypto,
-                                                    current, sname, hop);
+      const exchange = await Krb5Tokens.tgsExchange(kdc, msgs, current,
+                                                    sname, hop);
       if (!exchange.ok) {
         log.debug("Leaving Krb5Tokens.acrossTrusts(). Refused at " + hop);
         return exchange;
@@ -873,19 +867,18 @@ class Krb5Tokens {
    *
    * @param kdc - `krb5_kdc.js`
    * @param msgs - the codec's messages
-   * @param kcrypto - the codec's crypto
    * @param tgt - the presented TGT, as `mintTicket()` answers one
    * @param sname - the service asked for
    * @param realm - the realm the request names
    * @returns `{ ok, ticket }`, the ticket shaped as `mintTicket()` answers
    *   one, or a refusal
    */
-  static async tgsExchange(kdc: Json, msgs: Json, kcrypto: Json, tgt: Json,
-                           sname: Json, realm: string): Promise<Json> {
+  static async tgsExchange(kdc: Json, msgs: Json, tgt: Json, sname: Json,
+                           realm: string): Promise<Json> {
     log.debug("Entering Krb5Tokens.tgsExchange(). " +
               sname.name.join('/') + '@' + realm);
-    const profile = kcrypto.etypeById(tgt.sessionKey.etype);
-    const nonceBytes = kcrypto.randomBytes(4);
+    const profile = crypto.krb5Etype(tgt.sessionKey.etype);
+    const nonceBytes = crypto.krb5RandomBytes(4);
     const nonce = ((nonceBytes[0] & 0x7f) << 24) | (nonceBytes[1] << 16) |
                   (nonceBytes[2] << 8) | nonceBytes[3];
     const body = msgs.encKdcReqBody({
@@ -897,8 +890,8 @@ class Krb5Tokens {
       nonce: nonce,
       etypes: ISSUE_ETYPES
     });
-    const checksum = await profile.checksum(tgt.sessionKey.key,
-      kcrypto.KEY_USAGE.TGS_REQ_AUTH_CKSUM, body);
+    const checksum = await crypto.krb5Checksum(profile.id, tgt.sessionKey.key,
+      crypto.KRB5_KEY_USAGE.TGS_REQ_AUTH_CKSUM, body);
     const now = new Date();
     const authenticator = msgs.encAuthenticator({
       crealm: tgt.crealm,
@@ -912,8 +905,8 @@ class Krb5Tokens {
       ticket: tgt.ticket,
       authenticator: {
         etype: tgt.sessionKey.etype,
-        cipher: await profile.encrypt(tgt.sessionKey.key,
-                                      kcrypto.KEY_USAGE.TGS_REQ_AUTH,
+        cipher: await crypto.krb5Encrypt(profile.id, tgt.sessionKey.key,
+                                      crypto.KRB5_KEY_USAGE.TGS_REQ_AUTH,
                                       authenticator)
       }
     });
@@ -937,9 +930,8 @@ class Krb5Tokens {
     }
     const rep = reply.rep;
     const part = msgs.readEncKdcRepPart(
-      await kcrypto.etypeById(rep.encPart.etype).decrypt(
-        tgt.sessionKey.key, kcrypto.KEY_USAGE.TGS_REP_ENCPART_SESSKEY,
-        rep.encPart.cipher));
+      await crypto.krb5Decrypt(rep.encPart.etype, tgt.sessionKey.key,
+        crypto.KRB5_KEY_USAGE.TGS_REP_ENCPART_SESSKEY, rep.encPart.cipher));
     log.debug("Leaving Krb5Tokens.tgsExchange(). " +
               (part.sname.name || []).join('/') + '@' + part.srealm);
     return {

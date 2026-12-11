@@ -318,7 +318,8 @@ Bottom up, the codec files in `kerberos/` are:
 
 | File | What it holds |
 |---|---|
-| `krb5_primitives.js` | What no runtime provides: CTS, RC4, MD4, MD5 |
+| `krb5_bytes.js` | Byte plumbing: UTF-8, UTF-16LE, hex, concatenation |
+| `krb5_primitives.js` | What no runtime provides: RC4, MD4, MD5, n-fold |
 | `krb5_crypto.js` | The RFC 3961 framework and the encryption types |
 | `krb5_asn1.js` | DER for RFC 4120's ASN.1 |
 | `krb5_messages.js` | The messages, the pre-authentication and the [MS-SFU] structures |
@@ -330,7 +331,11 @@ Bottom up, the codec files in `kerberos/` are:
 | `krb5_service.js` | The acceptor |
 
 Only the last two register anything; the TypeScript modules beside them add
-FAST, PKINIT, delegation, cross-realm trusts and keytabs. These files began as
+FAST, PKINIT, delegation, cross-realm trusts and keytabs. `krb5_primitives.js`
+and `krb5_crypto.js` are the cryptographic engine, and since 1.2.0 only
+`common/crypto.js` requires them: every other module, the codec included,
+encrypts, decrypts, makes and checks checksums and derives keys by calling
+`common/crypto.js`. These files began as
 copies of the parent project's codec and have been this service's own since
 #1280. [Kerberos](kerberos.md) covers what the KDC does.
 

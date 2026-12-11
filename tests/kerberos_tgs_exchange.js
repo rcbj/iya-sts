@@ -64,7 +64,7 @@ require('../common/app');
 require('../ldap/ldap_server');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
-const prim = require('../kerberos/krb5_primitives.js');
+const kbytes = require('../kerberos/krb5_bytes.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
 const stsCrypto = require('../common/crypto');
 const kpac = require('../kerberos/krb5_pac.js');
@@ -135,7 +135,7 @@ async function tgtFor(name, password, opts) {
     return e.etype === 18;
   })[0];
   const profile = kcrypto.etypeById(18);
-  const key = await profile.stringToKey(password, prim.utf8(info.salt),
+  const key = await profile.stringToKey(password, kbytes.utf8(info.salt),
                                         info.s2kparams || null);
   // From node's generator through common/crypto.js section 13, never
   // Math.random() (tests/random_values.js): a uniform nonce in the same
@@ -234,7 +234,7 @@ async function serviceTicketSection(t, tgt) {
     log.debug("Leaving serviceTicketSection(). No ticket.");
     return null;
   }
-  t.check(prim.toHex(r.sessionKey) !== prim.toHex(tgt.sessionKey) &&
+  t.check(kbytes.toHex(r.sessionKey) !== kbytes.toHex(tgt.sessionKey) &&
           r.sessionKey.length === 32,
           'A2. it carries a NEW aes256 session key, not the TGT\'s');
   t.check(r.flagNames.indexOf('initial') < 0 &&

@@ -47,9 +47,8 @@ import realms = require('../common/realms');
 import principals = require('./krb5_principals');
 import asn1 = require('./krb5_asn1');
 import msgs = require('./krb5_messages');
-import kcrypto = require('./krb5_crypto');
 import kpac = require('./krb5_pac');
-import prim = require('./krb5_primitives');
+import stsCrypto = require('../common/crypto');
 import Classes = require('../common/domain_classes');
 
 const { log } = helpers;
@@ -508,10 +507,11 @@ class Krb5Delegation {
   static async verifyS4uX509User(parsed: Json,
                                  sessionKey: Json): Promise<boolean> {
     log.debug("Entering Krb5Delegation.verifyS4uX509User().");
-    const profile = kcrypto.etypeById(sessionKey.etype);
-    const expected = await profile.checksum(sessionKey.key,
+    const profile = stsCrypto.krb5Etype(sessionKey.etype);
+    const expected = await stsCrypto.krb5Checksum(profile.id, sessionKey.key,
       S4U_X509_USER_CKSUM, parsed.userIdRaw);
-    const out = prim.equalConstantTime(expected, parsed.cksum.checksum);
+    const out = stsCrypto.bytesEqualConstantTime(expected,
+                                                 parsed.cksum.checksum);
     log.debug("Leaving Krb5Delegation.verifyS4uX509User(). " + out);
     return out;
   }
@@ -528,11 +528,11 @@ class Krb5Delegation {
   static async replyS4uX509User(parsed: Json,
                                 sessionKey: Json): Promise<Json> {
     log.debug("Entering Krb5Delegation.replyS4uX509User().");
-    const profile = kcrypto.etypeById(sessionKey.etype);
+    const profile = stsCrypto.krb5Etype(sessionKey.etype);
     const usage = parsed.options.indexOf(OPTION_USE_REPLY_KEY_USAGE) >= 0
       ? S4U_X509_USER_REPLY_CKSUM : S4U_X509_USER_CKSUM;
-    const checksum = await profile.checksum(sessionKey.key, usage,
-                                            parsed.userIdRaw);
+    const checksum = await stsCrypto.krb5Checksum(profile.id, sessionKey.key,
+                                                  usage, parsed.userIdRaw);
     // The S4UUserID goes back as the request sent it, byte for byte: the
     // client compares it and the checksum covers exactly those bytes.
     const encoded = asn1.encTaggedSequence([

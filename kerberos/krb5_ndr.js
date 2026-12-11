@@ -57,7 +57,7 @@
 // KDC.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -89,7 +89,7 @@ var MAX_ARRAY_ELEMENTS = 8192;
 
 function createReader(bytes) {
   log.debug("Entering createReader().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   if (b.length > MAX_NDR_BYTES) {
     log.debug("Leaving createReader().");
     throw new Error("krb5: refusing to read " + b.length + " bytes of NDR " +
@@ -454,7 +454,7 @@ function createWriter() {
     },
     // A hot path: called once per byte run of every NDR stream written, so no
     // Entering/Leaving pair here — it would drown the log.
-    bytes: function (b) { push(prim.toBytes(b)); return w; },
+    bytes: function (b) { push(kbytes.toBytes(b)); return w; },
     // A hot path: called once per padding run of every NDR stream written, so
     // no Entering/Leaving pair here — it would drown the log.
     zeros: function (n) { push(new Uint8Array(n)); return w; },
@@ -609,7 +609,7 @@ function readTypeMarshallingHeaders(r) {
     version: version,
     endianness: endianness,
     objectBufferLength: objectBufferLength,
-    filler: prim.toHex(filler)
+    filler: kbytes.toHex(filler)
   };
 }
 

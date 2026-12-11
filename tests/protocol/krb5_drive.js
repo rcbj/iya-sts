@@ -66,7 +66,7 @@ paths.addTestsModulesToResolutionPath();
 
 const msgs = require(paths.mockStsModule("krb5_messages.js"));
 const crypto = require(paths.mockStsModule("krb5_crypto.js"));
-const prim = require(paths.mockStsModule("krb5_primitives.js"));
+const kbytes = require(paths.mockStsModule("krb5_bytes.js"));
 const asn1 = require(paths.mockStsModule("krb5_asn1.js"));
 
 // The KDC's own default, and the one every seeded principal here has a key
@@ -114,7 +114,7 @@ async function proxy(baseUrl, realm, request) {
     throw new Error("the KDC proxy answered " + r.status + ": " +
                     raw.toString("utf8").slice(0, 300));
   }
-  const outer = asn1.readTlv(prim.toBytes(raw), 0);
+  const outer = asn1.readTlv(kbytes.toBytes(raw), 0);
   const fields = asn1.readTaggedSequence(outer.value);
   const unwrapped = asn1.decOctetString(fields[0]);
   log.debug("Leaving proxy().");
@@ -214,7 +214,8 @@ async function getTgt(baseUrl, realm, username, password) {
   // are expected, failing much later as `krb5: expected bytes, got object` from
   // inside `importAesKey()`, which names neither call.
   const key = await etype.stringToKey(
-      password, prim.utf8(chosen.salt || (realm + username)), chosen.s2kparams);
+      password, kbytes.utf8(chosen.salt || (realm + username)),
+      chosen.s2kparams);
 
   // 3. The same request, with the timestamp encrypted under that key. Key
   //    usage 1 is RFC 4120's for PA-ENC-TIMESTAMP and is not negotiable.

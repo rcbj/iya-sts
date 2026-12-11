@@ -64,7 +64,7 @@ async function primitivesMatchPublishedVectors(t) {
              'published vectors ===');
   const cryptoLib = require('../common/crypto');
   const kcrypto = require('../kerberos/krb5_crypto.js');
-  const prim = require('../kerberos/krb5_primitives.js');
+  const kbytes = require('../kerberos/krb5_bytes.js');
   const hex = function (b) {
     log.debug("Entering hex().");
     log.debug("Leaving hex().");
@@ -111,8 +111,8 @@ async function primitivesMatchPublishedVectors(t) {
     20: '67f6ea530aea85a37dcbb23349ea52dcc61ca8493ff557252327fd8304341584' };
   for (const etype of [17, 18, 23, 19, 20]) {
     const profile = kcrypto.etypeById(etype);
-    const k1 = await profile.stringToKey('key1', prim.utf8('key1'), null);
-    const k2 = await profile.stringToKey('key2', prim.utf8('key2'), null);
+    const k1 = await profile.stringToKey('key1', kbytes.utf8('key1'), null);
+    const k2 = await profile.stringToKey('key2', kbytes.utf8('key2'), null);
     const out = cryptoLib.krbFxCf2({ etype: etype, key: k1 },
                                    { etype: etype, key: k2 }, 'a', 'b');
     t.check(hex(out.key) === cf2[etype] && out.etype === etype,
@@ -309,7 +309,7 @@ async function productChild() {
   const service = require(R + '/kerberos/krb5_service.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const asn1 = require(R + '/kerberos/krb5_asn1.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
@@ -360,7 +360,7 @@ async function productChild() {
     const etype = 18;
     const profile = kcrypto.etypeById(etype);
     const key = o.key || await profile.stringToKey(password,
-      prim.utf8(REALM + (Array.isArray(name) ? name.join('') : name)), null);
+      kbytes.utf8(REALM + (Array.isArray(name) ? name.join('') : name)), null);
     const padata = [];
     if (!o.bare) {
       const now = new Date();
@@ -507,7 +507,7 @@ async function productChild() {
 
   const ltkOf = async function (name, password) {
     return { etype: 18, key: await kcrypto.etypeById(18).stringToKey(
-      password, prim.utf8(REALM + name), null) };
+      password, kbytes.utf8(REALM + name), null) };
   };
   const encChallenge = function (name, password) {
     return async function (armorKey) {
