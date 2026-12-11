@@ -1910,7 +1910,9 @@ const SETTINGS = [
   // internal destinations too (`federation/federation_http.ts`,
   // `parseEntry()`), and the product default admits private and loopback
   // addresses, so a new install dials them as it did before the list
-  // named them.
+  // named them. Since #2619 nothing is exempt host-wide: the three risk
+  // downloads each admit their own URL setting's host for that call only
+  // (`federation_http.ts`, `OWN_DOWNLOAD_SETTINGS`).
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
     env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
@@ -1931,9 +1933,15 @@ const SETTINGS = [
                  '`private,loopback`, so a list written for product should ' +
                  'keep those two words to go on dialling those addresses. ' +
                  'Development dials an internal address whether or not it ' +
-                 'is listed. The hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl` stay diallable when ' +
-                 'they are not. A cloud metadata address is never dialled ' +
+                 'is listed. Three settings each admit their own host for ' +
+                 'their own download only: `devices.androidStatusUrl` for ' +
+                 'the Android attestation status list, `risk.mdsUrl` for ' +
+                 'the FIDO metadata BLOB and `risk.breachApiUrl` for the ' +
+                 'Pwned Passwords range API. Any other call to that host ' +
+                 'needs an entry here, and in product a private address ' +
+                 'it resolves to must still be admitted. Clearing one of ' +
+                 'those URLs turns its download off. A cloud metadata ' +
+                 'address is never dialled ' +
                  'in product mode. A cloud provider\'s SDK reaches that ' +
                  'provider\'s own service domains without an entry. A ' +
                  'malformed entry is refused. Not governed: the database ' +
@@ -5244,8 +5252,12 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** Passkeys are not ' +
-                 'governed here: see `webauthn.algorithms`.' },
+                 'leaves what each use case does today.** A hybrid ' +
+                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
+                 'where this list names it and `keys.postQuantumSigning` is ' +
+                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
+                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
     path: 'cose.acceptedAlgorithms', env: 'STS_COSE_ACCEPTED_ALGORITHMS',
@@ -8873,12 +8885,14 @@ const SETTINGS = [
                  'Google\'s Android key attestation status list from (#256): ' +
                  'Google\'s own address by default. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect and a cap of its ' +
-                 'own. Empty dials nobody; the list can still be uploaded ' +
-                 'on Monitoring → Risk.' },
+                 '(`federation.outbound`, https, no redirect, a cap of its ' +
+                 'own): this setting admits its own host for this download ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused download ' +
+                 'fails the job ' +
+                 '(STS-RISK-0046). Empty dials nobody; the list can still ' +
+                 'be uploaded on Monitoring → Risk.' },
   { key: 'devices.androidStatusRefreshS', group: 'Devices',
     label: 'Download the Android status list every (seconds)',
     env: 'STS_DEVICES_ANDROID_STATUS_REFRESH_S', type: 'int', dflt: 86400,
@@ -10826,7 +10840,8 @@ const SETTINGS = [
     label: 'Policy export signing algorithm',
     env: 'STS_PKI_POLICY_EXPORT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA',
-                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
+                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+      .concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a policy export from Directory → ' +
                  'Policies is signed with (#1713). Each export is signed ' +
@@ -10835,7 +10850,9 @@ const SETTINGS = [
                  'carries that certificate and its whole chain in the x5c. ' +
                  'ES384 by default since #2529 (RS256 kept on an upgraded ' +
                  'install): the algorithm of the realm\'s own JOSE ' +
-                 'signing key. An RSA key is 3072 bits. A change applies ' +
+                 'signing key. An RSA key is 3072 bits; ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids, certified under RFC 10073. ' +
+                 'A change applies ' +
                  'to the next export; an export already made keeps the ' +
                  'algorithm it was signed with.' },
   // The signer truststore's file layer (#1360): a PEM bundle read at start
@@ -15773,7 +15790,7 @@ const SETTINGS = [
     label: 'Federation Entity Key algorithm',
     env: 'STS_OIDFED_SIGNING_ALG', type: 'enum',
     enumValues: ['ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
+                 'ML-DSA-87'].concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The algorithm of the key each realm signs its federation ' +
                  'statements with (OpenID Federation 1.1 section 3.1.1), ' +
@@ -15785,7 +15802,10 @@ const SETTINGS = [
                  'a federation whose members verify nothing else; the ' +
                  'ML-DSA keys are post-' +
                  'quantum, and a federation whose members verify them is ' +
-                 'one that can choose them.' },
+                 'one that can choose them. ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids ' +
+                 '(draft-ietf-jose-pq-composite-sigs): a statement verifies ' +
+                 'only when its ML-DSA and its ECDSA P-384 halves both do.' },
 
   { key: 'oidfed.keyRotationDays', group: 'OpenID Federation',
     label: 'Federation Entity Key lifetime (days)',
@@ -17282,7 +17302,8 @@ const SETTINGS = [
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                 'mldsa87-ecdsa-p384-sha512', 'mldsa65-ecdsa-p384-sha512'],
     dflt: 'ec-p384', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
@@ -17292,7 +17313,11 @@ const SETTINGS = [
                  'on an install upgraded from 1.1), a classical key ' +
                  'because no shipping PKINIT ' +
                  'client verifies an ML-DSA signature yet, and an ML-KEM ' +
-                 'exchange under that default is confidentiality only.' },
+                 'exchange under that default is confidentiality only. ' +
+                 'The two hybrid composites, mldsa87-ecdsa-p384-sha512 and ' +
+                 'mldsa65-ecdsa-p384-sha512, sign under RFC 10082, and ' +
+                 'only while keys.postQuantumSigning is on: with it off the ' +
+                 'KDC refuses to sign a reply (STS-KRB-0197).' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',
@@ -20215,10 +20240,12 @@ const SETTINGS = [
                  'appended to it. The operator\'s address — a mirror, or ' +
                  'an internal copy of the service — never a caller\'s. ' +
                  'Every request goes through the outbound rules ' +
-                 '(`federation.outbound`, TLS verified in product mode). ' +
-                 'This host stays diallable when a public IP address is ' +
-                 'refused or `security.outboundAllowedHosts` does not name ' +
-                 'it or admit its address.' },
+                 '(`federation.outbound`, TLS verified in product mode): ' +
+                 'this setting admits its own host for this request ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused request ' +
+                 'sets the password unscreened (STS-AUTHN-0224).' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -20262,11 +20289,13 @@ const SETTINGS = [
                  'the BLOB arrives by upload, the dataset directory or the ' +
                  'install-time loader as before. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect, and imported ' +
-                 'only under a ' +
+                 '(`federation.outbound`, https, no redirect): this ' +
+                 'setting admits its own host for this download whether or ' +
+                 'not `security.outboundAllowedHosts` names it; another ' +
+                 'call to that host needs an entry, and a private address ' +
+                 'only when the list admits it; a refused download ' +
+                 'fails the job (STS-RISK-0027). It is imported only under ' +
+                 'a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +
                  'full MDS3 verification; an older or equal serial is a ' +
                  'rollback and is refused.' },

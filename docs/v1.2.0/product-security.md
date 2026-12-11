@@ -139,9 +139,11 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   `security.outboundAllowedHosts` names it. A `*` entry allows any host name
   and does not name a public IP address. Product defaults the list to
   `private,loopback`, which admits private and loopback addresses and names
-  no host; development defaults it to `*`. The hosts of `devices.androidStatusUrl`,
-  `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not
-  listed. A cloud metadata address is not dialled in product. Development
+  no host; development defaults it to `*`. `devices.androidStatusUrl`,
+  `risk.mdsUrl` and `risk.breachApiUrl` each admit their own host for their
+  own download only, when it is not listed; any other call to that host
+  needs the list, and in product so does a private address it resolves to.
+  A cloud metadata address is not dialled in product. Development
   dials an address the list allows and leaves the connection unpinned. See
   [Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
 * **Dependencies.** Every outbound call has a timeout, and a request a person

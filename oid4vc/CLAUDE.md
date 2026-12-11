@@ -1951,6 +1951,24 @@ header:
   document the caller wrote: any `iss`/`sub`/`aud` it liked, signed by a key
   `verifyOwnJws()` tries for any kid it does not know (RFC 8725 section
   3.12). `realmKeyFor()` still signs the status lists' JSON-LD form.
+* **TWO HYBRID `vc+cose` ISSUERS (#2635, part of #2632)** —
+  `cose-ml-dsa-87-es384` and `cose-ml-dsa-65-es384`, a COSE_Sign1 under
+  draft-ietf-jose-pq-composite-sigs-07's PROVISIONAL identifiers. Their keys
+  are DERIVED, not made (`helpers.js` vcApiCompositeKeyFor(): HKDF-SHA-384
+  over the VC-API P-384 private key, then `pq_jose.js` generateFromSeed()),
+  so they need no new key-set member, no arbitration and no claim: every
+  worker and node derives the same key from the agreed input, and a set the
+  store refused takes its derivation with it (the cache is a WeakMap on the
+  input KeyObject). Named by a did:jwk (`#0`), because no multicodec names a
+  composite key. OFF until `cose.algorithms` NAMES the algorithm with
+  `keys.postQuantumSigning` on (`signature_policy.ts`; `STS-KEYS-0186`,
+  `STS-KEYS-0282`): until then they are left out of `GET /vc-api/issuers`
+  and an issue or a proof with them is refused before an index is allocated
+  (`hybridRefusal()`). The `vc+cose` verifier accepts the two only while
+  `keys.postQuantumSigning` is on (`VcJoseCose.coseAlgorithms()`); a `vc+jwt`
+  keeps `ALGORITHMS`. **The Status List Token is exempt**: the codec's
+  `SIGN1_ALGS` names the hybrids for an envelope, and `cwtInput()` refuses
+  anything outside the status list's own `COSE_ALGS`.
 * **AUTHENTICATED IN EVERY MODE**, as before: an OAuth 2.0 access token this
   realm issued, verified, not revoked, carrying `vc-api:issue` or
   `vc-api:verify` — PROTECTED scopes (`common/scope_policy.ts`), issued only

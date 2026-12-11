@@ -376,8 +376,8 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback`，因此為產品模式撰寫的清單應保留這兩個詞，才能繼續連線這些位址。開發模式無論內部位址是否列出都會連線。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
+    "en": "12ca580d1902dd76",
+    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback`，因此為產品模式撰寫的清單應保留這兩個詞，才能繼續連線這些位址。開發模式無論內部位址是否列出都會連線。有三個設定各自只為自己的下載允許自己的主機：`devices.androidStatusUrl` 用於 Android 金鑰證明狀態清單，`risk.mdsUrl` 用於 FIDO 中繼資料 BLOB，`risk.breachApiUrl` 用於 Pwned Passwords 範圍 API。對該主機的任何其他呼叫都需要在此列出，並且在產品模式下，它解析到的私人位址仍須獲得允許。清空其中某個 URL 即關閉其下載。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -2104,8 +2104,8 @@
     "text": "用於簽章的 COSE 演算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
+    "en": "40c6afcedd54d024",
+    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**混合演算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）僅在此清單列出它且 `keys.postQuantumSigning` 開啟時才用於簽署，並且僅由 VC API 的混合 `vc+cose` 簽發者使用：mdoc 與狀態清單 CWT 從不使用。通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -3960,8 +3960,8 @@
     "text": "Android 證明狀態清單位址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https，不跟隨重新導向，有自己的大小上限）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線。下載被拒絕會使該工作失敗（STS-RISK-0046）。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -5104,8 +5104,8 @@
     "text": "原則匯出的簽署演算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
+    "en": "c19f91872748a75f",
+    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法，依 RFC 10073 簽發憑證。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7880,8 +7880,8 @@
     "text": "Federation Entity Key 演算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。"
+    "en": "a631df6c3b2603d7",
+    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分與 ECDSA P-384 部分都驗證通過，聲明才算驗證通過。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8800,8 +8800,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。兩種混合複合演算法 mldsa87-ecdsa-p384-sha512 與 mldsa65-ecdsa-p384-sha512 依 RFC 10082 簽署，且僅在 keys.postQuantumSigning 開啟時簽署：關閉時 KDC 拒絕簽署回覆（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -10580,8 +10580,8 @@
     "text": "Pwned Passwords range API"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 位址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其位址時，此主機仍保持可連線。"
+    "en": "513a9443e9854d73",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次要求允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線。要求被拒絕時，密碼會在未經檢查的情況下設定（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10620,8 +10620,8 @@
     "text": "FIDO 中繼資料 BLOB 位址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https，不跟隨重新導向）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線；下載被拒絕會使該工作失敗（STS-RISK-0027）。只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

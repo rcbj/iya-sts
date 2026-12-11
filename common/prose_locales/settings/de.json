@@ -376,8 +376,8 @@
     "text": "Hosts, die dieser Dienst anwählen darf"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "Jeder ausgehende Aufruf dieses Dienstes fragt diese Liste. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt Hosts: Ein Domänenname wird nur angewählt, wenn er auf der Liste steht. Eine öffentliche IP-Adresse wird nur angewählt, wenn sie oder ein CIDR, der sie enthält (203.0.113.0/24), auf der Liste steht. Im Produktmodus wird eine private, Loopback-, Link-Local- oder reservierte Adresse, ob geschrieben oder aus einem Namen aufgelöst, nur angewählt, wenn die Liste sie zulässt: über ihre Gruppe (`private`, `loopback`, `link-local`, `reserved`), einen CIDR oder die Adresse selbst. `*` erlaubt jeden Hostnamen und jede interne Adresse und ist der Standard in der Entwicklung; es nennt keine öffentliche IP-Adresse. Das Produkt verwendet standardmäßig `private,loopback`, daher sollte eine für das Produkt geschriebene Liste diese beiden Wörter behalten, um diese Adressen weiterhin anzuwählen. Die Entwicklung wählt eine interne Adresse an, ob sie auf der Liste steht oder nicht. Die Hosts von `devices.androidStatusUrl`, `risk.mdsUrl` und `risk.breachApiUrl` bleiben anwählbar, wenn sie nicht auf der Liste stehen. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt. Das SDK eines Cloud-Anbieters erreicht die eigenen Dienstdomänen dieses Anbieters ohne Eintrag. Ein fehlerhafter Eintrag wird abgelehnt. Nicht erfasst: die Datenbank und der Geheimnisspeicher, aus denen dieser Dienst startet, die gRPC-Clients von Google Cloud, die Anmeldedatenanbieter der Cloud, die Metadaten seiner eigenen Task und seine Partnerzellen."
+    "en": "12ca580d1902dd76",
+    "text": "Jeder ausgehende Aufruf dieses Dienstes fragt diese Liste. Ein genauer Name oder ein führender Punkt für eine ganze Domäne, etwa .example.com, nennt Hosts: Ein Domänenname wird nur angewählt, wenn er auf der Liste steht. Eine öffentliche IP-Adresse wird nur angewählt, wenn sie oder ein CIDR, der sie enthält (203.0.113.0/24), auf der Liste steht. Im Produktmodus wird eine private, Loopback-, Link-Local- oder reservierte Adresse, ob geschrieben oder aus einem Namen aufgelöst, nur angewählt, wenn die Liste sie zulässt: über ihre Gruppe (`private`, `loopback`, `link-local`, `reserved`), einen CIDR oder die Adresse selbst. `*` erlaubt jeden Hostnamen und jede interne Adresse und ist der Standard in der Entwicklung; es nennt keine öffentliche IP-Adresse. Das Produkt verwendet standardmäßig `private,loopback`, daher sollte eine für das Produkt geschriebene Liste diese beiden Wörter behalten, um diese Adressen weiterhin anzuwählen. Die Entwicklung wählt eine interne Adresse an, ob sie auf der Liste steht oder nicht. Drei Einstellungen lassen jeweils ihren eigenen Host zu, nur für ihren eigenen Download: `devices.androidStatusUrl` für die Statusliste der Android-Attestierung, `risk.mdsUrl` für das FIDO-Metadaten-BLOB und `risk.breachApiUrl` für die Bereichs-API von Pwned Passwords. Jeder andere Aufruf dieses Hosts braucht hier einen Eintrag, und im Produkt muss eine private Adresse, zu der er aufgelöst wird, weiterhin zugelassen sein. Wird eine dieser URLs geleert, ist ihr Download abgeschaltet. Eine Cloud-Metadatenadresse wird im Produktmodus nie angewählt. Das SDK eines Cloud-Anbieters erreicht die eigenen Dienstdomänen dieses Anbieters ohne Eintrag. Ein fehlerhafter Eintrag wird abgelehnt. Nicht erfasst: die Datenbank und der Geheimnisspeicher, aus denen dieser Dienst startet, die gRPC-Clients von Google Cloud, die Anmeldedatenanbieter der Cloud, die Metadaten seiner eigenen Task und seine Partnerzellen."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -2104,8 +2104,8 @@
     "text": "COSE-Algorithmen, mit denen signiert wird"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) wird nur signiert, wo diese Liste ihn nennt und `keys.postQuantumSigning` eingeschaltet ist, und nur von den hybriden `vc+cose`-Ausstellern der VC API: mdoc und die Statuslisten-CWTs verwenden nie einen. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -3960,8 +3960,8 @@
     "text": "Adresse der Statusliste für die Android-Attestierung"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "Woher der Job `devices.android-status-refresh` die Statusliste der Android-Schlüsselattestierung von Google herunterlädt (#256): standardmäßig Googles eigene Adresse. Geholt über die Ausgangsregeln, die für jedes veröffentlichte Dokument gelten (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, wenn `security.outboundAllowedHosts` sie zulässt; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung und mit einer eigenen Obergrenze. Leer wählt niemanden an; die Liste kann weiterhin unter Überwachung → Risiko hochgeladen werden."
+    "en": "d0287abc7c7ad973",
+    "text": "Woher der Job `devices.android-status-refresh` die Statusliste der Android-Schlüsselattestierung von Google herunterlädt (#256): standardmäßig Googles eigene Adresse. Geholt über die Ausgangsregeln, die für jedes veröffentlichte Dokument gelten (`federation.outbound`, https, ohne Weiterleitung, mit einer eigenen Obergrenze): Diese Einstellung lässt ihren eigenen Host für diesen Download zu, ob `security.outboundAllowedHosts` ihn nennt oder nicht; ein anderer Aufruf dieses Hosts braucht einen Eintrag, und eine private Adresse wird nur angewählt, wenn die Liste sie zulässt. Ein abgelehnter Download lässt den Job fehlschlagen (STS-RISK-0046). Leer wählt niemanden an; die Liste kann weiterhin unter Überwachung → Risiko hochgeladen werden."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -5104,8 +5104,8 @@
     "text": "Signaturalgorithmus für den Richtlinienexport"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
+    "en": "c19f91872748a75f",
+    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride, zertifiziert nach RFC 10073. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7880,8 +7880,8 @@
     "text": "Algorithmus des Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen."
+    "en": "a631df6c3b2603d7",
+    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride (draft-ietf-jose-pq-composite-sigs): Ein Statement wird nur bestätigt, wenn seine ML-DSA- und seine ECDSA-P-384-Hälfte beide gültig sind."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8800,8 +8800,8 @@
     "text": "Schlüsselalgorithmus des PKINIT-KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Standardmäßig ec-p384 seit #2529 (CNSA 1.0; ec-p256 auf einer von 1.1 aktualisierten Installation), ein klassischer Schlüssel, weil noch kein ausgelieferter PKINIT-Client eine ML-DSA-Signatur prüft, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit."
+    "en": "3be524cf28c2dfc9",
+    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Standardmäßig ec-p384 seit #2529 (CNSA 1.0; ec-p256 auf einer von 1.1 aktualisierten Installation), ein klassischer Schlüssel, weil noch kein ausgelieferter PKINIT-Client eine ML-DSA-Signatur prüft, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit. Die beiden hybriden Komposita, mldsa87-ecdsa-p384-sha512 und mldsa65-ecdsa-p384-sha512, signieren nach RFC 10082, und nur solange keys.postQuantumSigning eingeschaltet ist: Ist es aus, verweigert der KDC die Signatur einer Antwort (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -10580,8 +10580,8 @@
     "text": "Range-API von Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "Wohin das Präfix aus fünf Zeichen gesendet wird; das Präfix wird daran angehängt. Die Adresse des Operators — ein Spiegel oder eine interne Kopie des Dienstes —, nie die eines Aufrufers. Jede Anfrage geht durch die Regeln für ausgehenden Verkehr (`federation.outbound`, TLS im Produktmodus geprüft). Dieser Host bleibt anwählbar, wenn eine öffentliche IP-Adresse abgelehnt wird oder `security.outboundAllowedHosts` ihn nicht nennt oder seine Adresse nicht zulässt."
+    "en": "513a9443e9854d73",
+    "text": "Wohin das Präfix aus fünf Zeichen gesendet wird; das Präfix wird daran angehängt. Die Adresse des Operators — ein Spiegel oder eine interne Kopie des Dienstes —, nie die eines Aufrufers. Jede Anfrage geht durch die Regeln für ausgehenden Verkehr (`federation.outbound`, TLS im Produktmodus geprüft): Diese Einstellung lässt ihren eigenen Host für diese Anfrage zu, ob `security.outboundAllowedHosts` ihn nennt oder nicht; ein anderer Aufruf dieses Hosts braucht einen Eintrag, und eine private Adresse wird nur angewählt, wenn die Liste sie zulässt. Eine abgelehnte Anfrage setzt das Passwort ungeprüft (STS-AUTHN-0224)."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10620,8 +10620,8 @@
     "text": "Adresse des FIDO-Metadaten-BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "Woher der Job `risk.mds-refresh` das BLOB nach FIDO MDS3 herunterlädt (#105) — https://mds3.fidoalliance.org/ ist die Adresse von FIDO. MDS3 Abschnitt 3.2 sagt, ein FIDO-Server MUSS es herunterladen können. Leer — der Standard — wählt niemanden an, und das BLOB kommt wie zuvor per Upload, über das Datensatzverzeichnis oder den Lader zur Installationszeit. Geholt durch die Regeln für ausgehenden Verkehr, durch die jedes veröffentlichte Dokument geht (`federation.outbound`, https). Eine öffentliche IP-Adresse wird im Produktmodus abgelehnt, und eine private Adresse wird angewählt, wenn `security.outboundAllowedHosts` sie zulässt; dieser Host wird in jedem Fall angewählt, ohne Weiterleitung, und nur importiert unter einer aufgezeichneten Annahme der Bedingungen von `fido-mds3` und nach der vollständigen Prüfung nach MDS3; eine ältere oder gleiche Seriennummer ist ein Rollback und wird abgelehnt."
+    "en": "6e0bec3dd1265707",
+    "text": "Woher der Job `risk.mds-refresh` das BLOB nach FIDO MDS3 herunterlädt (#105) — https://mds3.fidoalliance.org/ ist die Adresse von FIDO. MDS3 Abschnitt 3.2 sagt, ein FIDO-Server MUSS es herunterladen können. Leer — der Standard — wählt niemanden an, und das BLOB kommt wie zuvor per Upload, über das Datensatzverzeichnis oder den Lader zur Installationszeit. Geholt durch die Regeln für ausgehenden Verkehr, durch die jedes veröffentlichte Dokument geht (`federation.outbound`, https, ohne Weiterleitung): Diese Einstellung lässt ihren eigenen Host für diesen Download zu, ob `security.outboundAllowedHosts` ihn nennt oder nicht; ein anderer Aufruf dieses Hosts braucht einen Eintrag, und eine private Adresse wird nur angewählt, wenn die Liste sie zulässt; ein abgelehnter Download lässt den Job fehlschlagen (STS-RISK-0027). Importiert wird es nur unter einer aufgezeichneten Annahme der Bedingungen von `fido-mds3` und nach der vollständigen Prüfung nach MDS3; eine ältere oder gleiche Seriennummer ist ein Rollback und wird abgelehnt."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

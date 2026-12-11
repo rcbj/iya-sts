@@ -8133,6 +8133,15 @@ them — so it would have carried all five while the comment claimed otherwise. 
 peer marked `optional: true` is not installed automatically, which is what the
 prose actually describes.
 
+**Since #2647 P4 the packages that PERFORM cryptography for this file are
+loaded by `crypto.js`'s door, not here** — the three KMS and Key Vault keys
+SDKs, node-vault (one client for the KV store, the login and Transit, built
+there and kept here) and `pkcs11js` — and every call on them is a `crypto.js`
+function (`crypto_impl/door_kek.js`; `common/crypto_impl/CLAUDE.md` has the
+split). The loading is as lazy and as optional as it was, `setSdkLoader()`
+reaches both halves, and a missing package is still this file's sentence
+(`STS-KEYS-0045`). The secret managers' SDKs compute nothing and stay here.
+
 **They are not hand-rolled over REST**, which was the first instinct and the
 wrong one: signing an AWS request is SigV4, and the failure mode of getting it
 subtly wrong is a service that cannot read its own signing key on a Tuesday. The
@@ -8655,7 +8664,9 @@ is a fifth KMS-shaped provider; `keys.signingKeyStore=pkcs11` (per realm,
 off by default) makes a realm's classical signing keys in the token. The
 engine is `crypto_impl/pkcs11.js` (sessions, mechanisms, `C_Sign`), reached
 only through `crypto.js` section 19; `secrets.js` owns the provider, the PIN,
-the RFC 7512 URIs and the per-thread token cache; `helpers.js` decides where a
+the RFC 7512 URIs and the per-thread token cache, and since #2647 P4 asks
+`crypto.js`'s door to load the binding and to find, wrap, unwrap and close
+on a token (`crypto_impl/door_kek.js`); `helpers.js` decides where a
 realm's keys are made. An ML-DSA key is generated and used in the token only
 when the module offers `CKM_ML_DSA` and `CKM_ML_DSA_KEY_PAIR_GEN` (PKCS#11
 3.2). SoftHSM 2 and the YubiHSM 2 do not, so that signature stays in software,

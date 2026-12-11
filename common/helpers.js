@@ -77,6 +77,8 @@ const signaturePolicy = require('./signature_policy');
 // service starts.
 const keystore = require('./keystore');
 const pqJose = require('./pq_jose');
+// A leaf (bunyan only): the hybrid names the federation key list carries.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
 // TRUST REALMS. Two things in this file are per realm and both are here rather
 // than in twenty modules for the same reason: this is where every one of them
@@ -4643,6 +4645,77 @@ function vcApiKeyFor(curve) {
 }
 
 // ---------------------------------------------------------------------------
+// THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
+// key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
+// where an administrator lists the algorithm in `cose.algorithms`.
+//
+// **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
+// own P-384 private key, with an `info` naming the algorithm and this
+// purpose, turned into a key pair by `pq_jose.js`'s generateFromSeed(). So
+// it has every property of the VC-API keys above for free, and nothing new
+// to arbitrate: sealed and stored because its input is, the SAME in every
+// worker and every node because its input is agreed there (a set made twice
+// loses at `keystore.js`'s `decideKeys()`, and the adopt listener drops the
+// loser's cache, which is keyed on the very KeyObject a derivation reads),
+// never rotated because a did is its key (`makeVcApiKeys()`), and never in a
+// JWKS: a verifier finds it in its did:jwk. A worker racing another to the
+// first hybrid credential computes the same bytes and needs no lock, claim
+// or compare-and-set; the per-process cache below is only a saving, and two
+// requests filling it at once fill it with one value.
+//
+// **NOT THE P-384 KEY ITSELF.** draft-ietf-jose-pq-composite-sigs-07 asks
+// that a composite's component keys not be reused outside it, and the ES384
+// issuer signs with that key. HKDF's output is independent of its input for
+// anyone who does not hold the input, so the composite's ECDSA half is
+// another key.
+// ---------------------------------------------------------------------------
+/** The composite algorithms the VC API has a key of. */
+const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384'];
+// The P-384 private KeyObject a derivation read -> alg -> the derived key.
+// Weak, so a set replaced by an adoption takes its derivations with it.
+const vcApiCompositeCache = new WeakMap();
+
+/**
+ * Returns the realm's VC-API key for a hybrid algorithm (#2635), derived
+ * from its VC-API P-384 key.
+ *
+ * @param alg - `ML-DSA-87-ES384` or `ML-DSA-65-ES384`
+ * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
+ *   `pq_jose.js` signs with and the public key an AKP JWK
+ * @throws Error for any other algorithm
+ */
+function vcApiCompositeKeyFor(alg) {
+  log.debug("Entering vcApiCompositeKeyFor(). " + alg);
+  if (VC_API_COMPOSITES.indexOf(String(alg)) < 0) {
+    log.debug("Leaving vcApiCompositeKeyFor(). Not one.");
+    // error-code: none — a programming error; vc_api.ts names one of these
+    throw new Error('the VC-API has no ' + alg + ' key; its hybrid keys are ' +
+                    VC_API_COMPOSITES.join(', ') + '.');
+  }
+  const base = vcApiKeysFor().p384.privateKey;
+  let byAlg = vcApiCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    vcApiCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg);
+  if (!out) {
+    const material = stsCrypto.hkdf('sha384',
+      Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
+      Buffer.alloc(0), 'iya-sts vc-api composite key v1 ' + alg, 96);
+    const pair = pqJose.generateFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-vcapi-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving vcApiCompositeKeyFor().");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // THE BROWSER DEVICE KEYS FOR A KEY SET, BACKFILLED WHERE THE SET WAS WRITTEN
 // BEFORE THEY EXISTED (#265) — `requestObjectKeysFor()` step for step.
 // ---------------------------------------------------------------------------
@@ -6842,15 +6915,20 @@ async function mintStandbyKey(unitRow, role, realmId) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 are
+// offered since #2634: `pq_jose.js` makes and signs them as it does ML-DSA,
+// and a Federation Entity Key published as an AKP JWK names its one alg, so
+// a member that verifies only ML-DSA refuses the statement rather than
+// misreading it.
 // ---------------------------------------------------------------------------
 /**
- * The algorithms an OpenID Federation Entity Key is made for: the curve and
- * ML-DSA ones, never RSA.
+ * The algorithms an OpenID Federation Entity Key is made for: the curve,
+ * ML-DSA and hybrid ones, never RSA.
  */
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
-                                           'ML-DSA-87']);
+                                           'ML-DSA-87']
+  .concat(algorithmRegistry.hybridNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638
@@ -11041,6 +11119,8 @@ module.exports = {
   browserDeviceKeysFor: browserDeviceKeysFor,
   vcApiKeysFor: vcApiKeysFor,
   vcApiKeyFor: vcApiKeyFor,
+  vcApiCompositeKeyFor: vcApiCompositeKeyFor,
+  VC_API_COMPOSITES: VC_API_COMPOSITES,
   browserDeviceSigner: browserDeviceSigner,
   browserDeviceVerifiers: browserDeviceVerifiers,
   makeRefreshTokenEncryptionKeys: makeRefreshTokenEncryptionKeys,

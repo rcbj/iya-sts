@@ -523,6 +523,10 @@ a service you do not run should not stop people changing their passwords.
 The request goes through the same outbound rules as every other:
 `federation.outbound` switches it off, and product mode verifies its TLS.
 Point `risk.breachApiUrl` at a mirror to keep the check inside your network.
+The setting admits its own host for this check whether or not
+`security.outboundAllowedHosts` names it, but in product a private address
+the mirror resolves to must still be on that list (`private`, or a CIDR). See
+[The risk downloads](communications.md#the-risk-downloads).
 Development mode checks no password.
 
 ## Datasets

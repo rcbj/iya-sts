@@ -376,8 +376,8 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "Varje utgående anrop som tjänsten gör frågar listan. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdar: ett domännamn anropas bara när det står på listan. En publik IP-adress anropas bara när den, eller ett CIDR som innehåller den (203.0.113.0/24), står på listan. I produktläge anropas en privat, loopback-, länklokal eller reserverad adress, skriven eller uppslagen från ett namn, bara när listan tillåter den: genom dess grupp (`private`, `loopback`, `link-local`, `reserved`), ett CIDR eller själva adressen. `*` tillåter alla värdnamn och varje intern adress och är standardvärdet i utveckling; den namnger ingen publik IP-adress. Produkten har `private,loopback` som standard, så en lista som skrivs för produktläge bör behålla de två orden för att fortsätta anropa de adresserna. Utvecklingsläget anropar en intern adress oavsett om den står på listan eller inte. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. En felformad post avvisas. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
+    "en": "12ca580d1902dd76",
+    "text": "Varje utgående anrop som tjänsten gör frågar listan. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdar: ett domännamn anropas bara när det står på listan. En publik IP-adress anropas bara när den, eller ett CIDR som innehåller den (203.0.113.0/24), står på listan. I produktläge anropas en privat, loopback-, länklokal eller reserverad adress, skriven eller uppslagen från ett namn, bara när listan tillåter den: genom dess grupp (`private`, `loopback`, `link-local`, `reserved`), ett CIDR eller själva adressen. `*` tillåter alla värdnamn och varje intern adress och är standardvärdet i utveckling; den namnger ingen publik IP-adress. Produkten har `private,loopback` som standard, så en lista som skrivs för produktläge bör behålla de två orden för att fortsätta anropa de adresserna. Utvecklingsläget anropar en intern adress oavsett om den står på listan eller inte. Tre inställningar tillåter var sin egen värd, enbart för sin egen hämtning: `devices.androidStatusUrl` för statuslistan för Android-attestering, `risk.mdsUrl` för FIDO:s metadata-BLOB och `risk.breachApiUrl` för Pwned Passwords intervall-API. Varje annat anrop till den värden behöver en post här, och i produktläge måste en privat adress som den löses upp till fortfarande tillåtas. Att tömma en av de URL:erna stänger av dess hämtning. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. En felformad post avvisas. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -2104,8 +2104,8 @@
     "text": "COSE-algoritmer för signering"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** Lösennycklar styrs inte här: se `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** En hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) signeras det med bara där den här listan nämner den och `keys.postQuantumSigning` är på, och bara av VC API:ets hybrida `vc+cose`-utfärdare: mdoc och statuslistornas CWT:er använder aldrig någon. Lösennycklar styrs inte här: se `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -3960,8 +3960,8 @@
     "text": "Adress till statuslistan för Android-attestering"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas när `security.outboundAllowedHosts` tillåter den; den här värden anropas i båda fallen, utan omdirigering och med en egen gräns. Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
+    "en": "d0287abc7c7ad973",
+    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https, utan omdirigering, med en egen gräns): den här inställningen tillåter sin egen värd för den här hämtningen, oavsett om `security.outboundAllowedHosts` namnger den; ett annat anrop till den värden behöver en post, och en privat adress anropas bara när listan tillåter den. En avvisad hämtning får jobbet att misslyckas (STS-RISK-0046). Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -5104,8 +5104,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "c19f91872748a75f",
+    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider, certifierade enligt RFC 10073. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7880,8 +7880,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
+    "en": "a631df6c3b2603d7",
+    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider (draft-ietf-jose-pq-composite-sigs): ett uttalande verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8800,8 +8800,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
+    "en": "3be524cf28c2dfc9",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet. De två hybrida kompositerna, mldsa87-ecdsa-p384-sha512 och mldsa65-ecdsa-p384-sha512, signerar enligt RFC 10082, och bara medan keys.postQuantumSigning är påslaget: när det är avslaget vägrar KDC:n att signera ett svar (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -10580,8 +10580,8 @@
     "text": "Range-API för Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (`federation.outbound`, TLS verifierat i produktläge). Den här värden förblir anropbar när en publik IP-adress avvisas eller `security.outboundAllowedHosts` inte namnger den eller tillåter dess adress."
+    "en": "513a9443e9854d73",
+    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (`federation.outbound`, TLS verifierat i produktläge): den här inställningen tillåter sin egen värd för den här begäran, oavsett om `security.outboundAllowedHosts` namnger den; ett annat anrop till den värden behöver en post, och en privat adress anropas bara när listan tillåter den. En avvisad begäran sätter lösenordet okontrollerat (STS-AUTHN-0224)."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10620,8 +10620,8 @@
     "text": "Adress för FIDO-metadata-BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas när `security.outboundAllowedHosts` tillåter den; den här värden anropas i båda fallen, utan omdirigering, och importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
+    "en": "6e0bec3dd1265707",
+    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https, utan omdirigering): den här inställningen tillåter sin egen värd för den här hämtningen, oavsett om `security.outboundAllowedHosts` namnger den; ett annat anrop till den värden behöver en post, och en privat adress anropas bara när listan tillåter den; en avvisad hämtning får jobbet att misslyckas (STS-RISK-0027). Den importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

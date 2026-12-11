@@ -376,8 +376,8 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
+    "en": "12ca580d1902dd76",
+    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。有三个设置各自只为自己的下载允许自己的主机：`devices.androidStatusUrl` 用于 Android 密钥证明状态列表，`risk.mdsUrl` 用于 FIDO 元数据 BLOB，`risk.breachApiUrl` 用于 Pwned Passwords 范围 API。对该主机的任何其他调用都需要在此列出，并且在产品模式下，它解析到的专用地址仍须得到允许。清空其中某个 URL 即关闭其下载。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -2104,8 +2104,8 @@
     "text": "用于签名的 COSE 算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
+    "en": "40c6afcedd54d024",
+    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）仅在此列表列出它且 `keys.postQuantumSigning` 开启时才用于签名，并且仅由 VC API 的混合 `vc+cose` 签发方使用：mdoc 和状态列表 CWT 从不使用。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -3960,8 +3960,8 @@
     "text": "Android 证明状态列表地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向，有其自己的大小上限）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。下载被拒绝会使该作业失败（STS-RISK-0046）。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -5104,8 +5104,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "c19f91872748a75f",
+    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法，按 RFC 10073 签发证书。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7880,8 +7880,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
+    "en": "a631df6c3b2603d7",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分和 ECDSA P-384 部分都验证通过，声明才算验证通过。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8800,8 +8800,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。两种混合复合算法 mldsa87-ecdsa-p384-sha512 和 mldsa65-ecdsa-p384-sha512 按 RFC 10082 签名，且仅在 keys.postQuantumSigning 开启时签名：关闭时 KDC 拒绝签署应答（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -10580,8 +10580,8 @@
     "text": "Pwned Passwords 范围 API"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）。当公共 IP 地址被拒绝，或 `security.outboundAllowedHosts` 既未列出此主机也不允许其地址时，此主机仍保持可连接。"
+    "en": "513a9443e9854d73",
+    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次请求允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。请求被拒绝时，密码会在未经检查的情况下设置（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10620,8 +10620,8 @@
     "text": "FIDO 元数据 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接；下载被拒绝会使该作业失败（STS-RISK-0027）。只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

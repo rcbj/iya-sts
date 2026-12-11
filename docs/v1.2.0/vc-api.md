@@ -84,9 +84,13 @@ and the curve:
 | `ecdsa-rdfc-2019-p256`, `ecdsa-rdfc-2019-p384`, `ecdsa-jcs-2019-p256`, `ecdsa-jcs-2019-p384` | the same, by its P-256 or P-384 key |
 | `ecdsa-sd-2023-p256` | a selective disclosure base proof; `options.mandatoryPointers` names what every disclosure must reveal |
 | `jose-p256`, `sd-jwt-p256`, `cose-p256` | a VC-JOSE-COSE envelope; `options.disclosurePaths` names what an SD-JWT makes disclosable |
+| `cose-ml-dsa-87-es384`, `cose-ml-dsa-65-es384` | a `vc+cose` envelope signed with a hybrid ML-DSA and ECDSA P-384 key; off until `cose.algorithms` names the algorithm ([Hybrid COSE signatures](crypto.md#hybrid-cose-signatures)) |
 
 Each key is named by its `did:key`, which is what the credential's `issuer`
-must be: this service never signs as somebody else. `GET /vc-api/issuers`
+must be: this service never signs as somebody else. A hybrid issuer's key is
+named by its `did:jwk`, because no `did:key` encoding exists for a hybrid
+key. Until its algorithm is turned on, a hybrid issuer is left out of
+`GET /vc-api/issuers`, and an issue or a proof with it is refused. `GET /vc-api/issuers`
 lists them with their endpoints. Before anything is signed the credential is
 held to the data model and to JSON-LD safe mode over the contexts this
 service ships — a context it does not ship is refused, never fetched.

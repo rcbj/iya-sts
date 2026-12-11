@@ -8964,9 +8964,14 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
  * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
  * for a realm whose clients verify RFC 9882; no shipping client does yet,
  * and an ML-KEM exchange under the default key is confidentiality only.
+ * The two hybrid composites (#2636) are offered for a realm whose clients
+ * verify RFC 10082: a composite leaf is never loaded into OpenSSL, so the
+ * listener-chain refusal (STS-PKI-0272) does not reach it.
  */
 const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                      'mldsa87-ecdsa-p384-sha512',
+                      'mldsa65-ecdsa-p384-sha512'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */
@@ -12930,10 +12935,15 @@ async function pinKeyPair(scopeId, useCaseId, slot, material, options) {
 // (STS-PKI-0207): an RSA key of at least 2048 bits for RS256 (every RS* and
 // PS* signature), the slot's curve for ES* and EdDSA, and the slot's own
 // parameter set for ML-DSA and SLH-DSA — the post-quantum keys `pq_jose.js`
-// signs with. A signer-group slot (#68), a composite, and an xml slot other
-// than RS256 are refused (STS-PKI-0208): a group key is one half of a hybrid
-// certificate, and the composites' private-key encodings are not the ones
-// `pq_jose.js` signs with.
+// signs with — and, since #2634, the hybrids ML-DSA-87-ES384 and
+// ML-DSA-65-ES384. A signer-group slot (#68), any other composite, and an xml
+// slot other than RS256 are refused (STS-PKI-0208): a group key is one half of
+// a hybrid certificate. The composites WERE refused whole on the ground that
+// their private-key encoding was not the one `pq_jose.js` signs with; since
+// #2545 it is — RFC 10073's privateKey octets are the 32-byte ML-DSA seed and
+// the traditional key's ECPrivateKey, `pq_jose.generate()`'s own layout — so
+// a hybrid's PKCS#8 is read by `pqcX509.decodePkcs8()` and signs as it stands.
+// The other composites stay refused because #2632 carries these two only.
 // ===========================================================================
 /**
  * The use cases whose pins become real signers when `pki.pinnedSigners` is
@@ -12954,7 +12964,8 @@ const PINNED_CURVE_SLOTS = {
   'EdDSA:Ed448': { type: 'ed448', alg: 'EdDSA', crv: 'Ed448' }
 };
 const PINNED_PQ_SLOTS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87',
-                         'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s'];
+                         'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s']
+  .concat(algorithmRegistry.hybridNames());
 const PINNED_RSA_MIN_BITS = 2048;
 
 // Is the setting on in the realm this scope names? Read INSIDE that realm,
@@ -13010,9 +13021,10 @@ function pinnedSlotSpec(useCaseId, slot) {
                       : 'The slots are RS256, ' +
                         Object.keys(PINNED_CURVE_SLOTS).join(', ') + ', ' +
                         PINNED_PQ_SLOTS.join(', ') + '. A signer-group ' +
-                        'slot is one half of a hybrid certificate and a ' +
-                        'composite\'s private key is not in the encoding ' +
-                        'its signer takes, so neither can be pinned.')] },
+                        'slot is one half of a hybrid certificate, so it ' +
+                        'cannot be pinned, and nor can a composite other ' +
+                        'than ' + algorithmRegistry.hybridNames()
+                          .join(' or ') + '.')] },
                          'STS-PKI-0208');
 }
 
@@ -13044,7 +13056,13 @@ function readPinnedKey(spec, slot, privateKeyPem) {
       return wrong('it is not a post-quantum key, and the slot is ' + slot +
                    '.');
     }
-    if (parsed.alg !== spec.alg) {
+    // An X.509 id is the JOSE name for ML-DSA and SLH-DSA and RFC 10073's id
+    // for a composite (`PQ_JOSE_IN_X509`), so the slot is compared in the
+    // key's own spelling.
+    const wanted = PQ_JOSE_IN_X509[spec.alg]
+      ? PQ_JOSE_IN_X509[spec.alg].id
+      : spec.alg;
+    if (parsed.alg !== wanted) {
       log.debug("Leaving readPinnedKey(). Another parameter set.");
       return wrong('it is a ' + parsed.alg + ' key, and the slot is ' +
                    spec.alg + '.');
@@ -18457,6 +18475,8 @@ function sshUserCaLaneWriteRule(key, parsed, inRealm, beside) {
 config.addWriteRule(sshUserCaLaneWriteRule);
 
 module.exports = {
+  // #2634: the post-quantum JOSE slots a pinned key may sign from.
+  PINNED_PQ_SLOTS: PINNED_PQ_SLOTS,
   verifyChain: verifyChain,
   issueOutsideHierarchy: issueOutsideHierarchy,
   csrProofOfPossession: csrProofOfPossession,

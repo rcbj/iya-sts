@@ -27,10 +27,11 @@
 // IT IS AN ENGINE, AND `common/crypto.js` IS THE DOOR. Nothing outside
 // `crypto.js` requires this file; `crypto.js` hands out a `Pkcs11Token` and
 // the signing choke points ask it. The binding itself (`pkcs11js`, or a test's
-// fake) is passed IN by the caller that loaded it — this file requires no
-// binding, so a deployment without one loads it and never calls it, and the
-// rule that a missing optional package is reported as the package to install
-// stays `secrets.js`'s (`missingModule()`).
+// fake) is passed IN by the caller that loaded it — the key-encryption key's
+// door, `door_kek.js`, loads it for `secrets.js` since #2647 P4 — this file
+// requires no binding, so a deployment without one loads it and never calls
+// it, and the rule that a missing optional package is reported as the
+// package to install stays `secrets.js`'s (`missingModule()`).
 //
 // THE THREE WRAPPING MECHANISMS, IN THE ORDER `auto` PREFERS THEM, and the
 // stored text each produces. The text is VERSIONED by its first letters so the

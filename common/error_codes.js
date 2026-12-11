@@ -4672,6 +4672,12 @@ const CODES = [
       'any secret reached the KDF. No JWE alg this service offers names ' +
       'either; development mode uses them (#2617).',
     spec: 'the caller\'s refusal, as for a JWE it cannot encrypt or decrypt' },
+  { code: 'STS-KEYS-0282',
+    summary: 'A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA ' +
+      'algorithm while keys.postQuantumSigning is off, and was not made ' +
+      '(#2635).',
+    spec: 'none — a caller names an algorithm the realm does not sign with ' +
+      'while post-quantum signing is off' },
   { code: 'STS-KEYS-0291',
     summary: 'A composite ML-DSA-87-ES384 or ML-DSA-65-ES384 key cannot be ' +
       'held in the HSM as two token keys, or its ML-DSA half cannot sign: ' +
@@ -8106,7 +8112,10 @@ const CODES = [
   { code: 'STS-AUTHN-0224',
     summary: 'The Pwned Passwords range API did not answer (off, ' +
       'unreachable, refused by the outbound rules, or too slow); a password ' +
-      'was set unscreened.',
+      'was set unscreened. risk.breachApiUrl admits its own host for this ' +
+      'request whatever security.outboundAllowedHosts names (#2619); in ' +
+      'product a private address that host resolves to is still refused ' +
+      'until the list admits it.',
     spec: '' },
   { code: 'STS-AUTHN-0225',
     summary: 'The browser fingerprint script was asked for while ' +
@@ -17522,6 +17531,12 @@ const CODES = [
       'generate, for a generated key; turn the setting on only for a ' +
       'partner that can take nothing but a password.',
     spec: 'none (a refused administrative change)' },
+  { code: 'STS-KRB-0271',
+    summary: 'A PKINIT AuthPack was signed with an RFC 10082 composite ' +
+      '(ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while ' +
+      'keys.postQuantumSigning is off in the realm, which refuses every ' +
+      'composite signature in both directions (#2636).',
+    spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -22318,7 +22333,10 @@ const CODES = [
     summary: 'The risk.mds-refresh job could not download the FIDO MDS3 ' +
       'BLOB from risk.mdsUrl: outbound is off, the address is refused, the ' +
       'server did not answer 200, or the BLOB is larger than ' +
-      'risk.mdsMaxBytes (#105). The active BLOB stays in force.',
+      'risk.mdsMaxBytes (#105). risk.mdsUrl admits its own host for this ' +
+      'download whatever security.outboundAllowedHosts names (#2619); in ' +
+      'product a private address it resolves to is still refused until the ' +
+      'list admits it. The run fails and the active BLOB stays in force.',
     spec: 'FIDO Metadata Service section 3.2' },
   // A DATASET FILE UPLOADED, AND EXPANDED (#215).
   { code: 'STS-RISK-0028',
@@ -22431,8 +22449,12 @@ const CODES = [
   { code: 'STS-RISK-0046',
     summary: 'The devices.android-status-refresh job could not download ' +
       'Google\'s Android attestation status list from ' +
-      'devices.androidStatusUrl (#256); the active list, if any, is ' +
-      'unchanged.',
+      'devices.androidStatusUrl (#256): outbound is off, the server did ' +
+      'not answer, or the address is refused: the setting admits its own ' +
+      'host for this download whatever security.outboundAllowedHosts names ' +
+      '(#2619), but in product a private address it resolves to is refused ' +
+      'until the list admits it. The run fails; the active list, if any, ' +
+      'is unchanged.',
     spec: 'none — a warning in the log and a failed run' },
   { code: 'STS-RISK-0047',
     summary: 'A sign-in\'s risk assessment, amended with the registered ' +

@@ -13,6 +13,7 @@ the driver, because a change of key is a step between two versions.
 | `persistence.js` | The driver interface, the mode selection, the diff, the flush scheduler, the restore, the appliers, and the status object three surfaces render. A LIBRARY — it registers no route. |
 | **`write_scope.js`** | **Which request wrote which key, and the previous value a refused request is put back to** (#1590, #2454): the per-request record the barrier runs work inside, the image taken before a write, and the drops it is asked about. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT*. |
 | `persistence_ldif.js` | The `ldif` driver, and the RFC 2849 codec under it. `tests/ldif_codec.js` guards the codec. It deliberately has NO `loadMinted`/`saveMinted`/`purgeMinted`, and the absence is the answer — see below. |
+| **`store_metrics.js`** | **What a write costs the store, counted** (#1590 P0): transactions, round trips, retries, connections, and connection-hold and pool-wait time, counted at `knex_store.js`'s pool against the operation that asked for the connection (`flush`, `mintedFlush`, `keyRow`, else `other`), and reported as `status().flush`. A LEAF. See *WHAT A WRITE COSTS THE STORE* below. |
 | **`knex_store.js`** | **The one door to PostgreSQL** (#326, 2026-10-19): every connection this service makes to its store — the driver's pools, its liveness and LISTEN connections, the directory bridge's thread, `bulk_import.js`, `cell_convert.js`, the tests that dial a database — is made by a Knex instance here, and nothing else requires `pg`. See *Knex is the one door* below. |
 | `persistence_postgres.js` | The `postgres` driver: seven tables, one transaction per flush, and a `pg_notify` that something listens to now. The seventh, `sts_used_assertions` (2026-09-13), is written by ATOMIC CLAIM rather than by the flush — see below. **`sts_keys` is written by `mergeKeys()` since 2026-09-14 (#46)** — the row locked, the caller's merge decides, a change row only when it moved — and `loadKey()` reads one row; `common/CLAUDE.md` argues it. |
 | **`persistence_minted.js`** | **What this process MINTS, written down — in product mode, and nowhere else** (2026-09-06). The registry of declared stores, the journal, the seal, the restore. A LIBRARY that is HANDED its driver, which is what lets `tests/minted_persistence.js` drive the whole of it against a stub. |
@@ -94,6 +95,36 @@ borrowed connection that dies always has one. `guardClient()` stays for the
 REPORT (STS-STORE-0031, naming who held it), and the rule above stands for
 the same reason. See *Knex is the one door*.
 
+
+## WHAT A WRITE COSTS THE STORE, COUNTED (#1590 P0, 2026-12-11)
+
+**#1590 moves a flush's writes into one transaction, and phase 4 is held to
+numbers taken before it.** `store_metrics.js` takes them, and its header says
+what is counted. Three rules here are easy to break by accident:
+
+* **THE COUNT IS TAKEN AT THE POOL, NOT AT THE STATEMENT SITES.** Every
+  statement either engine sends goes through `knex_store.js`'s `StorePool` and
+  `StoreClient`. So a new statement is counted without anyone remembering to,
+  and PostgreSQL and MariaDB are counted by the same lines. A test that
+  replaces the layer with `tests/tools/store_double.js` replaces the counting
+  too. `tests/persistence_status_shape.js` therefore counts through a Knex
+  double under the real layer.
+* **A CONNECTION IS COUNTED AGAINST THE OPERATION THAT ASKED FOR IT.** The
+  scope is read from AsyncLocalStorage once, at `connect()`, and kept on the
+  client, because another operation can run between a transaction's awaits. The
+  measures are `persistence.flush()`, whose steps each run in
+  `flushWork.within()`, and the driver's `saveKeys`, `mergeKeys`,
+  `deleteKeys` (`keyRow`) and `saveMinted` (`mintedFlush`), wrapped once by
+  `measureOperations()` at the end of `create()`. A step added to the flush
+  chain that sends a statement goes inside `within()`. Otherwise its work
+  counts as `other`.
+* **THE NUMBERS ARE THE ANSWERING PROCESS'S.** Every request worker has its
+  own pools. A baseline taken through `/admin-api/persistence` with request
+  workers running sees one process's share. The baseline on #1590
+  (2026-12-11) was taken with the work in one process: a product-mode
+  service started with `STS_WORKERS_REQUEST_COUNT=0` against a database of
+  its own, once on PostgreSQL and once on MariaDB, reading the counters
+  before and after each operation.
 
 ## KNEX IS THE ONE DOOR TO POSTGRESQL (#326, 2026-10-19)
 

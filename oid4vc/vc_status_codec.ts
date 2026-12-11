@@ -117,9 +117,18 @@ const CBOR_MAX_DEPTH = 64;
  */
 const COSE_ALGS: Record<string, number> =
   algorithmRegistry.coseIdsByName('cose.status');
+// AND THE TWO HYBRIDS (#2635), for a `vc+cose` envelope's COSE_Sign1 and
+// nothing else: draft-ietf-jose-pq-composite-sigs-07's provisional
+// identifiers, read from the registry. `COSE_ALGS` stays the status list's
+// table — a Status List Token is EXEMPT and never signed with a hybrid
+// (`cwtInput()` refuses one), and a list a reader fetches is checked against
+// `COSE_ALGS` by its caller. This table is what `algOf()` can NAME; what a
+// verification accepts is still the caller's list.
+const SIGN1_ALGS: Record<string, number> = Object.assign({}, COSE_ALGS,
+  algorithmRegistry.provisionalCoseIds().ids);
 const COSE_ALG_NAMES: Record<string, string> = {};
-Object.keys(COSE_ALGS).forEach(function (name) {
-  COSE_ALG_NAMES[String(COSE_ALGS[name])] = name;
+Object.keys(SIGN1_ALGS).forEach(function (name) {
+  COSE_ALG_NAMES[String(SIGN1_ALGS[name])] = name;
 });
 
 // A CBOR tag (RFC 8949 section 3.4): a number and the item it qualifies.
@@ -818,14 +827,14 @@ class VcStatusCodec {
     log.debug("Entering VcStatusCodec.algOf(). " + String(alg));
     const name = typeof alg === 'number' ? COSE_ALG_NAMES[String(alg)]
                                          : String(alg || '');
-    if (!name || COSE_ALGS[name] === undefined) {
+    if (!name || SIGN1_ALGS[name] === undefined) {
       log.debug("Leaving VcStatusCodec.algOf(). Unknown.");
       throw new Error('COSE: algorithm ' + String(alg) + ' is not one this ' +
                       'service signs or verifies (' +
-                      Object.keys(COSE_ALGS).join(', ') + ').');
+                      Object.keys(SIGN1_ALGS).join(', ') + ').');
     }
     log.debug("Leaving VcStatusCodec.algOf().");
-    return { name: name, id: COSE_ALGS[name],
+    return { name: name, id: SIGN1_ALGS[name],
              spec: stsCrypto.jwsSpec(name) };
   }
 
@@ -1025,6 +1034,16 @@ class VcStatusCodec {
     if (!input.sub || !Number.isInteger(input.iat)) {
       log.debug("Leaving VcStatusCodec.cwtInput(). Missing claims.");
       throw new Error('a Status List Token needs sub and iat (section 5.2).');
+    }
+    // EXEMPT FROM THE HYBRIDS (#2635): a Status List Token is signed only in
+    // the status list's own algorithms, which a hybrid is not one of.
+    if (COSE_ALGS[String(input.alg || '')] === undefined) {
+      log.debug("Leaving VcStatusCodec.cwtInput(). Not a status algorithm.");
+      // error-code: none — a programming error; each signer names an
+      // algorithm `COSE_ALGS` has, as `algOf()` required of it until #2635
+      throw new Error('COSE: a Status List Token is not signed with ' +
+                      String(input.alg) + ' (' +
+                      Object.keys(COSE_ALGS).join(', ') + ').');
     }
     const claims = new Map<number, unknown>();
     claims.set(2, String(input.sub));
