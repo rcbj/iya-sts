@@ -499,6 +499,11 @@ session cookie) needs Admin Read to read and Admin Write to write.
   names an algorithm and no `enc`, unless `crypto.allowCbcJwe` is on. Kerberos
   (RFC 8009) and the TPM credential step use the only ciphers their
   specifications define.
+* **Validated implementations.** Product mode refuses the HPKE key
+  derivation functions TurboSHAKE128 and TurboSHAKE256 (`STS-KEYS-0281`),
+  which run in JavaScript because OpenSSL has none. No JWE algorithm this
+  service offers uses them. See
+  [Cryptographic inventory](crypto-inventory.md#what-is-still-computed-in-javascript).
 * **XML encryption** selects and accepts AES-GCM only. AES-CBC is refused when
   decrypting, and cannot be chosen in `saml2.encryptionAlgorithm`.
 * **secp256k1.** ES256K is not offered in discovery, its key is not in

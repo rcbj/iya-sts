@@ -1616,8 +1616,8 @@
     "text": "提供的算法"
   },
   "webauthn.algorithms|description": {
-    "en": "ee0ec08cb5f0b71d",
-    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求七种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。Windows 上的某些浏览器与 `ES384` 不兼容；在使用这些浏览器的地方，请取消勾选它。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为 ML-DSA。"
+    "en": "451d668f228090a4",
+    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求七种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。Windows 上的某些浏览器与 `ES384` 不兼容；在使用这些浏览器的地方，请取消勾选它。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为其中的后量子算法。**混合组合算法 `ML-DSA-87-ES384` 和 `ML-DSA-65-ES384`**（draft-ietf-jose-pq-composite-sigs-07，COSE -57 和 -56）默认从不请求，可以勾选：只有当签名的 ML-DSA 部分和 ECDSA P-384 部分都验证通过时，该签名才算验证通过。它们的 COSE 标识符是该草案申请的值，尚未由 IANA 分配，目前能生成此类通行密钥的身份验证器也很少。"
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1699,6 +1699,14 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1，不安全——仅在 webauthn.insecureAlgorithms 开启时请求（仅限开发）"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57（暂定） · 混合后量子：ML-DSA-87 和 ECDSA P-384，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56（暂定） · 混合后量子：ML-DSA-65 和 ECDSA P-384，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的算法（仅限开发）"
@@ -1712,8 +1720,8 @@
     "text": "仅请求后量子算法"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取全部三个。此后新的通行密钥必须是 ML-DSA：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
+    "en": "bcc393b8d8606476",
+    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50），以及混合组合算法 `ML-DSA-87-ES384` 和 `ML-DSA-65-ES384`——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取三个 ML-DSA。此后新的通行密钥必须是后量子的：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2050,6 +2058,14 @@
   "keys.peerRsaHonourGrandfathered|description": {
     "en": "cdcefa182210697e",
     "text": "在此领域中 1.2.0 首次运行时已注册的、至少 2048 位的对方 RSA 密钥（应用上的 JWK、合作方或人员上的证书）是否在 keys.peerRsaMinBits 下继续通过验证。在领域的记录生成之前，所有此类密钥都会被接受。默认值跟随 saml.xmlSignatureRsaHonourGrandfathered，在此设置有自己的名称之前由它控制。"
+  },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "对存储的证书执行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -8659,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "在 S4U2Self 和 S4U2Proxy（经典或基于资源）下，KDC 用谁的角色去对照服务条目所要求的角色（appRequiredRole）。user（默认值）：票据所属的人——PA-FOR-USER 中指定的用户，或证据票据的客户端——在本领域中按其完整名称查询，若其经由信任而来，则按其经过筛选的 SID 查询。service：发出请求的服务，即 TGT 的客户端，这是此设置出现之前 KDC 所检查的。两种情况下拒绝均为 KDC_ERR_POLICY。普通的 TGS 请求只有一个主体，不受影响。规范对此未作规定：[MS-SFU] 只决定服务是否可以委派。"
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "允许由密码派生的信任密钥"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "在此添加或轮换的 Kerberos 信任是否可以从共享密码派生其密钥。生产环境中关闭，因此信任会获得生成的密钥；对于只能接受密码的伙伴，请将其打开。已持有由密码派生密钥的信任仍可继续使用。"
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "要求信任过滤 SID"
@@ -8802,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 600000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "旧迭代次数的 Kerberos 密钥被拒绝前的天数"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "仅限生产模式。自某个领域首次启动 1.2.0 版本起经过此天数后，KDC 会拒绝使用某人以少于 krb5.s2kIterations 要求的 PBKDF2 迭代次数派生的 AES-SHA2 密钥的 Kerberos 登录；在网页上进行一次经过验证的登录即可重新派生。0 表示从该次启动起即拒绝。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

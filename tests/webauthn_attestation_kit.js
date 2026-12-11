@@ -30,6 +30,11 @@ const nodeCrypto = require('crypto');
 const asn1js = require('asn1js');
 const pkijs = require('pkijs');
 const pqJose = require('../common/pq_jose');
+// The composite passkeys (#2630) are made with noble's ML-DSA, never the
+// service's: `pq_jose.js` runs its ML-DSA on node's OpenSSL (`pq_native.js`),
+// so the credential and the verifier are two readings of the draft.
+const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
+const algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 const webcrypto = nodeCrypto.webcrypto;
 pkijs.setEngine('webauthn-attestation-kit',
@@ -201,6 +206,66 @@ async function root(name, kind) {
 
 // ----- the credential --------------------------------------------------------
 
+// THE HYBRID (COMPOSITE) PASSKEYS (#2630), written from
+// draft-ietf-jose-pq-composite-sigs-07 sections 4 and 5 and RFC 10073, by
+// name. Their COSE identifiers are provisional and are read from the
+// registry, the one place they are written, so a renumbering touches no test.
+//   pub  = the ML-DSA public key || the uncompressed P-384 point (0x04||x||y)
+//   M'   = "CompositeAlgorithmSignatures2025" || label || 0x00 || SHA-512(m)
+//   sig  = ML-DSA.Sign(M', ctx = label) || a DER Ecdsa-Sig-Value, ECDSA
+//          P-384 with SHA-384 over M'
+const COMPOSITE_PASSKEYS = {
+  'ML-DSA-87-ES384': { ml: nobleDsa.ml_dsa87, mlPub: 2592, mlSig: 4627,
+                       label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512' },
+  'ML-DSA-65-ES384': { ml: nobleDsa.ml_dsa65, mlPub: 1952, mlSig: 3309,
+                       label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512' }
+};
+
+// The composite's name for a COSE identifier, or undefined.
+function compositeNameOf(alg) {
+  log.debug("Entering compositeNameOf(). alg=" + alg);
+  const ids = algorithmRegistry.provisionalCoseIds().ids;
+  const out = Object.keys(ids).filter(function (name) {
+    return ids[name] === Number(alg) && COMPOSITE_PASSKEYS[name];
+  })[0];
+  log.debug("Leaving compositeNameOf(). " + out);
+  return out;
+}
+
+// A composite credential: its key pair, its signer and its AKP COSE key.
+function compositeCredential(name, alg) {
+  log.debug("Entering compositeCredential(). " + name);
+  const cfg = COMPOSITE_PASSKEYS[name];
+  const ml = cfg.ml.keygen(nodeCrypto.randomBytes(32));
+  const ec = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
+  const jwk = ec.publicKey.export({ format: 'jwk' });
+  const point = Buffer.concat([Buffer.from([0x04]),
+                               Buffer.from(jwk.x, 'base64url'),
+                               Buffer.from(jwk.y, 'base64url')]);
+  const label = Buffer.from(cfg.label, 'ascii');
+  const pub = Buffer.concat([Buffer.from(ml.publicKey), point]);
+  const out = {
+    pair: { ml: ml, ec: ec, pub: pub },
+    composite: { name: name, mlPub: cfg.mlPub, mlSig: cfg.mlSig,
+                 pointBytes: point.length },
+    sign: function (data) {
+      log.debug("Entering compositeCredential().sign().");
+      const mPrime = Buffer.concat([
+        Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'), label,
+        Buffer.from([0x00]),
+        nodeCrypto.createHash('sha512').update(data).digest()]);
+      const mlSig = Buffer.from(cfg.ml.sign(ml.secretKey, mPrime, label));
+      const ecSig = nodeCrypto.sign('sha384', mPrime,
+                                    { key: ec.privateKey, dsaEncoding: 'der' });
+      log.debug("Leaving compositeCredential().sign().");
+      return Buffer.concat([mlSig, ecSig]);
+    },
+    cose: new Map([[1, 7], [3, alg], [-1, pub]])
+  };
+  log.debug("Leaving compositeCredential().");
+  return out;
+}
+
 // A credential key pair and its COSE key, for `alg` (a COSE identifier).
 async function credential(alg) {
   log.debug("Entering credential(). alg=" + alg);
@@ -258,6 +323,8 @@ async function credential(alg) {
       return nodeCrypto.sign(null, data, pair.privateKey);
     }, cose: new Map([[1, 1], [3, a], [-1, okp[1]],
                       [-2, Buffer.from(jwk.x, 'base64url')]]) };
+  } else if (compositeNameOf(a)) {
+    out = compositeCredential(compositeNameOf(a), a);
   } else {
     const name = { '-48': 'ML-DSA-44', '-49': 'ML-DSA-65',
                    '-50': 'ML-DSA-87' }[String(a)];
@@ -619,6 +686,7 @@ module.exports = {
   // An extension from its DER, for a kit that adds its own (#2012).
   extension: extension,
   credential: credential,
+  COMPOSITE_PASSKEYS: COMPOSITE_PASSKEYS,
   ceremony: ceremony,
   packed: packed,
   packedSelf: packedSelf,

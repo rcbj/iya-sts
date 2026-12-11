@@ -40,8 +40,13 @@ const PINS = {
   // Moved on 2026-12-02, deliberately: ES256, ES384 and ES512 carry the
   // curve WebAuthn requires of each (P-256, P-384, P-521). It was
   // 'd74511c3a94532e3077a963cee5feeb1'.
-  coseTable: '3b673fd284d9fa76f59338cc19adb10c',
-  coseNames: '85ff1cb6ef8e0f9e30028dbf072411be',
+  // Moved on 2026-12-11 (#2630), deliberately: the two hybrid composites,
+  // ML-DSA-87-ES384 and ML-DSA-65-ES384, at their provisional identifiers.
+  // It was '3b673fd284d9fa76f59338cc19adb10c'.
+  coseTable: '7ae4ff9ffc795a2cbcaf1d8c3a29fd22',
+  // Moved on 2026-12-11 (#2630), deliberately, for the same two.
+  // It was '85ff1cb6ef8e0f9e30028dbf072411be'.
+  coseNames: 'e0772870f67b9e1dcbb7a70fad3615a9',
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
   coseStatus: 'e9068b40e23af5709dfc807f2f637597',
   coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
@@ -191,7 +196,7 @@ module.exports = {
     }), 'mdoc takes no RSA (ISO/IEC 18013-5)');
     t.check(views.coseMdoc.length === 12 &&
       Object.keys(views.coseStatus).length === 14 &&
-      Object.keys(views.coseTable).length === 20,
+      Object.keys(views.coseTable).length === 22,
     'the three COSE sets stay different sizes on purpose');
 
     // 3. The engines' own tables.

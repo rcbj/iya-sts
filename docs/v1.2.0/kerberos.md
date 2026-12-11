@@ -326,10 +326,18 @@ to read with `ldapsearch`. It holds:
   (this realm accepts the partner's tickets) and the **outgoing**
   `krbtgt/<partner>@<this realm>` (this realm refers its people to the
   partner) — each with its kvno; the direction is derived from which are held;
-* each key from a **shared trust password** (RFC 3961 string-to-key with RFC
-  4120's default salt, `<issuing realm>krbtgt<other realm>`, which is what a
-  partner KDC derives from the same password) or **generated** and shown once;
-  sealed where keys persist, and never returned by any read;
+* each key **generated** and shown once, or from a **shared trust password**
+  (RFC 3961 string-to-key with RFC 4120's default salt,
+  `<issuing realm>krbtgt<other realm>`, which is what a partner KDC derives
+  from the same password); sealed where keys persist, and never returned by
+  any read. A key given no source is generated. **In product a password is
+  refused (`STS-KRB-0270`) unless `krb5.allowPasswordTrustKeys` is on**: a
+  password-derived key is made at the enctype's default PBKDF2 count, because
+  the partner derives it the same way, so it is only as strong as the
+  password. Turn the setting on for a partner that can only take a password,
+  such as an Active Directory trust made with a trust password. A trust that
+  already holds a password-derived key keeps working, and keeps it through an
+  edit; only a new password, at an add or a rotation, is refused;
 * the type: an **external** KDC, or another **trust realm** of this service;
 * its attributes, from the closed set of [MS-ADTS] 6.1.6.7.9:
   `non-transitive`, `quarantined` (on by default), `forest-transitive`,
@@ -431,8 +439,9 @@ tab as JSON. A realm's own administrators manage its trusts; pairing, and a
 rotation of both sides at once, write another realm's directory and are a
 service administrator's.
 
-**Rotating a trust key** makes new keys at the next kvno, from a new
-password or generated (shown once). The incoming key it replaces still opens
+**Rotating a trust key** makes new keys at the next kvno, generated (shown
+once) or from a new password where one is allowed; a rotation given no source
+is generated. The incoming key it replaces still opens
 the partner's tickets for `krb5.trustKeyGraceSeconds` — by default the
 ticket lifetime plus the clock skew — so the partner's administrator has that
 long to change their side; past it a ticket under the old kvno is refused
@@ -1080,6 +1089,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.s4uRoleSubject` | `KRB5_S4U_ROLE_SUBJECT` | `user` | yes | Under S4U2Self and S4U2Proxy, whose roles a service's required role (`appRequiredRole`) is checked against: `user`, the person the ticket is for (the default), or `service`, the service that asks. See *A role a service requires, under S4U*. |
 | `krb5.requireSidFilteringInProduct` | `KRB5_REQUIRE_SID_FILTERING_IN_PRODUCT` | `true` | yes | In product mode, use a trust only while it is `quarantined`. |
 | `krb5.trustKeyGraceSeconds` | `KRB5_TRUST_KEY_GRACE_SECONDS` | `0` | yes | How long a rotated trust's previous incoming key is still accepted; `0` is the ticket lifetime plus the clock skew. |
+| `krb5.allowPasswordTrustKeys` | `KRB5_ALLOW_PASSWORD_TRUST_KEYS` | *(true; false in product)* | yes | Whether a trust added or rotated here may take its key from a shared password. Off in product, so a trust gets a generated key; a trust that already holds a password-derived key keeps working. |
 | `krb5.spnegoAuthentication` | `KRB5_SPNEGO_AUTHENTICATION` | `true` | yes | Whether `/authn/spnego` may turn a ticket into a browser session. |
 | `krb5.spnegoLoginButton` | `KRB5_SPNEGO_LOGIN_BUTTON` | `true` | yes | Show "Sign in with Kerberos" on `/authn/login`. |
 | `krb5.personKeys` | `KRB5_PERSON_KEYS` | `true` | yes | Product mode only: derive and store people's keys from their passwords; off, the KDC refuses every person. |
@@ -1093,6 +1103,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.anonymousPkinit` | `KRB5_ANONYMOUS_PKINIT` | `true` | yes | Whether the KDC issues RFC 8062 anonymous tickets (`kinit -n`) for FAST armor; needs `krb5.pkinit`. |
 | `krb5.s2kparams` | `KRB5_S2KPARAMS` | `omit` | yes | Whether PA-ETYPE-INFO2 carries s2kparams for a key made at its enctype's default count; `omit` matches Windows Server, `send` exercises a client that reads it. A key made at another count (`krb5.s2kIterations`) is always advertised with its count, under `omit` too, or the client would derive another key. |
 | `krb5.s2kIterations` | `KRB5_S2K_ITERATIONS` | *(0; 600000 in product)* | yes | The PBKDF2 iteration count a person's new keys for the RFC 8009 enctypes (19, 20) are derived with; 0 is RFC 8009's 32768 and product is 600000, OWASP's figure for PBKDF2-HMAC-SHA256, which enctype 19 uses. Enctype 20 uses the same count. Stored keys keep their count and are derived again, at the next kvno, at the next password set or verified sign-in here. The RFC 3962 enctypes keep 4096. See [Key management](key-management.md#kerberos-keys-derived-from-a-password). |
+| `krb5.s2kIterationsGraceDays` | `KRB5_S2K_ITERATIONS_GRACE_DAYS` | `90` | yes | Product only. Days from a realm's first start of 1.2.0 after which an AS-REQ that would use a person's RFC 8009 key derived below `krb5.s2kIterations` is refused `KDC_ERR_KEY_EXPIRED` (`STS-KRB-0268`); one verified sign-in on the web derives the key again. `0` refuses from that start. See [Key management](key-management.md#kerberos-keys-derived-from-a-password). |
 | `logout.kerberosSignOut` | `LOGOUT_KERBEROS_SIGN_OUT` | `true` | yes | Whether a sign-out stamps the instant after which an older TGT is refused `KDC_ERR_TGT_REVOKED`. |
 
 Most `krb5.*` settings are restart-only because the principal database is built

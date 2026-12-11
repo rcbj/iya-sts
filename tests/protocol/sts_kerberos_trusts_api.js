@@ -13,7 +13,9 @@
 //
 //   1. a fresh realm holds no trust;
 //   2. add a trust-realm record from A to B — the health says B holds no
-//      matching record — and a refused contradiction;
+//      matching record — and a refused contradiction; in product a
+//      password is refused first and the trust takes a generated key
+//      (#2618);
 //   3. pair — B's record for A is written in the same act;
 //   4. rotate-key with mirror — both realms at kvno 2, the generated keys in
 //      the reply once and the reply not cacheable, kvno 1 kept with a grace;
@@ -169,19 +171,42 @@ async function test() {
   });
 
   log.info("=== 2. add, and a refused contradiction ===");
-  await ok(A.api + "/kerberos/trusts/add",
-           { partnerRealm: B.krb, type: "trust-realm",
-             partnerTrustRealm: B.id, direction: "bidirectional",
-             keySource: "password", password: PASSWORD,
-             attributes: ["quarantined"], suffixes: [B.domain] },
-           "added A's trust with " + B.krb);
+  const addBody = { partnerRealm: B.krb, type: "trust-realm",
+                    partnerTrustRealm: B.id, direction: "bidirectional",
+                    attributes: ["quarantined"], suffixes: [B.domain] };
+  if (product) {
+    // #2618: in product a password-derived trust key is an opt-in
+    // (krb5.allowPasswordTrustKeys, off), and a trust given no key source
+    // takes a generated key.
+    const refused = await call("POST", A.api + "/kerberos/trusts/add",
+      Object.assign({ keySource: "password", password: PASSWORD },
+                    addBody));
+    check("2-0. in product a trust given a password is refused, 400, " +
+          "naming krb5.allowPasswordTrustKeys", function () {
+      assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+      assert.ok(/allowPasswordTrustKeys/.test(refused.text),
+                refused.text.slice(0, 300));
+    });
+  }
+  const added = await ok(A.api + "/kerberos/trusts/add",
+                         product ? addBody
+                           : Object.assign({ keySource: "password",
+                                             password: PASSWORD }, addBody),
+                         "added A's trust with " + B.krb);
+  Object.keys((added.json && added.json.shown) || {}).forEach(function (side) {
+    Object.keys(added.json.shown[side]).forEach(function (etype) {
+      SECRETS.push(added.json.shown[side][etype]);
+    });
+  });
   v = await read(A, "?trust=" + encodeURIComponent(B.krb));
   check("2a. the drill-down describes both keys at kvno 1 from a " +
-        "password, and says " + B.id + " holds no matching record",
-        function () {
+        (product ? "generated key (no source given, product)"
+          : "password") + ", and says " + B.id + " holds no matching " +
+        "record", function () {
     assert.ok(v.trust, JSON.stringify(v).slice(0, 300));
     assert.strictEqual(v.trust.incoming.kvno, 1);
-    assert.strictEqual(v.trust.outgoing.source, "password");
+    assert.strictEqual(v.trust.outgoing.source,
+                       product ? "generated" : "password");
     assert.ok(kinds(v.trust).indexOf("unpaired") >= 0,
               JSON.stringify(v.trust.health));
   });

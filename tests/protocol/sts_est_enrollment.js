@@ -464,7 +464,7 @@ async function test() {
     if (profile === "smartcard-logon") {
       names.push({ kind: "upn", value: MAIL });
     }
-    const alg = profile === "key-encipherment" ? "rsa-2048" : "ec-p256";
+    const alg = profile === "key-encipherment" ? "rsa-3072" : "ec-p256";
     const request = await csrFor(alg, PERSON, names);
     const r = await enroll(EST + "/" + profile + "/simpleenroll", request.der,
                            { basic: basic });

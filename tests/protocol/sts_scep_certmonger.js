@@ -161,9 +161,18 @@ async function stopDaemon() {
   log.debug("Leaving stopDaemon().");
 }
 
+// EVERY REQUEST AND REKEY ASKS FOR AN RSA-3072 KEY (#2602). certmonger's
+// default is 2048, and a request under the realm's RSA floor
+// (keys.peerRsaMinBits, 3072 in product) is refused STS-ENROLL-0099 before
+// any check this job asserts. `-g` is the size of the key getcert makes;
+// both verbs take it.
+const KEY_BITS = "3072";
+
 async function getcert(args, what) {
   log.debug("Entering getcert(). " + args[0]);
-  const r = await K.run("getcert", args, {
+  const sized = args[0] === "request" || args[0] === "rekey"
+    ? [args[0], "-g", KEY_BITS].concat(args.slice(1)) : args;
+  const r = await K.run("getcert", sized, {
     cwd: work, secrets: secrets, timeoutMs: 180000,
     env: { CERTMONGER_PVT_ADDRESS: "unix:path=" + state.sock } });
   r.what = what;

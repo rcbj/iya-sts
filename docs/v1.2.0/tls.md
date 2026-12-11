@@ -512,8 +512,13 @@ the truststore) on the person's or the application's entry:
 The console and the API refuse a certificate that is not one X.509 certificate
 (`STS-ADMIN-0897`), a person with no entry (`STS-ADMIN-0898`), an application
 the registry does not hold (`STS-ADMIN-0906`), a certificate already stored on
-another entry (`STS-ADMIN-0899`), and removing one the entry does not store
-(`STS-ADMIN-0900`). A certificate stored on an application's entry is how a
+another entry (`STS-ADMIN-0899`), removing one the entry does not store
+(`STS-ADMIN-0900`), and a certificate whose RSA key is under
+`keys.peerRsaMinBits` or `saml.xmlSignatureMinRsaBits` (`STS-ADMIN-1102`;
+both are 3072 in product mode), the floors it would meet at a sign-in or on
+a signed WS-Trust request. `keys.storedCertificateRsaFloor` (on) turns that
+last refusal off for a realm; a certificate already stored is never
+re-judged. A certificate stored on an application's entry is how a
 Shared Signals receiver or a SCIM client is authenticated by an outside
 certificate. SCIM does not write it: its
 `x509Certificates` member is not published ([SCIM](scim.md)).

@@ -152,9 +152,14 @@ class KerberosPrincipalsPage {
           kit.esc(t.text('consoleKerberosPrincipals.onPassword',
                          { at: row.derivedOn })) :
          '') +
-        '</td><td>' + (row.current ? t.html('consoleKerberosPrincipals.yes')
+        // #2618: keys that match the password but sit below
+        // krb5.s2kIterations are drawn as not current, with their reason.
+        '</td><td>' + (row.current && row.iterationsCurrent !== false
+          ? t.html('consoleKerberosPrincipals.yes')
           : '<span class="state-invalid" title="' +
-            kit.esc(t.text('consoleKerberosPrincipals.notCurrentTitle')) +
+            kit.esc(t.text(row.current
+              ? 'consoleKerberosPrincipals.outdatedCountTitle'
+              : 'consoleKerberosPrincipals.notCurrentTitle')) +
             '">' + t.html('consoleKerberosPrincipals.no') + '</span>') +
         '</td>' +
         '<td>' + retainedCell(row.retained) + '</td>' +

@@ -1616,8 +1616,8 @@
     "text": "Mga iniaalok na algorithm"
   },
   "webauthn.algorithms|description": {
-    "en": "ee0ec08cb5f0b71d",
-    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa ML-DSA."
+    "en": "451d668f228090a4",
+    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa mga post-quantum algorithm nito. **Ang mga hybrid composite na `ML-DSA-87-ES384` at `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 at -56) ay hindi kailanman hinihiling bilang default at puwedeng i-tsek: nave-verify lang ang isang signature kapag parehong nave-verify ang kalahati nitong ML-DSA at ang kalahati nitong ECDSA P-384. Ang mga COSE identifier nila ay hiling pa lang ng draft at hindi pa itinatalaga ng IANA, at kakaunti pa ang authenticator na gumagawa ng ganitong passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1699,6 +1699,14 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1, HINDI LIGTAS — hinihiling lang habang naka-on ang webauthn.insecureAlgorithms (development lang)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57 (pansamantala) · hybrid na post-quantum: ML-DSA-87 at ECDSA P-384, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56 (pansamantala) · hybrid na post-quantum: ML-DSA-65 at ECDSA P-384, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Gumamit ng mga hindi ligtas na algorithm (development lang)"
@@ -1712,8 +1720,8 @@
     "text": "Humiling lang ng mga post-quantum algorithm"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "Kapag naka-on, hinihiling LAMANG ang mga post-quantum passkey algorithm — ang `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50) ng RFC 9964 — alinman sa mga ito ang pinangangalanan ng `webauthn.algorithms`, at lahat ng tatlo kung wala itong pinangangalanan. Kailangang ML-DSA na ang bagong passkey: ang ginawa gamit ang ibang algorithm ay tinatanggihan sa registration (WebAuthn section 7.1). Pinapakitid nito ang HINIHILING: ang classical na key na na-enrol na ay patuloy na nakakapag-sign in. Karamihan ng authenticator ay wala pang suporta sa ML-DSA at hindi makakapag-register habang naka-on ito."
+    "en": "bcc393b8d8606476",
+    "text": "Kapag naka-on, hinihiling LAMANG ang mga post-quantum passkey algorithm — ang `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50) ng RFC 9964, at ang mga hybrid composite na `ML-DSA-87-ES384` at `ML-DSA-65-ES384` — alinman sa mga ito ang pinangangalanan ng `webauthn.algorithms`, at ang tatlong ML-DSA kung wala itong pinangangalanan. Kailangang post-quantum na ang bagong passkey: ang ginawa gamit ang ibang algorithm ay tinatanggihan sa registration (WebAuthn section 7.1). Pinapakitid nito ang HINIHILING: ang classical na key na na-enrol na ay patuloy na nakakapag-sign in. Karamihan ng authenticator ay wala pang suporta sa ML-DSA at hindi makakapag-register habang naka-on ito."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2050,6 +2058,14 @@
   "keys.peerRsaHonourGrandfathered|description": {
     "en": "cdcefa182210697e",
     "text": "Kung ang RSA key ng kapareha na hindi bababa sa 2048 bits na nakarehistro na noong unang tumakbo ang 1.2.0 sa realm na ito (isang JWK sa isang application, isang certificate sa isang kapareha o tao) ay patuloy na nabe-verify sa ilalim ng keys.peerRsaMinBits. Hangga't hindi pa nagagawa ang talaan ng realm, iginagalang ang bawat ganitong key. Sinusunod ng default ang saml.xmlSignatureRsaHonourGrandfathered, na siyang namamahala rito bago ito nagkaroon ng sariling pangalan."
+  },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Ipailalim ang nakaimbak na certificate sa mga RSA floor"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Kung ang pag-iimbak ng panlabas na certificate sa isang tao o application (add-certificate, sa console o sa /admin-api) ay tumatanggi sa isang certificate na ang RSA key ay mas mababa sa keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, ang mga floor na kinakaharap nito sa pag-sign in gamit ang certificate at sa isang naka-sign na WS-Trust request. Naka-on bilang default, kaya hindi iniimbak ang certificate na tatanggihan sa bawat paggamit. Kapag naka-off, iniimbak ito gaya ng dati, at tinatanggihan pa rin ito sa bawat paggamit. Hindi na muling sinusuri ang certificate na nakaimbak na."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -8659,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "Sa ilalim ng S4U2Self at S4U2Proxy (classic o resource-based), kaninong mga role ang sinusuri ng KDC laban sa role na hinihingi ng entry ng isang service (appRequiredRole). user (ang default): ang taong para sa kanya ang ticket — ang user na pinangalanan sa PA-FOR-USER, o ang client ng evidence ticket — tinatanong sa realm na ito ayon sa buo niyang pangalan, at ayon sa kanyang mga na-filter na SID, kapag dumating siya sa pamamagitan ng isang trust. service: ang service na humihiling, ang client ng TGT, na siyang sinusuri ng KDC bago umiral ang setting na ito. Ang pagtanggi ay KDC_ERR_POLICY alinman ang piliin. Ang karaniwang TGS request ay may iisang subject at hindi naaapektuhan. Iniiwang bukas ito ng mga specification: ang [MS-SFU] ay nagpapasya lamang kung maaaring mag-delegate ang service."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Payagan ang mga trust key na hango sa password"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Kung ang isang Kerberos trust na idinagdag o pinalitan dito ay maaaring kumuha ng key mula sa isang shared password. Naka-off sa product, kaya ang trust ay makakakuha ng generated key; i-on ito para sa partner na password lang ang tinatanggap. Ang trust na may hawak nang key na hango sa password ay patuloy na gumagana."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Hingin ang SID filtering sa mga trust"
@@ -8802,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Ang bilang ng PBKDF2 iteration na ginagamit sa pag-derive ng mga bagong Kerberos key ng isang tao, para sa mga enctype ng RFC 8009 (aes128-cts-hmac-sha256-128 at aes256-cts-hmac-sha384-192). Ang 0 ay ang sariling 32768 ng RFC 8009, ang default sa development; ang default sa product mode ay 600000. Ina-advertise ng KDC ang bilang na iba sa default sa s2kparams ng PA-ETYPE-INFO2 anuman ang sabihin ng krb5.s2kparams, para ma-derive ng client ang parehong key. Pinapanatili ng mga naka-store nang key ang bilang na ginamit sa paggawa sa kanila at dine-derive muli, sa susunod na version, sa susunod na pagkakataong itakda o i-verify dito ang password ng tao. Pinapanatili ng mga enctype ng RFC 3962 ang kanilang 4096: ang mga client na dahilan ng pagpapanatili sa kanila ay gumagamit ng default na iyon anuman ang sabihin ng s2kparams."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Mga araw bago tanggihan ang Kerberos key na may lumang bilang"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Sa product mode lamang. Pagkalipas ng ganitong dami ng araw mula sa unang pagsisimula ng release 1.2.0 sa isang realm, tinatanggihan ng KDC ang Kerberos sign-in na gagamit ng AES-SHA2 key ng isang tao na hinango sa mas kaunting PBKDF2 iteration kaysa hinihingi ng krb5.s2kIterations; muling hinahango ito ng isang beripikadong sign-in sa web. Ang 0 ay tumatanggi mula sa pagsisimulang iyon."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

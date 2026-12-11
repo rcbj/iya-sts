@@ -2536,9 +2536,11 @@ const CODES = [
     spec: 'none — a warning in the log; the door refuses' },
   { code: 'STS-STORE-0191',
     summary: 'A directory flush left out a change to an entry of a realm ' +
-      'this process saw removed: the stored row does not open, because its ' +
-      'data key went with the realm, and the removal deletes the realm\'s ' +
-      'rows. Every other row of the flush is written (#2597).',
+      'this process saw removed, or that the store already lists as ' +
+      'removed (no registry row, and a tombstone) before this process ' +
+      'heard: the stored row does not open, because its data key went ' +
+      'with the realm, and the removal deletes the realm\'s rows. Every ' +
+      'other row of the flush is written (#2597, #2621).',
     spec: 'none — a warning in the log; the flush commits' },
   { code: 'STS-STORE-0192',
     summary: 'A thread\'s event loop (the front process or a named request ' +
@@ -4662,6 +4664,14 @@ const CODES = [
       'refused because its HKDF derives with HMAC-SHA-1, which is used only ' +
       'while crypto.allowLegacyHashes is on (#2601).',
     spec: 'ASVS 5.0.0 11.4.1; the caller\'s own refusal' },
+  { code: 'STS-KEYS-0281',
+    summary: 'An HPKE context was refused in product mode because its suite ' +
+      'names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), ' +
+      'which run in JavaScript on no industry-validated implementation ' +
+      '(OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before ' +
+      'any secret reached the KDF. No JWE alg this service offers names ' +
+      'either; development mode uses them (#2617).',
+    spec: 'the caller\'s refusal, as for a JWE it cannot encrypt or decrypt' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6611,6 +6621,12 @@ const CODES = [
       'describes, so binding each and making another grew the entry ' +
       'without bound. Delete one first.',
     spec: 'HTTP 429 on the portal, the console or /admin-api' },
+  { code: 'STS-ENROLL-0099',
+    summary: 'A certificate request over ACME, EST or SCEP carries an RSA ' +
+      'key under the floor the realm holds a certificate of that profile ' +
+      'to wherever it is used: keys.peerRsaMinBits, which every enrolled ' +
+      'certificate meets when it is presented back to the realm (#2602).',
+    spec: 'ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },
@@ -15898,6 +15914,13 @@ const CODES = [
       'port, a wildcard other than * alone and a malformed CIDR are ' +
       'refused.',
     spec: '400; nothing is written' },
+  { code: 'STS-FED-0258',
+    summary: 'A FAPI 1.0 Advanced relationship is about to present a TLS ' +
+      'client certificate whose row says it was issued for another realm ' +
+      'or another relationship, so the row was copied onto this one. The ' +
+      'line names the certificate, where it was issued and the frames ' +
+      'that asked; it is presented anyway (#2615).',
+    spec: 'none — a warning' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -17215,9 +17238,10 @@ const CODES = [
       'incoming nor an outgoing key, or a pairing named no direction.',
     spec: 'none (a refused administrative change)' },
   { code: 'STS-KRB-0222',
-    summary: 'A Kerberos trust record was refused: a key has no source, a ' +
-      'trust password is too short, a given key is the wrong length, or a ' +
-      'kvno is out of range.',
+    summary: 'A Kerberos trust record was refused: a key\'s source is not ' +
+      'one this service knows, a trust password is too short, a given key ' +
+      'is the wrong length, or a kvno is out of range. A key side given ' +
+      'with no source is generated (#2618).',
     spec: 'none (a refused administrative change)' },
   { code: 'STS-KRB-0223',
     summary: 'A Kerberos trust record was not written: its keys could not ' +
@@ -17451,6 +17475,26 @@ const CODES = [
       'not six to ten digits, nor a YubiKey OTP. Refused before the PIN ' +
       'is derived, so a malformed request costs no PBKDF2 (#2488).',
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
+  { code: 'STS-KRB-0268',
+    summary: 'In product, an AS-REQ would have been answered with a ' +
+      'person\'s AES-SHA2 key derived with fewer PBKDF2 iterations than ' +
+      'krb5.s2kIterations asks, and krb5.s2kIterationsGraceDays have ' +
+      'passed since the realm first ran 1.2.0 (#2618). The person signs in ' +
+      'on the web once, which derives the key again, and then kinit works.',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_KEY_EXPIRED (23)' },
+  { code: 'STS-KRB-0269',
+    summary: 'The grace for old-count Kerberos keys could not be recorded ' +
+      'or read in a realm (the krb5.s2k-grace job, or the KDC asking it). ' +
+      'Nothing is refused for the old count until it can be; the job runs ' +
+      'again (#2618).',
+    spec: 'none (logged; the key is used)' },
+  { code: 'STS-KRB-0270',
+    summary: 'A Kerberos trust added, changed or rotated with a shared ' +
+      'password was refused because krb5.allowPasswordTrustKeys is off, ' +
+      'its product default (#2618). Give no key source, or keySource ' +
+      'generate, for a generated key; turn the setting on only for a ' +
+      'partner that can take nothing but a password.',
+    spec: 'none (a refused administrative change)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -18455,6 +18499,14 @@ const CODES = [
       'claims_locales_supported) may stay stale until the next change it ' +
       'hears of. The entry itself was applied (#2596).',
     spec: 'none — logged' },
+  { code: 'STS-LDAP-0305',
+    summary: 'A federation relationship\'s fedClientCertificate (its FAPI ' +
+      '1.0 Advanced TLS client certificate) was replaced or removed by a ' +
+      'directory write that is not federation.writeClientCertificate(), ' +
+      'its one writer. The line names both certificates and the frames ' +
+      'that wrote; the write stands. Evidence for #2615, where a ' +
+      'relationship presented a certificate no logged issuance made.',
+    spec: 'none — a warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -31202,6 +31254,13 @@ const CODES = [
       'person is not in this realm, the directory slot is empty, or the ' +
       'write did not land (#1328).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1102',
+    summary: 'Storing a certificate on a person\'s or an application\'s ' +
+      'entry was refused: its RSA key is under keys.peerRsaMinBits or ' +
+      'saml.xmlSignatureMinRsaBits, the floors a stored certificate meets ' +
+      'at a certificate sign-in and on a signed WS-Trust request, and ' +
+      'keys.storedCertificateRsaFloor is on (#2602).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -34520,10 +34579,15 @@ function markdown() {
   lines.push('');
   lines.push('Every way this service can fail or refuse has a code of the ' +
              'form');
-  lines.push('`STS-<SUBSYSTEM>-<NNNN>`. There are **' +
-             CODES.filter(function (r) {
-    return !r.retired;
-  }).length + '** of them, in **' + SUBSYSTEMS.length + '** subsystems.');
+  // NO COUNT OF CODES, HERE OR IN THE CONTENTS BELOW (#2638). A count is a
+  // line every pull request that adds a code changes, so any two of them
+  // conflicted in this generated page whatever subsystems they touched, and
+  // the merge queue dropped one each time the other landed — a dozen times
+  // on 2026-12-11, three of them "resolved" to a wrong number by a shared
+  // rerere cache. The live table, with counts, is /admin/error-codes. The
+  // number of subsystems stays: it changes only with a new subsystem.
+  lines.push('`STS-<SUBSYSTEM>-<NNNN>`, in **' + SUBSYSTEMS.length +
+             '** subsystems.');
   lines.push('');
   lines.push('## Where a code appears');
   lines.push('');
@@ -34582,12 +34646,8 @@ function markdown() {
   lines.push('## Contents');
   lines.push('');
   SUBSYSTEMS.forEach(function (s) {
-    const count = CODES.filter(function (r) {
-      return subsystemOf(r.code) === s.id;
-    }).length;
     lines.push('* [' + s.label + ' (`STS-' + s.id + '`)](#sts-' +
-               s.id.toLowerCase() +
-               ') — ' + count);
+               s.id.toLowerCase() + ')');
   });
   lines.push('');
   SUBSYSTEMS.forEach(function (s) {

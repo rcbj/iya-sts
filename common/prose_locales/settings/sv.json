@@ -1616,8 +1616,8 @@
     "text": "Erbjudna algoritmer"
   },
   "webauthn.algorithms|description": {
-    "en": "ee0ec08cb5f0b71d",
-    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till ML-DSA."
+    "en": "451d668f228090a4",
+    "text": "`pubKeyCredParams`, i prioritetsordning — de COSE-algoritmer som tjänsten godtar en autentiseringsuppgift i. Namnen är JOSE-stavningar och mappas till COSE-identifierare av `authn/webauthn.js` egen tabell, vilket är modulen som verifierar signaturen: RFC 9964:s postkvantsäkra `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50); RFC 9864:s fullständigt specificerade `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) och `Ed448` (-53), vars kurva kontrolleras mot nyckeln; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); RFC 8812:s `ES256K` (-47, secp256k1); och `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) och `RS512` (-259). En autentiseringsuppgift vars algoritm inte finns på listan vägras (WebAuthn Level 3 avsnitt 7.1). Ett namn utanför tabellen tas bort med en varning i stället för att skickas, eftersom att erbjuda en algoritm som tjänsten inte kan verifiera ger en autentiseringsuppgift som registreras och sedan aldrig fungerar. **Standardvärdet begär sju, i den här ordningen: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; en autentiserare tar den första den stöder, så ordningen är en prioritet, och vilken annan algoritm som helst kan kryssas i. Vissa webbläsare i Windows är inte kompatibla med `ES384`; kryssa ur den där de används. SHA-1:s `RS1` (-65535) får namnges men erbjuds och godtas bara medan `webauthn.insecureAlgorithms` är på (endast utveckling); `webauthn.pqcOnly` begränsar listan till dess postkvantsäkra algoritmer. **De hybrida kompositerna `ML-DSA-87-ES384` och `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 och -56) begärs aldrig som standard och får kryssas i: en signatur verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det. Deras COSE-identifierare är utkastets begäran och ännu inte tilldelade av IANA, och få autentiserare skapar en sådan ännu."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1699,6 +1699,14 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1, OSÄKER — begärs bara medan webauthn.insecureAlgorithms är på (endast utveckling)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57 (preliminär) · hybrid postkvantsäker: ML-DSA-87 och ECDSA P-384, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56 (preliminär) · hybrid postkvantsäker: ML-DSA-65 och ECDSA P-384, båda verifierade (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Använd osäkra algoritmer (endast utveckling)"
@@ -1712,8 +1720,8 @@
     "text": "Begär endast postkvantsäkra algoritmer"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "På begär ENDAST de postkvantsäkra passkey-algoritmerna — RFC 9964:s `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50) — de av dem som `webauthn.algorithms` namnger, och alla tre där den inte namnger någon. En ny passkey måste då vara ML-DSA: en som skapats med en annan algoritm vägras vid registreringen (WebAuthn avsnitt 7.1). Det begränsar vad som BEGÄRS: en klassisk nyckel som redan registrerats fortsätter att logga in. De flesta autentiserare stöder ännu inte ML-DSA och kan inte registrera medan detta är på."
+    "en": "bcc393b8d8606476",
+    "text": "På begär ENDAST de postkvantsäkra passkey-algoritmerna — RFC 9964:s `ML-DSA-44` (-48), `ML-DSA-65` (-49) och `ML-DSA-87` (-50) samt de hybrida kompositerna `ML-DSA-87-ES384` och `ML-DSA-65-ES384` — de av dem som `webauthn.algorithms` namnger, och de tre ML-DSA där den inte namnger någon. En ny passkey måste då vara postkvantsäker: en som skapats med en annan algoritm vägras vid registreringen (WebAuthn avsnitt 7.1). Det begränsar vad som BEGÄRS: en klassisk nyckel som redan registrerats fortsätter att logga in. De flesta autentiserare stöder ännu inte ML-DSA och kan inte registrera medan detta är på."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2050,6 +2058,14 @@
   "keys.peerRsaHonourGrandfathered|description": {
     "en": "cdcefa182210697e",
     "text": "Om en partners RSA-nyckel på minst 2048 bitar som redan var registrerad när 1.2.0 körde första gången i denna realm (en JWK på en applikation, ett certifikat på en partner eller en person) fortsätter att verifiera under keys.peerRsaMinBits. Tills realmens register är gjort godtas varje sådan nyckel. Standardvärdet följer saml.xmlSignatureRsaHonourGrandfathered, som styrde detta innan det fick ett eget namn."
+  },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Håll ett lagrat certifikat till RSA-golven"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Om lagring av ett externt certifikat på en person eller ett program (add-certificate, i konsolen eller via /admin-api) avvisar ett certifikat vars RSA-nyckel ligger under keys.peerRsaMinBits eller saml.xmlSignatureMinRsaBits, de golv det möter vid en certifikatinloggning och i en signerad WS-Trust-begäran. På som standard, så att ett certifikat vars varje användning skulle avvisas inte lagras. Av lagras det som tidigare, och varje användning avvisar det fortfarande. Ett redan lagrat certifikat bedöms aldrig om."
   },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
@@ -8659,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "Under S4U2Self och S4U2Proxy (klassisk eller resursbaserad), vems roller KDC:n jämför med den roll som en tjänsts post kräver (appRequiredRole). user (standardvärdet): personen som biljetten är till för — användaren som namnges i PA-FOR-USER, eller bevisbiljettens klient — tillfrågad i den här sfären med sitt fullständiga namn, och med sina filtrerade SID:er, när hen kom över ett förtroende. service: tjänsten som frågar, TGT:ns klient, vilket är vad KDC:n kontrollerade innan den här inställningen fanns. Ett avslag är KDC_ERR_POLICY i båda fallen. En vanlig TGS-begäran har ett enda subjekt och påverkas inte. Specifikationerna lämnar detta öppet: [MS-SFU] avgör bara om tjänsten får delegera."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Tillåt förtroendenycklar härledda från lösenord"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Om ett Kerberos-förtroende som läggs till eller roteras här får ta sin nyckel från ett delat lösenord. Av i produktion, så att ett förtroende får en genererad nyckel; slå på det för en partner som bara kan ta emot ett lösenord. Ett förtroende som redan har en lösenordshärledd nyckel fortsätter att fungera."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Kräv SID-filtrering på förtroenden"
@@ -8802,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Antalet PBKDF2-iterationer som en persons nya Kerberos-nycklar härleds med, för krypteringstyperna i RFC 8009 (aes128-cts-hmac-sha256-128 och aes256-cts-hmac-sha384-192). 0 är RFC 8009:s egna 32768, standard i utvecklingsläget; produktionsläget har 600000 som standard. KDC:n annonserar ett annat antal än standard i PA-ETYPE-INFO2:s s2kparams oavsett vad krb5.s2kparams säger, så att en klient härleder samma nyckel. Nycklar som redan lagrats behåller det antal de skapades med och härleds på nytt, i nästa version, nästa gång personens lösenord sätts eller verifieras här. Krypteringstyperna i RFC 3962 behåller sina 4096: klienterna de behålls för använder den standarden oavsett vad s2kparams säger."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Dagar innan en Kerberos-nyckel med gammalt iterationsantal nekas"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Endast produktionsläge. Efter så många dagar från första starten av version 1.2.0 i en sfär nekar KDC:n en Kerberos-inloggning som skulle använda en persons AES-SHA2-nyckel härledd med färre PBKDF2-iterationer än krb5.s2kIterations kräver; en verifierad inloggning på webben härleder den på nytt. 0 nekar från den starten."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

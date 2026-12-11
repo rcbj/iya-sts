@@ -71,7 +71,7 @@ function posingAsRa(raPem, key) {
 
 function device(commonName) {
   log.debug("Entering device().");
-  const key = client.rsaKey(2048);
+  const key = client.rsaKey(3072);
   log.debug("Leaving device().");
   return { key: key, certPem: client.selfSigned(key, commonName) };
 }
