@@ -628,6 +628,13 @@ function childMain() {
     // there; the relaxed redemption still reaches the claim with the record
     // in hand, which is the shape two NODES have.
     process.env.STS_OAUTH2_CODE_REPLAY_IDEMPOTENT = 'true';
+    // AND WITH OPERATIONS NOT UNITS (#1590 P1): with units on, the second
+    // redemption can read the first's write before it commits, close a cycle
+    // with it and be answered 503 — which stops the double issuance the
+    // control exists to show, depending on how the two interleave (seen once
+    // in a full run: 200,503). `persistence.atomicUnits` off is #2454's
+    // shape, where the double issuance is certain.
+    config.setOverride('persistence.atomicUnits', false);
     control = true;
     let got = await newCode();
     note(!!got.code, '3a0. a code is issued',
@@ -640,6 +647,7 @@ function childMain() {
          'sets: the double issuance #46 describes, reproduced',
          pair.map(function (r) { return r.status; }).join(','));
     control = false;
+    config.setOverride('persistence.atomicUnits', true);
     delete process.env.STS_OAUTH2_CODE_REPLAY_IDEMPOTENT;
     got = await newCode();
     pair = await Promise.all([redeem(got.code), redeem(got.code)]);
