@@ -487,7 +487,7 @@ characters, with a backreference or a nested quantifier such as `(a+)+`, or
 that does not compile (`STS-CORE-0183`; one set in the environment is logged
 at startup as `STS-CORE-0184` and used). That list is empty by default, which
 refuses every agent; this is stricter than SPIRE, whose empty list allows any name. In product
-mode a private address is dialled and pinned unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address is refused, and in every mode the request follows no
+mode a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused, and in every mode the request follows no
 redirect and reads at most 64 bytes.
 
 ### The registry is the directory

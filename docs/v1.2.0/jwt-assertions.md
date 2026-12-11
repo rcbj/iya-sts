@@ -339,7 +339,7 @@ a client's keys fetches the set first, and it is cached per realm
 set lacks fetches it again, at most once per `oauth2.clientJwksRefetchS`, which
 is how a rotation is picked up. The fetch goes through the federation outbound
 policy: https only, the server's certificate verified, no redirect, a size cap
-and a timeout. In product a private address is dialled and pinned unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address is refused. A `jwks_uri` is
+and a timeout. In product a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused. A `jwks_uri` is
 never used beside an inline `jwks`: the registered `jwks` is what is read.
 Only the address the client **registered** is dialled; nothing in a request can
 name one.
@@ -477,7 +477,7 @@ changed — the console page, or `POST /admin-api/config/set`.
   prove nothing — see [above](#which-key-verifies-it).
 * **A registered `jwks_uri` is fetched, never one a request names.** It is
   dialled under the federation outbound policy (https, verified, no redirect,
-  private addresses dialled and pinned in product unless `security.blockPrivateAddresses` is on, and a literal public IP or cloud metadata address refused), cached per realm and re-fetched
+  private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused), cached per realm and re-fetched
   for an unknown `kid` at most once per `oauth2.clientJwksRefetchS`; an inline
   `jwks`, where registered, is used instead — see
   [above](#which-key-verifies-it).

@@ -9183,7 +9183,12 @@ class AdminViews {
         resourceMetadataImport: {
           wellKnown: resourceMetadata.WELL_KNOWN,
           acceptsNonconforming: mode.acceptsNonconformingResourceMetadata(),
-          dialsInternalAddresses: mode.dialsInternalAddresses()
+          // Whether the fetch may reach an internal address at all: in
+          // development unjudged, in product when
+          // `security.outboundAllowedHosts` admits it (#2587), so the page
+          // promises no blanket refusal in either mode.
+          dialsInternalAddresses: mode.dialsInternalAddresses() ||
+            mode.listsInternalAddresses()
         },
         editable: applications.editableAttributes().map(function (row) {
           // `families` where the attribute has one, and ABSENT where it does

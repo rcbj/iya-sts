@@ -265,8 +265,8 @@ async function test() {
   // IN DEVELOPMENT MODE, SAID RATHER THAN INHERITED (2026-09-27). A realm
   // created with no mode takes the process's, which is product in the
   // single-node and cluster modes. This job's peer delivery is the
-  // development case. Product dials a private address unless
-  // security.blockPrivateAddresses is on.
+  // development case. Product dials a private address when
+  // security.outboundAllowedHosts admits it.
   await ok(root + "/admin-api/realms/create", { id: REALM,
     domain: REALM + ".example.net", name: "Provider commands " + TAG,
     overrides: { "global.mode": "development" } },

@@ -34,8 +34,8 @@ hosts before upgrading, or they are refused. Each refusal has its own code:
 marker `security.outboundEmptyMeansAny`, under which an empty list still
 allows any host name.
 
-A private address an administrator configured is still dialled, whatever
-`security.blockPrivateAddresses` says. In product a cloud metadata address
+A private or loopback address an administrator configured is dialled under
+the product default `private,loopback` (#2587). In product a cloud metadata address
 is refused, and the connection is pinned to the address that was checked.
 
 The list does not govern the following. Some are held to a narrower rule:

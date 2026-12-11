@@ -544,8 +544,8 @@
     "text": "TRUE إذا كان هذا العميل يتطلب `iss` و`sid` في الإشعار أعلاه — frontchannel_logout_session_required في القسم 2 من Front-Channel Logout 1.0. يهم ذلك لأن طرفًا معتمدًا بعدة جلسات في متصفح واحد لا يستطيع أن يعرف أيها انتهت بلا sid، والقسم 2 من RFC 7591 يجعل القيمة المنطقية المحذوفة FALSE لا مجهولة — فغياب القيمة هنا يعني أن العميل لم يطلب، وهي حقيقة مختلفة عن كون العميل لم يسجّل."
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "219ecdd46107eeac",
-    "text": "حيث ترسل هذه الخدمة Logout Token عندما يسجّل المستخدم الخروج — backchannel_logout_uri في القسم 2.2 من OpenID Connect Back-Channel Logout 1.0. كل تسجيل خروج لجلسة أُصدر لهذا العميل رد تفويض عليها يرسل واحدًا، من خادم إلى خادم، بعد أن يكون تسجيل الخروج قد أجاب، عبر السياسة الصادرة (https مع التحقق من الشهادة؛ بعنوان خاص يُطلب ويُثبَّت في وضع المنتج ما لم يُفعَّل security.blockPrivateAddresses، وعنوان IP عام حرفي أو عنوان بيانات وصفية سحابية مرفوض). أحادي القيمة، كـ URI القناة الأمامية: تعرّف المواصفة واحدًا لكل عميل. https بلا جزء؛ وhttp فقط لعميل سرّي وفقط حيث ترسل السياسة الصادرة عبر http (federation.outboundAllowHttp، وضع التطوير؛ القسم 2.2، #123)."
+    "en": "55bd9f6c08cda10e",
+    "text": "حيث ترسل هذه الخدمة Logout Token عندما يسجّل المستخدم الخروج — backchannel_logout_uri في القسم 2.2 من OpenID Connect Back-Channel Logout 1.0. كل تسجيل خروج لجلسة أُصدر لهذا العميل رد تفويض عليها يرسل واحدًا، من خادم إلى خادم، بعد أن يكون تسجيل الخروج قد أجاب، عبر السياسة الصادرة (https مع التحقق من الشهادة؛ بعنوان خاص يُطلب ويُثبَّت في وضع المنتج عندما يسمح به security.outboundAllowedHosts، وعنوان IP عام حرفي أو عنوان بيانات وصفية سحابية مرفوض). أحادي القيمة، كـ URI القناة الأمامية: تعرّف المواصفة واحدًا لكل عميل. https بلا جزء؛ وhttp فقط لعميل سرّي وفقط حيث ترسل السياسة الصادرة عبر http (federation.outboundAllowHttp، وضع التطوير؛ القسم 2.2، #123)."
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "مفاتيح العميل العامة، بوصفها مستند JWKS — ما يُتحقق من private_key_jwt مقابله (RFC 7591 `jwks`). هذه هي بيانات الاعتماد غير المتماثلة التي يوصي بها RFC 9700 section 2.5، وهي سمة بيانات الاعتماد الوحيدة هنا التي ليست سراً: إنها مادة مفتاح عام، لا قيمة لها لمن يقرأها، وهذا هو الغرض كله من تفضيلها على سر مشترك."
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "7f17368fa96a03d9",
-    "text": "RFC 7591 `jwks_uri`، https. يُجلب منذ #120، عند الحاجة إلى مفتاح، بموجب سياسة الصادر في federation/federation_http.ts (https، بلا إعادة توجيه، حد للحجم، عنوان خاص يُطلب ويُثبَّت في وضع المنتج ما لم يُفعَّل security.blockPrivateAddresses، وعنوان IP عام حرفي أو عنوان بيانات وصفية سحابية مرفوض)، ويُخزَّن مؤقتاً لمدة oauth2.clientJwksCacheS ويُجلب مجدداً لمعرّف kid غير معروف بما لا يزيد على مرة كل oauth2.clientJwksRefetchS. لا يكون أبداً إلى جانب `oauthJwks`: يسمح RFC 7591 section 2 بأحدهما أو الآخر."
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`، https. يُجلب منذ #120، عند الحاجة إلى مفتاح، بموجب سياسة الصادر في federation/federation_http.ts (https، بلا إعادة توجيه، حد للحجم، عنوان خاص يُطلب ويُثبَّت في وضع المنتج عندما يسمح به security.outboundAllowedHosts، وعنوان IP عام حرفي أو عنوان بيانات وصفية سحابية مرفوض)، ويُخزَّن مؤقتاً لمدة oauth2.clientJwksCacheS ويُجلب مجدداً لمعرّف kid غير معروف بما لا يزيد على مرة كل oauth2.clientJwksRefetchS. لا يكون أبداً إلى جانب `oauthJwks`: يسمح RFC 7591 section 2 بأحدهما أو الآخر."
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

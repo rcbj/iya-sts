@@ -11,10 +11,10 @@
 //
 //   * a host the list does not name is refused under the dialer's own code,
 //     and nothing reaches the listener;
-//   * the same host once the list names it is dialled, at the address the
-//     check answered (the pin), even though that address is private and
-//     `security.blockPrivateAddresses` is on — an administrator configured
-//     it (`vetHost()`'s `internalAllowed`).
+//   * the same host once the list names it — and, since #2587, admits the
+//     loopback address it resolves to — is dialled, at the address the
+//     check answered (the pin). An administrator configured it, and it is
+//     judged like any other address.
 //
 // The dialers: a federation relationship's back channel (`fetchJson()`),
 // `requestConfigured()`, the outbound SCIM client, the XACML PEP nudge (and
@@ -82,11 +82,15 @@ async function run(t) {
   const port = listener.port;
   const seen = listener.seen;
   const touched = ['global.mode', 'security.outboundAllowedHosts',
-    'security.blockPrivateAddresses', 'security.outboundEmptyMeansAny',
+    'security.outboundEmptyMeansAny',
     'xacml.pepNotify', 'malwareScan.enabled', 'malwareScan.url',
     'malwareScan.allowCleartext', 'malwareScan.timeoutMs',
     'auditExport.allowPrivateDestinations'];
   const made = [];
+  // The list that names the host and admits the loopback address it
+  // resolves to: in product the list judges every internal address, an
+  // administrator's included (#2587).
+  const listed = host + ',loopback';
   // One dialer, both ways round: refused unlisted, dialled once listed.
   const both = async function (label, code, attempt, judge) {
     log.debug("Entering both(). " + label);
@@ -97,7 +101,7 @@ async function run(t) {
     t.check(judge.refused(refused) && seen.count === before,
             label + ': a host the list does not name is refused (' + code +
             ') and nothing is dialled', JSON.stringify(refused).slice(0, 400));
-    config.setOverride('security.outboundAllowedHosts', host);
+    config.setOverride('security.outboundAllowedHosts', listed);
     before = seen.count;
     const dialled = await attempt();
     await settle();
@@ -123,7 +127,6 @@ async function run(t) {
   };
   try {
     config.setOverride('global.mode', 'product');
-    config.setOverride('security.blockPrivateAddresses', true);
     const url = 'https://' + host + ':' + port;
 
     // ------------------------------------------------------------- A
@@ -190,7 +193,7 @@ async function run(t) {
     t.check(/outboundAllowedHosts/.test(
       notifier.urlVerdict(url + '/notify').why),
             'D3. the console row says why without dialling (urlVerdict)');
-    config.setOverride('security.outboundAllowedHosts', host);
+    config.setOverride('security.outboundAllowedHosts', listed);
     t.equal(notifier.urlVerdict(url + '/notify').why, '',
             'D4. and says nothing once the list names the host');
 
@@ -204,7 +207,7 @@ async function run(t) {
             fromList(screenedOut),
             'E1. an audit export host the list does not name is refused ' +
             '(STS-AUDIT-0005)', JSON.stringify(screenedOut));
-    config.setOverride('security.outboundAllowedHosts', host);
+    config.setOverride('security.outboundAllowedHosts', listed);
     const screenedIn = await exporter.screenHost(host, true);
     t.check(screenedIn.ok && (screenedIn.addresses || [])
       .indexOf(where.address) >= 0,
@@ -241,7 +244,7 @@ async function run(t) {
             'F1. an SMTP relay the list does not name is refused ' +
             '(STS-MAIL-0250) and no transport is built',
             JSON.stringify(relayOut));
-    config.setOverride('security.outboundAllowedHosts', host);
+    config.setOverride('security.outboundAllowedHosts', listed);
     const relayIn = await caught(function () {
       return transports.build(relay);
     });
@@ -328,7 +331,7 @@ async function run(t) {
             /outboundAllowedHosts/.test(sourceOut.why),
             'I1. an attribute source the list does not name is refused ' +
             '(STS-ATTR-0016) and no pool is built', JSON.stringify(sourceOut));
-    config.setOverride('security.outboundAllowedHosts', host);
+    config.setOverride('security.outboundAllowedHosts', listed);
     const sourceIn = await caught(function () {
       return drivers.lookup('', source, 'x');
     });
@@ -410,16 +413,21 @@ async function run(t) {
       await cloud('J1. an AWS client\'s endpoint override the list does not ' +
                   'name is refused (STS-CORE-0188) and nothing is dialled',
                   'aws', 'localstack.test', false);
-      config.setOverride('security.outboundAllowedHosts', 'localstack.test');
+      config.setOverride('security.outboundAllowedHosts',
+                         'localstack.test,loopback');
       await cloud('J2. and dialled, pinned, once the list names it', 'aws',
                   'localstack.test', true);
-      config.setOverride('security.outboundAllowedHosts', '');
+      // A list naming no host, only the loopback the stand-in resolver
+      // answers (#2587).
+      config.setOverride('security.outboundAllowedHosts', 'loopback');
       config.setOverride('security.outboundEmptyMeansAny', false);
-      await cloud('J3. an AWS client reaches .amazonaws.com with an empty ' +
-                  'list', 'aws', 'kms.us-east-1.amazonaws.com', true);
-      await cloud('J4. a Google client reaches .googleapis.com with an ' +
-                  'empty list', 'gcp', 'gmail.googleapis.com', true);
-      await cloud('J5. an Azure client reaches its vault with an empty list',
+      await cloud('J3. an AWS client reaches .amazonaws.com with a list ' +
+                  'naming no host', 'aws', 'kms.us-east-1.amazonaws.com',
+                  true);
+      await cloud('J4. a Google client reaches .googleapis.com with a ' +
+                  'list naming no host', 'gcp', 'gmail.googleapis.com', true);
+      await cloud('J5. an Azure client reaches its vault with a list ' +
+                  'naming no host',
                   'azure', 'tenant.vault.azure.net', true);
       await cloud('J6. an Azure client may not reach .amazonaws.com, a ' +
                   'provider it was not configured for', 'azure',
@@ -549,12 +557,12 @@ async function run(t) {
     // name for every one of these too.
     config.setOverride('security.outboundAllowedHosts', '');
     config.setOverride('security.outboundEmptyMeansAny', true);
-    const loose = await fedHttp.vetHost(host, { internalAllowed: true });
+    const loose = await fedHttp.vetHost(host);
     t.check(loose.ok && loose.address === where.address,
             'M1. with the marker an empty list still dials a configured ' +
             'host, pinned', JSON.stringify(loose));
     config.setOverride('security.outboundEmptyMeansAny', false);
-    const strict = await fedHttp.vetHost(host, { internalAllowed: true });
+    const strict = await fedHttp.vetHost(host);
     t.check(!strict.ok && fromList(strict),
             'M2. without it an empty list refuses the configured host',
             JSON.stringify(strict));
@@ -572,7 +580,7 @@ async function run(t) {
       return;
     }
     made.push('oec-a', 'oec-b');
-    realms.setOverride('oec-a', 'security.outboundAllowedHosts', host);
+    realms.setOverride('oec-a', 'security.outboundAllowedHosts', listed);
     realms.setOverride('oec-b', 'security.outboundAllowedHosts',
                        'unrelated.example');
     let wrong = 0;
@@ -588,7 +596,7 @@ async function run(t) {
         const realm = inA ? realmA.realm : realmB.realm;
         racers.push(gate.then(function () {
           return realms.run(realm, function () {
-            return fedHttp.vetHost(host, { internalAllowed: true });
+            return fedHttp.vetHost(host);
           });
         }).then(function (answer) {
           asked += 1;

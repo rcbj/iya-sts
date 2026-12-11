@@ -165,8 +165,11 @@ EXECUTE IMMEDIATE IF(
 -- argues it. 1.1.x's empty security.outboundAllowedHosts meant any public
 -- host, and 1.2.0's empty list dials none, so the default realm gets the
 -- marker security.outboundEmptyMeansAny = {"raw": "true"} where nothing is
--- stored: an EMPTY effective list is then read as `*`, and a list that
--- names hosts, from any level, is used as written. Never a stored `*`
+-- stored: a list naming no host is then read as `*`, a list naming hosts
+-- but no internal address admits every internal address (#2587: 1.2.0's
+-- list names those too, and 1.1.x dialled an administrator's internal
+-- destinations unasked), and a list naming both is used as written. Never
+-- a stored `*`
 -- list, which as a runtime override would replace a narrower list set in
 -- the environment or an appconfig file. A change-log row follows when it
 -- wrote.

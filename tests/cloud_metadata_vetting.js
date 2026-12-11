@@ -9,16 +9,17 @@
 // EVERY CLOUD METADATA ADDRESS, IN EVERY SPELLING, IS REFUSED BEFORE AN
 // OUTBOUND REQUEST IN PRODUCT (#2480).
 //
-// Since #2449 product dials link-local and private addresses unless
-// `security.blockPrivateAddresses` is on, so `common/cloud_metadata.ts` is
-// the only thing between a caller's URL and a cloud credentials endpoint.
+// Product dials a link-local or private address whenever
+// `security.outboundAllowedHosts` admits it (`*` admits every one), so
+// `common/cloud_metadata.ts` is the only thing between a caller's URL and a
+// cloud credentials endpoint.
 // In process:
 //
 //   1. THE LIST: every documented address and name is metadata, in every
 //      spelling (brackets, zone id, trailing dot, case, mapped, compatible,
 //      SIIT, NAT64, 6to4, the IPv4 shorthands); the AWS DNS resolver, Time
 //      Sync, private and public addresses are not.
-//   2. `vetHost()` IN PRODUCT, private addresses NOT blocked (the default):
+//   2. `vetHost()` IN PRODUCT, with a list admitting every internal address:
 //      each literal spelling is refused as `metadata`, before any lookup.
 //   3. THE RESOLVED ADDRESS: a name whose resolver answers 169.254.170.2,
 //      fd00:ec2::254 or a mapped spelling — alone or beside a public
@@ -156,7 +157,6 @@ async function run(t) {
     // Any host name, and the one public metadata address named, so the
     // refusal below is the metadata rule's and not the host list's.
     config.setOverride('security.outboundAllowedHosts', '*,168.63.129.16');
-    config.clearOverride('security.blockPrivateAddresses');
 
     // 2. Literals, refused before any lookup.
     for (const host of LITERALS) {
@@ -243,15 +243,16 @@ async function run(t) {
       crlFlips++;
       return crlFlips === 1 ? ['127.0.0.1'] : ['169.254.170.2'];
     };
-    config.setOverride('security.blockPrivateAddresses', true);
+    // A list that admits no internal address (#2587).
+    config.setOverride('security.outboundAllowedHosts', '168.63.129.16');
     const listed = await inProduct(function () {
       return revocation.fetchBytes('http://crl.ca.example.test:' + port +
                                    '/ca.crl');
     });
-    config.clearOverride('security.blockPrivateAddresses');
+    config.setOverride('security.outboundAllowedHosts', '*,168.63.129.16');
     t.equal(listed.ok && String(listed.der), 'a-crl',
             '5: a listed name resolving to 127.0.0.1 is dialled while ' +
-            'private addresses are blocked');
+            'the outbound list admits no internal address');
     t.equal(hits, before + 1, '5: the refused fetches reached nothing');
     t.equal(crlFlips, 1,
             '5: the connection went to the address checked; the resolver ' +
@@ -310,7 +311,6 @@ async function run(t) {
     config.clearOverride('global.mode');
     config.clearOverride('pki.revocationInternalHosts');
     config.clearOverride('security.outboundAllowedHosts');
-    config.clearOverride('security.blockPrivateAddresses');
     server.closeAllConnections();
     await new Promise(function (r) {
       server.close(r);

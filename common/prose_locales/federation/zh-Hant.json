@@ -324,8 +324,8 @@
     "text": "簽署請求物件所用的演算法：RS256（預設）、PS256 或 ES256（使用本領域的金鑰），或 none——未簽署的物件，Core 6.2 只允許透過 https 以參照傳遞；警告：此時夥伴只能憑取得時的 TLS 判斷該物件出自本服務。"
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "b4a91b1e8480fdce",
-    "text": "僅限 OPENID CONNECT，需搭配 fedDiscovery。TRUE 會回應 /federation/webfinger/{id}：由某人輸入一個識別碼（acct:user@host 或 URL），本服務向該主機詢問此人的 OpenID 提供者是誰（OpenID Connect Discovery 1.0 第 2 節，RFC 7033）。警告：所撥打的主機由呼叫端選擇——這是本服務在聯盟請求中唯一一個經過論證的此類例外，受外送政策約束（產品模式下撥打並固定私有位址，除非開啟 security.blockPrivateAddresses，並拒絕字面公共 IP 與雲中繼資料位址、不跟隨重新導向、有上限）。找到的簽發者必須以 fedPeer 開頭，從而被限定在管理員設定的夥伴範圍內；此人會看到該簽發者，只有按下按鈕才會繼續。FALSE 為預設值，予以拒絕。"
+    "en": "216a338e617c8ac5",
+    "text": "僅限 OPENID CONNECT，需搭配 fedDiscovery。TRUE 會回應 /federation/webfinger/{id}：由某人輸入一個識別碼（acct:user@host 或 URL），本服務向該主機詢問此人的 OpenID 提供者是誰（OpenID Connect Discovery 1.0 第 2 節，RFC 7033）。警告：所撥打的主機由呼叫端選擇——這是本服務在聯盟請求中唯一一個經過論證的此類例外，受外送政策約束（產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有位址，並拒絕字面公共 IP 與雲中繼資料位址、不跟隨重新導向、有上限）。找到的簽發者必須以 fedPeer 開頭，從而被限定在管理員設定的夥伴範圍內；此人會看到該簽發者，只有按下按鈕才會繼續。FALSE 為預設值，予以拒絕。"
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",

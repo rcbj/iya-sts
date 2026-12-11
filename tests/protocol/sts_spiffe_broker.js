@@ -349,9 +349,10 @@ async function oneRealm(o) {
   }
   // Every outbound call checks security.outboundAllowedHosts (#2481), and
   // a product realm's default list is empty: the realm names the fake
-  // kubelet's host, as an operator names theirs.
+  // kubelet's host, as an operator names theirs, and keeps the default's
+  // internal groups (#2587), since that host's address is private.
   if (product) {
-    overrides["security.outboundAllowedHosts"] = HOST;
+    overrides["security.outboundAllowedHosts"] = HOST + ",private,loopback";
   }
   if (!product) {
     overrides["spiffe.k8sSkipKubeletVerification"] = true;

@@ -54,8 +54,9 @@
 //     seen again (a list that names an ancestor loops nowhere).
 //   * **EVERY FETCH IS `fetchPublished()`**: https with the certificate
 //     verified, no redirect, a body cap and a timeout. In product a private
-//     address is dialled and pinned unless security.blockPrivateAddresses
-//     is on, and a literal public IP or cloud metadata address is refused.
+//     address is dialled and pinned when security.outboundAllowedHosts
+//     admits it, and a literal public IP or cloud metadata address is
+//     refused.
 //   * **NOTHING ANONYMOUS STARTS IT.** The endpoint answers from what a crawl
 //     found; a crawl is the `oidfed.collection-crawl` job or an
 //     administrator's act (Crawl now on `/admin/oidfed`,

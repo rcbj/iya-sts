@@ -14,8 +14,9 @@
 // `federation/federation_http.ts`'s `outboundAllowed()`, `vetHost()` and
 // `pinnedLookup()`. In process, against listeners on loopback:
 //
-//   A. PRODUCT: a push to a loopback address is dialled. With
-//      `security.blockPrivateAddresses` it is refused STS-GNAP-0606 and
+//   A. PRODUCT: a push to a loopback address is dialled under the default
+//      list. With `security.outboundAllowedHosts` set to `private`, which
+//      leaves loopback out (#2587), it is refused STS-GNAP-0606 and
 //      NOTHING reaches the listener; `addressVerdict()`, which the grant
 //      request asks, refuses it the same way. A literal public IP is
 //      refused the same code.
@@ -82,8 +83,7 @@ async function run(t) {
                     '/push';
 
   const touched = ['global.mode', 'gnap.pushFinish', 'federation.outbound',
-                   'security.outboundAllowedHosts',
-                   'security.blockPrivateAddresses', transport.allowHttpKey,
+                   'security.outboundAllowedHosts', transport.allowHttpKey,
                    transport.caFileKey];
   const set = function (key, value) {
     const result = config.setOverride(key, value);
@@ -101,27 +101,26 @@ async function run(t) {
   try {
     set('gnap.pushFinish', true);
     set('federation.outbound', true);
-    // Plain http to loopback is what product allows with the switch on
-    // (RFC 9635 section 2.5.2.1), so A is about the address and not the
-    // scheme.
+    // Plain http to loopback is what product allows (RFC 9635 section
+    // 2.5.2.1), so A is about the address and not the scheme.
     set(transport.allowHttpKey, true);
     set(transport.caFileKey, caFile);
 
-    t.log.info('=== A. product: loopback is dialled unless blocked ===');
+    t.log.info('=== A. product: loopback is dialled unless unlisted ===');
     set('global.mode', 'product');
     let before = seen.length;
     let r = await push(plainUri);
     t.check(r.ok, 'A1. product dials a loopback finish URI by default',
             r.why);
     t.equal(seen.length, before + 1, 'A2. and it reached the listener');
-    set('security.blockPrivateAddresses', true);
+    set('security.outboundAllowedHosts', 'private');
     before = seen.length;
     r = await push(plainUri);
     t.check(!r.ok && r.code === 'STS-GNAP-0606',
-            'A3. with security.blockPrivateAddresses, a push to 127.0.0.1 ' +
-            'is refused STS-GNAP-0606', r.why);
+            'A3. with security.outboundAllowedHosts=private, a push to ' +
+            '127.0.0.1 is refused STS-GNAP-0606', r.why);
     t.check(/loopback, private, link-local or reserved/.test(r.why),
-            'A4. and the reason names the private-address rule', r.why);
+            'A4. and the reason names the internal-address rule', r.why);
     t.equal(seen.length, before, 'A5. and nothing reached the listener');
     const verdict = await gnapHttp.addressVerdict(plainUri);
     t.check(!verdict.ok && verdict.errorCode === 'STS-GNAP-0606',
@@ -135,7 +134,7 @@ async function run(t) {
     t.check(notUrl.ok,
             'A8. a URI that is not a URL is left to urlVerdict()',
             JSON.stringify(notUrl));
-    config.clearOverride('security.blockPrivateAddresses');
+    config.clearOverride('security.outboundAllowedHosts');
 
     t.log.info('=== B. security.outboundAllowedHosts ===');
     set('global.mode', 'development');
@@ -199,9 +198,9 @@ async function run(t) {
 module.exports = {
   name: 'gnap_push_address',
   describe: 'GNAP\'s push finish URI under the outbound policy\'s address ' +
-            'rules: dialled to a private address in product unless ' +
-            'security.blockPrivateAddresses is on, refused for a literal ' +
-            'public IP, outside security.outboundAllowedHosts or with ' +
+            'rules: dialled to a loopback address in product unless ' +
+            'security.outboundAllowedHosts leaves loopback out, refused for ' +
+            'a literal public IP, outside the list or with ' +
             'federation.outbound off, and pinned when dialled (#1614)',
   run: run
 };

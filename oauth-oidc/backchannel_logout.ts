@@ -105,8 +105,8 @@
 // `federation_http.deliverForm()` — `federation.outbound`, https with the
 // certificate verified (#171), no redirect followed, the body drained
 // and discarded. In product a private address is dialled and pinned to
-// the address that was checked, unless security.blockPrivateAddresses is
-// on, while a literal public IP and a cloud metadata address are refused.
+// the address that was checked, when security.outboundAllowedHosts admits
+// it, while a literal public IP and a cloud metadata address are refused.
 //
 // **6. THE TOKEN.** Section 2.4: `iss` (the issuer the client's ID Token was
 // issued by — recorded per client on the session by
