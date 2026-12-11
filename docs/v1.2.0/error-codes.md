@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6418** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6424** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 121
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 131
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 136
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -505,6 +505,11 @@ Raised from: persistence/.
 | `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
 | `STS-STORE-0191` | A directory flush left out a change to an entry of a realm this process saw removed: the stored row does not open, because its data key went with the realm, and the removal deletes the realm's rows. Every other row of the flush is written (#2597). | none — a warning in the log; the flush commits |
 | `STS-STORE-0192` | A thread's event loop (the front process or a named request worker) was blocked past persistence.blockReportMs; the line lists the requests and scheduler job bodies that thread had in flight and the longest that finished in the window (#2614). | none — a warning in the log |
+| `STS-STORE-0193` | A write was made after the operation it ran in had ended (a promise that outlived its request, LDAP operation or KDC exchange). It is written as no operation's, so a later failure of that operation cannot put it back; said once per call site, which is what to move to writeScope.afterCommit() (#1590). | none — a warning in the log |
+| `STS-STORE-0194` | An operation was rolled back because an operation it had written on top of (a key both changed while the first was still running) failed and was rolled back. Everything it changed was put back too (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
+| `STS-STORE-0195` | An operation was rolled back because its write would have closed a cycle of write dependencies with another running operation (each had changed a key the other then changed); the later writer is the one rolled back, so neither waits for ever (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
+| `STS-STORE-0196` | An operation was rolled back because an operation it had written on top of did not finish within persistence.unitDependencyWaitMs, so it could not be committed without risking that operation's failure (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After); LDAP unavailable (52); KDC_ERR_SVC_UNAVAILABLE |
+| `STS-STORE-0197` | An operation that was rolled back had keys a scheduler job or a background sweep had written since; those keep the job's write, which read the operation's value, and the operation's other keys were put back. A job cannot be rolled back (#1590). | none — a warning in the log |
 
 ## STS-CLUSTER
 

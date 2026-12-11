@@ -2546,6 +2546,41 @@ const CODES = [
       'the requests and scheduler job bodies that thread had in flight and ' +
       'the longest that finished in the window (#2614).',
     spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0193',
+    summary: 'A write was made after the operation it ran in had ended (a ' +
+      'promise that outlived its request, LDAP operation or KDC exchange). ' +
+      'It is written as no operation\'s, so a later failure of that ' +
+      'operation cannot put it back; said once per call site, which is ' +
+      'what to move to writeScope.afterCommit() (#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0194',
+    summary: 'An operation was rolled back because an operation it had ' +
+      'written on top of (a key both changed while the first was still ' +
+      'running) failed and was rolled back. Everything it changed was put ' +
+      'back too (#1590).',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After); LDAP ' +
+      'unavailable (52); KDC_ERR_SVC_UNAVAILABLE' },
+  { code: 'STS-STORE-0195',
+    summary: 'An operation was rolled back because its write would have ' +
+      'closed a cycle of write dependencies with another running ' +
+      'operation (each had changed a key the other then changed); the ' +
+      'later writer is the one rolled back, so neither waits for ever ' +
+      '(#1590).',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After); LDAP ' +
+      'unavailable (52); KDC_ERR_SVC_UNAVAILABLE' },
+  { code: 'STS-STORE-0196',
+    summary: 'An operation was rolled back because an operation it had ' +
+      'written on top of did not finish within ' +
+      'persistence.unitDependencyWaitMs, so it could not be committed ' +
+      'without risking that operation\'s failure (#1590).',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After); LDAP ' +
+      'unavailable (52); KDC_ERR_SVC_UNAVAILABLE' },
+  { code: 'STS-STORE-0197',
+    summary: 'An operation that was rolled back had keys a scheduler job or ' +
+      'a background sweep had written since; those keep the job\'s write, ' +
+      'which read the operation\'s value, and the operation\'s other keys ' +
+      'were put back. A job cannot be rolled back (#1590).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

@@ -12335,6 +12335,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "Wenn die Ereignisschleife eines Threads (des Front-Prozesses oder eines Request-Workers) in einem 10-Sekunden-Fenster länger als diese Anzahl Millisekunden blockiert war, nennt das Protokoll, was dieser Thread in Bearbeitung hatte (Methode und Pfad jeder Anfrage, ohne Query-String, und jeden Job-Rumpf des Schedulers mit seinem Realm), sowie die längsten, die im Fenster abgeschlossen wurden (STS-STORE-0192). Es ist eine Diagnose in einer Protokollzeile und entscheidet nichts. 0 schaltet die Liste ab."
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Eine fehlgeschlagene Operation als Ganzes zurücknehmen"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Jede HTTP-Anfrage, jede LDAP-Operation und jeder KDC-Austausch ist eine Arbeitseinheit. Schlägt sie fehl (eine Ausnahme, eine 5xx-Antwort, ein LDAP- oder KDC-Fehler), wird alles, was sie im Speicher geändert hat, zurückgesetzt, und der Speicher wird wieder in Übereinstimmung gebracht; eine Ablehnung, die die Operation selbst gewählt hat (ein 4xx), behält, was sie geschrieben hat. Eine Operation, die etwas geändert hat, was eine andere, noch laufende Operation geändert hatte, wartet auf diese und wird zurückgesetzt und mit 503 und Retry-After beantwortet, wenn diese fehlschlägt. Aus stellt das frühere Verhalten wieder her, bei dem nur ein Wert zurückgesetzt wurde, den der Speicher abgelehnt hat, und ist als Weg zurück für ein Release gedacht."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Warten auf eine Operation, nach der diese geändert hat (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Wie lange eine Operation, die etwas geändert hat, was eine andere, noch laufende Operation geändert hatte, darauf wartet, dass diese abgeschlossen wird, bevor sie beantwortet wird. Danach wird die Operation zurückgesetzt und mit 503 und Retry-After beantwortet (STS-STORE-0196). 0 wartet nicht. Gilt, solange persistence.atomicUnits eingeschaltet ist."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Datenbankverbindungen je Prozess"

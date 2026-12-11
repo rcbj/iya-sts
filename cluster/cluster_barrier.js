@@ -97,6 +97,9 @@ const stats = { requests: 0, caughtUp: 0, gaveUp: 0, heldForCommit: 0,
                 totalHoldMs: 0, refusedForCommit: 0, heldForBacklog: 0,
                 ldapHeldForCommit: 0, ldapRefusedForCommit: 0,
                 checkRefusals: 0 };
+// The units this barrier decided (#1590 P1). Apart from `stats`, whose
+// members `/admin-api/cluster`'s model lists closed; read by a test.
+const unitCounts = { rolledBack: 0, refused: 0, closedUnanswered: 0 };
 
 // ---------------------------------------------------------------------------
 // WHAT A REFUSED COMMIT IS ANSWERED WITH (#351).
@@ -150,6 +153,46 @@ const LOST_BODY = JSON.stringify({
 // on the response, made where the request enters the barrier.
 const WRITES = Symbol('sts.clusterBarrier.writes');
 const writeScope = require('../persistence/write_scope');
+
+// ---------------------------------------------------------------------------
+// ONE OPERATION IS ONE UNIT (ASVS 5.0.0 2.3.3, #1590 P1; rcbj's Q1).
+//
+// The record above becomes a UNIT (`persistence/write_scope.js`) in EVERY
+// mode, not only where rule 2 holds, and the barrier decides it when the
+// answer is handed over:
+//
+// * **It is ROLLED BACK** when the operation failed: an exception or a
+//   `next(err)` that reached an error handler (`noteFailure()`, from
+//   `common/app.js`'s body handler and the marker `failureMarker()` the
+//   composition root installs after every route), any 5xx answer, an LDAP
+//   result in `LDAP_FAILURES`, a KDC `KRB_ERR_GENERIC`. Every key it wrote
+//   goes back, in memory; the answer is the handler's own.
+// * **It COMMITS** on a success or a deliberate refusal: a 4xx whose
+//   handler wrote (a lockout counter, a consumed one-time code) is a
+//   business outcome.
+// * **It may not commit before a unit it wrote on top of has** (rcbj's
+//   Q3). The answer waits, at most `persistence.unitDependencyWaitMs`; if
+//   that unit was rolled back, or the wait runs out, or the write closed a
+//   cycle, this one is rolled back too and answered 503 with Retry-After
+//   (STS-STORE-0194, -0195, -0196): RFC 9110's "temporarily unable",
+//   which a retry from the restored state cures.
+//
+// Where rule 2 holds, the unit ends after the commit it was held for: a
+// value the store dropped rolls it back (the flush already put its keys
+// back), and a transient failure keeps it, as #351 does, until #1590 P4.
+// `persistence.atomicUnits` off (rcbj's Q9) is #2454: a record only where
+// rule 2 holds, and nothing decided here.
+// ---------------------------------------------------------------------------
+const UNIT = Symbol('sts.clusterBarrier.unit');
+// Why an operation failed, set by an error handler on its response.
+const FAILED = Symbol('sts.clusterBarrier.failed');
+// Set once the answer was handed over, so a `close` does not end the unit.
+const ANSWERED = Symbol('sts.clusterBarrier.answered');
+// The LDAP results that are a FAILURE of the operation rather than its
+// answer (RFC 4511 section 4.1.9): operationsError, busy, unavailable and
+// other. A refusal the operation chose — noSuchObject, invalidCredentials,
+// insufficientAccessRights, unwillingToPerform — commits, as a 4xx does.
+const LDAP_FAILURES = [1, 51, 52, 80];
 
 // ---------------------------------------------------------------------------
 // A CHECK THAT RIDES ON THE RESPONSE'S OWN COMMIT (#884's review,
@@ -601,6 +644,197 @@ function runChecks(res, committed) {
 }
 
 /**
+ * Records that an operation failed: an error handler saw its exception or
+ * its `next(err)`. Its unit is rolled back when the answer is handed over,
+ * whatever status the answer carries (#1590 P1, rcbj's Q1).
+ *
+ * @param res - the response
+ * @param err - what failed
+ */
+function noteFailure(res, err) {
+  log.debug("Entering noteFailure().");
+  if (res && !res[FAILED]) {
+    res[FAILED] = 'it failed (' +
+      String((err && (err.message || err.type)) || err || 'an error') + ')';
+  }
+  log.debug("Leaving noteFailure().");
+}
+
+/**
+ * The error middleware the composition root installs after every route, so
+ * an exception or a `next(err)` from any of them marks its response before
+ * anything answers it. It answers nothing itself.
+ *
+ * @returns the middleware
+ */
+function failureMarker() {
+  log.debug("Entering failureMarker().");
+  log.debug("Leaving failureMarker().");
+  return function markFailure(err, req, res, next) {
+    log.debug("Entering markFailure().");
+    noteFailure(res, err);
+    log.debug("Leaving markFailure().");
+    next(err);
+  };
+}
+
+// Why an HTTP answer is a failure of its operation, or ''.
+function failedAnswer(res) {
+  log.debug("Entering failedAnswer().");
+  const why = res[FAILED] ||
+    (Number(res.statusCode) >= 500
+      ? 'it was answered ' + res.statusCode : '');
+  log.debug("Leaving failedAnswer(). " + (why ? 'Failed.' : 'Not failed.'));
+  return why;
+}
+
+// What a unit is called in the log: the method and the path, no query.
+function unitName(req) {
+  log.debug("Entering unitName().");
+  log.debug("Leaving unitName().");
+  return req ? String(req.method || '') + ' ' +
+    String(req.originalUrl || req.url || '').split('?')[0] : 'a request';
+}
+
+// Ends a unit and counts a rollback. Never throws.
+function endUnit(u, outcome, why) {
+  log.debug("Entering endUnit(). " + outcome);
+  let ended = { state: '', doom: null };
+  try {
+    ended = writeScope.end(u, outcome, why);
+  } catch (e) {
+    // A unit that cannot be ended is left as it is; the answer still goes.
+    log.debug("Caught in endUnit(): " + ((e && e.message) || e));
+  }
+  if (ended.state === 'rolledBack' && outcome !== 'commit') {
+    unitCounts.rolledBack += 1;
+  }
+  log.debug("Leaving endUnit(). " + ended.state);
+  return ended;
+}
+
+// The log line of a unit refused because of another one.
+function logUnitRefusal(u, doom, answer) {
+  log.debug("Entering logUnitRefusal().");
+  unitCounts.refused += 1;
+  // error-code: none — the code is the doom's own, STS-STORE-0194, -0195
+  // or -0196 from write_scope.js's DOOMS, tagged here.
+  log.error(errorCodes.tag(doom.code) + 'persistence: ' + u.name +
+            ' was rolled back because ' + doom.why + '; it is answered ' +
+            answer + ' instead of its result, and a retry starts from the ' +
+            'state before both. #1590.');
+  log.debug("Leaving logUnitRefusal().");
+}
+
+/**
+ * Decides a request's unit when its answer is handed over (#1590 P1), then
+ * calls `go()` to send it, or answers 503 itself.
+ *
+ * A failed answer rolls the unit back and goes. Otherwise the unit waits
+ * for every unit it wrote on top of; doomed by one of them, it is rolled
+ * back and refused 503 with Retry-After; aborted by its own operation, it
+ * is rolled back and its answer goes. The commit itself is `go`'s to make:
+ * after the store's commit where rule 2 holds, at once where it does not.
+ *
+ * @param res - the response
+ * @param end - the response's own `end()`
+ * @param go - sends the answer
+ * @returns what `end()` returns to the handler
+ */
+function settleThen(res, end, go) {
+  log.debug("Entering settleThen().");
+  const u = res[UNIT];
+  res[ANSWERED] = true;
+  if (!u) {
+    log.debug("Leaving settleThen(). No unit.");
+    return go();
+  }
+  const failed = failedAnswer(res);
+  if (failed) {
+    endUnit(u, 'abort', failed);
+    log.debug("Leaving settleThen(). Rolled back: " + failed);
+    return go();
+  }
+  const decide = function (doom) {
+    if (doom && doom.refuse) {
+      endUnit(u, 'abort', doom.why);
+      logUnitRefusal(u, doom, '503');
+      refuseForCommit(res, end, doom.code);
+      return res;
+    }
+    if (doom) {
+      endUnit(u, 'abort', doom.why);
+    }
+    return go();
+  };
+  if (!writeScope.waiting(u)) {
+    log.debug("Leaving settleThen(). Nothing to wait for.");
+    return decide(writeScope.refusal(u));
+  }
+  writeScope.ready(u).then(decide).then(null, function (e) {
+    // `go` is the barrier's own; a throw there is a bug, and the answer
+    // it was sending is lost with the connection.
+    log.debug("Caught in settleThen(): " + ((e && e.message) || e));
+    if (!res.writableEnded) {
+      res.destroy();
+    }
+  });
+  log.debug("Leaving settleThen(). Waiting for the units it wrote on.");
+  return res;
+}
+
+/**
+ * Where rule 2 does not hold: the request's unit is decided when its
+ * answer is handed over, and the answer goes at once unless it waits for a
+ * unit it wrote on top of (#1590 P1).
+ *
+ * @param res - the response
+ */
+function settleOnEnd(res) {
+  log.debug("Entering settleOnEnd().");
+  const end = res.end;
+  res.end = function () {
+    log.debug("Entering the unit's end().");
+    const args = arguments;
+    res.end = end;
+    log.debug("Leaving the unit's end().");
+    return settleThen(res, end, function () {
+      endUnit(res[UNIT], 'commit');
+      return end.apply(res, args);
+    });
+  };
+  log.debug("Leaving settleOnEnd().");
+}
+
+/**
+ * A response that closes before its answer was handed over (the client
+ * went away, and the handler never answered) ends its unit as committed,
+ * which is what #2454 did with what it wrote: a unit left open would hold
+ * its keys, and every operation that wrote one would wait for it and be
+ * refused. What the handler writes after this is no operation's
+ * (STS-STORE-0193).
+ *
+ * @param res - the response
+ */
+function endOnClose(res) {
+  log.debug("Entering endOnClose().");
+  if (!res || typeof res.once !== 'function') {
+    // A response with no events (a test's stand-in) has no close to end
+    // its unit on; its end decides it.
+    log.debug("Leaving endOnClose(). Not an emitter.");
+    return;
+  }
+  res.once('close', function () {
+    const u = res[UNIT];
+    if (u && !res[ANSWERED] && u.state === 'open') {
+      unitCounts.closedUnanswered += 1;
+      endUnit(u, 'commit');
+    }
+  });
+  log.debug("Leaving endOnClose().");
+}
+
+/**
  * Wraps `res.end()` so that a response whose request wrote anything is sent
  * only once those writes have committed; one that wrote nothing is sent at
  * once, and one whose commit FAILED is answered 503 instead (#351).
@@ -619,6 +853,16 @@ function holdUntilCommitted(res, arrival, req) {
     log.debug("Entering end().");
     const args = arguments;
     res.end = end;
+    log.debug("Leaving end(). Deciding its unit.");
+    return settleThen(res, end, function () {
+      return answerHeld(args);
+    });
+  };
+  // The answer once its unit may commit: held for the commit where it
+  // wrote, and the unit ended by what the commit says.
+  const answerHeld = function (args) {
+    log.debug("Entering answerHeld().");
+    const unit = res[UNIT] || null;
     const handledAt = Date.now();
     const store = persistence();
     const positioned = arrival && typeof store.writeGeneration === 'function' &&
@@ -645,7 +889,8 @@ function holdUntilCommitted(res, arrival, req) {
     if (!wrote) {
       stats.answeredUnheld += 1;
       reportPhases(res, handledAt);
-      log.debug("Leaving end(). Nothing written while it was handled.");
+      endUnit(unit, 'commit');
+      log.debug("Leaving answerHeld(). Nothing written while it was handled.");
       return end.apply(res, args);
     }
     const began = Date.now();
@@ -666,10 +911,14 @@ function holdUntilCommitted(res, arrival, req) {
       if (!failed.length && !outcome.lost.length &&
           !outcome.refusals.length) {
         reportPhases(res, handledAt);
+        endUnit(unit, 'commit');
         end.apply(res, args);
         return;
       }
       if (outcome.lost.length) {
+        // The flush already put its keys back; what it wrote in an earlier
+        // save goes back now (#1590 P1).
+        endUnit(unit, 'abort', 'the store dropped a value it wrote');
         // ITS WRITE WAS DROPPED, NOT DELAYED (#1590's smaller option): the
         // store can never hold a value it wrote, the rest committed, and
         // nothing will retry it. Said with the request and what it lost,
@@ -696,9 +945,13 @@ function holdUntilCommitted(res, arrival, req) {
                   (what || 'a response') + ' committed, and a check it ' +
                   'carried refused it (' + outcome.refusals.join('; ') +
                   '); it is answered 503 instead of its success.');
+        endUnit(unit, 'commit');
         refuseForCommit(res, end);
         return;
       }
+      // A transient failure keeps the change in memory and retries it
+      // (#351), so the unit stands until #1590 P4 makes it roll back.
+      endUnit(unit, 'commit');
       stats.commitFailures += 1;
       const url = res.req ? res.req.method + ' ' +
         String(res.req.originalUrl || res.req.url || '').split('?')[0] : '';
@@ -709,7 +962,7 @@ function holdUntilCommitted(res, arrival, req) {
                 'in memory and its write is retried.');
       refuseForCommit(res, end);
     });
-    log.debug("Leaving end(). Held for the commit.");
+    log.debug("Leaving answerHeld(). Held for the commit.");
     return res;
   };
   log.debug("Leaving holdUntilCommitted().");
@@ -761,7 +1014,8 @@ const LDAP_READS = ['search', 'compare'];
  * @param refusal - builds the error sent in place of a result whose commit
  *   failed, from a message and whether the failure is PERMANENT (a value the
  *   store dropped, #1590: unwillingToPerform) rather than transient
- *   (unavailable)
+ *   (unavailable), and the code to mark when it is not STS-STORE-0067 (an
+ *   operation rolled back with another, #1590 P1)
  * @returns the wrapped handler
  */
 function answerAfterCommit(operation, handler, refusal) {
@@ -772,22 +1026,49 @@ function answerAfterCommit(operation, handler, refusal) {
   return function answeredAfterCommit(req, res, next) {
     log.debug("Entering answeredAfterCommit(). " + operation);
     const store = persistence();
-    if (typeof store.answersAfterCommit !== 'function' ||
-        !store.answersAfterCommit() ||
-        typeof store.writeGeneration !== 'function' ||
-        typeof store.commitThrough !== 'function') {
+    const units = writeScope.atomicUnits();
+    const held = typeof store.answersAfterCommit === 'function' &&
+      !!store.answersAfterCommit() &&
+      typeof store.writeGeneration === 'function' &&
+      typeof store.commitThrough === 'function';
+    if (!held && !units) {
       log.debug("Leaving answeredAfterCommit(). Not held here.");
       return handler(req, res, next);
     }
-    const arrival = store.writeGeneration();
-    const writes = writeScope.record();
+    const arrival = held ? store.writeGeneration() : null;
+    // ONE LDAP OPERATION IS ONE UNIT (#1590 P1), in every mode.
+    const writes = units ? writeScope.begin('LDAP ' + operation, null)
+      : writeScope.record();
+    const unit = units ? writes : null;
     const end = res.end;
-    let held = false;
+    let ended = false;
+    let parked = false;
     let nextArgs = null;
-    res.end = function () {
-      log.debug("Entering the held end(). " + operation);
-      const args = arguments;
-      res.end = end;
+    // Sends the result; once the result was parked, then the `next()` the
+    // handler called after it, or one call where it never did.
+    const send = function (args) {
+      if (!parked) {
+        return end.apply(res, args);
+      }
+      end.apply(res, args);
+      next.apply(null, nextArgs || []);
+      return undefined;
+    };
+    // Parks the result: the handler's `next()` waits for it, and a request
+    // worker reads the outcome only when it comes (`stsAsyncOperation`).
+    const park = function () {
+      parked = true;
+      req.stsAsyncOperation = true;
+    };
+    // The result once its unit may commit: at once where rule 2 does not
+    // hold or nothing was written, after the commit where it was.
+    const answer = function (args) {
+      log.debug("Entering answer(). " + operation);
+      if (!held) {
+        endUnit(unit, 'commit');
+        log.debug("Leaving answer(). Not held.");
+        return send(args);
+      }
       const now = store.writeGeneration();
       const backlog = writing && typeof store.commitBacklog === 'function' &&
         !!store.commitBacklog();
@@ -796,11 +1077,11 @@ function answerAfterCommit(operation, handler, refusal) {
         (typeof store.keysPending === 'function' && store.keysPending()) ||
         backlog;
       if (!wrote) {
-        log.debug("Leaving the held end(). Nothing written.");
-        return end.apply(res, args);
+        endUnit(unit, 'commit');
+        log.debug("Leaving answer(). Nothing written.");
+        return send(args);
       }
-      held = true;
-      req.stsAsyncOperation = true;
+      park();
       stats.ldapHeldForCommit += 1;
       if (backlog) {
         stats.heldForBacklog += 1;
@@ -808,15 +1089,17 @@ function answerAfterCommit(operation, handler, refusal) {
       commitFailures(store, now, arrival, writes).then(function (committed) {
         const failed = committed.failed;
         if (!failed.length && !committed.lost.length) {
-          end.apply(res, args);
-          next.apply(null, nextArgs || []);
+          endUnit(unit, 'commit');
+          send(args);
           return;
         }
         stats.ldapRefusedForCommit += 1;
         if (committed.lost.length) {
           // A dropped value (#1590's smaller option): see the HTTP half.
           // unwillingToPerform (53), which no client retries, where a
-          // transient failure is unavailable (52).
+          // transient failure is unavailable (52). The flush put its keys
+          // back; an earlier save's go back now (#1590 P1).
+          endUnit(unit, 'abort', 'the store dropped a value it wrote');
           log.error(errorCodes.tag('STS-STORE-0183') + 'persistence: an ' +
                     'LDAP ' + operation + ' wrote a value the store can ' +
                     'never hold, which was dropped (' +
@@ -826,6 +1109,8 @@ function answerAfterCommit(operation, handler, refusal) {
                        'be by retrying it. Nothing was confirmed.', true));
           return;
         }
+        // Kept in memory and retried (#351) until #1590 P4.
+        endUnit(unit, 'commit');
         stats.commitFailures += 1;
         log.error(errorCodes.tag('STS-STORE-0067') + 'persistence: an LDAP ' +
                   operation + ' changed the store and the commit of that ' +
@@ -835,15 +1120,55 @@ function answerAfterCommit(operation, handler, refusal) {
         next(refusal('The change could not be committed to the store. ' +
                      'Nothing was confirmed; try again.'));
       });
-      log.debug("Leaving the held end(). Held for the commit.");
+      log.debug("Leaving answer(). Held for the commit.");
       return undefined;
+    };
+    res.end = function () {
+      log.debug("Entering the held end(). " + operation);
+      const args = arguments;
+      res.end = end;
+      ended = true;
+      const status = Number(res.status) || 0;
+      if (unit && LDAP_FAILURES.indexOf(status) >= 0) {
+        endUnit(unit, 'abort', 'LDAP result ' + status);
+      } else if (unit && (writeScope.waiting(unit) ||
+                          writeScope.refusal(unit))) {
+        // Decided on a later turn, so a refusal never answers inside the
+        // handler's own `res.end()`.
+        park();
+        writeScope.ready(unit).then(function (doom) {
+          if (doom && doom.refuse) {
+            endUnit(unit, 'abort', doom.why);
+            logUnitRefusal(unit, doom, 'unavailable (52)');
+            next(refusal('The change could not be committed to the ' +
+                         'store. Nothing was confirmed; try again.', false,
+                         doom.code));
+            return;
+          }
+          if (doom) {
+            endUnit(unit, 'abort', doom.why);
+          }
+          answer(args);
+        }).then(null, function (e) {
+          log.debug("Caught in the held end(): " + ((e && e.message) || e));
+        });
+        log.debug("Leaving the held end(). Waiting for its units.");
+        return undefined;
+      }
+      log.debug("Leaving the held end().");
+      return answer(args);
     };
     log.debug("Leaving answeredAfterCommit().");
     return writeScope.run(writes, function () {
       return handler(req, res, function () {
-        if (held) {
+        if (parked) {
           nextArgs = Array.prototype.slice.call(arguments);
           return undefined;
+        }
+        if (!ended && unit && !arguments[0]) {
+          // A handler that went on without a result of its own: what it
+          // wrote stands, as it did.
+          endUnit(unit, 'commit');
         }
         return next.apply(null, arguments);
       });
@@ -937,22 +1262,89 @@ function commitBeforeSending() {
  *
  * @returns the position, or null
  */
+//
+// SINCE #1590 P1 IT ALSO OPENS THE EXCHANGE'S UNIT, in every mode: where
+// rule 2 does not hold the answer carries only `{ writes, unheld: true }`,
+// and `commitAnswered()` ends the unit without a commit. `settleAnswered()`
+// decides it first, and `abandon()` rolls it back when the work threw.
 function writePosition() {
   log.debug("Entering writePosition().");
-  if (!holds()) {
-    log.debug("Leaving writePosition(). Rule 2 does not hold here.");
-    return null;
-  }
+  const units = writeScope.atomicUnits();
   const store = persistence();
-  if (typeof store.writeGeneration !== 'function' ||
+  if (!holds() || typeof store.writeGeneration !== 'function' ||
       typeof store.commitThrough !== 'function') {
-    log.debug("Leaving writePosition(). No positioned commit.");
-    return null;
+    log.debug("Leaving writePosition(). Rule 2 does not hold here.");
+    return units ? { writes: writeScope.begin('a KDC exchange', null),
+                     unheld: true } : null;
   }
   log.debug("Leaving writePosition().");
   // With the record the work's writes are noted in (`tracked()`).
-  return Object.assign({}, store.writeGeneration(),
-                       { writes: writeScope.record() });
+  return Object.assign({}, store.writeGeneration(), {
+    writes: units ? writeScope.begin('a KDC exchange', null)
+      : writeScope.record()
+  });
+}
+
+// The unit `writePosition()` opened, or null for #2454's record.
+function unitOf(arrival) {
+  log.debug("Entering unitOf().");
+  const w = arrival && arrival.writes;
+  log.debug("Leaving unitOf().");
+  return w && w.deps ? w : null;
+}
+
+/**
+ * Rolls back the unit of work that threw (#1590 P1).
+ *
+ * @param arrival - `writePosition()`, or null
+ * @param err - what it threw
+ */
+function abandon(arrival, err) {
+  log.debug("Entering abandon().");
+  const u = unitOf(arrival);
+  if (u) {
+    endUnit(u, 'abort', 'it threw (' +
+            String((err && err.message) || err || 'an error') + ')');
+  }
+  log.debug("Leaving abandon().");
+}
+
+/**
+ * Decides the unit of a piece of work once its answer is built (#1590 P1):
+ * a failed answer rolls it back; otherwise it waits for the units it wrote
+ * on top of, and is rolled back and refused when one of them was. The
+ * commit is `commitAnswered()`'s, which ends a unit still open.
+ *
+ * @param arrival - `writePosition()`, or null
+ * @param failed - true when the answer is a failure of the work (a KDC's
+ *   KRB_ERR_GENERIC)
+ * @returns a promise of null, or of the doom to answer as unavailable:
+ *   `{ code, why }`; it never rejects
+ */
+function settleAnswered(arrival, failed) {
+  log.debug("Entering settleAnswered().");
+  const u = unitOf(arrival);
+  if (!u) {
+    log.debug("Leaving settleAnswered(). No unit.");
+    return Promise.resolve(null);
+  }
+  if (failed) {
+    endUnit(u, 'abort', 'its answer was a failure');
+    log.debug("Leaving settleAnswered(). Rolled back.");
+    return Promise.resolve(null);
+  }
+  log.debug("Leaving settleAnswered(). Waiting for the units it wrote on.");
+  return writeScope.ready(u).then(function (doom) {
+    if (doom && doom.refuse) {
+      endUnit(u, 'abort', doom.why);
+      logUnitRefusal(u, doom, 'as unavailable');
+      return doom;
+    }
+    if (doom) {
+      endUnit(u, 'abort', doom.why);
+    }
+    return null;
+  });
 }
 
 /**
@@ -981,9 +1373,11 @@ function tracked(arrival, fn) {
  */
 function commitAnswered(arrival) {
   log.debug("Entering commitAnswered().");
-  if (!arrival) {
+  const unit = unitOf(arrival);
+  if (!arrival || arrival.unheld) {
+    endUnit(unit, 'commit');
     log.debug("Leaving commitAnswered(). Not held.");
-    return Promise.resolve([]);
+    return Promise.resolve(Object.assign([], { lost: [] }));
   }
   const store = persistence();
   const now = store.writeGeneration();
@@ -992,6 +1386,7 @@ function commitAnswered(arrival) {
     (typeof store.keysPending === 'function' && !!store.keysPending());
   if (!wrote) {
     stats.answeredUnheld += 1;
+    endUnit(unit, 'commit');
     log.debug("Leaving commitAnswered(). Nothing written.");
     return Promise.resolve([]);
   }
@@ -1004,6 +1399,10 @@ function commitAnswered(arrival) {
     if (committed.failed.length) {
       stats.commitFailures += 1;
     }
+    // A dropped value rolls the unit back (the flush put its keys back); a
+    // transient failure keeps it, as #351 does, until #1590 P4.
+    endUnit(unit, committed.lost.length ? 'abort' : 'commit',
+            'the store dropped a value it wrote');
     // A value the store dropped (#1590's smaller option) is carried apart,
     // as `lost`, so the caller answers it as the PERMANENT failure it is;
     // the texts are the transient failures only.
@@ -1111,18 +1510,37 @@ function middleware() {
   log.debug("Leaving middleware().");
   return function clusterBarrier(req, res, next) {
     log.debug("Entering clusterBarrier().");
+    const units = writeScope.atomicUnits();
     if (!holds()) {
-      log.debug("Leaving clusterBarrier(). Neither rule applies.");
-      next();
+      if (!units) {
+        log.debug("Leaving clusterBarrier(). Neither rule applies.");
+        next();
+        return;
+      }
+      // ONE UNIT IN EVERY MODE (#1590 P1): memory and ldif too, decided
+      // when the answer is handed over, with no commit to wait for.
+      const own = writeScope.begin(unitName(req), null);
+      res[UNIT] = own;
+      res[WRITES] = own;
+      settleOnEnd(res);
+      endOnClose(res);
+      log.debug("Leaving clusterBarrier(). A unit, rule 2 does not hold.");
+      writeScope.run(own, next);
       return;
     }
     const store = persistence();
     const arrival = typeof store.writeGeneration === 'function'
       ? store.writeGeneration() : null;
     res[ARRIVAL] = arrival;
-    // The keys THIS request writes, recorded in its own context below.
-    const writes = writeScope.record();
+    // The keys THIS request writes, recorded in its own context below: a
+    // unit (#1590 P1), or #2454's record with units off.
+    const writes = units ? writeScope.begin(unitName(req), null)
+      : writeScope.record();
     res[WRITES] = writes;
+    if (units) {
+      res[UNIT] = writes;
+      endOnClose(res);
+    }
     // THE FRONT ASKED WHERE THIS REQUEST'S TIME GOES (#820): stamped here,
     // reported by the response's end below.
     stampPhases(req, res);
@@ -1164,6 +1582,18 @@ function middleware() {
 }
 
 /**
+ * What the barrier did with the units it decided (#1590 P1): rolled back,
+ * refused for another unit, and ended by a close with no answer.
+ *
+ * @returns the counts
+ */
+function unitReport() {
+  log.debug("Entering unitReport().");
+  log.debug("Leaving unitReport().");
+  return Object.assign({}, unitCounts);
+}
+
+/**
  * Reports the barrier's counters for `/admin/cluster`.
  *
  * @returns whether it is active, the counts, and the mean wait and hold times
@@ -1202,6 +1632,11 @@ module.exports = {
   commitBeforeSending: commitBeforeSending,
   writePosition: writePosition,
   commitAnswered: commitAnswered,
+  settleAnswered: settleAnswered,
+  abandon: abandon,
+  noteFailure: noteFailure,
+  failureMarker: failureMarker,
+  unitReport: unitReport,
   tracked: tracked,
   callLogStarts: callLogStarts,
   isActive: isActive,

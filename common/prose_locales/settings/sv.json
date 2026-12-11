@@ -12335,6 +12335,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "När en tråds händelseloop (frontprocessen eller en request-worker) var blockerad längre än så här många millisekunder inom ett fönster på 10 sekunder anger loggen vad tråden hade pågående (varje förfrågans metod och sökväg, utan frågesträng, och varje schemaläggarjobbs kropp med sin realm) och de längsta som avslutades i fönstret (STS-STORE-0192). Det är en diagnos på en loggrad och avgör ingenting. 0 stänger av listan."
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Återställ en misslyckad operation i sin helhet"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Varje HTTP-begäran, LDAP-operation och KDC-utbyte är en arbetsenhet. När den misslyckas (ett undantag, ett 5xx-svar, ett LDAP- eller KDC-fel) återställs allt den ändrade i minnet, och lagret bringas att stämma igen; en vägran som operationen själv valde (ett 4xx) behåller det den skrev. En operation som ändrade något som en annan, fortfarande pågående operation hade ändrat väntar på den, och återställs och besvaras med 503 och Retry-After när den misslyckas. Av återställer det tidigare beteendet, där bara ett värde som lagret vägrade återställdes, och är avsett som en väg tillbaka under en version."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Väntan på en operation som denna ändrade efter (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Hur länge en operation som ändrade något som en annan, fortfarande pågående operation hade ändrat väntar på att den ska bli klar innan den besvaras. Därefter återställs operationen och besvaras med 503 och Retry-After (STS-STORE-0196). 0 väntar inte. Gäller medan persistence.atomicUnits är på."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Databasanslutningar per process"

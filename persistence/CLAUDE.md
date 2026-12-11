@@ -11,7 +11,7 @@ the driver, because a change of key is a step between two versions.
 | File | What it is |
 |---|---|
 | `persistence.js` | The driver interface, the mode selection, the diff, the flush scheduler, the restore, the appliers, and the status object three surfaces render. A LIBRARY — it registers no route. |
-| **`write_scope.js`** | **Which request wrote which key, and the previous value a refused request is put back to** (#1590, #2454): the per-request record the barrier runs work inside, the image taken before a write, and the drops it is asked about. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT*. |
+| **`write_scope.js`** | **Which request wrote which key, and the previous value a refused request is put back to** (#1590, #2454): the per-request record the barrier runs work inside, the image taken before a write, and the drops it is asked about; since #1590 P1 a UNIT OF WORK with savepoints, dependencies and an after-commit queue. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT* and *ONE BUSINESS OPERATION IS ONE UNIT OF WORK*. |
 | `persistence_ldif.js` | The `ldif` driver, and the RFC 2849 codec under it. `tests/ldif_codec.js` guards the codec. It deliberately has NO `loadMinted`/`saveMinted`/`purgeMinted`, and the absence is the answer — see below. |
 | **`knex_store.js`** | **The one door to PostgreSQL** (#326, 2026-10-19): every connection this service makes to its store — the driver's pools, its liveness and LISTEN connections, the directory bridge's thread, `bulk_import.js`, `cell_convert.js`, the tests that dial a database — is made by a Knex instance here, and nothing else requires `pg`. See *Knex is the one door* below. |
 | `persistence_postgres.js` | The `postgres` driver: seven tables, one transaction per flush, and a `pg_notify` that something listens to now. The seventh, `sts_used_assertions` (2026-09-13), is written by ATOMIC CLAIM rather than by the flush — see below. **`sts_keys` is written by `mergeKeys()` since 2026-09-14 (#46)** — the row locked, the caller's merge decides, a change row only when it moved — and `loadKey()` reads one row; `common/CLAUDE.md` argues it. |
@@ -1642,6 +1642,79 @@ person who never stood) and a product realm's create whose bootstrap
 administrator could not be made or given a password (`STS-ADMIN-0998`:
 `realms.remove()`, whose keystore purge deletes the realm's key rows with
 change rows every other node follows).
+
+### ONE BUSINESS OPERATION IS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3; #1590 P1)
+
+**The record #2454 kept for a request is a UNIT since #1590 P1**, in every
+mode, memory and ldif included, and `persistence.atomicUnits` (rcbj's Q9,
+on by default) is the way back to #2454 for one release. `write_scope.js`
+holds the lifecycle — `begin()`, `end()`, `unit(name, fn)` (nested, a
+SAVEPOINT that merges into its parent on success and undoes only its own
+frames on a throw), `abort()`, `afterCommit(fn)` (run after the commit,
+dropped on an abort, at once with no unit), `independent(fn)` (a write no
+rollback takes back) — and `cluster/cluster_barrier.js` decides the outcome
+(rcbj's Q1): **an exception, a `next(err)`, any 5xx, an LDAP failure
+(operationsError, busy, unavailable, other) or a KDC `KRB_ERR_GENERIC`
+rolls it back; a 4xx commits.** Frames are held until the unit ends, not
+until the save that read them.
+
+**The shared state and how it is synchronised.** One thread's units live
+in one `live` map and one frame journal; every change to them is
+synchronous, so two units on one thread interleave only between awaits,
+and the graph below is the whole of their coordination. Another thread or
+node is the store's business, as before.
+
+* **A WRITE ON A KEY ANOTHER OPEN UNIT OWNS IS A DEPENDENCY** (rcbj's Q3:
+  the dirty read is accepted, no overlay). The writer's answer waits, at
+  most `persistence.unitDependencyWaitMs`, until that unit ends. If it was
+  rolled back, every unit that wrote on top of it is rolled back IN THE
+  SAME NON-YIELDING PASS, dependants first, and answered 503 with
+  `Retry-After` (STS-STORE-0194); past the wait, 503 too (STS-STORE-0196).
+* **A WRITE THAT WOULD CLOSE A CYCLE DOOMS THE LATER WRITER** (wound-wait
+  by write order; STS-STORE-0195). Its abort SPARES the units on the
+  cycle, which wrote on top of it: their frames take its before-image, so
+  they commit with the value they wrote and, if they later fail, go back
+  to the value before both.
+* **WRITER 0 (a job, a sweep, a write after the end) ON AN OPEN UNIT'S KEY
+  PINS IT**: the unit's abort leaves the job's value, counts it, and puts
+  the rest back (STS-STORE-0197, not 0188: the key was not in a save in
+  flight, a job read the value).
+* **A WRITE AFTER ITS UNIT ENDED** is writer 0's and said once per call
+  site (STS-STORE-0193); it is what `afterCommit()` is for.
+* **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
+  `app.js`'s call log): an attempt is a fact, and its sequence number and
+  chain head would be reused by a rollback. The rest of the inventory
+  (replay sets, DPoP `jti`s, lockouts) is #1590 P2's; until it lands, a
+  failed request's consumed one-time value is put back with the rest.
+* **WHAT THE FAULT INJECTOR FOUND, AND WHAT CHANGED FOR IT.** A SCIM write
+  handler's exception was answered 404 by scimmy (a 4xx commits), and is a
+  500 now (`scim/CLAUDE.md`); SCIM's compensation for a failed create told
+  the account's observers, and is an `undo` now; and the mail channel's
+  first attempt ran inside the request, so a message queued by an operation
+  rolled back was still sent and its row written back — `Mail.dispatch()`
+  waits for `afterCommit()` now.
+* **AN ABORT RESTORES A KEY A SAVE IN FLIGHT HOLDS**, and re-journals it:
+  that save stores the unit's value and the next one the restored value.
+  STS-STORE-0188's "left as that save will store it" is #2454's drop only.
+* **A MINTED ROW IS A UNIT'S IN EVERY MODE.** With no store holding minted
+  rows (memory, ldif) nothing journalled a write, so a unit kept the image
+  and never owned the key, and its abort passed over it. `realms.js`'s
+  `noteWriteIn()` now notes and releases such a write itself while a unit
+  is open, and `realmMap()` wraps a persisted store in those modes too.
+* **A RESTORE CAN WRITE**: putting an entry back tells the directory's
+  observers, and one queued a notice inside the unit while its frames were
+  being undone. `abortUnit()` undoes the unit again until it holds no
+  frame, at most `MAX_UNDO_PASSES` (4) times.
+
+**WHAT P1 DOES NOT CLOSE, said where it matters.** An abort puts memory
+back and RE-JOURNALS the restore (the appliers' fourth argument), so a key
+an earlier save already committed converges at the next flush: the store
+is not yet in the unit (P4). **In memory mode the directory has no
+before-image** (`directoryChanged()` keeps none without a store), so a
+directory write is not put back there; ldif and the databases are. A
+realm's creation and `pki/build` enter the unit with P3.
+`tests/unit_atomicity.js` holds the concurrency cases and the fault
+injector.
 
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 

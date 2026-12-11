@@ -60,6 +60,9 @@ const { log, setJwtRecorder, userFor, nameForSubject, subjectForName,
 // config.js and the error-code table and nothing else here, so it cannot join a
 // cycle and it registers no route, so its position is not a position at all.
 const realms = require('./realms');
+// A LEAF: the call counters are written outside a request's unit of work
+// (#1590 P1).
+const writeScope = require('../persistence/write_scope');
 // WHAT OTHER PROCESSES COUNTED, for the fan-in in snapshot(). A LIBRARY
 // (rule 3): it registers no route and requires only `config` and `realms`, so
 // requiring it here closes no cycle and moves nothing. With one process it
@@ -2520,8 +2523,18 @@ function scimDetailRow(table, operation) {
  * @param detail - `operation`, `resourceType`, `status`, `ok`, `scimType`,
  *   `authScheme`, `ms`, `bytes`, `principal` and `isClient`
  */
+// A CALL IS A FACT (#1590 P1): the SCIM monitor's row is written outside
+// the request's unit of work, so a request rolled back keeps its count.
 function recordScim(detail) {
   log.debug("Entering recordScim().");
+  log.debug("Leaving recordScim().");
+  return writeScope.independent(function () {
+    return recordScimNow(detail);
+  });
+}
+
+function recordScimNow(detail) {
+  log.debug("Entering recordScimNow().");
   try {
     const info = detail || {};
     const now = Date.now();
@@ -2652,7 +2665,7 @@ function recordScim(detail) {
     log.warn(errorCodes.tag('STS-REG-0040') + 'scim: a request could not be ' +
                                               'counted: ' + e.message);
   }
-  log.debug("Leaving recordScim().");
+  log.debug("Leaving recordScimNow().");
 }
 
 // The counters, with the two vocabularies beside them so that a caller can draw

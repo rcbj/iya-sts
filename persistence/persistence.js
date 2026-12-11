@@ -1422,7 +1422,11 @@ function directoryChanged(dn, how) {
 // Leaving the failed write's snapshot there would make the next request
 // put that failed write back. A previous request that still owns the DN
 // is journalled again; a restore to what the store holds is not (#2454).
-function applyDirectoryUndo(key, image, nextOwner) {
+//
+// `journal` (#1590 P1): a unit's abort, which may undo a write an earlier
+// save already committed, so the restored entry is owed to the store
+// again, as no request's write.
+function applyDirectoryUndo(key, image, nextOwner, journal) {
   log.debug("Entering applyDirectoryUndo().");
   if (!image || !directory ||
       typeof directory.restoreLocal !== 'function') {
@@ -1448,12 +1452,19 @@ function applyDirectoryUndo(key, image, nextOwner) {
     realm: image.realm, json: image.json
   });
   if (nextOwner) {
-    dirtyDns.add(key);
-    directoryDirty = true;
     directoryWriters.set(key, nextOwner);
-    schedule();
   } else {
     directoryWriters.delete(String(key));
+  }
+  if (nextOwner || (journal && enabled())) {
+    dirtyDns.add(key);
+    directoryDirty = true;
+    if (journal) {
+      // A restore the store does not hold yet: a commit through now waits
+      // for it.
+      dirGeneration += 1;
+    }
+    schedule();
   }
   log.debug("Leaving applyDirectoryUndo().");
 }
@@ -8398,8 +8409,9 @@ config.setOverrideStore(function (realmId, keys) {
 // A realm field the failed operation replaced. A bare realm id is not a
 // field and is not put back. The restore does not journal; a previous
 // request that still owns the field is marked dirty so the next flush
-// writes what it left (#2454).
-function applyRealmUndo(keyId, image, nextOwner) {
+// writes what it left (#2454), and so is a unit's abort, which may undo a
+// field an earlier save already wrote (#1590 P1).
+function applyRealmUndo(keyId, image, nextOwner, journal) {
   log.debug("Entering applyRealmUndo().");
   const text = String(keyId || '');
   const cut = text.indexOf('\0');
@@ -8408,7 +8420,7 @@ function applyRealmUndo(keyId, image, nextOwner) {
   if (field) {
     realms.restorePersistedField(realmId, field, image);
   }
-  if (nextOwner) {
+  if (nextOwner || journal) {
     realmsDirty = true;
     schedule();
   }
@@ -8416,13 +8428,13 @@ function applyRealmUndo(keyId, image, nextOwner) {
 }
 
 // A process-wide setting the failed operation replaced. `*` is the
-// whole-row marker and names no setting.
-function applySettingsUndo(key, image, nextOwner) {
+// whole-row marker and names no setting. `journal` as for a realm field.
+function applySettingsUndo(key, image, nextOwner, journal) {
   log.debug("Entering applySettingsUndo().");
   if (key && key !== '*') {
     config.restorePersistedOverride(key, image);
   }
-  if (nextOwner) {
+  if (nextOwner || journal) {
     configDirty = true;
     schedule();
   }

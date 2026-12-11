@@ -12335,6 +12335,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "Lorsque la boucle d’événements d’un thread (le processus frontal ou un worker de requêtes) a été bloquée plus longtemps que ce nombre de millisecondes dans une fenêtre de 10 secondes, le journal indique ce que ce thread avait en cours (la méthode et le chemin de chaque requête, sans sa chaîne de requête, et chaque corps de tâche du planificateur avec son domaine) et les plus longs terminés dans la fenêtre (STS-STORE-0192). C’est un diagnostic sur une ligne de journal et il ne décide de rien. 0 désactive la liste."
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Annuler une opération échouée dans son ensemble"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Chaque requête HTTP, opération LDAP et échange KDC est une unité de travail. Lorsqu'elle échoue (une exception, une réponse 5xx, un échec LDAP ou KDC), tout ce qu'elle a modifié en mémoire est rétabli, et le stockage est remis en accord ; un refus choisi par l'opération (un 4xx) conserve ce qu'elle a écrit. Une opération qui a modifié ce qu'une autre opération encore en cours avait modifié attend celle-ci, et est rétablie et reçoit une réponse 503 avec Retry-After lorsque celle-ci échoue. Désactivé rétablit le comportement antérieur, où seule une valeur refusée par le stockage était rétablie, et sert de voie de retour pendant une version."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Attente d'une opération après laquelle celle-ci a modifié (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Durée pendant laquelle une opération qui a modifié ce qu'une autre opération encore en cours avait modifié attend que celle-ci se termine avant de recevoir sa réponse. Au-delà, l'opération est rétablie et reçoit une réponse 503 avec Retry-After (STS-STORE-0196). 0 n'attend pas. S'applique tant que persistence.atomicUnits est activé."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Connexions à la base par processus"

@@ -22796,6 +22796,39 @@ const SETTINGS = [
                  'the window (STS-STORE-0192). It is a diagnostic on a log ' +
                  'line and decides nothing. 0 turns the list off.' },
 
+  // ONE BUSINESS OPERATION AS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3, #1590
+  // P1). `persistence/write_scope.js` and `cluster/cluster_barrier.js` read
+  // both where they decide a unit, so a change takes effect at the next
+  // operation. The switch is rcbj's Q9: on by default, and off restores the
+  // #2454 behaviour for one release, as an operator's way back. The wait
+  // is read directly: 0 is legal and means a unit never waits.
+  { key: 'persistence.atomicUnits', group: 'Persistence',
+    label: 'Roll back a failed operation as a whole',
+    env: 'STS_PERSISTENCE_ATOMIC_UNITS', type: 'bool', dflt: true,
+    runtime: true, perProcess: true,
+    description: 'Each HTTP request, LDAP operation and KDC exchange is ' +
+                 'one unit of work. When it fails (an exception, a 5xx ' +
+                 'answer, an LDAP or KDC failure) everything it changed in ' +
+                 'memory is put back, and the store is brought back to ' +
+                 'match; a refusal the operation chose (a 4xx) keeps what ' +
+                 'it wrote. An operation that changed what another, still ' +
+                 'running operation had changed waits for that one, and is ' +
+                 'put back and answered 503 with Retry-After when that one ' +
+                 'fails. Off restores the earlier behaviour, where only a ' +
+                 'value the store refused was put back, and is meant as a ' +
+                 'way back for one release.' },
+
+  { key: 'persistence.unitDependencyWaitMs', group: 'Persistence',
+    label: 'Wait for an operation this one changed after (ms)',
+    env: 'STS_PERSISTENCE_UNIT_DEPENDENCY_WAIT_MS', type: 'int',
+    dflt: 5000, min: 0, max: 120000, runtime: true, perProcess: true,
+    description: 'How long an operation that changed something another, ' +
+                 'still running operation had changed waits for that one ' +
+                 'to finish before it is answered. Past it, the operation ' +
+                 'is put back and answered 503 with Retry-After ' +
+                 '(STS-STORE-0196). 0 does not wait. Applies while ' +
+                 'persistence.atomicUnits is on.' },
+
   // THE POOL AND ITS WAITS, AND A STATEMENT TIMEOUT (#2220): fixed numbers
   // in the driver until then, which are these rows' defaults. Read when the
   // store is opened; `persistence_postgres.js` and `knex_store.js` argue
