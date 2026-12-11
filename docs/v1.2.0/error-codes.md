@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6414** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6415** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -935,7 +935,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0274` | A JWS was refused because its RSA key is weak: under keys.peerRsaMinBits (3072 by default in product) and not grandfathered, under RFC 7518's 2048 bits, or with an exponent or modulus that makes a forgery (an even or tiny e, ROCA). Asked on both JOSE paths: the shared verifier and verifyJws()'s jsonwebtoken path, before the signature (#2479). | RFC 7518 section 3.3; the caller's own refusal (invalid_client, invalid_request_object, a refused sign-in) |
 | `STS-KEYS-0275` | A signature in a weak algorithm other than SHA-1 (an XML SignatureMethod or DigestMethod in RIPEMD-160) was refused in product mode before any cryptography, because the surface's accept list (saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) does not name it. Development mode accepts it (#2584). | the caller's refusal, as for a method it does not verify |
 | `STS-KEYS-0276` | A warning, said once per process and algorithm: product mode accepted an XML signature in a weak algorithm (RIPEMD-160) because saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms names it (#2584). | none — the signature is accepted; the operator should remove the weak algorithm from the list |
-| `STS-KEYS-0277` | An HPKE context was refused in product mode because its suite names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), which run in JavaScript on no industry-validated implementation (OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before any secret reached the KDF. No JWE alg this service offers names either; development mode uses them (#2617). | the caller's refusal, as for a JWE it cannot encrypt or decrypt |
+| `STS-KEYS-0281` | An HPKE context was refused in product mode because its suite names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), which run in JavaScript on no industry-validated implementation (OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before any secret reached the KDF. No JWE alg this service offers names either; development mode uses them (#2617). | the caller's refusal, as for a JWE it cannot encrypt or decrypt |
 
 ## STS-PKI
 
