@@ -354,6 +354,7 @@ var config = {
     mode: "memory",                                        // Persistence mode; restart to apply
     sqlDialect: "native",                                  // Cluster SQL dialect; restart to apply
     metricsTimeoutMs: 5000,                                // Database metrics statement timeout (ms)
+    blockReportMs: 5000,                                   // Blocked event loop report threshold (ms)
     poolSize: 0,                                           // Database connections per process; restart to apply
     poolWaitMs: 5000,                                      // Wait for a database connection (ms); restart to apply
     connectTimeoutMs: 5000,                                // Database connect timeout (ms); restart to apply

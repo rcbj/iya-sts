@@ -22801,6 +22801,24 @@ const SETTINGS = [
                  'abandon the promise and leave both the statement and the ' +
                  'connection exactly where they were.' },
 
+  // WHAT A BLOCKED THREAD WAS RUNNING (#2614): the threshold past which the
+  // event-loop delay report (`persistence.js`'s reportLag()) lists what the
+  // thread had in flight, STS-STORE-0192. Read where it is used; 0 is legal
+  // and turns the list off, so it is never read as `|| 5000`. Per process,
+  // because the loop measured is the process's own thread.
+  { key: 'persistence.blockReportMs', group: 'Persistence',
+    label: 'Blocked event loop report threshold (ms)',
+    env: 'STS_PERSISTENCE_BLOCK_REPORT_MS', type: 'int', dflt: 5000,
+    min: 0, max: 600000, runtime: true, perProcess: true,
+    description: 'When a thread\'s event loop (the front process or one ' +
+                 'request worker) was blocked for longer than this many ' +
+                 'milliseconds in a 10-second window, the log names what ' +
+                 'that thread had in flight (each request\'s method and ' +
+                 'path, without its query string, and each scheduler job ' +
+                 'body with its realm) and the longest that finished in ' +
+                 'the window (STS-STORE-0192). It is a diagnostic on a log ' +
+                 'line and decides nothing. 0 turns the list off.' },
+
   // THE POOL AND ITS WAITS, AND A STATEMENT TIMEOUT (#2220): fixed numbers
   // in the driver until then, which are these rows' defaults. Read when the
   // store is opened; `persistence_postgres.js` and `knex_store.js` argue

@@ -216,8 +216,8 @@
     "text": "XML Encryption——SAML 断言、WS-Federation、WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP 密钥传输或 ECDH-ES 密钥协商。XML Encryption 1.1 没有定义 KEM，也没有定义后量子密钥传输，W3C 或 IETF 也没有任何文档予以补充——CMS 的方案，即 RFC 9629 的 KEMRecipientInfo，没有 XML 对应物。这是规范体系中的空白，而不是一个未打开的设置。"
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP 密钥传输或 ECDH-ES 密钥协商，以及针对证书持有 ML-KEM 密钥的接收方使用 ML-KEM 密钥封装并以 HKDF 派生内容密钥（#2601）—— SAML 服务提供方的加密证书、WS-Trust 响应接收方、应用的 WS-Trust 解密密钥。XML Encryption 1.1 未定义任何 KEM：ML-KEM 方法来自 draft-eastlake-rfc9231bis-xmlsec-uris，这是一份个人（INDIVIDUAL）草案。"
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "这是最快会产生影响的一半：签名在出示时被检查，因此一个在 2035 年被攻破的签名算法是 2035 年的问题，而今天截获的密文可以被保存下来，等那台机器出现时再打开。此处的 JWE 具备后量子和 PQ/T 混合密钥建立——ML-KEM，以及基于 ML-KEM 或混合方案的 HPKE（X-Wing 即 HPKE-10）——TLS 则将混合组排在最前。仍然保持经典算法的部分在下方列出并附有原因，而这里的每一个 JWE 算法都来自 Internet-Draft。"
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption 需要先有规范才能有实现。JWE 算法会在其草案成为标准时成为标准；在此之前，由管理员选择让某个领域为它们发布密钥，由客户端通过注册密钥来选择使用。"
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption 和 JWE 算法将在其草案成为标准时成为标准；在此之前，一方通过持有 ML-KEM 证书（XML）选择使用，管理员允许某个领域发布 JWE 密钥，客户端通过注册一个密钥选择使用。"
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "证书容器"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "已验证的 PIV 证明签名"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "它签发的每一张证书，使用本领域的 SCEP 签发 CA 密钥，通过 common/pki.js 的 issueEnrolled() 签名；以及每个 CertRep，使用 RA 密钥——对按 DER 排序的已签名属性做 CMS SignedData，采用 sha256WithRSAEncryption（请求使用 SHA-384/512 时则用它们）。"
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32，无填充，符合 otpauth Key Uri Format 的要求。"
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "已验证的 PIV 证明签名"
   }
 }

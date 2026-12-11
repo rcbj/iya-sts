@@ -1192,6 +1192,16 @@ per-process jobs and the algorithmic fixes are a follow-up. `scheduler.ts`'s
   than lists (`cacheRegistry.snapshotAsync()`), `caches.eject-expired`
   ejects in slices (`ejectExpiredAsync()`), and `persistence.change-log-pull`
   yields every 25 rows of a page. `tests/job_slices.js` holds each.
+* **Every run's end is logged with WHERE it ran (#2614, 2026-12-10)**:
+  the job, the realm, the node, the thread (`front`, or the worker by the
+  pool's name, `protocol worker 3 (thread 9)` — `schedulerWorkers()` hands
+  the name beside the load), the start instant, the outcome and the
+  duration, so a body can be lined up with an STS-STORE-0068 window. At
+  info for a run of at least `RUN_LOG_INFO_MS` (1 s) and at debug
+  otherwise, the start line always at debug: both at info for every run
+  is a line per per-minute job per realm, the noise this service does not
+  log. A body is also an activity of its thread while it runs
+  (`asJob()`), so a block report (STS-STORE-0192) names one still running.
 * **Nice: a run held for load, never for long.** A due SCHEDULED run of a
   job whose `nice` (0–19, default 10) is above 0 waits before its claim,
   while even the least-loaded worker is heavy. Heavy means
@@ -1265,7 +1275,7 @@ row's body runs on a request worker except those marked **front**:
 | `persistence.tombstone-purge-global` | cluster, service, **a global job** (`GLOBAL_JOBS`, so ONE cell runs each slot: whichever wins `scheduler.run.global`); a cell that loses the claim does not ask again until the claim's lifetime ends, or its oldest-due runs would hold every place under `scheduler.maxConcurrentRuns` (`claimedByAnotherCell`, #98); ten minutes; off unless the store is tiered ("this store has no global tier") — the global tier's tombstones, in the same batches. Until #1313 every cell's tombstone sweep reached the global tier through one `Promise.all` call to both databases; its failure is STS-STORE-0165 and does not touch the cell's sweep. Kept apart from the expiry pair rather than folded into it: another schedule, another rule and its own code | `persistence/persistence_minted.js` |
 | `persistence.minted-expiry-purge` | cluster, service; five minutes, registered at start-up in every process, off where minted state is not persisted — deletes from `sts_minted`, in batches of 5000 and at most 20 batches of each kind per run, the rows no start reads any more: past their own `expires_at`, of a realm no longer in `sts_realms` (written over an hour ago), and a `retain: 'age'` store's rows with no expiry older than `persistence.mintedRetention`. The restore used to do the last of these in every process at every start (#333). In a service deployed as cells it purges THIS CELL'S database only (#695): each tier is its own job, with its own batches, stop test and failure. **An unreadable global realm registry SKIPS its orphan check (#1313)**: the run succeeds with a `why` naming the skip, STS-STORE-0164 is logged once per outage, and only a failure of its own deleting fails it | `persistence/persistence_minted.js` |
 | `persistence.minted-expiry-purge-global` | cluster, service, **a global job** (`tiers.js` `GLOBAL_JOBS`, claimed under `scheduler.run.global` in the global database, so ONE cell runs each slot: whichever wins the claim); five minutes; off unless the store is tiered ("this store has no global tier") — the same three kinds of row and the same bounds as `persistence.minted-expiry-purge`, in the global tier's `sts_minted`. Until #695 every cell's leader purged the global tier, through one call to both databases with one shared limit; its failure is STS-STORE-0162 and does not touch the cell's purge | `persistence/persistence_minted.js` |
-| `persistence.event-loop-lag` | per-process, quiet; ten seconds, in every process that started its store (any mode) — reads and resets `perf_hooks.monitorEventLoopDelay()`, keeps the window for `/admin/persistence`, warns STS-STORE-0068 past 5 s (#351) | `persistence/persistence.js` |
+| `persistence.event-loop-lag` | per-process, quiet; ten seconds, in every process that started its store (any mode) — reads and resets `perf_hooks.monitorEventLoopDelay()`, keeps the window for `/admin/persistence`, warns STS-STORE-0068 past 5 s naming the node and thread, and STS-STORE-0192 past `persistence.blockReportMs` with what the thread had in flight (#351, #2614) | `persistence/persistence.js` |
 | `cluster.cache-report` | per-process, quiet; front processes that joined | `cluster/cluster.js` (P5) |
 | `cluster.node-snapshot` | per-process, quiet; every 15 s, joined front processes of a cluster whose store is shared — writes the node's Worker Pools and Node Health views to `sts_node_snapshots` (#332) | `cluster/node_snapshots.ts` |
 | `cluster.node-snapshot-purge` | cluster, service; hourly, off with no cluster store — deletes the row of a node that is not a live member once its snapshot is older than `cluster.nodeSnapshotRetentionHours` (24); never a live member's, nothing while membership cannot be read (#332) | `cluster/node_snapshots.ts` |

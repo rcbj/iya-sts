@@ -880,7 +880,9 @@ export = class WsEncryption {
   // SecurityTokenReference's `#ThumbprintSHA1` or `#X509SubjectKeyIdentifier`
   // KeyIdentifier, its Reference to an `#X509v3` BinarySecurityToken, or an
   // X509Data's certificate, SKI or issuer and serial; for a key agreed with
-  // ECDH-ES, the same inside the AgreementMethod's RecipientKeyInfo. Never
+  // ECDH-ES, the same inside the AgreementMethod's RecipientKeyInfo; and
+  // for an ML-KEM encapsulation (#2601), a `dsig11:DEREncodedKeyValue`, the
+  // form the debugger's engine names its recipient by. Never
   // the OriginatorKeyInfo, which is the sender's key. A handle chooses a key
   // and vouches for nothing: the key still has to open the ciphertext.
   // -------------------------------------------------------------------------
@@ -961,6 +963,12 @@ export = class WsEncryption {
         out.push(stsCrypto.wssIssuerSerialHandle(
           String(name.textContent || '').trim(),
           BigInt(serial).toString(16)));
+      }
+    });
+    within('DEREncodedKeyValue').forEach(function (el) {
+      const handle = stsCrypto.wssKeyValueHandle(textOf(el));
+      if (handle) {
+        out.push(handle);
       }
     });
     log.debug("Leaving WsEncryption.recipientHandles(). " + out.length);

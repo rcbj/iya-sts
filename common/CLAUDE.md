@@ -1058,9 +1058,27 @@ whole set.
 rebuilds it from the draft's text. That makes it the construction most likely
 to disagree with another implementation.
 
-**XML Encryption stays classical**: no post-quantum key transport is defined
-for it. **TLS was already post-quantum** by #212's `tls.groups`.
-`/admin/crypto-metadata` says both, surface by surface.
+**XML Encryption with ML-KEM (#2601, 2026-12-10).** XML Encryption 1.1 has
+no KEM, so `crypto.js` takes draft-eastlake-rfc9231bis-xmlsec-uris' (an
+INDIVIDUAL draft) `xmldsig-more#ml-kem-512|768|1024` from the engine
+(`xmldsig.kemMethod`), with the content key derived by HKDF
+(`xmldsig-more#hkdf`, PRF hmac-sha256, empty salt, Info `kemUri|cipherUri`,
+KeyLength the cipher's in octets) in an `xenc11:KeyDerivationMethod`. **The
+wire form is the engine's, byte for byte, because the debugger uses the
+engine**: `tests/wstrust_saml_pqc.js` round trips both directions. It is
+chosen by the RECIPIENT's key: `encryptElement()` encapsulates when the
+certificate holds ML-KEM (`XML_KEMS`), and wraps or agrees as before
+otherwise, so nothing classical moved. `decryptElement()` refuses before
+decapsulating: a ciphertext of the wrong length (`STS-KEYS-0277`), a missing
+or wrong derivation (`0276`), a key of another parameter set (`0277`), an
+HMAC-SHA-1 PRF without legacy hashes (`0278`); the wrong key of the right
+type is implicit rejection and the GCM tag's `0022`. The ML-KEM name is the
+key-management name, so `allowedKeyManagement` lists apply.
+`decryptionKeyPairProblem()` accepts an ML-KEM pair (keyUsage
+`keyEncipherment`, RFC 9935). **Federation's XML encryption keys stay RSA and
+EC**, and KEM has no `signature_policy` surface. **TLS was already
+post-quantum** by #212's `tls.groups`. `/admin/crypto-metadata` says both,
+surface by surface.
 
 ## `applications.js` GREW A FOURTH ATTRIBUTE ROLE, AND THE NAME IS THE ARGUMENT
 
