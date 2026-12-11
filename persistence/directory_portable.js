@@ -90,6 +90,7 @@
 
 const errorCodes = require('../common/error_codes');
 const directoryMerge = require('./directory_merge');
+const removedRealmRows = require('./removed_realm_rows');
 const directoryQueries = require('./directory_queries');
 const mariadbQueries = require('./directory_queries_mariadb');
 
@@ -977,8 +978,13 @@ function create(deps) {
       const old = locked.get(idOf(row.realm, row.key)) || null;
       let entry = row.entry;
       if (one.merge) {
-        // ONLY A ROW BEING MERGED IS OPENED (PostgreSQL's 2026-10-02 note).
-        const theirs = old ? entryFromRow(old) : null;
+        // ONLY A ROW BEING MERGED IS OPENED (PostgreSQL's 2026-10-02 note),
+        // and one of a removed realm is superseded, not a failure (#2597).
+        const theirs = old ? removedRealmRows.openOrSuperseded(entryFromRow,
+                                                               old) : null;
+        if (theirs === removedRealmRows.SUPERSEDED) {
+          return;
+        }
         const base = row.base ? JSON.parse(row.base) : null;
         const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
                                                   row.guard);
@@ -1063,14 +1069,20 @@ function create(deps) {
                                              key: row.key }]);
     const now = locked.get(id) || null;
     // Throws where the row does not open (STS-STORE-0072): saveDirectory()
-    // reads the data keys again and tries once more.
-    const theirs = now ? entryFromRow(now) : null;
-    const base = row.base ? JSON.parse(row.base) : null;
+    // reads the data keys again and tries once more. A removed realm's row
+    // is superseded instead (#2597).
+    const theirs = now ? removedRealmRows.openOrSuperseded(entryFromRow, now)
+      : null;
     for (let i = outcomes.length - 1; i >= 0; i--) {
       if (outcomes[i].realm === row.realm && outcomes[i].key === row.key) {
         outcomes.splice(i, 1);
       }
     }
+    if (theirs === removedRealmRows.SUPERSEDED) {
+      log.debug("Leaving mergeLostRow(). Its realm was removed.");
+      return;
+    }
+    const base = row.base ? JSON.parse(row.base) : null;
     const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
                                               row.guard);
     if (verdict.outcome === 'theirs' || verdict.outcome === 'deleted') {

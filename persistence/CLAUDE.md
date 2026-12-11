@@ -2650,6 +2650,19 @@ postgres driver writes and reads every entry through it.
   `readEntry()` and the flush's lock read THROW (STS-STORE-0072) rather than
   answer null — the change applier would remove it, a merge would write over
   it. The restore leaves it out and says how many.
+  **One exception, a merge into an entry of a realm this process saw
+  REMOVED (#2597, rcbj 2026-12-10):** the removal's purges destroy the
+  realm's `directory` key, so a flush already holding a change to one of its
+  entries could not open the row, and the throw rolled back the whole flush
+  and answered every realm's writes in it 503 (STS-STORE-0066; the cells
+  run where a `users/create` failed on another job's realm being removed).
+  Such a row is superseded instead (`removed_realm_rows.js`, STS-STORE-0191),
+  in both engines' flush and lost-row merge: only when it does not open AND
+  `realms.acceptsRows()` is false for its realm. A live realm's row, or one
+  of a realm defined again under the same id, still throws, so no live row
+  is dropped. A process the removal has not reached yet still refuses as
+  before, and drops the row on the next flush after it arrives.
+  `tests/directory_unopenable_rows.js` C–E.
 * **THE RE-ENCRYPTION JOB WALKS THE DIRECTORY.** A blob hides the values
   sealed inside it (a TOTP secret, Kerberos keys) from LIKE, and a key counted
   as unused is destroyed. `countSealed()`, `countAllSealed()` and

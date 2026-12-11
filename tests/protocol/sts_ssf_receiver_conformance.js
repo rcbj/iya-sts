@@ -545,8 +545,8 @@ async function test() {
   log.debug("Entering test().");
   if (await registry.isProduct(root)) {
     log.info("The process is in product mode. A private transmitter " +
-             "address is dialled unless security.blockPrivateAddresses is " +
-             "on. The conformance modes are development ones " +
+             "address is dialled when security.outboundAllowedHosts " +
+             "admits it. The conformance modes are development ones " +
              "(tests/CLAUDE.md).");
   }
   await oidf.waitForSuite();

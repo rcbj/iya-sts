@@ -582,7 +582,7 @@ async function test() {
   if (product) {
     log.info("[skip] section 6: this listener's certificate arrangement " +
              "is the development delivery. Product dials a private address " +
-             "unless security.blockPrivateAddresses is on.");
+             "when security.outboundAllowedHosts admits it.");
   } else {
     const host = process.env.CIBA_NOTIFY_HOST ||
                  process.env.GNAP_PUSH_HOST || "localhost";

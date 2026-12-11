@@ -784,8 +784,8 @@
     "text": "Android 證明狀態清單地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "1cd127a60627a7e7",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且除非開啟 `security.blockPrivateAddresses`，否則會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "11023bdf6b6330ae",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.appleAppAttestTrustAnchors|description": {
     "en": "fc47ce2909340f4c",
@@ -1316,8 +1316,8 @@
     "text": "在透過 Front-Channel Logout 通知依賴方的 /oauth2/logout 之後，登出頁面等待其 iframe 載入多少秒，之後才將瀏覽器送回已檢查的 post_logout_redirect_uri（Front-Channel Logout 1.0 section 4）。使用 <meta> refresh，因為這些頁面不執行腳本。0 表示只在該人點選連結時才返回。沒有 post_logout_redirect_uri，或沒有通過檢查的 URI 時，頁面會停留。"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "c518c1bdec2e17db",
-    "text": "公告並執行 OpenID Connect Back-Channel Logout 1.0。開啟時：探索文件會指出 backchannel_logout_supported 與 backchannel_logout_session_supported，在瀏覽器登入工作階段上簽發的 ID Token 會攜帶 `sid`，而當工作階段因任何登出而結束時——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、主控台與 /admin-api——其上每個註冊了 backchannel_logout_uri 的依賴方都會收到以 POST 傳送、與其 ID Token 同樣簽署的 Logout Token。POST 會在登出回應之後送出，遵循外送原則（federation.outbound、驗證證書的 https，以及在產品模式下會撥出並釘選私人地址，除非開啟了 security.blockPrivateAddresses；字面公開 IP 地址與雲端元數據地址一律拒絕），每個結果都是一筆稽核列。在 oauth2.backchannelLogoutOnExpiry 開啟時，「過期」的工作階段也會傳送，被管理員停用的工作階段亦然。每次投遞都是一筆持久保存的列，由叢集中恰好一個程序傳送，可由任何節點跨重新啟動重試，最終失敗時移入無法投遞隊列（在 /admin/logout 上列出並可重試）。關閉時，這一切都不會發生；在 oauth2.frontchannelLogout 開啟時 `sid` 仍會保留。"
+    "en": "85efb71ce71daa32",
+    "text": "公告並執行 OpenID Connect Back-Channel Logout 1.0。開啟時：探索文件會指出 backchannel_logout_supported 與 backchannel_logout_session_supported，在瀏覽器登入工作階段上簽發的 ID Token 會攜帶 `sid`，而當工作階段因任何登出而結束時——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、主控台與 /admin-api——其上每個註冊了 backchannel_logout_uri 的依賴方都會收到以 POST 傳送、與其 ID Token 同樣簽署的 Logout Token。POST 會在登出回應之後送出，遵循外送原則（federation.outbound、驗證證書的 https，以及在產品模式下，當 security.outboundAllowedHosts 允許時會撥出並釘選私人地址；字面公開 IP 地址與雲端元數據地址一律拒絕），每個結果都是一筆稽核列。在 oauth2.backchannelLogoutOnExpiry 開啟時，「過期」的工作階段也會傳送，被管理員停用的工作階段亦然。每次投遞都是一筆持久保存的列，由叢集中恰好一個程序傳送，可由任何節點跨重新啟動重試，最終失敗時移入無法投遞隊列（在 /admin/logout 上列出並可重試）。關閉時，這一切都不會發生；在 oauth2.frontchannelLogout 開啟時 `sid` 仍會保留。"
   },
   "oauth2.backchannelLogoutSweepS|description": {
     "en": "53caba5f3ddf9272",
@@ -2468,8 +2468,8 @@
     "text": "預設關閉（#62 P6）。開啟時，登入畫面會執行一個腳本 FingerprintJS（MIT；它不會向任何地方傳送任何內容），依瀏覽器所公開的資訊計算識別碼並放入表單；服務只保留加鍵摘要，而此人員從未從其登入的瀏覽器會成為 new-device 訊號（x2）。瀏覽器指紋屬於個人資料：開啟前請完成 docs/v1.2.0/risk-scoring.md 中的隱私影響評估，並告知登入的人員。如同每項設定，可依領域設定。"
   },
   "risk.breachApiUrl|description": {
-    "en": "ecd9bde4ccd26068",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 地址被拒絕或開啟 `security.blockPrivateAddresses` 時，此主機仍保持可連線。"
+    "en": "902a3218ab990054",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 地址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其地址時，此主機仍保持可連線。"
   },
   "risk.mdsTrustAnchors|label": {
     "en": "809c137e64f7ecdb",
@@ -2484,8 +2484,8 @@
     "text": "FIDO 元數據 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "42c642b6e6c03536",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且除非開啟 `security.blockPrivateAddresses`，否則會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "81a33ae85e0bcaa8",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

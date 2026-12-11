@@ -5564,8 +5564,8 @@ function vaultRequest(target, method, path, body) {
   // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
   // call checks the list), with the product metadata refusal, and the
   // connection pinned to the vetted address. An administrator named this
-  // destination, so a private address stays diallable as before
-  // (`internalAllowed`). Lazily, for the cycle above.
+  // destination; a private address is diallable when the list admits it
+  // (#2587). Lazily, for the cycle above.
   //
   // EXCEPT THE STORE THIS SERVICE ALREADY READS ITS OWN SECRETS FROM (the
   // key-encryption key's and the database password's Vault): those reads
@@ -5578,8 +5578,7 @@ function vaultRequest(target, method, path, body) {
     return vaultSend(https, url, options, text);
   }
   const fedHttp = require('../federation/federation_http');
-  return Promise.resolve(fedHttp.vetHost(url.hostname,
-                                         { internalAllowed: true }))
+  return Promise.resolve(fedHttp.vetHost(url.hostname))
     .then(function (vetted) {
       if (!vetted || !vetted.ok) {
         throw pushRefusal('The destination ' + url.hostname + ' cannot be ' +

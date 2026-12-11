@@ -2533,6 +2533,12 @@ const CODES = [
       'are already waiting for the store to decide them, which only a ' +
       'store that has stopped committing allows (#2503).',
     spec: 'none — a warning in the log; the door refuses' },
+  { code: 'STS-STORE-0191',
+    summary: 'A directory flush left out a change to an entry of a realm ' +
+      'this process saw removed: the stored row does not open, because its ' +
+      'data key went with the realm, and the removal deletes the realm\'s ' +
+      'rows. Every other row of the flush is written (#2597).',
+    spec: 'none — a warning in the log; the flush commits' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -6377,11 +6383,11 @@ const CODES = [
     summary: 'A CRL distribution point, OCSP responder or LDAP directory a ' +
       'presented certificate names was not dialled: its host is not in ' +
       'security.outboundAllowedHosts, or, in product mode, it is a literal ' +
-      'public IP address, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, it resolves to a loopback, ' +
-      'private, link-local or reserved address and is not named in ' +
-      'pki.revocationInternalHosts (#2403). Its status is one this ' +
-      'service could not establish, which hard-fail refuses.',
+      'public IP address, a cloud metadata address, or a loopback, ' +
+      'private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit and ' +
+      'pki.revocationInternalHosts does not name (#2403). Its status is ' +
+      'one this service could not establish, which hard-fail refuses.',
     spec: 'recorded only: a warning log line; the revocation verdict is ' +
       'the policy\'s answer for a status not established' },
   { code: 'STS-PKI-0327',
@@ -11477,10 +11483,11 @@ const CODES = [
     spec: 'none — a logout.backchannel audit row and a dead letter on ' +
       '/admin/logout' },
   { code: 'STS-OAUTH-0534',
-    summary: 'Product mode: a back-channel Logout Token was not sent because ' +
-      'the backchannel_logout_uri is a literal public IP address, a cloud ' +
-      'metadata address, or, when security.blockPrivateAddresses is on, ' +
-      'resolves to a loopback, private, link-local or reserved address.',
+    summary: 'Product mode: a back-channel Logout Token was not sent ' +
+      'because the backchannel_logout_uri is a literal public IP address, ' +
+      'a cloud metadata address, or resolves to a loopback, private, ' +
+      'link-local or reserved address security.outboundAllowedHosts does ' +
+      'not admit.',
     spec: 'none — a logout.backchannel audit row and a dead letter on ' +
       '/admin/logout' },
   { code: 'STS-OAUTH-0535',
@@ -12331,9 +12338,9 @@ const CODES = [
     spec: 'none (a dead letter)' },
   { code: 'STS-OAUTH-0710',
     summary: 'A CIBA ping or push was not sent because the notification ' +
-      'endpoint is a literal public IP, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, resolves to a loopback, ' +
-      'private, link-local or reserved address (#151).',
+      'endpoint is a literal public IP, a cloud metadata address, or ' +
+      'resolves to a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit (#151).',
     spec: 'none (a dead letter)' },
   { code: 'STS-OAUTH-0711',
     summary: 'A CIBA notification endpoint\'s host name did not ' +
@@ -12565,8 +12572,8 @@ const CODES = [
   { code: 'STS-OAUTH-0756',
     summary: 'An OpenID Provider Command was not sent because the ' +
       'command_endpoint is a literal public IP, a cloud metadata address, ' +
-      'or, when security.blockPrivateAddresses is on, resolves to a ' +
-      'loopback, private, link-local or reserved address (#151).',
+      'or resolves to a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit (#151).',
     spec: 'none (a dead letter)' },
   { code: 'STS-OAUTH-0757',
     summary: 'A command_endpoint\'s host name did not resolve ' +
@@ -13169,9 +13176,9 @@ const CODES = [
     summary: 'A registered request_uri was not fetched under the outbound ' +
       'policy: federation.outbound is off, its host is not in ' +
       'security.outboundAllowedHosts, or (in product mode) the name is a ' +
-      'literal public IP address, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, resolves to a loopback, ' +
-      'private, link-local or reserved address (ASVS 5.0.0 1.3.6).',
+      'literal public IP address, a cloud metadata address, or resolves to ' +
+      'a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit (ASVS 5.0.0 1.3.6).',
     spec: 'invalid_request_uri (HTTP 400)' },
   { code: 'STS-OAUTH-1005',
     summary: 'An OAuth 2.0 or OpenID Connect answer carried a member its ' +
@@ -13747,9 +13754,9 @@ const CODES = [
   { code: 'STS-SAML-0079',
     summary: 'A service provider metadata fetch (a refresh, the background ' +
       'refresher or an MDQ lookup) was refused because the host is a ' +
-      'literal public IP address, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, resolves to a loopback, ' +
-      'private, link-local or reserved address, or did not resolve, in ' +
+      'literal public IP address, a cloud metadata address, or resolves to ' +
+      'a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit, or did not resolve, in ' +
       'product mode (federation_http.ts vetHost()).',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-SAML-0080',
@@ -15851,12 +15858,14 @@ const CODES = [
       'UserInfo asked.',
     spec: 'HTTP 401, the refusal page' },
   { code: 'STS-FED-0254',
-    summary: 'security.outboundAllowedHosts is empty in a realm and ' +
-      'security.outboundEmptyMeansAny is on, which the 1.1.x upgrade ' +
-      'scripts set, so the empty list is read as *, any host name, as ' +
-      'release 1.1.x read it (#2481). Logged once per realm per process. ' +
-      'Name the hosts this service dials, or turn the marker off, to ' +
-      'tighten it.',
+    summary: 'security.outboundEmptyMeansAny is on in a realm, which the ' +
+      '1.1.x upgrade scripts set, and security.outboundAllowedHosts is ' +
+      'read as release 1.1.x read it: a list naming no host name, domain ' +
+      'or public IP address as *, any host name, and a list naming hosts ' +
+      'but no internal address as admitting every internal address ' +
+      '(#2481, #2587). Logged once per realm per process. Name the hosts ' +
+      'and internal addresses this service dials, or turn the marker off, ' +
+      'to tighten it.',
     spec: 'none — a warning; the request is dialled' },
   { code: 'STS-FED-0255',
     summary: 'A back-channel request to a federation partner (a token, ' +
@@ -15865,6 +15874,20 @@ const CODES = [
       'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
       'metadata address or could not be resolved (#2481).',
     spec: 'HTTP 502 or 500 page for the federated sign-in it was part of' },
+  { code: 'STS-FED-0256',
+    summary: 'A switch, added and removed before 1.2.0 was released, that ' +
+      'refused internal addresses in product was on; it was a warning. ' +
+      'security.outboundAllowedHosts names the internal addresses this ' +
+      'service may dial (#2587).',
+    spec: '', retired: true },
+  { code: 'STS-FED-0257',
+    summary: 'A write of security.outboundAllowedHosts was refused because ' +
+      'an entry is none of the things the list names: a host name, a ' +
+      'domain with a leading dot, an IP address, a CIDR, a group ' +
+      '(private, loopback, link-local, reserved) or * (#2587). A URL, a ' +
+      'port, a wildcard other than * alone and a malformed CIDR are ' +
+      'refused.',
+    spec: '400; nothing is written' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18385,6 +18408,12 @@ const CODES = [
     summary: 'A person LDIF import was refused because the file is larger ' +
       'than 1 MiB, more than any one person\'s record (#2403).',
     spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-LDAP-0230',
+    summary: 'The audit row for the end of a bound LDAP connection (an ' +
+      'Unbind, or the connection closing without one) could not be ' +
+      'written. The connection has ended either way; the row is missing ' +
+      'from the audit log (#2603).',
+    spec: 'none — the connection is already closed; logged only' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
   { code: 'STS-LDAP-0300',
@@ -21038,10 +21067,10 @@ const CODES = [
   { code: 'STS-VC-0128',
     summary: 'A SIOPv2 enrolment\'s did:web was not resolved: its DID ' +
       'document could not be fetched (in product a literal public IP, a ' +
-      'cloud metadata address, or, when security.blockPrivateAddresses is ' +
-      'on, a private address; a redirect, a failure, too large), or this ' +
-      'enrolment transaction had already fetched one document, which is ' +
-      'all it may (#693).',
+      'cloud metadata address, or a private address ' +
+      'security.outboundAllowedHosts does not admit; a redirect, a ' +
+      'failure, too large), or this enrolment transaction had already ' +
+      'fetched one document, which is all it may (#693).',
     spec: 'the enrolment signs nobody in: HTTP 403 refusal at ' +
       '/authn-api/wallet' },
   { code: 'STS-VC-0129',
@@ -22000,8 +22029,8 @@ const CODES = [
     summary: 'A push delivery address was not dialled, in product: it is ' +
       'not in security.outboundAllowedHosts, it is a literal public IP ' +
       'address, it is a cloud metadata address, it could not be resolved, ' +
-      'or, when security.blockPrivateAddresses is on, it is internal ' +
-      '(ASVS 5.0.0 1.3.6).',
+      'or it is an internal address security.outboundAllowedHosts does not ' +
+      'admit (ASVS 5.0.0 1.3.6).',
     spec: 'the delivery fails' },
   { code: 'STS-SSF-0159',
     summary: 'A Shared Signals answer — the transmitter metadata, a stream ' +
@@ -24000,9 +24029,9 @@ const CODES = [
     summary: 'A GNAP push interaction finish URI is not one the outbound ' +
       'policy will dial: federation.outbound is off, its host is not in ' +
       'security.outboundAllowedHosts, or (in product mode) the name is a ' +
-      'literal public IP address, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, resolves to a loopback, ' +
-      'private, link-local or reserved address (ASVS 5.0.0 1.3.6). ' +
+      'literal public IP address, a cloud metadata address, or resolves to ' +
+      'a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit (ASVS 5.0.0 1.3.6). ' +
       'Refused at the grant request, and nothing is sent at the push.',
     spec: 'invalid_interaction (HTTP 400) at the grant request' },
   { code: 'STS-GNAP-0650',
@@ -32790,9 +32819,9 @@ const CODES = [
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0080',
     summary: 'In product mode, the host of an RFC 9728 document URL is a ' +
-      'literal public IP address, a cloud metadata address, or, when ' +
-      'security.blockPrivateAddresses is on, resolves to a loopback, ' +
-      'private, link-local or reserved address.',
+      'literal public IP address, a cloud metadata address, or resolves to ' +
+      'a loopback, private, link-local or reserved address ' +
+      'security.outboundAllowedHosts does not admit.',
     spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-REG-0081',
     summary: 'The host of an RFC 9728 document URL could not be resolved.',

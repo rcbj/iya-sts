@@ -1264,7 +1264,15 @@ STS_SERVICE_EXTRA_IPS="${STS_SERVICE_EXTRA_IPS} ${STS_NETWORK_PREFIX}.13/${STS_N
 #   localhost.emobix.co.uk  the OpenID conformance suite
 #   saml-shib, saml-ssp, saml-pysaml2, saml-keycloak
 #                           the SAML peers
-STS_TEST_OUTBOUND_HOSTS="tests,test-peer,sts,sts2,sts-lb,localhost"
+#   private, loopback       the addresses those names resolve to on this
+#                           stack's network, and this host (#2587): since
+#                           the list names internal addresses too, a list
+#                           without them refuses every name above in
+#                           product. They are the product default's two
+#                           groups, which a written list replaces.
+STS_TEST_OUTBOUND_HOSTS="private,loopback"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},tests,test-peer,sts,sts2"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},sts-lb,localhost"
 STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},xacml-pep,pep-cluster-1"
 STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},pep-cluster-2,pep-cluster-lb"
 STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},mailpit,client-lab,companion"

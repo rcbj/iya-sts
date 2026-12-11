@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "Un mensaje se puso en cola, se envió, se capturó, pasó a mensajes no entregables o se rechazó (un límite de frecuencia, una baja voluntaria, sin dirección), y los actos propios del canal de correo: un reintento, un mensaje de prueba, una plantilla guardada. Una fila nombra al destinatario y la categoría, nunca el cuerpo."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Transacciones"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "Una transacción se creó, se consumió, se resolvió, se revocó, se retiró o se rechazó. La fila nombra el hash del identificador y, en cuanto existe, el identificador de consumo. No lleva el identificador ni el asa de estado."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "Se aceptó una credencial"
@@ -790,6 +798,14 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "Un bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "Una conexión con bind terminó con un Unbind"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "Una conexión con bind se cerró sin un Unbind"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -1767,6 +1783,10 @@
     "en": "7f9ec638380e53d7",
     "text": "Se generó el keytab de una persona a partir de una contraseña proporcionada"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "El keytab exportado de una persona quedó sustituido por claves nuevas"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "Se reintentó una entrega muerta de un Logout Token de canal posterior"
@@ -2626,18 +2646,6 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Se quitó la configuración de proxy inverso de un clúster de PEP remotos"
-  },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "El keytab exportado de una persona quedó sustituido por claves nuevas"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "Transacciones"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "Una transacción se creó, se consumió, se resolvió, se revocó, se retiró o se rechazó. La fila nombra el hash del identificador y, en cuanto existe, el identificador de consumo. No lleva el identificador ni el asa de estado."
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

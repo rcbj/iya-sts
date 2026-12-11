@@ -74,9 +74,10 @@ async function run(t) {
             '1: development dials 127.0.0.1 and reads the list');
     t.equal(hits, 1, '1: the server saw that request');
 
-    // 2. Product dials a private address, and refuses one when
-    // security.blockPrivateAddresses is on. A literal public IP is
-    // refused before any connection.
+    // 2. Product dials a private address under the default list, and
+    // refuses one when security.outboundAllowedHosts admits no internal
+    // address (#2587). A literal public IP is refused before any
+    // connection.
     const before = hits;
     const dialled = await inProduct(function () {
       return revocation.fetchBytes('http://127.0.0.1:' + port + '/ca.crl');
@@ -84,7 +85,7 @@ async function run(t) {
     t.equal(dialled.ok && String(dialled.der), 'a-crl',
             '2: product dials 127.0.0.1 by default');
     t.equal(hits, before + 1, '2: and the server saw it');
-    config.setOverride('security.blockPrivateAddresses', true);
+    config.setOverride('security.outboundAllowedHosts', 'crl.example');
     const beforeBlocked = hits;
     for (const url of ['http://127.0.0.1:' + port + '/ca.crl',
                        'http://10.0.0.1:' + port + '/ca.crl',
@@ -93,7 +94,7 @@ async function run(t) {
         return revocation.fetchBytes(url);
       });
       t.equal(got.ok, false, '2: product refuses ' + url +
-              ' when security.blockPrivateAddresses is on');
+              ' when the list admits no internal address');
       t.equal(/loopback, private, link-local or reserved/.test(got.why || ''),
               true, '2: and says why (' + got.why + ')');
     }
@@ -104,7 +105,7 @@ async function run(t) {
     });
     t.equal(ocsp.ok, false,
             '2: product refuses an OCSP POST to 127.0.0.1 when the ' +
-            'setting is on');
+            'list admits no internal address');
     const publicCrl = await inProduct(function () {
       return revocation.fetchBytes('http://8.8.8.8/ca.crl');
     });
@@ -114,14 +115,14 @@ async function run(t) {
     t.equal(hits, beforeBlocked,
             '2: a blocked private address and a public IP reach nothing');
 
-    // 3. The operator's internal hosts, still dialled while private
-    // addresses are blocked.
+    // 3. The operator's internal hosts, still dialled while the list
+    // admits no internal address.
     config.setOverride('pki.revocationInternalHosts', '127.0.0.1');
     const listed = await inProduct(function () {
       return revocation.fetchBytes('http://127.0.0.1:' + port + '/ca.crl');
     });
     config.clearOverride('pki.revocationInternalHosts');
-    config.clearOverride('security.blockPrivateAddresses');
+    config.clearOverride('security.outboundAllowedHosts');
     t.equal(listed.ok && String(listed.der), 'a-crl',
             '3: a host in pki.revocationInternalHosts is dialled in product');
 
@@ -167,17 +168,17 @@ async function run(t) {
     t.equal(lookups, 1, '4: the name was resolved once');
     dns.lookup = realLookup;
 
-    // 5. LDAP, with private addresses blocked.
+    // 5. LDAP, with a list that admits no internal address.
     const want = { allowed: ['certificaterevocationlist'],
                    defaults: ['certificateRevocationList;binary'],
                    what: 'a revocation list' };
-    config.setOverride('security.blockPrivateAddresses', true);
+    config.setOverride('security.outboundAllowedHosts', 'crl.example');
     const ldap = await inProduct(function () {
       return revocation.fetchLdap('ldaps://127.0.0.1:636/cn=ca?' +
                                   'certificateRevocationList;binary?base',
                                   want);
     });
-    config.clearOverride('security.blockPrivateAddresses');
+    config.clearOverride('security.outboundAllowedHosts');
     t.equal(ldap.ok, false, '5: product refuses an internal LDAP directory');
     t.equal(/loopback, private, link-local or reserved/.test(ldap.why || ''),
             true, '5: for its address (' + ldap.why + ')');
@@ -212,7 +213,6 @@ async function run(t) {
     config.clearOverride('global.mode');
     config.clearOverride('pki.revocationInternalHosts');
     config.clearOverride('security.outboundAllowedHosts');
-    config.clearOverride('security.blockPrivateAddresses');
     // The shared agent keeps a socket alive; close it with the server.
     server.closeAllConnections();
     await new Promise(function (r) {

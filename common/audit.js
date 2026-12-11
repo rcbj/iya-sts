@@ -863,6 +863,14 @@ const ACTIONS = [
   { action: 'directory.compare', category: 'directory',
     label: 'An attribute value was compared' },
   { action: 'directory.bind', category: 'directory', label: 'A bind' },
+  // THE END OF A BOUND CONNECTION, LDAP's SESSION (#2603): the client's
+  // Unbind, or the connection closing without one, `detail.reason` saying
+  // how. Only a connection bound as somebody; ldap_server.js's
+  // `recordConnectionEnd()` argues both.
+  { action: 'directory.unbind', category: 'directory',
+    label: 'A bound connection ended with an Unbind' },
+  { action: 'directory.disconnect', category: 'directory',
+    label: 'A bound connection closed without an Unbind' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering

@@ -274,12 +274,12 @@ class AttributeSourceDrivers {
     // call checks the list), with the product metadata refusal, and the
     // pool's connections opened to the vetted address while the
     // certificate is still checked against the name (`servername` above).
-    // An operator's database usually sits on a private network, so a
-    // private address stays diallable as before (`internalAllowed`).
-    // Vetted when the pool is built. Lazily: the federation module
-    // requires `helpers`.
+    // An operator's database usually sits on a private network: a private
+    // address is diallable when the list admits it, as its product default
+    // `private,loopback` does (#2587). Vetted when the pool is built.
+    // Lazily: the federation module requires `helpers`.
     const vetted = await require('../federation/federation_http')
-      .vetHost(String(source.host), { internalAllowed: true });
+      .vetHost(String(source.host));
     if (!vetted || !vetted.ok) {
       throw this.failure('STS-ATTR-0016', 'attribute source ' + source.id +
         ' cannot be dialled: ' + String((vetted && vetted.why) ||

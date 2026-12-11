@@ -544,8 +544,8 @@
     "text": "TRUE om den här klienten kräver `iss` och `sid` i aviseringen ovan — Front-Channel Logout 1.0 avsnitt 2:s frontchannel_logout_session_required. Det spelar roll eftersom en RP med flera sessioner i en webbläsare inte kan avgöra vilken som avslutades utan sid, och RFC 7591 avsnitt 2 gör en utelämnad boolesk till FALSE snarare än okänd — så ett saknat värde här betyder att klienten inte bad om det, vilket är ett annat faktum än att klienten inte har registrerat sig."
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "219ecdd46107eeac",
-    "text": "DIT DEN HÄR TJÄNSTEN SKICKAR EN LOGOUT TOKEN MED POST NÄR ANVÄNDAREN LOGGAR UT — OpenID Connect Back-Channel Logout 1.0 avsnitt 2.2:s backchannel_logout_uri. Varje utloggning av en session där den här klienten fick ett auktoriseringssvar skickar en, server till server, efter att utloggningen har besvarats, genom den utgående policyn (https med verifierat certifikat; en privat adress vald och fäst i produktläge om inte security.blockPrivateAddresses är på, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad). ETT värde, liksom front-channel-URI:n: specifikationen definierar en per klient. https utan fragment; http bara för en konfidentiell klient och bara där den utgående policyn skickar över http (federation.outboundAllowHttp, utvecklingsläge; avsnitt 2.2, #123)."
+    "en": "55bd9f6c08cda10e",
+    "text": "DIT DEN HÄR TJÄNSTEN SKICKAR EN LOGOUT TOKEN MED POST NÄR ANVÄNDAREN LOGGAR UT — OpenID Connect Back-Channel Logout 1.0 avsnitt 2.2:s backchannel_logout_uri. Varje utloggning av en session där den här klienten fick ett auktoriseringssvar skickar en, server till server, efter att utloggningen har besvarats, genom den utgående policyn (https med verifierat certifikat; en privat adress vald och fäst i produktläge när security.outboundAllowedHosts tillåter den, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad). ETT värde, liksom front-channel-URI:n: specifikationen definierar en per klient. https utan fragment; http bara för en konfidentiell klient och bara där den utgående policyn skickar över http (federation.outboundAllowHttp, utvecklingsläge; avsnitt 2.2, #123)."
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "KLIENTENS PUBLIKA NYCKLAR, som ett JWKS-dokument — det som private_key_jwt verifieras mot (RFC 7591 `jwks`). Det här är den asymmetriska autentiseringsuppgift som RFC 9700 avsnitt 2.5 REKOMMENDERAR, och det är det enda autentiseringsattributet här som INTE är en hemlighet: det är publikt nyckelmaterial, värt ingenting för den som läser det, vilket är hela poängen med att föredra det framför en delad hemlighet."
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "7f17368fa96a03d9",
-    "text": "RFC 7591 `jwks_uri`, https. HÄMTAS sedan #120, när en nyckel behövs, under federation/federation_http.ts:s utgående policy (https, ingen omdirigering, ett storlekstak, en privat adress vald och fäst i produktläge om inte security.blockPrivateAddresses är på, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad), cachas i oauth2.clientJwksCacheS och hämtas igen för ett okänt kid högst var oauth2.clientJwksRefetchS. Aldrig bredvid `oauthJwks`: RFC 7591 avsnitt 2 tillåter det ena eller det andra."
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`, https. HÄMTAS sedan #120, när en nyckel behövs, under federation/federation_http.ts:s utgående policy (https, ingen omdirigering, ett storlekstak, en privat adress vald och fäst i produktläge när security.outboundAllowedHosts tillåter den, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad), cachas i oauth2.clientJwksCacheS och hämtas igen för ett okänt kid högst var oauth2.clientJwksRefetchS. Aldrig bredvid `oauthJwks`: RFC 7591 avsnitt 2 tillåter det ena eller det andra."
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

@@ -398,9 +398,11 @@ async function sections() {
              // The relay is dialled only when security.outboundAllowedHosts
              // names it (#2481, STS-MAIL-0250), and a product realm's
              // default list is empty: the realm names the catcher, as an
-             // operator names their relay.
+             // operator names their relay, keeping the default's internal
+             // groups (#2587), since the relay's address is private.
              overrides: { "global.mode": "product",
-                          "security.outboundAllowedHosts": SMTP_HOST } },
+                          "security.outboundAllowedHosts":
+                            SMTP_HOST + ",private,loopback" } },
            "created the product realm");
   let r = await call("POST", realmBase() + "/admin-api/config/set",
                      { key: "mail.transport", value: "capture" });

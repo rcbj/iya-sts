@@ -15,8 +15,9 @@ There are four server-side libraries — OpenID Connect, GNAP, SAML 2.0 and
 WS-Federation — in Node.js, Python, Java, Rust, Go, C#, and C and C++.
 There are also two in-browser clients, for OpenID Connect and GNAP, a
 Swift client for native macOS apps and a Kotlin client for native Android
-apps. Every repository is public and every library is under the MIT
-License.
+apps. Beside them is `iya-pep`, the [embedded Policy Enforcement
+Point](#the-embedded-policy-enforcement-point-iya-pep), in seven languages.
+Every repository is public and every library is under the MIT License.
 
 | Language | Where the packages are published |
 |---|---|
@@ -26,9 +27,9 @@ License.
 | Rust | [crates.io](https://crates.io/), with API documentation on [docs.rs](https://docs.rs/) |
 | Go | Git tags `v<version>`, served by the [Go module proxy](https://pkg.go.dev/), with API documentation on pkg.go.dev |
 | C# | [NuGet](https://www.nuget.org/profiles/IyaSec) |
-| C and C++ | Not published to a package manager; build it from the repository with CMake, or put it in your Conan cache from a clone of a release tag |
+| C and C++ | Not published to a package manager; build it from the repository with CMake, or put it in your Conan cache from a clone of a release tag. Releases are tagged on GitHub |
 | Swift | [GitHub Releases](https://github.com/rcbj/swift-oidc-caep-native-app/releases), through Swift Package Manager |
-| Kotlin (Android) | Not published to a package manager yet; include the `library` module from the [repository](https://github.com/rcbj/android-oidc-caep-native-app) in a Gradle build |
+| Kotlin (Android) | [Maven Central](https://central.sonatype.com/artifact/com.iyasec/oidc-caep-android), `com.iyasec:oidc-caep-android`, an Android library (AAR) |
 
 Each repository has a test that signs its demo application in to a fresh
 iya-sts built from the latest `main` branch. The test then sends two CAEP
@@ -185,11 +186,11 @@ Central. Add one to a Maven build:
 <dependency>
   <groupId>com.iyasec</groupId>
   <artifactId>gnap-caep-risc</artifactId>
-  <version>0.1.2</version>
+  <version>0.1.3</version>
 </dependency>
 ```
 
-or to a Gradle build with `implementation("com.iyasec:gnap-caep-risc:0.1.2")`.
+or to a Gradle build with `implementation("com.iyasec:gnap-caep-risc:0.1.3")`.
 The *Version* column below is the latest release on Maven Central when this
 page was written; the artifact's own page always shows the current one.
 Each repository builds the library module (`library/`), which is the
@@ -197,10 +198,10 @@ published artifact, and the demo module (`demo/`), which is not published.
 
 | Artifact | Version | Protocol | Repository | Documentation |
 |---|---|---|---|---|
-| [`gnap-caep-risc`](https://central.sonatype.com/artifact/com.iyasec/gnap-caep-risc) | 0.1.2 | GNAP | [rcbj/gnap-caep-risc-java](https://github.com/rcbj/gnap-caep-risc-java) | [README](https://github.com/rcbj/gnap-caep-risc-java/blob/main/README.md) |
-| [`oidc-caep-risc`](https://central.sonatype.com/artifact/com.iyasec/oidc-caep-risc) | 0.2.1 | OpenID Connect | [rcbj/oidc-caep-risc-java](https://github.com/rcbj/oidc-caep-risc-java) | [README](https://github.com/rcbj/oidc-caep-risc-java/blob/main/README.md) |
-| [`saml2-sp`](https://central.sonatype.com/artifact/com.iyasec/saml2-sp) | 0.1.2 | SAML 2.0 | [rcbj/saml2-sp-java](https://github.com/rcbj/saml2-sp-java) | [README](https://github.com/rcbj/saml2-sp-java/blob/main/README.md) |
-| [`wsfed-caep`](https://central.sonatype.com/artifact/com.iyasec/wsfed-caep) | 0.1.3 | WS-Federation | [rcbj/wsfed-caep-java](https://github.com/rcbj/wsfed-caep-java) | [README](https://github.com/rcbj/wsfed-caep-java/blob/main/README.md) |
+| [`gnap-caep-risc`](https://central.sonatype.com/artifact/com.iyasec/gnap-caep-risc) | 0.1.3 | GNAP | [rcbj/gnap-caep-risc-java](https://github.com/rcbj/gnap-caep-risc-java) | [README](https://github.com/rcbj/gnap-caep-risc-java/blob/main/README.md) |
+| [`oidc-caep-risc`](https://central.sonatype.com/artifact/com.iyasec/oidc-caep-risc) | 0.2.2 | OpenID Connect | [rcbj/oidc-caep-risc-java](https://github.com/rcbj/oidc-caep-risc-java) | [README](https://github.com/rcbj/oidc-caep-risc-java/blob/main/README.md) |
+| [`saml2-sp`](https://central.sonatype.com/artifact/com.iyasec/saml2-sp) | 0.1.3 | SAML 2.0 | [rcbj/saml2-sp-java](https://github.com/rcbj/saml2-sp-java) | [README](https://github.com/rcbj/saml2-sp-java/blob/main/README.md) |
+| [`wsfed-caep`](https://central.sonatype.com/artifact/com.iyasec/wsfed-caep) | 0.1.4 | WS-Federation | [rcbj/wsfed-caep-java](https://github.com/rcbj/wsfed-caep-java) | [README](https://github.com/rcbj/wsfed-caep-java/blob/main/README.md) |
 
 ### Rust
 
@@ -251,11 +252,13 @@ Each repository also has a `conanfile.py` at its root, so a
 package in their own local cache, then require it as usual. For example:
 
 ```sh
-git clone --branch v0.1.2 https://github.com/rcbj/saml2-sp-c.git
-conan create saml2-sp-c --version=0.1.2 --build=missing
+git clone --branch v0.2.1 https://github.com/rcbj/saml2-sp-c.git
+conan create saml2-sp-c --version=0.2.1 --build=missing
 ```
 
-That gives `iya-saml2-sp/0.1.2`. The packages are `iya-gnap-caep-risc`,
+That gives `iya-saml2-sp/0.2.1`. The `--version` must be the tag's own
+version: the recipe reads it from the checkout's `VERSION` file and refuses
+another. The packages are `iya-gnap-caep-risc`,
 `iya-oidc-caep-risc`, `iya-saml2-sp` and `iya-wsfed-caep`; each README's
 *Using it from Conan* has its own command and version. They are not on
 ConanCenter.
@@ -266,6 +269,39 @@ ConanCenter.
 | `oidc-caep-risc` | OpenID Connect | [rcbj/oidc-caep-risc-c](https://github.com/rcbj/oidc-caep-risc-c) | [README](https://github.com/rcbj/oidc-caep-risc-c/blob/main/README.md) |
 | `saml2-sp` | SAML 2.0 | [rcbj/saml2-sp-c](https://github.com/rcbj/saml2-sp-c) | [README](https://github.com/rcbj/saml2-sp-c/blob/main/README.md) |
 | `wsfed-caep` | WS-Federation | [rcbj/wsfed-caep-c](https://github.com/rcbj/wsfed-caep-c) | [README](https://github.com/rcbj/wsfed-caep-c/blob/main/README.md) |
+
+## The embedded Policy Enforcement Point (`iya-pep`)
+
+`iya-pep` is iya-sts's [remote Policy Enforcement Point](remote-pep.md)
+built into an application instead of run as a container. It registers with
+iya-sts as an embedded PEP bound to one application, and decides in one of
+two modes: `local`, where a small XACML 3.0 engine evaluates that
+application's own policies in process and refreshes them when a
+[`pep-policies-changed`](caep-events.md#this-services-own-event-for-an-embedded-pep-pep-policies-changed)
+event arrives, or `central`, where every decision is an AuthZEN evaluation
+at iya-sts. Any failure is a refusal, never a Permit.
+
+It is the shared PEP of the server-side libraries in each language, and an
+optional dependency of them: an application turns it on with a `pep`
+section in the library's configuration, and does not normally call the
+package itself. The PEP has a key of its own, certified with
+[`issue-pep-credential`](remote-pep.md#provisioning-the-key-issue-pep-credential);
+each library's install script runs every step. The first release, 0.1.0,
+was published on 2 December 2026. The *Version* column is the latest
+release when this page was written.
+
+| Language | Package | Version | Repository |
+|---|---|---|---|
+| Java | [`com.iyasec:iya-pep`](https://central.sonatype.com/artifact/com.iyasec/iya-pep) on Maven Central | 0.1.0 | [rcbj/iya-pep-java](https://github.com/rcbj/iya-pep-java) |
+| Rust | [`iya-pep`](https://crates.io/crates/iya-pep) on crates.io | 0.1.1 | [rcbj/iya-pep-rust](https://github.com/rcbj/iya-pep-rust) |
+| Node.js | [`iya-pep`](https://www.npmjs.com/package/iya-pep) on npm | 0.1.1 | [rcbj/iya-pep-nodejs](https://github.com/rcbj/iya-pep-nodejs) |
+| Python | [`iya-pep`](https://pypi.org/project/iya-pep/) on PyPI | 0.1.0 | [rcbj/iya-pep-python](https://github.com/rcbj/iya-pep-python) |
+| C# | [`IyaSec.IyaPep`](https://www.nuget.org/packages/IyaSec.IyaPep) on NuGet | 0.1.0 | [rcbj/iya-pep-csharp](https://github.com/rcbj/iya-pep-csharp) |
+| Go | `github.com/rcbj/iya-pep-go`, through the Go module proxy | v0.1.0 | [rcbj/iya-pep-go](https://github.com/rcbj/iya-pep-go) |
+| C and C++ | A [GitHub Release](https://github.com/rcbj/iya-pep-c/releases/tag/v0.1.0), built with CMake | v0.1.0 | [rcbj/iya-pep-c](https://github.com/rcbj/iya-pep-c) |
+
+Each repository's README is its documentation: the modes, the
+configuration keys, and how the PEP follows the service's policy revisions.
 
 ## Swift
 
@@ -290,10 +326,11 @@ and a CAEP receiver for native Android apps, written in Kotlin. It is a
 port of the Swift client: the same API shape and protections, with the DPoP
 key generated in the Android Keystore (StrongBox where the device has it,
 else the TEE), tokens encrypted at rest under a Keystore key, and sign-in
-in a Custom Tab. It is not published to a package manager yet: include the
-repository's `library` module in a Gradle build. The detailed guide is
+in a Custom Tab. It is an Android library (AAR) on Maven Central: add
+`implementation("com.iyasec:oidc-caep-android:0.1.0")` to a Gradle build,
+or include the repository's `library` module instead. The detailed guide is
 [OpenID Connect and CAEP clients](client-libraries.md).
 
 | Module | Platform | Repository | Documentation |
 |---|---|---|---|
-| `library` (package `net.rcbj.oidccaep`) | Android 9 (API 28) or later | [rcbj/android-oidc-caep-native-app](https://github.com/rcbj/android-oidc-caep-native-app) | [README](https://github.com/rcbj/android-oidc-caep-native-app/blob/main/README.md) |
+| [`com.iyasec:oidc-caep-android`](https://central.sonatype.com/artifact/com.iyasec/oidc-caep-android) 0.1.0, the `library` module (package `net.rcbj.oidccaep`) | Android 9 (API 28) or later | [rcbj/android-oidc-caep-native-app](https://github.com/rcbj/android-oidc-caep-native-app) | [README](https://github.com/rcbj/android-oidc-caep-native-app/blob/main/README.md) |
