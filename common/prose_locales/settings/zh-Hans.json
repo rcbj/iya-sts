@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "在此领域中 1.2.0 首次运行时已注册的、至少 2048 位的对方 RSA 密钥（应用上的 JWK、合作方或人员上的证书）是否在 keys.peerRsaMinBits 下继续通过验证。在领域的记录生成之前，所有此类密钥都会被接受。默认值跟随 saml.xmlSignatureRsaHonourGrandfathered，在此设置有自己的名称之前由它控制。"
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "对存储的证书执行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 签名"
@@ -8667,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "在 S4U2Self 和 S4U2Proxy（经典或基于资源）下，KDC 用谁的角色去对照服务条目所要求的角色（appRequiredRole）。user（默认值）：票据所属的人——PA-FOR-USER 中指定的用户，或证据票据的客户端——在本领域中按其完整名称查询，若其经由信任而来，则按其经过筛选的 SID 查询。service：发出请求的服务，即 TGT 的客户端，这是此设置出现之前 KDC 所检查的。两种情况下拒绝均为 KDC_ERR_POLICY。普通的 TGS 请求只有一个主体，不受影响。规范对此未作规定：[MS-SFU] 只决定服务是否可以委派。"
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "允许由密码派生的信任密钥"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "在此添加或轮换的 Kerberos 信任是否可以从共享密码派生其密钥。生产环境中关闭，因此信任会获得生成的密钥；对于只能接受密码的伙伴，请将其打开。已持有由密码派生密钥的信任仍可继续使用。"
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "要求信任过滤 SID"
@@ -8810,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 600000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "旧迭代次数的 Kerberos 密钥被拒绝前的天数"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "仅限生产模式。自某个领域首次启动 1.2.0 版本起经过此天数后，KDC 会拒绝使用某人以少于 krb5.s2kIterations 要求的 PBKDF2 迭代次数派生的 AES-SHA2 密钥的 Kerberos 登录；在网页上进行一次经过验证的登录即可重新派生。0 表示从该次启动起即拒绝。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

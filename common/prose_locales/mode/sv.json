@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "En förtroendepost med quarantined avslaget hänvisar ingen och accepterar ingenting (STS-KRB-0229 säger varför) medan krb5.requireSidFilteringInProduct är på, vilket är standard. Att slå av den inställningen på sfären är operatören som accepterar partnerns SID:er."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "En persons Kerberos-nyckel härledd med färre iterationer än krb5.s2kIterations kräver nekas efter en övergångsperiod"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Varje lagrad nyckel används, oavsett vilket antal den skapades med."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Från krb5.s2kIterationsGraceDays (90 som standard) efter att sfären först körde 1.2.0 nekas en AS-REQ som skulle besvaras med en sådan AES-SHA2-nyckel med KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, och personen uppmanas att logga in en gång på webben, vilket härleder nyckeln på nytt. De AES-SHA1-nycklar som krb5.allowSha1Enctypes behåller stannar på 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "En person som har eller måste ha en andra faktor får ingen Kerberos-biljett på enbart ett lösenord"
@@ -790,6 +802,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "Endast AES-GCM erbjuds eller godtas, och det används när en klient inte namnger enc, om inte crypto.allowCbcJwe är på."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "Kryptografin körs på validerade implementationer"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "HPKE-KDF:erna TurboSHAKE128 och TurboSHAKE256, som körs i JavaScript eftersom OpenSSL saknar dem, får användas. Ingen JWE-alg som den här tjänsten erbjuder nämner dem."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "De avvisas innan någon hemlighet når dem (STS-KEYS-0281). Varje HPKE-KDF som en JWE-alg här nämner är HKDF eller SHAKE256 på OpenSSL, så inget annat ändras."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

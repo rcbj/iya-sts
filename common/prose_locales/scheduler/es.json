@@ -287,6 +287,14 @@
     "en": "6727b261f95f5eb1",
     "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso), vuelve a sellar cada clave de la autoridad de certificación desellada y sin usar durante keys.caKeyIdleS y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
   },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Exportaciones de keytab leídas del registro de auditoría"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Una vez por dominio, marca a cada persona cuyo keytab, exportado antes de 1.2.0, aún contiene su versión de clave actual, a partir de las filas krb5.keytab.person del registro de auditoría, para avisarle antes de que su próximo inicio de sesión lo sustituya; desactivado una vez completado el dominio (#2404)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "Rotación de la clave krbtgt"
@@ -302,6 +310,14 @@
   "sched.jobs.krb5.krbtgt-rotate-now.describe": {
     "en": "6fffa44535aa160d",
     "text": "Rota ahora la clave krbtgt del dominio. Con invalidate, no conserva ninguna versión anterior: se rechaza cada TGT emitido antes y un evento de Shared Signals lo comunica."
+  },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "Periodo de gracia de las claves Kerberos con el recuento antiguo"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "Por dominio, registra una sola vez cuándo empezó el periodo de gracia de las claves Kerberos derivadas por debajo de krb5.s2kIterations, y cuenta una vez al día quién tiene todavía una; tras krb5.s2kIterationsGraceDays, un KDC de producción rechaza esas claves (#2618)."
   },
   "sched.jobs.krb5.service-key-rotate.title": {
     "en": "16aadd75f4f7e6ab",
@@ -679,6 +695,14 @@
     "en": "758dfacad5326b05",
     "text": "En cada proceso: mantiene actualizadas las cargas de conjuntos de datos que este proceso está importando, y elimina de risk.uploadDirectory una carga que ningún proceso activo haya tocado durante risk.importStallMinutes — lo que dejó atrás un proceso que se detuvo a mitad de una importación."
   },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Registro de claves de firma XML por debajo del mínimo RSA"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "Una vez por dominio, registra las claves RSA de menos de 3072 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
+  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "Actualizador de metadatos de proveedores de servicios SAML"
@@ -855,6 +879,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "Reemplaza la clave de tickets de sesión que comparten las escuchas TLS de todos los nodos en un clúster activo-activo, para que un ticket emitido por un nodo se reanude en otro. La clave que reemplaza se elimina, lo que limita durante cuánto tiempo pueden recuperarse a partir de un ticket los secretos de una sesión reanudada."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Caducidad de las transacciones"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Marca como caducados los identificadores de transacción emitidos cuya duración ya pasó, en el único registro que comparte la instalación."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Purga de los cuerpos de transacción"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Sustituye las filas de transacción terminales que superan la conservación de su cuerpo por una lápida de hash. Un consumo que sigue pendiente no se selecciona nunca."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Purga de las lápidas de transacción"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Elimina las lápidas de transacción que superan su retención, y las más antiguas por encima de transactions.maxTombstones, para que el registro nunca rechace un identificador nuevo por falta de espacio. Nunca se elimina un identificador activo."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Retirar canjes de transacciones abandonados"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registra como desconocido el resultado de una transacción canjeada cuando lleva pendiente más de transactions.pendingRetireS, porque su respuesta nunca se resolvió. El identificador sigue usado."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "Caducidad UMA"
@@ -942,53 +998,5 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "Hay una ejecución de {{job}} en cola (ya había una; es esta). El líder del planificador la inicia en su siguiente tick."
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "Registro de claves de firma XML por debajo del mínimo RSA"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "Una vez por dominio, registra las claves RSA de menos de 3072 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
-  },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "Exportaciones de keytab leídas del registro de auditoría"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "Una vez por dominio, marca a cada persona cuyo keytab, exportado antes de 1.2.0, aún contiene su versión de clave actual, a partir de las filas krb5.keytab.person del registro de auditoría, para avisarle antes de que su próximo inicio de sesión lo sustituya; desactivado una vez completado el dominio (#2404)."
-  },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "Caducidad de las transacciones"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "Marca como caducados los identificadores de transacción emitidos cuya duración ya pasó, en el único registro que comparte la instalación."
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "Purga de los cuerpos de transacción"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "Sustituye las filas de transacción terminales que superan la conservación de su cuerpo por una lápida de hash. Un consumo que sigue pendiente no se selecciona nunca."
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "Purga de las lápidas de transacción"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "fb532893344e16e0",
-    "text": "Elimina las lápidas de transacción que superan su retención, y las más antiguas por encima de transactions.maxTombstones, para que el registro nunca rechace un identificador nuevo por falta de espacio. Nunca se elimina un identificador activo."
-  },
-  "sched.jobs.transactions.retire-pending.title": {
-    "en": "777b7ea95c186dc7",
-    "text": "Retirar canjes de transacciones abandonados"
-  },
-  "sched.jobs.transactions.retire-pending.describe": {
-    "en": "944cdc94d493aefb",
-    "text": "Registra como desconocido el resultado de una transacción canjeada cuando lleva pendiente más de transactions.pendingRetireS, porque su respuesta nunca se resolvió. El identificador sigue usado."
   }
 }

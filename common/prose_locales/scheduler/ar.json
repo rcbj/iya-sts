@@ -287,6 +287,14 @@
     "en": "6727b261f95f5eb1",
     "text": "يُسقط من ذاكرة هذه العملية كل مفتاح لتشفير البيانات غير مستخدم مدة keys.dataKeyIdleS (ويُفك تغليف كل منها من جديد عند استخدامه التالي)، ويختم من جديد كل مفتاح لسلطة الشهادات فُك ختمه ولم يُستخدم مدة keys.caKeyIdleS، وينبّه مرة واحدة عندما يبلغ استخدام الكومة الآمنة في OpenSSL ‏80 % (ASVS 5.0.0 11.7.2)."
   },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "قراءة عمليات تصدير keytab من سجل التدقيق"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "مرة واحدة لكل نطاق، يضع علامة على كل شخص ما زال ملف keytab الذي صدّره قبل 1.2.0 يحمل إصدار مفتاحه الحالي، من صفوف krb5.keytab.person التي يحتفظ بها سجل التدقيق، ليُنبَّه قبل أن يستبدله تسجيل دخوله التالي؛ ويتوقف بعد إتمام النطاق (#2404)."
+  },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
     "text": "تدوير مفتاح krbtgt"
@@ -302,6 +310,14 @@
   "sched.jobs.krb5.krbtgt-rotate-now.describe": {
     "en": "6fffa44535aa160d",
     "text": "يدوّر مفتاح krbtgt لنطاق الثقة الآن. مع invalidate، لا يُبقي أي إصدار سابق: يُرفَض كل TGT أُصدر قبله ويقول حدث Shared Signals ذلك."
+  },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "فترة السماح لمفاتيح Kerberos بعدد التكرارات القديم"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "لكل نطاق، يسجّل مرة واحدة متى بدأت فترة السماح لمفاتيح Kerberos المشتقة دون krb5.s2kIterations، ويحصي مرة يوميًا من لا يزال يحمل واحدًا؛ بعد krb5.s2kIterationsGraceDays يرفض KDC الإنتاج هذه المفاتيح (#2618)."
   },
   "sched.jobs.krb5.service-key-rotate.title": {
     "en": "16aadd75f4f7e6ab",
@@ -679,6 +695,14 @@
     "en": "758dfacad5326b05",
     "text": "في كل عملية: يُبقي رفعات مجموعات البيانات التي تستوردها هذه العملية حديثة، ويحذف من risk.uploadDirectory رفعًا لم تلمسه أي عملية حية طوال risk.importStallMinutes — ما خلّفته عملية توقفت في منتصف الاستيراد."
   },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "تسجيل مفاتيح توقيع XML الأقل من حد RSA الأدنى"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 3072 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
+  },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
     "text": "محدّث البيانات الوصفية لموفّر خدمة SAML"
@@ -855,6 +879,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "يستبدل مفتاح تذكرة الجلسة الذي تتشاركه مستمعات TLS لكل عقدة في عنقود active-active، حتى تُستأنف تذكرة أصدرتها عقدة على عقدة أخرى. يُحذَف المفتاح الذي يستبدله، وهو ما يحدّ المدة التي يمكن فيها استرداد أسرار جلسة مستأنفة من تذكرة."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "انتهاء صلاحية المعاملات"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "يعلّم معرّفات المعاملات المُصدَرة التي انقضت مدة حياتها على أنها منتهية، في السجل الواحد الذي تتشاركه التثبيت."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "تطهير أجسام المعاملات"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "يستبدل صفوف المعاملات النهائية التي تجاوزت الاحتفاظ بجسمها بشاهد تجزئة. لا يُختار أبداً استهلاك ما زال معلقاً."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "تطهير شواهد المعاملات"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "يحذف شواهد المعاملات التي تجاوزت مدة احتفاظها، والأقدم بعد transactions.maxTombstones، حتى لا يرفض السجل معرّفًا جديدًا أبدًا لنقص المساحة. لا يُحذف معرّف نشط أبدًا."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "إنهاء عمليات استرداد المعاملات المهجورة"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "يسجّل نتيجة معاملة مُستردّة على أنها مجهولة بعد أن تبقى معلّقة أطول من transactions.pendingRetireS، لأن استجابتها لم تُحسم قط. يبقى المعرّف مستخدَمًا."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "انتهاء صلاحية UMA"
@@ -942,53 +998,5 @@
   "schedAdmin.message.queuedAgain": {
     "en": "29c8136a0695fb5e",
     "text": "وُضع تشغيل {{job}} في قائمة الانتظار (كان واحد في الانتظار أصلًا؛ وهذا هو). يبدأه قائد المجدول عند دقته التالية."
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.title": {
-    "en": "c81ba6d12848048c",
-    "text": "تسجيل مفاتيح توقيع XML الأقل من حد RSA الأدنى"
-  },
-  "sched.jobs.saml.xml-rsa-grandfather.describe": {
-    "en": "339f59277049741e",
-    "text": "مرة واحدة لكل نطاق، يسجل مفاتيح RSA الأقل من 3072 بت التي تحملها تطبيقات SAML وشركاء الاتحاد والشهادات المخزنة فيه، لتظل تتحقق من توقيعات XML خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ ويتوقف بعد تسجيل النطاق (#2404)."
-  },
-  "sched.jobs.krb5.keytab-export-backfill.title": {
-    "en": "24d1ceb8c63a942c",
-    "text": "قراءة عمليات تصدير keytab من سجل التدقيق"
-  },
-  "sched.jobs.krb5.keytab-export-backfill.describe": {
-    "en": "9bc979025eab2d4e",
-    "text": "مرة واحدة لكل نطاق، يضع علامة على كل شخص ما زال ملف keytab الذي صدّره قبل 1.2.0 يحمل إصدار مفتاحه الحالي، من صفوف krb5.keytab.person التي يحتفظ بها سجل التدقيق، ليُنبَّه قبل أن يستبدله تسجيل دخوله التالي؛ ويتوقف بعد إتمام النطاق (#2404)."
-  },
-  "sched.jobs.transactions.expire.title": {
-    "en": "5b0a81e7556cf0b8",
-    "text": "انتهاء صلاحية المعاملات"
-  },
-  "sched.jobs.transactions.expire.describe": {
-    "en": "263bcc9f5e3b908b",
-    "text": "يعلّم معرّفات المعاملات المُصدَرة التي انقضت مدة حياتها على أنها منتهية، في السجل الواحد الذي تتشاركه التثبيت."
-  },
-  "sched.jobs.transactions.purge-body.title": {
-    "en": "58682a5617b937b0",
-    "text": "تطهير أجسام المعاملات"
-  },
-  "sched.jobs.transactions.purge-body.describe": {
-    "en": "ea7381718128fd75",
-    "text": "يستبدل صفوف المعاملات النهائية التي تجاوزت الاحتفاظ بجسمها بشاهد تجزئة. لا يُختار أبداً استهلاك ما زال معلقاً."
-  },
-  "sched.jobs.transactions.purge-tombstone.title": {
-    "en": "fde67988374ba183",
-    "text": "تطهير شواهد المعاملات"
-  },
-  "sched.jobs.transactions.purge-tombstone.describe": {
-    "en": "fb532893344e16e0",
-    "text": "يحذف شواهد المعاملات التي تجاوزت مدة احتفاظها، والأقدم بعد transactions.maxTombstones، حتى لا يرفض السجل معرّفًا جديدًا أبدًا لنقص المساحة. لا يُحذف معرّف نشط أبدًا."
-  },
-  "sched.jobs.transactions.retire-pending.title": {
-    "en": "777b7ea95c186dc7",
-    "text": "إنهاء عمليات استرداد المعاملات المهجورة"
-  },
-  "sched.jobs.transactions.retire-pending.describe": {
-    "en": "944cdc94d493aefb",
-    "text": "يسجّل نتيجة معاملة مُستردّة على أنها مجهولة بعد أن تبقى معلّقة أطول من transactions.pendingRetireS، لأن استجابتها لم تُحسم قط. يبقى المعرّف مستخدَمًا."
   }
 }

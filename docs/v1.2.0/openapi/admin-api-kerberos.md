@@ -1068,6 +1068,7 @@ Scope: `admin:read`.
 | `people[].etypes` | list |  |  |
 | `people[].etypes[].etype` | integer |  |  |
 | `people[].etypes[].name` | string, or null |  |  |
+| `people[].iterationsCurrent` | boolean |  |  |
 | `people[].kvno` | number, or null |  |  |
 | `people[].principal` | string |  |  |
 | `people[].retained` | list |  |  |

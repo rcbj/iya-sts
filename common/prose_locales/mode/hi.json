@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "quarantined बंद वाला विश्वास अभिलेख किसी को रेफ़र नहीं करता और कुछ भी स्वीकार नहीं करता (STS-KRB-0229 कारण बताता है) जब krb5.requireSidFilteringInProduct चालू है, जो डिफ़ॉल्ट है। क्षेत्र पर उस सेटिंग को बंद करना ऑपरेटर द्वारा भागीदार के SID स्वीकार करना है।"
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "krb5.s2kIterations की माँग से कम पुनरावृत्तियों से व्युत्पन्न किसी व्यक्ति की Kerberos कुंजी एक छूट अवधि के बाद अस्वीकार की जाती है"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "हर संग्रहीत कुंजी का उपयोग होता है, चाहे वह किसी भी संख्या से बनाई गई हो।"
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "realm द्वारा पहली बार 1.2.0 चलाने के krb5.s2kIterationsGraceDays (डिफ़ॉल्ट 90) बाद से, ऐसी AES-SHA2 कुंजी से उत्तर दिया जाने वाला AS-REQ KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268 के साथ अस्वीकार होता है, और व्यक्ति से वेब पर एक बार साइन इन करने को कहा जाता है, जो कुंजी को फिर से व्युत्पन्न करता है। krb5.allowSha1Enctypes द्वारा रखी गई AES-SHA1 कुंजियाँ 4096 पर रहती हैं।"
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "जो व्यक्ति दूसरा कारक रखता है या जिसे रखना आवश्यक है, उसे अकेले पासवर्ड पर कोई Kerberos टिकट नहीं मिलता"
@@ -790,6 +802,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "केवल AES-GCM प्रदान या स्वीकार किया जाता है, और जहाँ क्लाइंट कोई enc नाम नहीं लेता वहाँ वही उपयोग होता है, जब तक crypto.allowCbcJwe चालू न हो।"
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "क्रिप्टोग्राफ़ी सत्यापित कार्यान्वयनों पर चलती है"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "HPKE KDF TurboSHAKE128 और TurboSHAKE256, जो JavaScript में चलते हैं क्योंकि OpenSSL में ये नहीं हैं, उपयोग किए जा सकते हैं। इस सेवा द्वारा दिया गया कोई भी JWE alg इनका नाम नहीं लेता।"
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "किसी भी रहस्य के उन तक पहुँचने से पहले इन्हें अस्वीकार कर दिया जाता है (STS-KEYS-0281)। यहाँ कोई JWE alg जिस भी HPKE KDF का नाम लेता है, वह OpenSSL पर HKDF या SHAKE256 है, इसलिए और कुछ नहीं बदलता।"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

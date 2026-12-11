@@ -143,6 +143,15 @@ const FAMILY_LABELS = { acme: 'ACME', est: 'EST', scep: 'SCEP' };
  */
 const MIN_RSA_BITS = 2048;
 
+/**
+ * The profiles whose certificate signs an XML message this realm verifies,
+ * and so is held to saml.xmlSignatureMinRsaBits as well (#2602). None today:
+ * see `rsaFloorFor()`.
+ *
+ * @type {string[]}
+ */
+const XML_SIGNING_PROFILES: string[] = [];
+
 // ---------------------------------------------------------------------------
 // THE PROFILES.
 //
@@ -2053,6 +2062,110 @@ class CertEnrollment {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE REALM'S RSA FLOOR, BY PROFILE (#2602, rcbj 2026-12-10).
+  //
+  // parseCsr()'s 2048 is this authority's floor for anything it certifies;
+  // this is the REALM's, read per request in the ambient realm, and a request
+  // under it is refused (STS-ENROLL-0099) rather than certified into a
+  // certificate the realm itself would refuse. Every enrolled certificate is
+  // presented back to this realm — at a sign-in for the clientAuth, PIV and
+  // smart-card profiles, at an EST re-enrollment or a SCEP renewal for all of
+  // them — where `certificateKeyStrengthProblem()` holds its key to
+  // keys.peerRsaMinBits in every mode, so that is every profile's floor.
+  // `XML_SIGNING_PROFILES` is where a profile whose certificate signs an XML
+  // message this realm verifies would take saml.xmlSignatureMinRsaBits as
+  // well, the stricter binding: none does today, since WS-Trust takes only
+  // #521's message-signing certificates and a stored one
+  // (`tls_client_certificates.js`, #2595), never an enrolled certificate.
+  // ---------------------------------------------------------------------------
+  /**
+   * The RSA floor a certificate under this profile is held to in the ambient
+   * realm: the strictest of the floors its uses meet.
+   *
+   * @param profile - the profile id
+   * @returns `{ name, bits }`, the setting that binds and its value
+   */
+  rsaFloorFor(profile) {
+    const { log, config } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorFor(). " + profile);
+    let floor = { name: 'keys.peerRsaMinBits',
+                  bits: Math.max(MIN_RSA_BITS, Math.floor(Number(
+                    config.value('keys.peerRsaMinBits')) || 0)) };
+    if (XML_SIGNING_PROFILES.indexOf(String(profile || '')) >= 0) {
+      const xml = Math.floor(Number(
+        config.value('saml.xmlSignatureMinRsaBits')) || 0);
+      if (xml > floor.bits) {
+        floor = { name: 'saml.xmlSignatureMinRsaBits', bits: xml };
+      }
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorFor(). " + floor.bits);
+    return floor;
+  }
+
+  /**
+   * The refusal for an RSA key under the profile's floor, or null.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the key, as `keyAlgName()` names it
+   * @returns a refusal (STS-ENROLL-0099, 400), or null
+   */
+  rsaFloorRefusal(profile, keyAlg) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorRefusal(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    if (!rsa) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Not RSA.");
+      return null;
+    }
+    const floor = this.rsaFloorFor(profile);
+    if (Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). At the floor.");
+      return null;
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Under it.");
+    return this.refuse('STS-ENROLL-0099', 400, 'The request carries a ' +
+      rsa[1] + '-bit RSA key, and this realm refuses an RSA key under ' +
+      floor.bits + ' bits (' + floor.name + ') wherever a ' +
+      String(profile) + ' certificate is used, so it does not certify one. ' +
+      'Send a request for an RSA key of at least ' + floor.bits +
+      ' bits or an elliptic-curve key.');
+  }
+
+  /**
+   * The key algorithm a server-generated key takes for this profile: the one
+   * asked for, raised to the smallest RSA size the profile's floor admits
+   * when it names a smaller RSA key.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the algorithm asked for, or the family's default
+   * @returns an algorithm id `keyMaterial` generates
+   */
+  admittedKeyAlg(profile, keyAlg) {
+    const { log, keyMaterial } = this.deps;
+    log.debug("Entering CertEnrollment.admittedKeyAlg(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    const floor = this.rsaFloorFor(profile);
+    if (!rsa || Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.admittedKeyAlg(). As asked.");
+      return String(keyAlg);
+    }
+    const larger = (keyMaterial.keyAlgIds() || [])
+      .map(function (id) {
+        return /^rsa-(\d+)$/.exec(String(id));
+      })
+      .filter(function (one) {
+        return one && Number(one[1]) >= floor.bits;
+      })
+      .sort(function (a, b) {
+        return Number(a[1]) - Number(b[1]);
+      });
+    const chosen = larger.length ? larger[0][0] : 'ec-p256';
+    log.debug("Leaving CertEnrollment.admittedKeyAlg(). Raised to " +
+              chosen + ".");
+    return chosen;
+  }
+
   // A key described by `describePublicPem()` in the vocabulary /admin/pki and
   // `keyMaterial.KEY_ALGS` use — `rsa-2048`, `ec-p256`, `ed25519`, `ml-dsa-44`.
   /**
@@ -2912,6 +3025,13 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.issue(). A name was refused.");
       return auditRefusal(names);
     }
+    // UNDER THE REALM'S RSA FLOOR FOR THE PROFILE (#2602): refused rather
+    // than certified into a certificate this realm would refuse.
+    const underFloor = self.rsaFloorRefusal(profile.profile, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issue(). Under the RSA floor.");
+      return auditRefusal(underFloor);
+    }
     // THE PIV ATTESTATION (#1955 P2, `piv_attestation.ts`): read from the
     // request or the form, verified against the request's key, the realm's
     // anchors and its PIN and touch policy. One that does not verify is a
@@ -3297,6 +3417,12 @@ class CertEnrollment {
     if (!profile.ok) {
       log.debug("Leaving CertEnrollment.issueForDevice(). Profile.");
       return refused(profile);
+    }
+    const underFloor = self.rsaFloorRefusal(DEVICE_PROFILE, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issueForDevice(). Under the RSA " +
+                "floor.");
+      return refused(underFloor);
     }
     if (asked.keySource === 'server') {
       log.debug("Leaving CertEnrollment.issueForDevice(). A server key.");
@@ -5538,6 +5664,9 @@ export = {
   sharesThrottle: slot.forward('sharesThrottle'),
   retryAfterOf: slot.forward('retryAfterOf'),
   keyAlgName: slot.forward('keyAlgName'),
+  rsaFloorFor: slot.forward('rsaFloorFor'),
+  rsaFloorRefusal: slot.forward('rsaFloorRefusal'),
+  admittedKeyAlg: slot.forward('admittedKeyAlg'),
   FAMILY_LABELS: CertEnrollment.FAMILY_LABELS,
   PROFILE_IDS: CertEnrollment.PROFILE_IDS,
   REFUSED_PROFILES: CertEnrollment.REFUSED_PROFILES,
