@@ -2854,6 +2854,55 @@ function create(options) {
   }
 
   // -----------------------------------------------------------------------
+  // WHETHER THE STORE LISTS A REALM AS REMOVED (#2621): no `sts_realms` row
+  // and a tombstone in `sts_audit_realm_gone`. `removed_realm_rows.js`
+  // argues why both, and why it is asked only for a merged row that does
+  // not open and a realm this process still holds live.
+  //
+  // ON THE FLUSH'S OWN CONNECTION, inside its transaction, under a
+  // SAVEPOINT: a statement that fails in PostgreSQL aborts the whole
+  // transaction, and a store without the table (an older schema, a role
+  // that cannot read it) must cost the probe, never the flush. A failure
+  // answers false — the row then throws STS-STORE-0072 as before.
+  //
+  // `registryProbe`, when set, is asked instead (`setRegistryProbe()`): the
+  // tiered driver sets it on the CELL driver, whose own `sts_realms` is not
+  // the registry, to ask the global one.
+  // -----------------------------------------------------------------------
+  let registryProbe = null;
+
+  function realmGoneInStore(client, realmId) {
+    log.debug("Entering realmGoneInStore(). " + realmId);
+    if (registryProbe) {
+      log.debug("Leaving realmGoneInStore(). Asking the registry's driver.");
+      return Promise.resolve(registryProbe(String(realmId)));
+    }
+    let gone = false;
+    log.debug("Leaving realmGoneInStore().");
+    return client.query('SAVEPOINT sts_realm_gone').then(function () {
+      return client.query(removedRealmRows.REGISTRY_GONE_SQL.postgres,
+                          [String(realmId)]);
+    }).then(function (r) {
+      gone = removedRealmRows.goneOfRow((r && r.rows || [])[0]);
+      return client.query('RELEASE SAVEPOINT sts_realm_gone');
+    }).then(function () {
+      return gone;
+    }, function (e) {
+      log.debug("Caught in realmGoneInStore(): " + ((e && e.message) || e));
+      return client.query('ROLLBACK TO SAVEPOINT sts_realm_gone')
+        .then(function () {
+          return false;
+        }, function (again) {
+          // The transaction is then lost anyway; the row's own throw is
+          // what the caller reports, and the flush is retried as before.
+          log.debug("Caught in realmGoneInStore(): " +
+                    ((again && again.message) || again));
+          return false;
+        });
+    });
+  }
+
+  // -----------------------------------------------------------------------
   // A MERGED INSERT THAT LOST, MERGED AFTER THE FLUSH HAS COMMITTED (#447).
   //
   // The flush's transaction already holds every other row it locked, in
@@ -2885,20 +2934,34 @@ function create(options) {
       [row.realm, row.key]
     ).then(function (found) {
       const now = (found.rows || [])[0];
-      let theirs = null;
-      let base = null;
-      try {
-        // A REMOVED REALM'S ROW IS SUPERSEDED, not a failure (#2597): its
-        // data key went with the realm and the removal deletes it.
-        theirs = now ? removedRealmRows.openOrSuperseded(entryFromRow, now)
-          : null;
-        base = row.base ? JSON.parse(row.base) : null;
-      } catch (e) {
+      // A REMOVED REALM'S ROW IS SUPERSEDED, not a failure (#2597): its
+      // data key went with the realm and the removal deletes it — removed
+      // here, or in the store before this process heard (#2621), asked on
+      // this transaction, which holds the row's lock.
+      return (now ? removedRealmRows.openOrSuperseded(entryFromRow, now,
+        removedRealmRows.storeAsker(function (realmId) {
+          return realmGoneInStore(client, realmId);
+        })) : Promise.resolve(null)).then(function (opened) {
+        return { now: now, theirs: opened };
+      }, function (e) {
         // The row does not open (STS-STORE-0072). saveDirectory() reads
         // the data keys again and retries the flush once. This transaction
         // rolls back with the throw, which is the whole result.
         log.debug("Caught in mergeLostRow(): " + ((e && e.message) || e));
         log.debug("Leaving mergeLostRow(). The row does not open.");
+        throw e;
+      });
+    }).then(function (read) {
+      const now = read.now;
+      const theirs = read.theirs;
+      let base = null;
+      try {
+        base = row.base ? JSON.parse(row.base) : null;
+      } catch (e) {
+        // The flush's own base does not parse: thrown, as it always was,
+        // and this transaction rolls back with it.
+        log.debug("Caught in mergeLostRow(): " + ((e && e.message) || e));
+        log.debug("Leaving mergeLostRow(). The base does not parse.");
         throw e;
       }
       // The flush may have recorded a merge against an empty row. Forget
@@ -4343,6 +4406,10 @@ function create(options) {
         resealText: resealText,
         releaseClaims: function (client, rows) {
           return portable.releaseClaims(client, rows);
+        },
+        // Read at each question, so a probe set later is honoured (#2621).
+        registryProbe: function () {
+          return registryProbe;
         }
       })
     : null;
@@ -6531,6 +6598,10 @@ function create(options) {
         const entryOf = function (row) {
           return entryFromRow(row);
         };
+        // The store asked about a realm at most once per attempt (#2621).
+        const askStore = removedRealmRows.storeAsker(function (realmId) {
+          return realmGoneInStore(client, realmId);
+        });
 
         // THE LOCKS, in one statement per chunk and in primary-key order —
         // EVERY row this flush touches, blind ones included (2026-10-21):
@@ -6551,6 +6622,7 @@ function create(options) {
               [chunk.map(function (row) { return String(row.realm); }),
                chunk.map(function (row) { return String(row.key); })]
             ).then(function (r) {
+              let opening = Promise.resolve();
               (r.rows || []).forEach(function (found) {
                 const id = idOf(found.realm, found.dn_key);
                 // **ONLY A ROW BEING MERGED IS OPENED (2026-10-02).** A
@@ -6565,16 +6637,24 @@ function create(options) {
                 // such row failed every realm's writes in the flush. Only a
                 // realm this process saw removed; a live realm's row that
                 // does not open still throws (`removed_realm_rows.js`).
+                //
+                // **OR ONE THE STORE ALREADY LISTS AS REMOVED (#2621)**,
+                // asked on this transaction, at most once per realm, only
+                // for a row that does not open (`realmGoneInStore()`).
                 if (mergingIds.has(id)) {
-                  const theirs = removedRealmRows.openOrSuperseded(entryOf,
-                                                                   found);
-                  if (theirs === removedRealmRows.SUPERSEDED) {
-                    superseded.add(id);
-                  } else {
-                    stored.set(id, theirs);
-                  }
+                  opening = opening.then(function () {
+                    return removedRealmRows.openOrSuperseded(entryOf, found,
+                                                             askStore);
+                  }).then(function (theirs) {
+                    if (theirs === removedRealmRows.SUPERSEDED) {
+                      superseded.add(id);
+                    } else {
+                      stored.set(id, theirs);
+                    }
+                  });
                 }
               });
+              return opening;
             });
           });
         }
@@ -8230,6 +8310,38 @@ function create(options) {
 
     // The fence every transaction checks, and what to do when it fails. See
     // `fence` near the top of create().
+    // THE REGISTRY PROBE (#2621), `realmGoneInStore()`'s. The tiered
+    // driver sets it on its CELL driver, whose own `sts_realms` is not the
+    // registry, to ask the global driver's `realmGoneInRegistry()` instead.
+    // null puts the in-transaction question back.
+    setRegistryProbe: function (probe) {
+      log.debug("Entering setRegistryProbe().");
+      registryProbe = typeof probe === 'function' ? probe : null;
+      log.debug("Leaving setRegistryProbe().");
+    },
+
+    // Whether this database's registry lists a realm as removed (#2621):
+    // `removed_realm_rows.js`'s question, on the WRITER pool (a replica may
+    // not have the re-creation yet), outside any transaction. For the
+    // tiered driver's cell probe. Never rejects: a failure answers false.
+    realmGoneInRegistry: function (realmId) {
+      log.debug("Entering realmGoneInRegistry(). " + realmId);
+      const id = String(realmId);
+      const mariadb = dialect.engine !== 'postgres';
+      log.debug("Leaving realmGoneInRegistry().");
+      return Promise.resolve().then(function () {
+        return pool.query(mariadb ? removedRealmRows.REGISTRY_GONE_SQL.mariadb
+                                  : removedRealmRows.REGISTRY_GONE_SQL.postgres,
+                          mariadb ? [id, id] : [id]);
+      }).then(function (r) {
+        return removedRealmRows.goneOfRow(dialect.rowsOf(r)[0]);
+      }, function (e) {
+        log.debug("Caught in realmGoneInRegistry(): " +
+                  ((e && e.message) || e));
+        return false;
+      });
+    },
+
     setFence: function (provider, whenFenced) {
       log.debug("Entering setFence().");
       fence = typeof provider === 'function' ? provider : null;
