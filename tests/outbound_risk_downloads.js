@@ -5,30 +5,31 @@
 //
 // File: tests/outbound_risk_downloads.js
 //
-// THE THREE RISK DOWNLOADS ASK THE OUTBOUND LIST LIKE EVERY OTHER CALL
-// (#2619, ASVS 5.0.0 13.2.4 and 13.2.5). Until #2619 the hosts of
-// `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` were
-// dialled whether or not `security.outboundAllowedHosts` named them, and
-// a private address they resolved to was dialled unadmitted. Now, for each
-// of the three:
+// EACH RISK DOWNLOAD'S URL SETTING ADMITS ITS OWN HOST, FOR THAT DOWNLOAD
+// ONLY (#2619, ASVS 5.0.0 13.2.4 and 13.2.5; rcbj's option A). Until #2619
+// the hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and
+// `risk.breachApiUrl` were dialled by ANY caller whether or not
+// `security.outboundAllowedHosts` named them, and a private address they
+// resolved to was dialled unadmitted. Now each of the three callers names
+// its own setting (`fetchPublished()`'s `ownDownload`) and, for each:
 //
-//   D. the product default names its host, so a new product install still
-//      dials it, pinned to the address that was checked;
-//   R. a list an administrator wrote that leaves the host out refuses it,
-//      no request is made, and the caller says so under its own code: the
-//      two scheduler jobs FAIL (STS-RISK-0046, STS-RISK-0027), and the
-//      password screen sets the password unscreened (STS-AUTHN-0224);
-//   L. the same list with the host added dials it again;
-//   I. a host that resolves to a private address is dialled only when the
-//      list admits that address too, and is then pinned to it;
-//   M. under the 1.1.x marker the product default still reads as `*`, so
-//      an upgraded install that wrote nothing dials what it did.
+//   D. the product default is `private,loopback` again, naming no host;
+//   A. a written list that leaves the host out still lets THE DOWNLOAD
+//      dial it, pinned to the address that was checked;
+//   O. another caller dialling the same host — no purpose, another
+//      download's purpose, or a setting that is not one of the three —
+//      still needs the list, and dials nothing;
+//   I. a configured URL whose host resolves to a private address is
+//      refused until the list admits that address, under the caller's own
+//      code (the two jobs FAIL, STS-RISK-0046 and STS-RISK-0027; the
+//      password screen sets the password unscreened, STS-AUTHN-0224), and
+//      is then dialled pinned to it;
+//   C. a cleared URL admits nothing and makes no request.
 //
 // Product is a stand-in mode on this test's own `FederationHttp`, with a
 // stand-in resolver and a stand-in https transport that records every
 // request and answers 200, so nothing leaves the process and the
-// process's mode is never changed; the product default is read in
-// product and written back as a list. The settings are put back however a
+// process's mode is never changed. The settings are put back however a
 // check goes.
 
 const path = require('path');
@@ -263,6 +264,15 @@ async function run(t) {
       } }
   ];
 
+  // Runs the caller itself, catching what a job throws; for the screen
+  // the warning line stands in for the code.
+  const throughCaller = async function (one) {
+    log.debug("Entering throughCaller().");
+    const caller = await one.refusedByCaller();
+    log.debug("Leaving throughCaller().");
+    return caller;
+  };
+
   try {
     config.clearOverride('security.outboundEmptyMeansAny');
     set('global.mode', 'product');
@@ -272,92 +282,105 @@ async function run(t) {
     } finally {
       config.clearOverride('global.mode');
     }
-    t.equal(productDefault.replace(/\s/g, ''),
-            'private,loopback,android.googleapis.com,' +
-            'api.pwnedpasswords.com,mds3.fidoalliance.org',
-            'D0. the product default names the three download hosts ' +
-            'after private and loopback');
-    t.equal(config.OUTBOUND_DEFAULT_HOSTS.join(','),
-            'android.googleapis.com,api.pwnedpasswords.com,' +
-            'mds3.fidoalliance.org',
-            'D0b. and config.js says which they are, in one place');
+    t.equal(productDefault.replace(/\s/g, ''), 'private,loopback',
+            'D. the product default is private,loopback, naming no host');
+    t.equal(FederationHttp.OWN_DOWNLOAD_SETTINGS.join(','),
+            'devices.androidStatusUrl,risk.mdsUrl,risk.breachApiUrl',
+            'D2. exactly three settings admit their own host');
+    t.equal(fh.ownDownloadHost('federation.outbound') + '|' +
+            fh.ownDownloadHost(''), '|',
+            'D3. any other setting admits nothing');
 
+    const WRITTEN = 'private,loopback,idp.example.test';
     for (const one of DOWNLOADS) {
       set(one.setting, one.url);
+      set(KEY, WRITTEN);
+      t.equal(fh.ownDownloadHost(one.setting), one.host,
+              'A0. ' + one.setting + ' admits ' + one.host);
 
-      // D. The product default.
-      set(KEY, productDefault);
+      // A. The download itself, under a list that leaves its host out.
       asked.length = 0;
-      const byDefault = await fh.fetchPublished(one.url);
-      t.check(byDefault.ok && asked.length === 1 &&
-              asked[0].host === one.host &&
+      const own = await fh.fetchPublished(one.url,
+                                          { ownDownload: one.setting });
+      t.check(own.ok && asked.length === 1 && asked[0].host === one.host &&
               asked[0].pinned === ANSWERS[one.host][0],
-              'D. ' + one.name + ': the product default dials ' + one.host +
-              ', pinned', JSON.stringify({ byDefault: byDefault.why,
-                                           asked: asked }));
-
-      // R. A written list that leaves it out.
-      set(KEY, 'private,loopback,idp.example.test');
+              'A1. ' + one.name + ': with a list that does not name ' +
+              one.host + ' (' + WRITTEN + ') the download dials it, pinned',
+              JSON.stringify({ own: own.why, asked: asked }));
       asked.length = 0;
-      const refused = await fh.fetchPublished(one.url);
-      t.check(!refused.ok && asked.length === 0 &&
-              /security\.outboundAllowedHosts/.test(refused.why),
-              'R1. ' + one.name + ': a list without ' + one.host +
-              ' refuses it, naming the setting, and dials nothing',
-              JSON.stringify(refused));
+      const viaCaller = await throughCaller(one);
+      t.check(asked.length === 1 && asked[0].host === one.host &&
+              viaCaller.code !== viaCaller.expected,
+              'A2. ' + one.name + ': its caller passes its purpose and ' +
+              'is not refused by the list',
+              JSON.stringify({ viaCaller: viaCaller, asked: asked }));
+
+      // O. Any other caller to the same host.
+      asked.length = 0;
+      const other = await fh.fetchPublished(one.url);
+      t.check(!other.ok && asked.length === 0 &&
+              /security\.outboundAllowedHosts/.test(other.why),
+              'O1. ' + one.name + ': another caller dialling ' + one.host +
+              ' with no purpose is refused by the list, and dials nothing',
+              JSON.stringify(other));
+      const otherDownload = DOWNLOADS.filter(function (x) {
+        return x !== one;
+      })[0];
+      const borrowed = await fh.fetchPublished(one.url,
+        { ownDownload: otherDownload.setting });
+      const unknown = await fh.fetchPublished(one.url,
+        { ownDownload: 'federation.outbound' });
+      t.check(!borrowed.ok && !unknown.ok && asked.length === 0,
+              'O2. ' + one.name + ': another download\'s purpose, or a ' +
+              'setting that is not one of the three, admits nothing',
+              JSON.stringify({ borrowed: borrowed, unknown: unknown }));
       const permit = fh.outboundListPermits(one.host);
       t.equal(permit.ok + '/' + permit.kind, 'false/unlisted',
-              'R2. ' + one.name + ': refused as unlisted, not exempt');
-      asked.length = 0;
-      const caller = await one.refusedByCaller();
-      t.check(caller.code === caller.expected && asked.length === 0 &&
-              /outboundAllowedHosts/.test(caller.why),
-              'R3. ' + one.name + ': ' + caller.how + ' under ' +
-              caller.expected + ', and the reason names the list',
-              JSON.stringify(caller));
+              'O3. ' + one.name + ': the list itself still does not name ' +
+              one.host);
 
-      // L. The same list, with the host added.
-      set(KEY, 'private,loopback,idp.example.test,' + one.host);
-      asked.length = 0;
-      const listed = await fh.fetchPublished(one.url);
-      t.check(listed.ok && asked.length === 1 && asked[0].host === one.host,
-              'L. ' + one.name + ': listed, ' + one.host + ' is dialled ' +
-              'again', JSON.stringify(listed));
-
-      // I. An address inside: the name listed is not enough.
+      // I. A configured URL that resolves inside.
       const inside = one.url.replace(one.host, 'status.inside.test');
       set(one.setting, inside);
-      set(KEY, 'status.inside.test');
+      set(KEY, 'loopback,idp.example.test');
       asked.length = 0;
-      const unadmitted = await fh.fetchPublished(inside);
+      const unadmitted = await fh.fetchPublished(inside,
+                                                 { ownDownload: one.setting });
       t.check(!unadmitted.ok && unadmitted.kind === 'internal' &&
               asked.length === 0,
-              'I1. ' + one.name + ': a listed name that resolves to a ' +
-              'private address the list does not admit is refused',
+              'I1. ' + one.name + ': its own host resolving to a private ' +
+              'address the list does not admit is refused',
               JSON.stringify(unadmitted));
-      set(KEY, 'status.inside.test,10.9.0.0/16');
       asked.length = 0;
-      const admitted = await fh.fetchPublished(inside);
+      const refused = await throughCaller(one);
+      t.check(refused.code === refused.expected && asked.length === 0,
+              'I2. ' + one.name + ': ' + refused.how + ' under ' +
+              refused.expected, JSON.stringify(refused));
+      set(KEY, 'loopback,idp.example.test,10.9.0.0/16');
+      asked.length = 0;
+      const admitted = await fh.fetchPublished(inside,
+                                               { ownDownload: one.setting });
       t.check(admitted.ok && asked.length === 1 &&
               asked[0].pinned === '10.9.8.7',
-              'I2. ' + one.name + ': with its address admitted it is ' +
+              'I3. ' + one.name + ': with its address admitted it is ' +
               'dialled, pinned to that address',
               JSON.stringify({ admitted: admitted.why, asked: asked }));
+
+      // C. Cleared, nothing is admitted and nothing is dialled.
+      set(one.setting, '');
+      set(KEY, WRITTEN);
+      t.equal(fh.ownDownloadHost(one.setting), '',
+              'C1. ' + one.name + ': a cleared URL admits no host');
+      asked.length = 0;
+      await throughCaller(one);
+      const stale = await fh.fetchPublished(one.url,
+                                            { ownDownload: one.setting });
+      t.check(asked.length === 0 && !stale.ok,
+              'C2. ' + one.name + ': cleared, the download makes no ' +
+              'request, and its old host is no longer admitted',
+              JSON.stringify({ stale: stale, asked: asked }));
       config.clearOverride(one.setting);
     }
-
-    // M. The 1.1.x marker reads the product default as `*`.
-    set(KEY, productDefault);
-    set('security.outboundEmptyMeansAny', true);
-    const upgraded = fh.outboundListPermits('partner.example.test');
-    t.equal(upgraded.ok, true,
-            'M1. under the 1.1.x marker the product default, naming only ' +
-            'its own hosts, is still read as * (an upgraded install that ' +
-            'wrote nothing dials what it did)');
-    set(KEY, 'partner.example.test,private');
-    t.equal(fh.outboundListPermits('android.googleapis.com').ok, false,
-            'M2. and a list an administrator wrote is used as written, ' +
-            'as 1.1.x used it');
   } finally {
     touched.forEach(function (key) {
       config.clearOverride(key);
@@ -370,7 +393,7 @@ async function run(t) {
 module.exports = {
   name: 'outbound_risk_downloads',
   describe: 'the Android status list, the FIDO MDS3 BLOB and the Pwned ' +
-            'Passwords API ask security.outboundAllowedHosts like every ' +
-            'other outbound call (#2619)',
+            'Passwords API each admit their own URL setting\'s host for ' +
+            'their own download only (#2619)',
   run: run
 };

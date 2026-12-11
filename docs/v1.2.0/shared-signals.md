@@ -356,9 +356,8 @@ every push has a timeout, a cap on the response size and **no redirects**. The
 receiver's host must be in `security.outboundAllowedHosts` in either mode
 when it is a public IP address or a domain name. `*` allows any host name
 and is the development default; product defaults the list to
-`private,loopback` and the three hosts this service downloads risk data
-from, so a receiver's host must be added, and a list that names none blocks
-every public IP and domain name. A `*` entry does not name
+`private,loopback`, which names no host name, and a list that names none
+blocks every public IP and domain name. A `*` entry does not name
 a public IP address. In product mode it is also held to the rules every
 outbound request follows: a private address is dialled and the push goes to
 the address that was checked, when `security.outboundAllowedHosts` admits it,

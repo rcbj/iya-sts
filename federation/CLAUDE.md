@@ -868,31 +868,37 @@ pins it when `security.outboundAllowedHosts` admits it, refuses a cloud
 metadata address before the list (`kind: 'metadata'`, so an empty default
 does not turn that refusal into a list miss), and pins a host name the list
 allowed that resolves to a public address. A list miss for a name keeps
-`kind: 'internal'`. Product defaults the list to `private,loopback` and
-`config.OUTBOUND_DEFAULT_HOSTS`; development defaults it to `*`.
+`kind: 'internal'`. Product defaults the list to `private,loopback`;
+development defaults it to `*`.
 
-**NO HOST IS DIALLABLE UNLISTED FOR BEING A CONFIGURED DOWNLOAD (#2619,
-ASVS 5.0.0 13.2.4, 13.2.5).** Until then `ownedRiskHost()` let the hosts of
-`devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` through
-whatever the list said, a private or public IP included, and skipped the
-internal-address judgement after the lookup, so an administrator who wrote
-those URLs could point them anywhere and the list said nothing. It is
-deleted, with its per-value cache, and the three default hosts
-(`android.googleapis.com`, `api.pwnedpasswords.com`, `mds3.fidoalliance.org`)
-are in the product default instead. **Listed rather than implied while the
-URL setting is at its default**, which was the alternative: an implied
-entry is an exception an administrator cannot see on the list and that
-appears and disappears with another setting's value, which is the very
-thing #2619 removed; a default entry is on `/admin/config`, can be taken
-out, and is the same mechanism as `private,loopback`. `mds3.fidoalliance.org`
-is listed although `risk.mdsUrl` is empty by default, because that URL's
-own description tells the operator to set FIDO's address, and setting it
-should not need a second edit. **The 1.1.x marker reads those three as
-naming no host** (`allowedHostEntries()`): an upgraded install that wrote
-nothing reads the product default, and must still read it as `*`. A
-refusal is each caller's code — `STS-RISK-0046` and `STS-RISK-0027` fail
-their scheduler runs, and `STS-AUTHN-0224` sets the password unscreened,
-which fails open as an unanswered API always did.
+**EACH RISK DOWNLOAD'S URL SETTING ADMITS ITS OWN HOST, FOR THAT DOWNLOAD
+ONLY (#2619, ASVS 5.0.0 13.2.4, 13.2.5; rcbj's option A, 2026-12-11).**
+Until then `ownedRiskHost()` let the hosts of `devices.androidStatusUrl`,
+`risk.mdsUrl` and `risk.breachApiUrl` through for EVERY caller whatever the
+list said, a private or public IP included, and skipped the internal-address
+judgement after the lookup. It is deleted, with its per-value cache. Now
+the caller names its purpose — `fetchPublished()`'s `ownDownload`, set only
+by `refreshAndroidStatus()`, `refreshMds()`, `reloadVersion()` (the same
+download from the same setting's URL) and the breach `screen()`, and never
+worked out from the URL — and `vetHost()` admits the host that setting
+names, in the ambient realm, read at the call, for that call only.
+Everything else still applies: the kill switch, https, the metadata
+refusal, every resolved address judged against the list in product, the
+pin. A host name only: a URL naming an IP literal admits nothing.
+
+**Why not the product default, which #2619 tried first and rcbj rejected:**
+an install that had WRITTEN a product list — pre-release develop, an ldif,
+an appconfig file — would lose the three downloads on upgrade, since a
+written list replaces the default. **Why not a host-wide exemption, which
+was the bug:** a client's `jwks_uri` or a GNAP push naming
+`android.googleapis.com` would be dialled unlisted. `OWN_DOWNLOAD_SETTINGS`
+is the whole set; a fourth row is a new exemption and needs its argument
+here first. Clearing a URL turns its download off, which is how its
+admission is removed. There is no page that lists the list's entries, so
+the visibility is the setting's own description and `communications.md`'s
+*The risk downloads*. A refusal is each caller's code — `STS-RISK-0046`
+and `STS-RISK-0027` fail their scheduler runs, and `STS-AUTHN-0224` sets
+the password unscreened, which fails open as an unanswered API always did.
 
 **THE LIST NAMES THE INTERNAL ADDRESSES TOO (#2587, rcbj 2026-12-10: the list
 replaces the private-address switch, and "it still needs to default to
@@ -1098,8 +1104,8 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 * **The sixth is SPIFFE's `http_challenge` (2026-09-21, #40)** — a host name the attesting agent names, fetched only after it matched the realm's `spiffe.httpChallengeAllowedDnsPatterns` (empty refuses all), private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused, no redirect, 64 bytes.
 * **The seventh is an OpenID Connect `sector_identifier_uri` (2026-09-22, #118)** — fetched once, when a client REGISTERS it, through `federation_http.fetchPublished()`, never while issuing.
 * **The eighth is a client's registered `jwks_uri` (2026-09-22, #120)** — which the root `CLAUDE.md`'s index named as a refusal until then: fetched when a key is needed, through the same `fetchPublished()`, cached by `oauth-oidc/client_jwks.js`, and never beside an inline `jwks`.
-* **The ninth is the Pwned Passwords range API (2026-09-22, #62 P6)** — the operator's `risk.breachApiUrl` with a five-character SHA-1 prefix computed here as its path, product mode only, through `fetchPublished()`; off in every suite stack. Its host is dialled only when `security.outboundAllowedHosts` names it (#2619; the product default names `api.pwnedpasswords.com`).
-* **The tenth is the FIDO MDS3 BLOB (2026-09-23, #105)** — the operator's `risk.mdsUrl`, which no request can name, downloaded by the `risk.mds-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host only when the list names it (#2619; the product default names `mds3.fidoalliance.org`), and imported only after #62's full verification. Since #1157 an administrator's Reload of a removed BLOB dials the same configured address, never another, and only when the version's record names it.
+* **The ninth is the Pwned Passwords range API (2026-09-22, #62 P6)** — the operator's `risk.breachApiUrl` with a five-character SHA-1 prefix computed here as its path, product mode only, through `fetchPublished()`; off in every suite stack. Its host is admitted by `risk.breachApiUrl` for this request alone (#2619, `ownDownload`).
+* **The tenth is the FIDO MDS3 BLOB (2026-09-23, #105)** — the operator's `risk.mdsUrl`, which no request can name, downloaded by the `risk.mds-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host admitted by `risk.mdsUrl` for this download alone (#2619, `ownDownload`), and imported only after #62's full verification. Since #1157 an administrator's Reload of a removed BLOB dials the same configured address, never another, and only when the version's record names it.
 * **The eleventh is a container image's REGISTRY (2026-09-23, #170)** — named by the image a workload runs, so the caller's kind; the docker attestor fetches the image's cosign signature from it only when `spiffe.dockerSigstoreAllowedRegistries` names it (and the token realm, and any blob redirect), https only, every blob checked against its digest.
 * **The twelfth is a SIOPv2 `did:web` subject (2026-09-23, #129)** — the presenter's kind of URL, fetched only after it is found ENROLLED on a person's entry (by them, proving the key, or by an administrator), through `fetchPublished()`; an unenrolled one is refused unfetched. Since #693 only for a token whose other checks passed, and its key is held to the one pinned at enrolment (the nineteenth row).
 * **The thirteenth is an OpenID Federation Trust Chain (2026-09-23, #132)** — an entity's configuration and each superior its `authority_hints` name, the caller's kind of URL, walked only TOWARDS a Trust Anchor the realm configured, bounded by `oidfed.maxAuthorityHints`, `maxChainDepth` and `maxFetchesPerResolution` with loops refused, through `fetchPublished()`; started by an administrator's act and never by the unauthenticated resolve endpoint.
@@ -1107,7 +1113,7 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 * **The fifteenth is a FEDERATION PARTNER'S SHARED SIGNALS (2026-09-26, #153; on the relationship since #373)** — the SSF issuer an administrator configured on a federation relationship (`fedSignalsIssuer`, else `fedPeer`); the configuration document is fetched from that issuer's well-known address and must name it, and every endpoint dialled after (stream management, status, subjects, verification, poll, the jwks_uri) is one that document named, through `fetchPublished()`; a request can name none of them.
 * **The sixteenth is a GNAP resource server's owner lookup (2026-10-03, #432)** — the administrator's `gnapOwnerLookupUri` template on the resource server's entry, the client choosing only the identifier percent-encoded into its one path segment, through `fetchPublished()`.
 * **The seventeenth is a SECRET PUSH DESTINATION (2026-10-06, #221 P3)** — a secrets manager a service account's rotated password is written to: the provider, region, vault URL and address are attributes of a destination's application entry an administrator writes (Admin Write), and no request names one; https only, verified (Vault's request through `outbound_tls.ts` with the destination's own CA), with the destination's own write credential, and never creating a secret. On the no-egress fuzz stack a test push (`POST /admin-api/secret-destinations/test-push`) fails closed at the network, so the refusal carries a DNS marker the `no_outbound_fetch` check allows for that action alone (#1430). The address is the destination's stored endpoint. No other action on that route dials.
-* **The eighteenth is GOOGLE'S ANDROID ATTESTATION STATUS LIST (2026-10-06, #256)** — the operator's `devices.androidStatusUrl` (Google's address by default, empty in the suite), which no request can name, downloaded by the `devices.android-status-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host only when the list names it (#2619; the product default names `android.googleapis.com`), and believed only as a list of serials to distrust. Since #1157 an administrator's Reload of a removed list dials the same configured address, never another, and only when the version's record names it.
+* **The eighteenth is GOOGLE'S ANDROID ATTESTATION STATUS LIST (2026-10-06, #256)** — the operator's `devices.androidStatusUrl` (Google's address by default, empty in the suite), which no request can name, downloaded by the `devices.android-status-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host admitted by `devices.androidStatusUrl` for this download alone (#2619, `ownDownload`), and believed only as a list of serials to distrust. Since #1157 an administrator's Reload of a removed list dials the same configured address, never another, and only when the version's record names it.
 * **The nineteenth is a SIOPv2 `did:web` BEING ENROLLED (2026-10-20, #693)** — the twelfth's URL, before anybody enrolled it, at two doors only. (1) A person's OWN ENROLMENT TRANSACTION: started from a sign-on session they already hold (`/authn/wallet?siop=1&enrol=1`, refused with no session), answered with an ID Token whose nonce, `aud`, `exp`, `iat`, `iss === sub` and DID syntax have ALL passed before anything is dialled — so the token must answer that transaction, which an unauthenticated caller cannot start — and fetched at most ONCE per transaction (the mark written through the store before the fetch; a second is `STS-VC-0128`). (2) An administrator's by-value enrolment (Admin Write), which fetches the document to pin its `authentication` keys and refuses one it cannot fetch (`STS-ADMIN-0871`) — the checks that need no fetch run first. Both through `fetchPublished()`: the kill switch, https, private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused, no redirect, the body cap and timeout. What it buys is the PIN: the key the proof used is recorded, and the twelfth row's later fetches can no longer hand the sign-in to whoever holds the host next (`oid4vc/CLAUDE.md`, 3ba).
 * **The twentieth is an AuthZEN access request's CALLBACK (2026-10-30, #1180; retried since #1202)** — the companion profile's `callback.endpoint`, which the request names, so the caller's kind of URL; what makes it an administrator's is that it must EQUAL one of the URLs registered for the caller (an application's `appAuthzenCallbackUri`, a person's or service account's `stsAuthzenCallbackUri`, written only by the AuthZEN tab's `set-callbacks`, https, no credentials or fragment), checked at the submission, and never one taken from the request alone (rcbj's decision 4). It is SENT to, never fetched from: `federation_http.deliverJson()` under the SENDABLE attribute `authzenCallbackEndpoint` — the kill switch, https verified, no redirect, a private address dialled and pinned when `security.outboundAllowedHosts` admits it, a literal public IP and a cloud metadata address refused, the cap — with a 300-second JWT the realm signs as the Bearer, carrying no `result`. A network error, a timeout or an HTTP 5xx is tried again by the `authzen.access-requests` job, up to `authzen.callbackAttempts`, the wait starting at `authzen.callbackBackoffS` and doubling up to a day (`appAuthzenCallbackConfig` may set either for one of an application's URLs). Each failed try is `STS-AUTHZEN-0091`. A 4xx or a URL the outbound policy refuses is not tried again. When the delivery will not succeed the task's own status is unchanged and the give-up is `STS-AUTHZEN-0135`, because the status endpoint is the record (`authzen/CLAUDE.md`).
 * **The twenty-first is an AUDIT EXPORT DESTINATION an administrator names (2026-11-01, #641)** — a webhook URL, a Splunk HEC URL, or a syslog TLS host, SENT to, never a caller-supplied fetch. `https` by default (`common/outbound_tls.ts`); product mode refuses plain `http`; skip-TLS is development-only and ignored in product mode; a CA file sits beside node's store; no userinfo. Loopback, link-local and private addresses, including RFC 6598 `100.64.0.0/10`, are refused in product mode unless `auditExport.allowPrivateDestinations` is on. Cloud metadata addresses are refused in every mode, and while that setting is on. Development mode still allows a loopback host whose every resolved address is loopback. The name is resolved before connect, a private answer is refused, a lookup failure at send pauses the destination, and a redirect is left unfollowed (`common/audit_export.ts`, `common/CLAUDE.md` 3da).

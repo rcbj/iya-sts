@@ -125,16 +125,8 @@ malformed CIDR are refused when the list is saved (`STS-FED-0257`). An IPv4
 address inside an IPv6 one (`::ffff:10.1.2.3`) is judged as that IPv4 address.
 
 **What a fresh instance dials.** In development the list is `*`. In product
-it is `private,loopback,android.googleapis.com,api.pwnedpasswords.com,mds3.fidoalliance.org`:
-private and loopback addresses, and the hosts this service downloads its own
-risk data from.
-
-| Default entry | What uses it |
-|---|---|
-| `private`, `loopback` | Destinations on your own network and on this host |
-| `android.googleapis.com` | The `devices.android-status-refresh` job: Google's Android attestation status list (`devices.androidStatusUrl`) |
-| `api.pwnedpasswords.com` | The breached-password check (`risk.breachApiUrl`) |
-| `mds3.fidoalliance.org` | The `risk.mds-refresh` job, once you set `risk.mdsUrl` to FIDO's address (it is empty by default) |
+it is `private,loopback`. Three settings also admit their own host, each for
+its own download only (see [The risk downloads](#the-risk-downloads)).
 
 | What is asked | Development | Product |
 |---|---|---|
@@ -142,7 +134,9 @@ risk data from.
 | A host name the list leaves out | Refused | Refused |
 | A private, loopback, link-local or reserved address | Dialled, unpinned, whatever the list says | Dialled and pinned only when the list admits it. The default admits `private` and `loopback` |
 | A literal public IP address | Dialled, unpinned, only when that address or a CIDR holding it is an entry. `*` does not name it | Dialled and pinned only when that address or a CIDR holding it is an entry. Otherwise refused |
-| A [cloud metadata address](#cloud-metadata-addresses) | Dialled while the list matches | Refused, even when the list names it |
+| A [cloud metadata address](#cloud-metadata-addresses) | Dialled while the list matches | Refused, even when the list names it, and a risk URL that points at one is refused too |
+| The host of `devices.androidStatusUrl`, `risk.mdsUrl` or `risk.breachApiUrl`, by that download | Dialled, unpinned, whatever the list says | Admitted by its setting. Each address it resolves to is still judged: an internal one is dialled only when the list admits it, and the connection is pinned |
+| The same host, by any other caller | Judged as any host name | Judged as any host name |
 
 **Every address a name resolves to is judged.** In product the name is
 resolved once. If any address it resolves to is internal and the list does
@@ -155,8 +149,7 @@ when it was checked.
 product list to go on dialling those addresses, or narrow them, for example
 `idp.partner.example,.trusted-partners.example,10.20.0.0/16`. A list without
 `loopback` refuses a GNAP push to `http://127.0.0.1`, a mail relay on
-`localhost`, and anything else on this host. Keep the three download hosts
-too, or the downloads stop (see [The risk downloads](#the-risk-downloads)).
+`localhost`, and anything else on this host.
 
 **An upgraded install reads the list as 1.1.x did.** Release 1.1.x read an
 empty list as "any public host", and that empty list was its default; it also
@@ -170,9 +163,9 @@ the **effective list** — after every level a value is resolved from
 trust realm's own included — is read this way, and `STS-FED-0254` is logged
 once per realm:
 
-* a list that names no host name, domain or public IP address other than
-  the three download hosts (an empty one, or the product default) is read
-  as `*`: any host name and every internal address;
+* a list that names no host name, domain or public IP address (an empty one,
+  or the default `private,loopback`) is read as `*`: any host name and every
+  internal address;
 * a list that names hosts but no internal address admits every internal
   address, as before;
 * a list that names both is used exactly as written.
@@ -191,36 +184,50 @@ is compared in the WHATWG URL parser's compressed lower-case form without
 brackets, and an IPv4-mapped address (`::ffff:192.0.2.10`) as the IPv4
 address it reaches.
 
-**An empty list blocks everything.** A list that is empty, or only spaces
-and commas, blocks every public IP address and every domain name in both
-modes, and every internal address in product. That includes the three
-downloads this service makes for itself. A cloud metadata address stays
-refused in product. `federation.outbound` off stops every outbound request
-before the list is asked.
+**An empty list blocks everything but this service's own downloads.** A list
+that is empty, or only spaces and commas, blocks every public IP address and
+every domain name in both modes, and every internal address in product. It
+does not stop the three downloads this service makes for itself, each of
+which is admitted by its own URL setting (below). A cloud metadata address
+stays refused in product. `federation.outbound` off stops every outbound
+request before the list is asked.
 
 #### The risk downloads
 
-The hosts of `devices.androidStatusUrl`, `risk.mdsUrl` and
-`risk.breachApiUrl` are dialled only when the list names them, like every
-other host: no download is exempt. In product a name that resolves
-to an internal address is dialled only when the list admits that address
-too, and the connection is pinned to it. The product default names the
-three default hosts, so a new install still downloads.
+Three settings each admit their own host, for their own download only:
 
-A mirror needs an entry of its own. Point `risk.breachApiUrl` at
-`https://hibp-mirror.internal.example/range/` and add
-`hibp-mirror.internal.example` to the list, with `private` or a CIDR for the
-address it resolves to.
+| Entry | Admitted by | For |
+|---|---|---|
+| The host of `devices.androidStatusUrl` (default `android.googleapis.com`) | `devices.androidStatusUrl` | The `devices.android-status-refresh` job: Google's Android attestation status list |
+| The host of `risk.mdsUrl` (empty by default) | `risk.mdsUrl` | The `risk.mds-refresh` job: the FIDO MDS3 BLOB |
+| The host of `risk.breachApiUrl` (default `api.pwnedpasswords.com`) | `risk.breachApiUrl` | The breached-password check: the Pwned Passwords range API |
 
-When the list refuses one:
+You do not add these hosts to `security.outboundAllowedHosts`, and a list
+that leaves them out does not stop the downloads. With the list set to
+`private,loopback,idp.partner.example`, the Android status list is still
+fetched from `android.googleapis.com`. The admission is for that download
+only: a client's `jwks_uri`, a GNAP push or anything else that names
+`android.googleapis.com` still needs an entry. Clearing one of those URLs
+turns that download off, and that is how its admission is removed. A URL
+that names an IP address instead of a host name admits nothing: list that
+address as you would any other.
+
+The rest of the rules still apply to each download: `federation.outbound`
+off stops it, it uses https, and it follows no redirect. In product a cloud
+metadata address is refused, and a host that resolves to a private,
+loopback, link-local or reserved address is dialled only when the list
+admits that address, pinned to it. A mirror inside your network therefore
+needs its address on the list. Point `risk.breachApiUrl` at
+`https://hibp-mirror.internal.example/range/` and keep `private` on the list,
+or add a CIDR for the address the mirror resolves to.
+
+When a download is refused:
 
 | Download | What happens | Where you see it |
 |---|---|---|
-| The Android attestation status list | The `devices.android-status-refresh` run fails, and the active list stays in force until it goes stale | A failed run on Monitoring → Scheduler, and `STS-RISK-0046` in the log, naming the list |
+| The Android attestation status list | The `devices.android-status-refresh` run fails, and the active list stays in force until it goes stale | A failed run on Monitoring → Scheduler, and `STS-RISK-0046` in the log |
 | The FIDO MDS3 BLOB | The `risk.mds-refresh` run fails, and the active BLOB stays in force | A failed run on the Scheduler page, and `STS-RISK-0027` in the log |
 | The Pwned Passwords range API | The password is set unscreened: the check fails open | `STS-AUTHN-0224` in the log for each password, and the *unanswered* count on Monitoring → Risk |
-
-Clearing one of those URLs is still how that download is turned off.
 
 **Revocation hosts an operator names.** In product a private revocation
 address is dialled and pinned when `security.outboundAllowedHosts` admits it.
@@ -271,10 +278,9 @@ product when `security.outboundAllowedHosts` admits it, as the default
 
 * Name the exact host names, a leading dot for a whole domain, and any public
   IP address or CIDR, of the partners, clients, receivers and revocation hosts
-  you dial. Product starts with none of these, only the three
-  [risk-download hosts](#the-risk-downloads).
+  you dial. Product starts with none of these.
 * Name the internal addresses you dial by group, CIDR or address. Product
-  starts with `private` and `loopback`. Leave both out to refuse every internal
+  starts with `private,loopback`. Leave both out to refuse every internal
   address in product.
 * A cloud metadata address stays refused in product whatever the list says.
   A public IP stays refused unless that address, or a CIDR holding it, is on
@@ -360,8 +366,8 @@ ACME validation dials nothing. See [ACME](acme.md).
 With `security.leavingNoticeTrustsOutboundHosts` on, a `*` entry trusts every
 outside host name on the portal, the front page, the reports application and
 the console. That asterisk is the development default; product defaults the
-list to `private,loopback` and the three download hosts. The switch is off
-by default. See
+list to `private,loopback`, which names no host. The three risk downloads'
+own hosts are not on the list, so the switch does not trust them. The switch is off by default. See
 [Browser pages](product-security.md#browser-pages).
 
 ## Outbound TLS

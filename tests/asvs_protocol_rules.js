@@ -128,8 +128,8 @@ async function run(t) {
                        'https://8.8.8.8/status');
     const android = await vet('8.8.8.8');
     t.equal(android.ok, false,
-            'the Android attestation host is not exempt from the list ' +
-            '(#2619)');
+            'the Android attestation host is admitted for no caller that ' +
+            'does not name its download (#2619)');
     config.clearOverride('devices.androidStatusUrl');
     config.setOverride('risk.breachApiUrl', 'https://10.1.2.3/range/');
     config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
@@ -156,10 +156,8 @@ async function run(t) {
   t.equal(inProduct(function () {
     return [].concat(config.value('security.outboundAllowedHosts') || [])
       .join(',');
-  }).replace(/\s/g, ''), 'private,loopback,android.googleapis.com,' +
-          'api.pwnedpasswords.com,mds3.fidoalliance.org',
-          'and private,loopback and the three download hosts in product ' +
-          '(#2587, #2619)');
+  }).replace(/\s/g, ''), 'private,loopback',
+          'and private,loopback in product (#2587, #2619)');
   t.equal((await http.vetHost('elsewhere.example')).ok, true,
           'and with the default * development dials any host');
   config.setOverride('security.outboundAllowedHosts', '');
@@ -171,7 +169,8 @@ async function run(t) {
             'and names the setting');
     const emptyRisk = await http.vetHost('android.googleapis.com');
     t.equal(emptyRisk.ok, false,
-            'and blocks a risk-download host too (#2619)');
+            'and blocks a risk-download host for a caller that names no ' +
+            'download (#2619)');
     const emptyPrivate = await http.vetHost('127.0.0.1');
     t.equal(emptyPrivate.ok && emptyPrivate.address === '', true,
             'and still dials a private address');

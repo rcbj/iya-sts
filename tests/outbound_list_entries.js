@@ -13,11 +13,12 @@
 //      request, and the host is put in the same spelling;
 //   B. `outboundListPermits()` says WHY with a structured `kind`, and
 //      `vetHost()` names its refusal from it;
-//   C. a risk download's host is no longer exempt (#2619): a URL setting
-//      changed to a host the list does not name is refused at once, and two
-//      realms whose lists name different hosts never answer each other's;
-//   E. a new product install's list is `private,loopback` and the three
-//      download hosts (#2587, #2619) and development's is `*`, and
+//   C. a risk download's URL setting admits its own host for that download
+//      only (#2619): the list itself does not name it, a changed URL is
+//      seen at once, and two realms with their own URLs never admit each
+//      other's;
+//   E. a new product install's list is `private,loopback` (#2587) and
+//      development's is `*`, and
 //      `security.outboundEmptyMeansAny` is off (an upgraded store is given
 //      that marker by upgrade-1.1.0.sql, which tests/postgres_schema.js and
 //      tests/mariadb_schema.js hold);
@@ -27,7 +28,8 @@
 //      parallel callers in two realms still warn once per realm;
 //   D. concurrency: barrier-started parallel `vetHost()` calls in two realms
 //      whose risk URLs and lists differ, many rounds, each answered by its
-//      own realm's list while those values change between rounds.
+//      own realm's values while those values change between rounds — a
+//      download's own host admitted for it, and for no other caller.
 //
 // The settings and realms are put back however a check goes.
 
@@ -67,10 +69,9 @@ async function run(t) {
       config.clearOverride('global.mode');
     }
     t.equal([].concat(productDefault || []).join(',').replace(/\s/g, ''),
-            'private,loopback,android.googleapis.com,api.pwnedpasswords.com,' +
-            'mds3.fidoalliance.org',
-            'E1. a new product install starts with private,loopback and the ' +
-            'three download hosts (#2587, #2619)');
+            'private,loopback',
+            'E1. a new product install starts with private,loopback (#2587, ' +
+            '#2619)');
     t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
       .join(','), '*', 'E2. development starts with *');
     t.equal(config.value('security.outboundEmptyMeansAny'), false,
@@ -131,7 +132,8 @@ async function run(t) {
     config.setOverride('risk.mdsUrl', 'https://mds.example.test/blob');
     const risk = http.outboundListPermits('mds.example.test');
     t.equal(risk.kind + '/' + risk.ok, 'unlisted/false',
-            'B2. a risk download\'s host is unlisted like any other (#2619)');
+            'B2. the list itself does not name a risk download\'s host ' +
+            '(#2619)');
     const ip = await http.vetHost('8.8.8.8');
     t.equal(ip.kind, 'public-ip',
             'B3. vetHost() names an unlisted public IP public-ip');
@@ -184,16 +186,24 @@ async function run(t) {
     config.setOverride('security.outboundEmptyMeansAny', true);
 
     // ------------------------------------------------------------- C
-    config.setOverride('security.outboundAllowedHosts',
-                       'first.example.test');
+    config.setOverride('security.outboundEmptyMeansAny', false);
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     config.setOverride('risk.mdsUrl', 'https://first.example.test/blob');
-    t.equal(http.outboundListPermits('first.example.test').ok, true,
-            'C1. a risk host the list names is permitted');
+    const mds = { ownDownload: 'risk.mdsUrl' };
+    t.equal([(await http.vetHost('first.example.test', mds)).ok,
+             (await http.vetHost('first.example.test')).ok,
+             http.outboundListPermits('first.example.test').ok].join(','),
+            'true,false,false',
+            'C1. the MDS download admits its own host; another caller, and ' +
+            'the list itself, do not');
     config.setOverride('risk.mdsUrl', 'https://second.example.test/blob');
-    t.equal(http.outboundListPermits('second.example.test').ok, false,
-            'C2. changed to a host the list does not name, it is refused ' +
-            'at once: the URL setting exempts nothing');
+    t.equal([(await http.vetHost('first.example.test', mds)).ok,
+             (await http.vetHost('second.example.test', mds)).ok].join(','),
+            'false,true',
+            'C2. a changed URL is seen at once, the old host no longer ' +
+            'admitted');
     config.clearOverride('risk.mdsUrl');
+    config.setOverride('security.outboundEmptyMeansAny', true);
 
     const realmA = realms.create({ id: 'ole-a', name: 'ole-a' });
     const realmB = realms.create({ id: 'ole-b', name: 'ole-b' });
@@ -207,20 +217,25 @@ async function run(t) {
     realms.setOverride('ole-a', 'risk.mdsUrl', 'https://a.example.test/x');
     realms.setOverride('ole-b', 'risk.mdsUrl', 'https://b.example.test/x');
     realms.setOverride('ole-a', 'security.outboundAllowedHosts',
-                       'a.example.test');
+                       'idp.example.test');
     realms.setOverride('ole-b', 'security.outboundAllowedHosts',
-                       'b.example.test');
-    const inA = realms.run(realmA.realm, function () {
-      return [http.outboundListPermits('a.example.test').ok,
-              http.outboundListPermits('b.example.test').ok];
-    });
-    const inB = realms.run(realmB.realm, function () {
-      return [http.outboundListPermits('a.example.test').ok,
-              http.outboundListPermits('b.example.test').ok];
-    });
+                       'idp.example.test');
+    const both = function () {
+      return Promise.all([
+        http.vetHost('a.example.test', { ownDownload: 'risk.mdsUrl' }),
+        http.vetHost('b.example.test', { ownDownload: 'risk.mdsUrl' })
+      ]).then(function (answers) {
+        return answers.map(function (one) {
+          return one.ok;
+        });
+      });
+    };
+    const inA = await realms.run(realmA.realm, both);
+    const inB = await realms.run(realmB.realm, both);
     t.equal(JSON.stringify([inA, inB]),
             JSON.stringify([[true, false], [false, true]]),
-            'C3. each realm answers its own risk host from its own list');
+            'C3. each realm admits its own risk URL\'s host, never the ' +
+            'other realm\'s');
 
     // F7. Barrier-started callers in both realms, each realm's own list
     // empty, many rounds: every answer reads the empty list as *, and the
@@ -280,9 +295,9 @@ async function run(t) {
       realms.setOverride('ole-b', 'risk.mdsUrl',
                          'https://' + hostB + '/x');
       realms.setOverride('ole-a', 'security.outboundAllowedHosts',
-                         'listed-a' + round + '.example.test,' + hostA);
+                         'listed-a' + round + '.example.test');
       realms.setOverride('ole-b', 'security.outboundAllowedHosts',
-                         'listed-b' + round + '.example.test,' + hostB);
+                         'listed-b' + round + '.example.test');
       let release = null;
       const barrier = new Promise(function (resolve) {
         release = resolve;
@@ -297,12 +312,16 @@ async function run(t) {
           '.example.test';
         callers.push(barrier.then(function () {
           return realms.run(realm, function () {
-            return Promise.all([http.vetHost(own), http.vetHost(other),
-                                http.vetHost(ownListed)]);
+            const mdsOwn = { ownDownload: 'risk.mdsUrl' };
+            return Promise.all([http.vetHost(own, mdsOwn),
+                                http.vetHost(other, mdsOwn),
+                                http.vetHost(ownListed),
+                                http.vetHost(own)]);
           });
         }).then(function (answers) {
-          asked += 3;
-          if (!answers[0].ok || answers[1].ok || !answers[2].ok) {
+          asked += 4;
+          if (!answers[0].ok || answers[1].ok || !answers[2].ok ||
+              answers[3].ok) {
             wrong += 1;
           }
         }));
@@ -326,6 +345,7 @@ async function run(t) {
 module.exports = {
   name: 'outbound_list_entries',
   describe: 'security.outboundAllowedHosts entries in one spelling, a ' +
-            'structured permit, and no risk-download host exempt',
+            'structured permit, and a risk download\'s own host admitted ' +
+            'for it alone',
   run: run
 };

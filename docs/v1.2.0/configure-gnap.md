@@ -547,8 +547,8 @@ instead of redirecting the browser. Taken from `sts_gnap_core.js` (section 6).
   dialled and pinned when `security.outboundAllowedHosts` admits it. A public
   IP address or a domain name is dialled only when
   `security.outboundAllowedHosts` names it. `*` allows any host name and is
-  the development default; product defaults the list to `private,loopback`
-  and the three hosts this service downloads risk data from, and a list that names none blocks every public
+  the development default; product defaults the list to `private,loopback`,
+  which names no host name, and a list that names none blocks every public
   IP and domain name. A `*` entry does not name a
   public IP address. A cloud metadata address is refused in product.
   `federation.outbound` off sends no push at all. A grant request naming a
