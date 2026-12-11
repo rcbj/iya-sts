@@ -693,6 +693,7 @@ var config = {
     signingKeyStore: "software",               // Where a realm's signing keys are made
     signingKeyToken: "",                       // The HSM token signing keys are made on; restart to apply
     pkcs11SynchronousSign: false,              // Allow blocking PKCS#11 calls
+    pkcs11CompositeKeys: false,                // Make composite keys in the HSM
     cellKekProvider: "none",                   // Where the cell key-encryption key is read from; restart to apply
     cellKekRef: "",                            // The cell key-encryption key's location; restart to apply
     cellKekField: "",                          // The field the cell key is in; restart to apply

@@ -55,7 +55,11 @@ const PINS = {
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
   httpSignatureAlgorithms: 'cffcb869d804ddb12b418af683cfd61b',
-  cmsSignatures: '8cdf329128fffbc2a55997cb10a92348',
+  // Moved on 2026-12-11 (#2636), deliberately: RFC 10082's composites,
+  // ML-DSA-87-ES384, ML-DSA-65-ES384 and ML-DSA-65-ES256 (the last for the
+  // RFC's own example), signing CMS with SHA-512.
+  // It was '8cdf329128fffbc2a55997cb10a92348'.
+  cmsSignatures: '6fa044d6b61add06c168f96059c769fa',
   dkimAlgorithms: '0824b7f8b92696968882d606083a5c95',
   mlDsaOids: 'b4ad87c0795b89c6e4aa167e160a7f76',
   rawFamilies: '8b386ee676352efa9c9864447424ac04',

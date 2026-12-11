@@ -2523,6 +2523,14 @@
     "en": "328ad6368a172a36",
     "text": "關閉（預設）：用 HSM 中領域金鑰所做的任何事都不會在事件迴圈上等待。每個入口（JWS 或存取權杖、XML 簽章、SAML 斷言、WS-Federation 回應、WS-Trust 權杖、XML 或 JWE 解密、金鑰集的憑證）都使用繫結的非同步 `C_SignAsync`、`C_DecryptAsync` 與 `C_DeriveKeyAsync`。阻塞呼叫會被拒絕（`STS-KEYS-0209`）：沒有非同步呼叫的模組得到的就是這個結果。開啟：明確同意阻塞呼叫——這樣的模組呼叫 `C_Sign`、`C_Decrypt` 或 `C_DeriveKey`，事件迴圈等待權杖。可依領域設定。"
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "在 HSM 中產生組合金鑰"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "關閉（預設）：每把組合 ML-DSA 金鑰都在軟體中產生。開啟後，ML-DSA-87-ES384 或 ML-DSA-65-ES384 金鑰在 HSM 中以兩把權杖金鑰產生，即一把 ML-DSA 金鑰和一把 EC P-384 金鑰，共用一個參照：每一半在權杖內簽章，組合簽章由兩者拼成，任何私密的一半都不會離開權杖。它適用於 keys.signingKeyStore 為 `pkcs11` 時領域發布的組合金鑰，以及 pki.caKeysInHsm 將 CA 金鑰放入權杖時使用上述演算法之一的憑證授權單位金鑰。權杖必須透過能夠傳遞內容字串的繫結，提供帶內容字串（CK_SIGN_ADDITIONAL_CONTEXT）的 CKM_ML_DSA；做不到時（`STS-KEYS-0291`），金鑰在軟體中產生，日誌會說明原因。適用於變更後產生的金鑰。可依領域設定。"
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Cell 金鑰加密金鑰的讀取來源"
@@ -8792,8 +8800,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。兩種混合複合演算法 mldsa87-ecdsa-p384-sha512 與 mldsa65-ecdsa-p384-sha512 依 RFC 10082 簽署，且僅在 keys.postQuantumSigning 開啟時簽署：關閉時 KDC 拒絕簽署回覆（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

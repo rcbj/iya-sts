@@ -2523,6 +2523,14 @@
     "en": "328ad6368a172a36",
     "text": "Av, standard: inget som görs med en av sfärens nycklar i HSM:en väntar på händelseloopen. Varje dörr (en JWS eller åtkomsttoken, en XML-signatur, ett SAML-intyg, ett WS-Federation-svar, en WS-Trust-token, en XML- eller JWE-dekryptering, en nyckeluppsättnings certifikat) använder bindningens asynkrona `C_SignAsync`, `C_DecryptAsync` och `C_DeriveKeyAsync`. Ett blockerande anrop vägras (`STS-KEYS-0209`): det är vad en modul utan asynkront anrop får. På, det uttryckliga medgivandet till blockerande anrop: en sådan modul anropar `C_Sign`, `C_Decrypt` eller `C_DeriveKey` och händelseloopen väntar på token. Kan ställas in per sfär."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Skapa sammansatta nycklar i HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Av, standard: varje sammansatt ML-DSA-nyckel skapas i programvara. På: en ML-DSA-87-ES384- eller ML-DSA-65-ES384-nyckel skapas i HSM:en som två tokennycklar, en ML-DSA-nyckel och en EC P-384-nyckel, under en referens: varje halva signerar där, den sammansatta signaturen sätts ihop av de två, och ingen privat halva lämnar token. Det gäller en sfärs publicerade sammansatta nycklar där keys.signingKeyStore är `pkcs11`, och en certifikatutfärdares nyckel med någon av de algoritmerna där pki.caKeysInHsm lägger CA-nycklar i token. Token måste erbjuda CKM_ML_DSA med en kontextsträng (CK_SIGN_ADDITIONAL_CONTEXT) genom en bindning som kan skicka den; där det inte går (`STS-KEYS-0291`) skapas nyckeln i programvara och loggen säger varför. Gäller en nyckel som skapas efter ändringen. Kan ställas in per sfär."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Varifrån cellens nyckelkrypteringsnyckel läses"
@@ -8792,8 +8800,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
+    "en": "3be524cf28c2dfc9",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet. De två hybrida kompositerna, mldsa87-ecdsa-p384-sha512 och mldsa65-ecdsa-p384-sha512, signerar enligt RFC 10082, och bara medan keys.postQuantumSigning är påslaget: när det är avslaget vägrar KDC:n att signera ett svar (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

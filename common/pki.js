@@ -1201,6 +1201,17 @@ function certificateInstant(at) {
 // one — and a kind the module cannot make (Ed25519 on a module without
 // CKM_EC_EDWARDS_KEY_PAIR_GEN).
 //
+// **BUT A COMPOSITE ML-DSA-87 OR ML-DSA-65 WITH ECDSA P-384 CA KEY MAY BE
+// TWO TOKEN KEYS (#2637)**, where an administrator chose that key
+// algorithm AND turned `keys.pkcs11CompositeKeys` on (off by default): the
+// tier row holds the one reference that names both halves
+// (`crypto.js`, *Composite keys in the HSM*), its public key is RFC 10073's
+// SubjectPublicKeyInfo of the concatenation, and every signature is the two
+// halves signed in the token and assembled — RFC 10073's form, which is the
+// JOSE composite's byte for byte. A token that cannot hold one (no
+// CKM_ML_DSA with a context string; pkcs11js 2.1.7 cannot pass one) leaves
+// it in software with STS-PKI-0314 and the reason.
+//
 // **A KEY ALREADY HELD IS NEVER MOVED BY THE SETTING** (backwards
 // compatibility: moving a CA key is an operator's deliberate act). The act
 // is `rekey-ca-into-hsm` on /admin/pki and POST
@@ -1266,6 +1277,52 @@ function hsmCaKeySpec(keyAlgId) {
   }
   log.debug("Leaving hsmCaKeySpec(). " + (out ? out.kty : 'none'));
   return out ? Object.assign({ signOnly: true }, out) : null;
+}
+
+// The JOSE name of a composite CA key algorithm an HSM can hold as two token
+// keys (#2637), where keys.pkcs11CompositeKeys asks for it; '' otherwise.
+function hsmCompositeCaAlg(keyAlgId) {
+  log.debug("Entering hsmCompositeCaAlg(). " + keyAlgId);
+  const row = algorithmRegistry.bySpelling('x509',
+                                           String(keyAlgId).toLowerCase());
+  const jose = row && stsCrypto.isHsmCompositeAlg(row.jose)
+    ? String(row.jose) : '';
+  const out = jose && config.value('keys.pkcs11CompositeKeys') === true
+    ? jose : '';
+  log.debug("Leaving hsmCompositeCaAlg(). " + (out || 'none'));
+  return out;
+}
+
+// A composite CA key made in the HSM as two token keys, or in software
+// (STS-PKI-0314) where the token cannot hold one.
+async function compositeCaKeyPair(keyAlgId, jose, held, label) {
+  log.debug("Entering compositeCaKeyPair(). " + jose);
+  const problem = stsCrypto.hsmCompositeProblem(held.token, jose);
+  if (problem) {
+    log.debug("Leaving compositeCaKeyPair(). The token cannot.");
+    return caKeyInSoftware(keyAlgId, label, (problem && problem.message) ||
+                           String(problem));
+  }
+  let made;
+  try {
+    made = await stsCrypto.generatePkcs11CompositeKeyPairAsync(held.token,
+      held.uri, jose, label);
+  } catch (e) {
+    log.debug("Caught in compositeCaKeyPair(): " + ((e && e.message) || e));
+    const code = errorCodes.codeOf(e);
+    if (code !== 'STS-KEYS-0207' && code !== 'STS-KEYS-0291' &&
+        code !== 'STS-KEYS-0294') {
+      throw e;
+    }
+    log.debug("Leaving compositeCaKeyPair(). Refused.");
+    return caKeyInSoftware(keyAlgId, label, (e && e.message) || String(e));
+  }
+  log.info('pki: the ' + label + ' key (' + keyAlgId + ') was made in the ' +
+           'HSM, ' + held.uri + ', as two token keys (ML-DSA and P-384): ' +
+           'sensitive, not extractable, sign only.');
+  log.debug("Leaving compositeCaKeyPair().");
+  return { privatePem: made.privateKey.ref,
+           publicPem: made.publicKey.export({ format: 'pem' }) };
 }
 
 // The CKA_LABEL a CA key is made under, so an operator listing the token
@@ -1334,6 +1391,11 @@ async function caKeyPair(keyAlgId, label) {
   }
   const spec = hsmCaKeySpec(keyAlgId);
   const held = require('./secrets').heldSigningToken();
+  const composite = hsmCompositeCaAlg(keyAlgId);
+  if (composite && held) {
+    log.debug("Leaving caKeyPair(). A composite.");
+    return compositeCaKeyPair(keyAlgId, composite, held, label);
+  }
   if (!spec) {
     log.debug("Leaving caKeyPair(). Not a kind the HSM holds.");
     return caKeyInSoftware(keyAlgId, label, 'no PKCS#11 mechanism signs a ' +
@@ -8902,9 +8964,14 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
  * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
  * for a realm whose clients verify RFC 9882; no shipping client does yet,
  * and an ML-KEM exchange under the default key is confidentiality only.
+ * The two hybrid composites (#2636) are offered for a realm whose clients
+ * verify RFC 10082: a composite leaf is never loaded into OpenSSL, so the
+ * listener-chain refusal (STS-PKI-0272) does not reach it.
  */
 const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                      'mldsa87-ecdsa-p384-sha512',
+                      'mldsa65-ecdsa-p384-sha512'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */
@@ -18520,6 +18587,8 @@ module.exports = {
   describeScope: describeScope,
   describeTree: describeTree,
   caKeysInHsm: caKeysInHsm,
+  // A composite CA key in the HSM (#2637), for tests/pkcs11_composite.js.
+  caKeyPair: caKeyPair,
   caKeyLocation: caKeyLocation,
   caKeysReport: caKeysReport,
   rekeyIntoHsmProblem: rekeyIntoHsmProblem,

@@ -4678,6 +4678,36 @@ const CODES = [
       '(#2635).',
     spec: 'none — a caller names an algorithm the realm does not sign with ' +
       'while post-quantum signing is off' },
+  { code: 'STS-KEYS-0291',
+    summary: 'A composite ML-DSA-87-ES384 or ML-DSA-65-ES384 key cannot be ' +
+      'held in the HSM as two token keys, or its ML-DSA half cannot sign: ' +
+      'the token does not offer CKM_ML_DSA (with its generation mechanism) ' +
+      'or EC P-384 with CKM_ECDSA, or the PKCS#11 binding cannot pass ' +
+      'CKM_ML_DSA a context string (CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js ' +
+      '2.1.7 cannot). Refused before C_SignInit or before any half is made; ' +
+      'where keys.pkcs11CompositeKeys asked for one, the key is made in ' +
+      'software and the line says why (#2637).',
+    spec: 'PKCS#11 3.2 CKM_ML_DSA; draft-ietf-jose-pq-composite-sigs-07; ' +
+      'RFC 10073; nothing is signed' },
+  { code: 'STS-KEYS-0292',
+    summary: 'A half of a composite key in the HSM (its ML-DSA or its P-384 ' +
+      'token key) is not on the token, found at the reference\'s ' +
+      'resolution or at a signature. No signature is made with the other ' +
+      'half alone (#2637).',
+    spec: 'the caller\'s own refusal; nothing is signed' },
+  { code: 'STS-KEYS-0293',
+    summary: 'The two token keys a composite key\'s reference names are not ' +
+      'the pair it was made as (their public key is not the one it ' +
+      'records, or a half is of another parameter set or curve), or a ' +
+      'half\'s signature is not the length its algorithm makes. Refused, ' +
+      'never assembled (#2637).',
+    spec: 'the caller\'s own refusal; nothing is signed' },
+  { code: 'STS-KEYS-0294',
+    summary: 'A composite key\'s P-384 half could not be made in the HSM ' +
+      'after its ML-DSA half was: the ML-DSA half is destroyed and no key ' +
+      'is made. Logged at error level where it could not be destroyed, ' +
+      'naming its CKA_ID, an object no reference names (#2637).',
+    spec: 'none — the key is made in software or the build is refused' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -17501,6 +17531,12 @@ const CODES = [
       'generate, for a generated key; turn the setting on only for a ' +
       'partner that can take nothing but a password.',
     spec: 'none (a refused administrative change)' },
+  { code: 'STS-KRB-0271',
+    summary: 'A PKINIT AuthPack was signed with an RFC 10082 composite ' +
+      '(ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while ' +
+      'keys.postQuantumSigning is off in the realm, which refuses every ' +
+      'composite signature in both directions (#2636).',
+    spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

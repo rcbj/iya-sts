@@ -1441,7 +1441,8 @@ function hsmKeyReport() {
   });
   // The published post-quantum set (#2220): each key where it was made —
   // the ML-DSA and SLH-DSA keys in the token where it offers CKM_ML_DSA or
-  // CKM_SLH_DSA, the composites always in software.
+  // CKM_SLH_DSA, the composites in software but for ML-DSA-87-ES384 and
+  // ML-DSA-65-ES384 where keys.pkcs11CompositeKeys put them there (#2637).
   (keys.pqKeys || []).forEach(function (one) {
     place(one.alg, one.privateKey);
   });
@@ -8358,8 +8359,14 @@ function oauthError(res, status, error, description) {
 // SLH-DSA-SHA2-128s and -SHAKE-128s — is made in the token when it lists
 // PKCS#11 3.2's generation mechanism and CKM_ML_DSA or CKM_SLH_DSA with
 // CKF_SIGN (`Pkcs11Token.canGenerate()`), and in software only when it does
-// not; the seven composites stay in software, because no PKCS#11 mechanism
-// signs one. `hsmKeyReport()` says which went where, per key.
+// not. The composites stay in software, because no PKCS#11 mechanism signs
+// one — except ML-DSA-87-ES384 and ML-DSA-65-ES384 since #2637, which are
+// made in the token as TWO token keys under one reference where the realm
+// turns `keys.pkcs11CompositeKeys` on (off by default) and the token can
+// hold them (`crypto.js`, *Composite keys in the HSM*: CKM_ML_DSA with a
+// context string, which pkcs11js 2.1.7 cannot pass, so with the shipped
+// binding they are still made in software and STS-KEYS-0291 says why).
+// `hsmKeyReport()` says which went where, per key.
 //
 // The private key of a key made in the token is its REFERENCE (a string,
 // `pkcs11-key:v1:…`), which every signing door asks `isHsmKey()` of; the
@@ -8393,10 +8400,74 @@ function pqPairFromHsm(made) {
            priv: made.privateKey.ref };
 }
 
+// A COMPOSITE OF THE PUBLISHED SET IN THE HSM (#2637): only where the
+// realm asks (`keys.pkcs11CompositeKeys`, off by default) and only the two
+// algorithms an HSM can hold as two token keys. A token that cannot hold
+// one (STS-KEYS-0291) leaves the key in software, logged with the reason;
+// asked and not had is said, never silent.
+function pqCompositeInHsm(alg, hsm, realmId) {
+  log.debug("Entering pqCompositeInHsm(). " + alg);
+  if (!hsm || !stsCrypto.isHsmCompositeAlg(alg)) {
+    log.debug("Leaving pqCompositeInHsm(). Not one.");
+    return false;
+  }
+  const realm = realmForKeys(realmId);
+  const asked = realms.run(realm, function () {
+    return config.value('keys.pkcs11CompositeKeys') === true;
+  });
+  if (!asked) {
+    log.debug("Leaving pqCompositeInHsm(). Not asked.");
+    return false;
+  }
+  const problem = stsCrypto.hsmCompositeProblem(hsm.token, alg);
+  if (problem) {
+    realms.run(realm, function () {
+      compositeInSoftware(alg, problem);
+    });
+    log.debug("Leaving pqCompositeInHsm(). The token cannot.");
+    return false;
+  }
+  log.debug("Leaving pqCompositeInHsm(). In the HSM.");
+  return true;
+}
+
+// A composite asked of the HSM and made in software: the token cannot hold
+// one (STS-KEYS-0291), or a half could not be made and the other went with
+// it (STS-KEYS-0294). Anything else is thrown, as for every other key.
+function compositeInSoftware(alg, e) {
+  log.debug("Entering compositeInSoftware(). " + alg);
+  const code = errorCodes.codeOf(e);
+  if (code !== 'STS-KEYS-0291' && code !== 'STS-KEYS-0294' &&
+      code !== 'STS-KEYS-0207') {
+    throw e;
+  }
+  log.warn(errorCodes.tag(code) + 'helpers: keys.pkcs11CompositeKeys is on ' +
+           'and the "' + realms.currentId() + '" realm\'s ' + alg + ' key is ' +
+           'made in software: ' + ((e && e.message) || e));
+  log.debug("Leaving compositeInSoftware().");
+}
+
 // One key of the published set: in the token where it offers the
 // algorithm, in software otherwise. Synchronous (`pqKeysFor()`'s door).
 function pqPairFor(alg, hsm, realmId) {
   log.debug("Entering pqPairFor(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    try {
+      const made = realms.run(realmForKeys(realmId), function () {
+        return stsCrypto.generatePkcs11CompositeKeyPair(hsm.token, hsm.uri,
+          alg, hsmLabel(alg.toLowerCase()));
+      });
+      log.debug("Leaving pqPairFor(). A composite in the HSM.");
+      return pqPairFromHsm(made);
+    } catch (e) {
+      log.debug("Caught in pqPairFor(): " + ((e && e.message) || e));
+      realms.run(realmForKeys(realmId), function () {
+        compositeInSoftware(alg, e);
+      });
+    }
+    log.debug("Leaving pqPairFor(). The composite in software.");
+    return pqJose.generate(alg);
+  }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
     try {
@@ -8421,6 +8492,21 @@ function pqPairFor(alg, hsm, realmId) {
 // child processes `pq_jose.js` makes the rest in.
 function pqPairForAsync(alg, hsm, realmId) {
   log.debug("Entering pqPairForAsync(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    const label = realms.run(realmForKeys(realmId), function () {
+      return hsmLabel(alg.toLowerCase());
+    });
+    log.debug("Leaving pqPairForAsync(). A composite in the HSM.");
+    return stsCrypto.generatePkcs11CompositeKeyPairAsync(hsm.token, hsm.uri,
+                                                         alg, label)
+      .then(pqPairFromHsm, function (e) {
+        log.debug("Caught in pqPairForAsync(): " + ((e && e.message) || e));
+        realms.run(realmForKeys(realmId), function () {
+          compositeInSoftware(alg, e);
+        });
+        return pqJose.generateAsync(alg);
+      });
+  }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
     const label = realms.run(realmForKeys(realmId), function () {
