@@ -6613,6 +6613,12 @@ const CODES = [
       'describes, so binding each and making another grew the entry ' +
       'without bound. Delete one first.',
     spec: 'HTTP 429 on the portal, the console or /admin-api' },
+  { code: 'STS-ENROLL-0099',
+    summary: 'A certificate request over ACME, EST or SCEP carries an RSA ' +
+      'key under the floor the realm holds a certificate of that profile ' +
+      'to wherever it is used: keys.peerRsaMinBits, which every enrolled ' +
+      'certificate meets when it is presented back to the realm (#2602).',
+    spec: 'ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },
@@ -31193,6 +31199,13 @@ const CODES = [
     summary: 'A localized-claims write was refused by the directory: the ' +
       'person is not in this realm, the directory slot is empty, or the ' +
       'write did not land (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1102',
+    summary: 'Storing a certificate on a person\'s or an application\'s ' +
+      'entry was refused: its RSA key is under keys.peerRsaMinBits or ' +
+      'saml.xmlSignatureMinRsaBits, the floors a stored certificate meets ' +
+      'at a certificate sign-in and on a signed WS-Trust request, and ' +
+      'keys.storedCertificateRsaFloor is on (#2602).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

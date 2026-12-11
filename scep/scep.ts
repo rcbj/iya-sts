@@ -580,6 +580,12 @@ class Scep {
     const byCode = {
       'STS-ENROLL-0031': 'badAlg',
       'STS-ENROLL-0032': 'badAlg',
+      // AN RSA KEY UNDER THE REALM'S FLOOR (#2602) is badAlg because RFC
+      // 8894 section 3.2.1.4 has no failInfo closer to "key too small": its
+      // five are badAlg, badMessageCheck, badRequest, badTime and
+      // badCertId. sscep prints it as "Unrecognized or unsupported
+      // algorithm ident", which is what an operator will see.
+      'STS-ENROLL-0099': 'badAlg',
       'STS-ENROLL-0033': 'badMessageCheck',
       'STS-ENROLL-0018': 'badMessageCheck',
       'STS-ENROLL-0019': 'badMessageCheck'

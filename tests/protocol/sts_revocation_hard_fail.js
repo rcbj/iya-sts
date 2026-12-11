@@ -140,7 +140,7 @@ async function personWith(realm, name, leafPem) {
 // cRLDistributionPoints extension (RFC 9608 section 3 forbids the pair).
 function noRevAvailChain() {
   log.debug("Entering noRevAvailChain().");
-  const rootKeys = forge.pki.rsa.generateKeyPair(2048);
+  const rootKeys = forge.pki.rsa.generateKeyPair(3072);
   const root = forge.pki.createCertificate();
   root.publicKey = rootKeys.publicKey;
   root.serialNumber = "01" + nodeCrypto.randomBytes(8).toString("hex");
@@ -154,7 +154,7 @@ function noRevAvailChain() {
     { name: "keyUsage", keyCertSign: true, cRLSign: true, critical: true },
     { name: "subjectKeyIdentifier" }]);
   root.sign(rootKeys.privateKey, forge.md.sha256.create());
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forge.pki.rsa.generateKeyPair(3072);
   const leaf = forge.pki.createCertificate();
   leaf.publicKey = leafKeys.publicKey;
   leaf.serialNumber = "02" + nodeCrypto.randomBytes(8).toString("hex");

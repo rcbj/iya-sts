@@ -1332,6 +1332,7 @@ Raised from: common/cert_enrollment.ts, common/enrollment_monitor.ts.
 | `STS-ENROLL-0096` | EST refused an application an authentication method or /serverkeygen that its own estBasicAuthentication, estCertificateAuthentication or estServerKeyGeneration turns off. | RFC 7030 HTTP 403 |
 | `STS-ENROLL-0097` | An enrollment request, or the certificate presented to re-enroll, names a person as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. | ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest |
 | `STS-ENROLL-0098` | An ACME External Account Binding key was not made because the entry already keeps 50 EAB keys, bound and unused together (ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it describes, so binding each and making another grew the entry without bound. Delete one first. | HTTP 429 on the portal, the console or /admin-api |
+| `STS-ENROLL-0099` | A certificate request over ACME, EST or SCEP carries an RSA key under the floor the realm holds a certificate of that profile to wherever it is used: keys.peerRsaMinBits, which every enrolled certificate meets when it is presented back to the realm (#2602). | ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg |
 
 ## STS-ACME
 
@@ -6567,6 +6568,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0999` | A person's previous Kerberos key versions were not dropped: another request worker or node changed their keys (a derivation, a drop) after this one read them, and the store decided the write against the stored keys (#2503). Nothing was dropped; the keys the other process wrote stand. Look at them again and retry. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1102` | Storing a certificate on a person's or an application's entry was refused: its RSA key is under keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the floors a stored certificate meets at a certificate sign-in and on a signed WS-Trust request, and keys.storedCertificateRsaFloor is on (#2602). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 
