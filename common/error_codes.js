@@ -15838,7 +15838,7 @@ const CODES = [
       'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
       'metadata address or could not be resolved (#2481).',
     spec: 'HTTP 502 or 500 page for the federated sign-in it was part of' },
-  { code: 'STS-FED-0256',
+  { code: 'STS-FED-0258',
     summary: 'A FAPI 1.0 Advanced relationship is about to present a TLS ' +
       'client certificate whose row says it was issued for another realm ' +
       'or another relationship, so the row was copied onto this one. The ' +

@@ -245,7 +245,7 @@ class FederationClientCertificate {
       // WHERE THIS ROW WAS MADE (#2615): the realm and relationship it was
       // issued for, the process and thread, the caller and when. A row read
       // back that names another realm or relationship was copied, and
-      // materialFor() says so (STS-FED-0256).
+      // materialFor() says so (STS-FED-0258).
       issuedIn: {
         realm: String(realms.currentId() || ''),
         relationship: id,
@@ -317,7 +317,7 @@ class FederationClientCertificate {
    * the one this process saw it present last (#2615): its serial,
    * x5t#S256, subject, issuer and notBefore, where it says it was issued,
    * and the frames that asked. A row whose `issuedIn` names another realm
-   * or relationship is a copy, and is `STS-FED-0256`. Decides nothing.
+   * or relationship is a copy, and is `STS-FED-0258`. Decides nothing.
    *
    * @param id - the relationship id
    * @param row - the row about to be presented
@@ -355,7 +355,7 @@ class FederationClientCertificate {
         : '; it presented serial ' + (before || 'none') + ' before') +
       '. Asked from ' + frames + '.';
     if (foreign) {
-      log.warn(errorCodes.tag('STS-FED-0256') + said + ' The row was ' +
+      log.warn(errorCodes.tag('STS-FED-0258') + said + ' The row was ' +
                'issued for another realm or relationship, so it was copied.');
     } else {
       log.info(said);

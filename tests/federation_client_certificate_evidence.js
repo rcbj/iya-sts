@@ -20,7 +20,7 @@
 //   * a directory write of the attribute that is NOT that writer's is
 //     named (`STS-LDAP-0305`), and the sanctioned one is not;
 //   * `materialFor()` logs a presentation whose serial changed, once, and
-//     names a row copied from another relationship (`STS-FED-0256`).
+//     names a row copied from another relationship (`STS-FED-0258`).
 //
 // IN A CHILD PROCESS, for `federation_fapi_client.js`'s reason: the stack
 // is loaded whole, and the logger is the process's.
@@ -187,12 +187,12 @@ function childMain() {
     // --- 4. presenting the copy names it as a copy ------------------------
     mark = lines.length;
     const thirdA = await Cert.materialFor(federation.get(A));
-    const copied = since(mark, /STS-FED-0256/);
+    const copied = since(mark, /STS-FED-0258/);
     note(thirdA.ok && copied.length === 1 &&
          copied[0].indexOf('serial ' + madeB.row.serialHex) !== -1 &&
          copied[0].indexOf('presented serial ' + rowA.serialHex) !== -1,
          '6. presenting a row issued for another relationship is ' +
-         'STS-FED-0256, with the serial presented before',
+         'STS-FED-0258, with the serial presented before',
          JSON.stringify(since(mark, /presents its TLS/)));
     federation.remove(A);
     federation.remove(B);
@@ -256,6 +256,6 @@ module.exports = {
   describe: 'A FAPI 1.0 Advanced relationship\'s client certificate (#2615): ' +
             'every write and changed presentation logged by serial, a ' +
             'write by another writer STS-LDAP-0305, a copied row ' +
-            'STS-FED-0256',
+            'STS-FED-0258',
   run: run
 };
