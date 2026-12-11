@@ -758,6 +758,18 @@ its own CA (`protocol/outbound_test_ca.js`) or the process's
 `tlsServer.clientAuthOptions('optional')`, the function `server.js` builds the
 main port with.
 
+**A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654,
+2026-12-11).** Every `*_model_wire` test, in process and over the wire, masks
+a value it has no name for with a `random` pattern that needs a capital and a
+digit, so real words stay unmasked; a random value lacking one (about one in
+36 at 22 characters) was left in the page and the test failed by chance
+(#2030, #2645, #2653). Each test's `firstDifference()` now asks
+`protocol/wire_random.js` first: a recorded string's every `<random>` stands
+for that placeholder or any run of base64/base64url characters of 16 or more,
+the text around it compared exactly. When that is what made two strings
+equal the test logs `A recorded <random> at …` at info: name that member in
+the test's `normalise()`. A new wire test's `firstDifference()` asks it too.
+
 **THE STACK'S OWN DECISIONS ARE ARGUED WHERE THEY LIVE**, not here. The
 host-run stack's — why it was its own compose project on a free host port
 found at start (so a run could never take, or tear down, the `sts` container a
