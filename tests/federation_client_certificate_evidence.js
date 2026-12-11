@@ -48,12 +48,37 @@ function childMain() {
                     detail: detail === undefined ? '' : String(detail) });
     return !!ok;
   }
+  // THE FEDERATION REGISTER'S DIRECTORY SLOT, captured as it is filled.
+  // `readFederation()` and `writeFederation()` are not exports of
+  // `ldap_server.js`: they are the object that module hands
+  // `federation.setDirectory()` at its require (rule 3e). Requiring
+  // `federation.js` here first would move it in the require order, so the
+  // module's exports are wrapped as they are first loaded instead, whoever
+  // loads them, and the stack's own order is untouched.
+  let fedDirectory = null;
+  const Module = require('module');
+  const load = Module._load;
+  Module._load = function (request) {
+    const out = load.apply(this, arguments);
+    if (/(^|\/)federation\/federation(\.js)?$/.test(String(request)) &&
+        out && typeof out.setDirectory === 'function' &&
+        !out.setDirectory.fceWrapped) {
+      const set = out.setDirectory;
+      out.setDirectory = function (fns) {
+        fedDirectory = fns || null;
+        return set(fns);
+      };
+      out.setDirectory.fceWrapped = true;
+    }
+    return out;
+  };
   const main = async function () {
     require(ROOT_DIR + '/common/protocol_stack');
+    Module._load = load;
+    const realms = require(ROOT_DIR + '/common/realms');
     const helpers = require(ROOT_DIR + '/common/helpers');
     const config = require(ROOT_DIR + '/common/config');
     const federation = require(ROOT_DIR + '/federation/federation');
-    const directory = require(ROOT_DIR + '/ldap/ldap_server');
     const Cert = require(ROOT_DIR +
                          '/federation/federation_client_certificate');
     // Every line at info and above, captured as it is written.
@@ -97,7 +122,11 @@ function childMain() {
                                    'the #2615 test');
     const rowA = (madeA && madeA.row) || {};
     const at = rowA.issuedIn || {};
-    note(madeA && madeA.ok && at.realm === '' && at.relationship === A &&
+    // The default realm's id is `default` (`realms.currentId()`), which is
+    // what the row names and what materialFor() compares it with.
+    note(madeA && madeA.ok &&
+         at.realm === String(realms.currentId() || '') &&
+         at.relationship === A &&
          at.caller === 'the #2615 test' && typeof at.pid === 'number' &&
          /^\d{4}-/.test(String(at.at)) && String(rowA.issuer).length > 0,
          '1. the row issue() makes records its realm, relationship, caller ' +
@@ -132,7 +161,9 @@ function childMain() {
     const recordA = federation.get(A);
     // B's row copied onto A, through the directory and not through the
     // one writer: what the plan's failure looked like from outside.
-    const attrs = directory.readFederation(A) || {};
+    note(!!fedDirectory, 'the federation register\'s directory slot was ' +
+         'captured as it was filled');
+    const attrs = fedDirectory.readFederation(A) || {};
     const copy = {};
     Object.keys(attrs.attributes || {}).forEach(function (name) {
       if (name.toLowerCase() !== 'entrydn') {
@@ -143,7 +174,7 @@ function childMain() {
       return name.toLowerCase() === 'fedclientcertificate';
     })[0] || 'fedClientCertificate';
     copy[certName] = [JSON.stringify(madeB.row)];
-    const wrote = directory.writeFederation(A, copy);
+    const wrote = fedDirectory.writeFederation(A, copy);
     const named = since(mark, /STS-LDAP-0305/);
     note(recordA && wrote && named.length === 1 &&
          named[0].indexOf('serial ' + rowA.serialHex) !== -1 &&
