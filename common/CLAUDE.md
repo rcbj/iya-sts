@@ -8772,10 +8772,37 @@ SLH-DSA has no mechanism here. `docs/v1.2.0/hsm.md` is the operator half.
   before a set is read). The RS256, XML and curve keys the module makes; a
   curve it answers "not supported" for (`STS-KEYS-0207`, Ed448 on SoftHSM2)
   is made in software, logged, and `hsmKeyReport()` says so — as it does of
-  every post-quantum key, which never goes to an HSM. `prepareKeySet()` and
+  every post-quantum key it made in software (#2220 and #2637 put some in
+  the token, below). `prepareKeySet()` and
   a rotation's `mintStandbyKey()` generate off the loop
   (`C_GenerateKeyPairAsync`). Signer-group, pinned and credential-signer keys
   stay software.
+* **A COMPOSITE IN THE TOKEN IS TWO KEYS UNDER ONE REFERENCE (#2637,
+  `keys.pkcs11CompositeKeys`, off by default).** ML-DSA-87-ES384 and
+  ML-DSA-65-ES384 only — the realm's published key (`helpers.js`'s
+  `pqCompositeInHsm()`) and a composite CA key (`pki.js`'s
+  `compositeCaKeyPair()`). No mechanism signs a composite, so `crypto.js`
+  (*Composite keys in the HSM*) signs the ML-DSA half over M' with the Label
+  as its context and the P-384 half over SHA-384(M') in the token, both at
+  once, and `pq_jose.compositeFromHalves()` assembles the draft's bytes; the
+  M' and Label are `pq_jose.js`'s, and the published key is
+  `pqc_x509.js`'s SPKI. **The reference is still `pkcs11-key:v1:`**, with
+  `alg` the composite's NAME, `id` both CKA_IDs and a `composite` member
+  `{ml, trad, pub}` — `pub` the SHA-256 of the composite public key, so a
+  resolution that finds two halves not made together refuses
+  (`STS-KEYS-0293`) instead of signing. **One string holds both halves, so
+  every write of it is atomic**: the keystore blob, a rotation's
+  `promoteGenerations()` (the row replaced whole) and the CA tier row — no
+  reader sees one new half and one old. A half missing is `STS-KEYS-0292`;
+  a second half that cannot be made destroys the first (`STS-KEYS-0294`,
+  `destroyById()`). **THE CONTEXT STRING IS THE GATE** (`STS-KEYS-0291`):
+  PKCS#11 3.2's `CK_SIGN_ADDITIONAL_CONTEXT` holds a pointer, pkcs11js 2.1.7
+  has no parameter type for it, and SoftHSM 2.6 has no ML-DSA, so with the
+  shipped binding a composite is made in software and an ML-DSA signature
+  with a context is refused before C_SignInit — never made without it. The
+  engine passes it only through a binding that declares
+  `CK_PARAMS_SIGN_ADDITIONAL_CONTEXT`; `tests/tools/fake-pkcs11.js` is the
+  one that does today (`tests/pkcs11_composite.js`).
 * **EVERY DOOR OFF THE EVENT LOOP (the P8 follow-up, 2026-11-23).** rcbj:
   "I do not want this activity to block the main event loop." Until then the
   synchronous doors either waited on the token there

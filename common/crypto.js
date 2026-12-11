@@ -24687,6 +24687,11 @@ function hsmKeyOf(key) {
 // token's C_Sign behind it.
 function makeHsmKey(token, engineKey, publicKey, ref) {
   log.debug('Entering makeHsmKey().');
+  if (ref && ref.composite) {
+    // Two token keys under one reference (#2637).
+    log.debug('Leaving makeHsmKey(). A composite.');
+    return makeHsmCompositeKey(token, engineKey, publicKey, ref);
+  }
   const text = hsmRefText(ref);
   const kind = publicKey.asymmetricKeyType;
   const out = Object.freeze({
@@ -24866,6 +24871,16 @@ function ecPointOf(publicKey) {
 // is called in the engine (`crypto_impl/pkcs11.js`'s SIGNING).
 function hsmSigningAlg(key, jwsAlg) {
   log.debug('Entering hsmSigningAlg(). ' + jwsAlg);
+  // A COMPOSITE IN THE HSM (#2637) signs its own algorithm and nothing
+  // else; its object assembles the two halves.
+  if (key.composite) {
+    if (key.composite !== jwsAlg) {
+      throw errorCodes.mark(new Error('the HSM key (' + key.composite +
+        ') does not sign ' + jwsAlg), 'STS-KEYS-0206');
+    }
+    log.debug('Leaving hsmSigningAlg(). A composite.');
+    return jwsAlg;
+  }
   const spec = JWS_ALGS[jwsAlg];
   const kind = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails || {};
@@ -24890,8 +24905,8 @@ function hsmSigningAlg(key, jwsAlg) {
   if (!fits || signing === undefined) {
     throw errorCodes.mark(new Error('the HSM key (' + kind + ') does not ' +
       'sign ' + jwsAlg + '; ML-DSA and SLH-DSA are asked of the HSM only ' +
-      'for a key of that parameter set, and the composites, HMAC and ' +
-      'Ed448 stay in software'), 'STS-KEYS-0206');
+      'for a key of that parameter set, a composite only of a composite ' +
+      'key there, and HMAC and Ed448 stay in software'), 'STS-KEYS-0206');
   }
   log.debug('Leaving hsmSigningAlg().');
   return jwsAlg;
@@ -25410,6 +25425,574 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
 }
 
 // ---------------------------------------------------------------------------
+// COMPOSITE KEYS IN THE HSM (#2637, umbrella #2632; rcbj, 2026-12-11:
+// "implement, not only design").
+//
+// PKCS#11 has no composite mechanism, so a composite ML-DSA-87-ES384 or
+// ML-DSA-65-ES384 key in the token is TWO token keys: an ML-DSA key
+// (CKM_ML_DSA_KEY_PAIR_GEN, the parameter set on the key) and an EC P-384
+// key, each sensitive, non-extractable and sign-only, each signing its own
+// half there, and the composite signature assembled here
+// (`pq_jose.compositeFromHalves()`):
+//
+//   M'  = "CompositeAlgorithmSignatures2025" || Label || 0x00 || SHA-512(M)
+//   sig = CKM_ML_DSA(M', ctx = Label) || DER(CKM_ECDSA(SHA-384(M')))
+//
+// which is draft-ietf-jose-pq-composite-sigs-07's JWS signature and RFC
+// 10073's X.509 one byte for byte, so one key serves the JWKS and a CA.
+//
+// ONE REFERENCE NAMES BOTH HALVES, and it is the unit everything holds:
+// `pkcs11-key:v1:<b64url {token, kty: 'AKP', alg, id, composite: {ml,
+// trad, pub}}>` — the algorithm by its NAME, the two CKA_IDs, and SHA-256
+// of the composite public key. A reference without `composite` is the
+// single key it always was, read as before, so nothing stored changes. A
+// key set, a CA tier row, the pool's channel and the store carry the one
+// string; a rotation replaces it whole (`helpers.js`'s generations, under
+// the realm's compare-and-swap); so no process, worker or node can ever
+// hold one new half and one old. The fingerprint is what makes a
+// resolution refuse a pair that is not the pair it was made as.
+//
+// REFUSED, NEVER HALF-SIGNED (each with its code):
+//   * STS-KEYS-0291 — the token cannot take the ML-DSA half's context
+//     string (no CKM_ML_DSA, or a binding that cannot pass
+//     CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js 2.1.7 cannot), checked before
+//     any C_SignInit and before a generation;
+//   * STS-KEYS-0292 — a half is not on the token, found missing at a
+//     resolution or at a signature;
+//   * STS-KEYS-0293 — the halves found are not the pair the reference
+//     names (the fingerprint differs, or a half is of another parameter set
+//     or curve), or a half's signature is not the length its algorithm
+//     makes;
+//   * STS-KEYS-0294 — a generation that failed after its first half was
+//     made: that half is destroyed, and logged where it could not be.
+// The two halves are signed concurrently and the composite exists only when
+// both answered; either failing fails the whole, and nothing of the other
+// is returned.
+//
+// OFF BY DEFAULT: nothing makes one unless `keys.pkcs11CompositeKeys` is on
+// (`helpers.js` for a realm's published set, `pki.js` for a CA key whose
+// algorithm an administrator chose). Only these two algorithms: the other
+// composites' traditional halves (P-256, Ed25519, Ed448) are not offered.
+// ---------------------------------------------------------------------------
+const HSM_COMPOSITE_ALGS = Object.freeze(['ML-DSA-87-ES384',
+                                          'ML-DSA-65-ES384']);
+
+/**
+ * Whether a JOSE algorithm is one whose composite key can be held in an HSM
+ * as two token keys (#2637).
+ *
+ * @param alg - a JOSE algorithm name
+ * @returns true for ML-DSA-87-ES384 and ML-DSA-65-ES384
+ */
+function isHsmCompositeAlg(alg) {
+  log.debug('Entering isHsmCompositeAlg(). ' + alg);
+  const out = HSM_COMPOSITE_ALGS.indexOf(String(alg)) >= 0;
+  log.debug('Leaving isHsmCompositeAlg(). ' + out);
+  return out;
+}
+
+// The composite's halves: its pq_jose row, the ML-DSA set, the curve and
+// JOSE name of its ECDSA half, its Label as bytes, and its X.509 id.
+function hsmCompositeParts(alg) {
+  log.debug('Entering hsmCompositeParts(). ' + alg);
+  const cfg = pqJose.COMPOSITES[alg];
+  const trad = cfg ? pkcs11Engine.SIGNING[cfg.trad] : null;
+  if (!isHsmCompositeAlg(alg) || !cfg || !trad) {
+    throw errorCodes.mark(new Error('no composite key of "' + alg + '" is ' +
+      'held in an HSM; only ' + HSM_COMPOSITE_ALGS.join(' and ') +
+      ' are'), 'STS-KEYS-0291');
+  }
+  log.debug('Leaving hsmCompositeParts().');
+  return { cfg: cfg, ml: cfg.ml, trad: cfg.trad, crv: trad.crv,
+           label: Buffer.from(cfg.label, 'utf8'),
+           x509: algorithmRegistry.spelling(alg, 'x509') };
+}
+
+/**
+ * Why a composite key of this algorithm cannot be made and signed in this
+ * token, or null where it can: both generation mechanisms, CKM_ECDSA with
+ * CKF_SIGN, and an ML-DSA signature with a context string
+ * (`Pkcs11Token.contextSigning()`).
+ *
+ * @param token - the token
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @returns a STS-KEYS-0291 error, or null
+ */
+function hsmCompositeProblem(token, alg) {
+  log.debug('Entering hsmCompositeProblem(). ' + alg);
+  let parts;
+  try {
+    parts = hsmCompositeParts(alg);
+  } catch (e) {
+    log.debug('Caught in hsmCompositeProblem(): ' + ((e && e.message) || e));
+    log.debug('Leaving hsmCompositeProblem(). Not one.');
+    return e;
+  }
+  const CK = pkcs11Engine.CK;
+  const missing = [];
+  if (!token.canGenerate({ kty: 'AKP', alg: parts.ml })) {
+    missing.push('CKM_ML_DSA_KEY_PAIR_GEN and CKM_ML_DSA for ' + parts.ml);
+  }
+  if (!token.canGenerate({ kty: 'EC', crv: parts.crv }) ||
+      !token.offers(CK.CKM_ECDSA, CK.CKF_SIGN)) {
+    missing.push('CKM_EC_KEY_PAIR_GEN and CKM_ECDSA for ' + parts.crv);
+  }
+  if (!token.contextSigning()) {
+    missing.push('an ML-DSA context string (CKM_ML_DSA with ' +
+                 'CK_SIGN_ADDITIONAL_CONTEXT, through a binding that can ' +
+                 'pass it)');
+  }
+  if (!missing.length) {
+    log.debug('Leaving hsmCompositeProblem(). None.');
+    return null;
+  }
+  log.debug('Leaving hsmCompositeProblem(). ' + missing.length + '.');
+  return errorCodes.mark(new Error('a ' + alg + ' key cannot be held in ' +
+    token.describe() + ' as two token keys: it lacks ' +
+    missing.join('; ')), 'STS-KEYS-0291');
+}
+
+// SHA-256 of a composite public key, as the reference carries it.
+function compositeFingerprint(raw) {
+  log.debug('Entering compositeFingerprint().');
+  log.debug('Leaving compositeFingerprint().');
+  return b64u(nodeCrypto.createHash('sha256').update(raw).digest());
+}
+
+// The composite public key from its two halves' public keys — the raw
+// ML-DSA key (`raw`, as the engine answers it) and the P-384 KeyObject —
+// held to their lengths (STS-KEYS-0293): a half of another parameter set
+// or curve is not this composite's.
+function compositeRawPublic(alg, mlPublic, ecPublic) {
+  log.debug('Entering compositeRawPublic(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const mlRaw = Buffer.from((mlPublic && mlPublic.raw) || []);
+  const details = (ecPublic && ecPublic.asymmetricKeyDetails) || {};
+  const setOk = String((mlPublic && mlPublic.asymmetricKeyDetails &&
+                        mlPublic.asymmetricKeyDetails.parameterSet) || '') ===
+                parts.ml && mlRaw.length === pqJose.ML_SIZES[parts.ml].pub;
+  if (!setOk || details.namedCurve !== 'secp384r1') {
+    log.debug('Leaving compositeRawPublic(). Not this pair.');
+    throw errorCodes.mark(new Error('the token keys named as the halves of ' +
+      'a ' + alg + ' key are not an ' + parts.ml + ' key and a P-384 key'),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeRawPublic().');
+  return Buffer.concat([mlRaw, ecPointOf(ecPublic)]);
+}
+
+// The composite public key as the rest of the service reads a public key:
+// its raw octets (the AKP JWK's `pub`), and an `export()` that answers the
+// RFC 10073 SubjectPublicKeyInfo (DER or PEM) or the AKP JWK.
+function compositePublicKey(alg, raw) {
+  log.debug('Entering compositePublicKey(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const bytes = Buffer.from(raw);
+  const out = Object.freeze({
+    raw: bytes,
+    type: 'public',
+    asymmetricKeyType: 'ml-dsa-composite',
+    asymmetricKeyDetails: Object.freeze({ parameterSet: alg }),
+    export: function (opts) {
+      log.debug('Entering compositePublic.export().');
+      const o = opts || {};
+      if (o.format === 'jwk') {
+        log.debug('Leaving compositePublic.export(). The AKP JWK.');
+        return pqJose.akpPublicJwk(alg, bytes);
+      }
+      if (o.format === 'pem') {
+        log.debug('Leaving compositePublic.export(). PEM.');
+        return pqcX509.publicPem(parts.x509, bytes);
+      }
+      log.debug('Leaving compositePublic.export(). The SPKI.');
+      return Buffer.from(pqcX509.encodeSpki(parts.x509, bytes));
+    }
+  });
+  log.debug('Leaving compositePublicKey().');
+  return out;
+}
+
+// A half's refusal at a signature, said as the composite's: a key gone
+// from the token (STS-KEYS-0203) is STS-KEYS-0292 naming the half; any
+// other refusal passes through with its own code.
+function compositeHalfRefusal(alg, which, e) {
+  log.debug('Entering compositeHalfRefusal(). ' + which);
+  // CKR_KEY_HANDLE_INVALID (0x60) and CKR_OBJECT_HANDLE_INVALID (0x82): the
+  // module's own word for a key destroyed under a handle held.
+  const ckr = Number((e && (e.ckr || e.code)) || 0);
+  if (errorCodes.codeOf(e) !== 'STS-KEYS-0203' && ckr !== 0x60 &&
+      ckr !== 0x82) {
+    log.debug('Leaving compositeHalfRefusal(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfRefusal().');
+  return errorCodes.mark(new Error('the ' + which + ' half of a ' + alg +
+    ' key is not on the token, so no ' + alg + ' signature is made: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+// The two halves' signatures as one, or STS-KEYS-0293.
+function compositeAssembled(alg, mlSig, ecSig) {
+  log.debug('Entering compositeAssembled(). ' + alg);
+  let out;
+  try {
+    out = pqJose.compositeFromHalves(alg, mlSig, ecSig);
+  } catch (e) {
+    log.debug('Caught in compositeAssembled(): ' + ((e && e.message) || e));
+    throw errorCodes.mark(new Error('the token\'s halves of a ' + alg +
+      ' signature are not this composite\'s: ' + ((e && e.message) || e)),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeAssembled().');
+  return out;
+}
+
+// The key object of a composite in the HSM: a KeyObject's shape where a
+// check reads one, both halves' C_Sign behind it, and nothing else — it
+// decrypts and agrees nothing.
+function makeHsmCompositeKey(token, halves, publicKey, ref) {
+  log.debug('Entering makeHsmCompositeKey(). ' + ref.alg);
+  const text = hsmRefText(ref);
+  const alg = String(ref.alg);
+  const parts = hsmCompositeParts(alg);
+  const asked = function (signAlg) {
+    if (signAlg !== alg) {
+      throw errorCodes.mark(new Error('a ' + alg + ' key in the HSM signs ' +
+        alg + ' only, not ' + signAlg), 'STS-KEYS-0206');
+    }
+    if (!token.contextSigning()) {
+      throw hsmCompositeProblem(token, alg) ||
+        errorCodes.mark(new Error('no ML-DSA context string'),
+                        'STS-KEYS-0291');
+    }
+  };
+  const refuseUse = function () {
+    throw errorCodes.mark(new Error('a composite key in the HSM only ' +
+      'signs'), 'STS-KEYS-0206');
+  };
+  const out = Object.freeze({
+    hsm: true,
+    type: 'private',
+    composite: alg,
+    asymmetricKeyType: publicKey.asymmetricKeyType,
+    asymmetricKeyDetails: publicKey.asymmetricKeyDetails,
+    publicKey: publicKey,
+    ref: text,
+    token: token.describe(),
+    export: function (opts) {
+      log.debug('Entering hsmCompositeKey.export().');
+      if (opts && opts.format === 'jwk') {
+        throw errorCodes.mark(new Error('a signing key in the HSM has no ' +
+          'private JWK; it does not leave the HSM'), 'STS-KEYS-0206');
+      }
+      log.debug('Leaving hsmCompositeKey.export(). The reference.');
+      return text;
+    },
+    // Both halves at once, off the event loop; the composite only when
+    // both answered.
+    sign: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.sign(). ' + signAlg);
+      let mPrime;
+      try {
+        asked(signAlg);
+        mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.sign(): ' +
+                  ((e && e.message) || e));
+        return Promise.reject(e);
+      }
+      const half = function (which, run) {
+        return Promise.resolve().then(run).catch(function (e) {
+          throw compositeHalfRefusal(alg, which, e);
+        });
+      };
+      log.debug('Leaving hsmCompositeKey.sign().');
+      return Promise.all([
+        half('ML-DSA', function () {
+          return token.sign(halves.ml, parts.ml, mPrime,
+                            { context: parts.label });
+        }),
+        half('ECDSA', function () {
+          return token.sign(halves.trad, parts.trad, mPrime);
+        })
+      ]).then(function (sigs) {
+        return compositeAssembled(alg, sigs[0], sigs[1]);
+      });
+    },
+    // The blocking door, only where keys.pkcs11SynchronousSign is on.
+    signSync: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.signSync(). ' + signAlg);
+      asked(signAlg);
+      const mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      let mlSig;
+      let ecSig;
+      try {
+        mlSig = token.signSync(halves.ml, parts.ml, mPrime,
+                               { context: parts.label });
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ML-DSA', e);
+      }
+      try {
+        ecSig = token.signSync(halves.trad, parts.trad, mPrime);
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ECDSA', e);
+      }
+      log.debug('Leaving hsmCompositeKey.signSync().');
+      return compositeAssembled(alg, mlSig, ecSig);
+    },
+    decryptOaep: refuseUse,
+    deriveEcdh: refuseUse
+  });
+  hsmKeys.set(text, out);
+  log.debug('Leaving makeHsmCompositeKey().');
+  return out;
+}
+
+// The reference a composite is stored under (see the block above).
+function hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw) {
+  log.debug('Entering hsmCompositeRefFor(). ' + alg);
+  const ml = Buffer.from(mlId).toString('hex');
+  const trad = Buffer.from(tradId).toString('hex');
+  log.debug('Leaving hsmCompositeRefFor().');
+  return { token: String(tokenUri), kty: 'AKP', alg: String(alg),
+           id: ml + '+' + trad,
+           composite: { ml: ml, trad: trad,
+                        pub: compositeFingerprint(raw) } };
+}
+
+// A first half destroyed because its partner could not be made; logged,
+// with STS-KEYS-0294, where even that fails (an orphan in the token, which
+// no reference names and nothing signs with).
+function compositeOrphanSaid(token, alg, id, e) {
+  log.debug('Entering compositeOrphanSaid().');
+  log.error(errorCodes.tag('STS-KEYS-0294') + 'crypto: the ML-DSA half of ' +
+            'a ' + alg + ' key (CKA_ID ' + Buffer.from(id).toString('hex') +
+            ') was made in ' + token.describe() + ', its P-384 half was ' +
+            'not, and the ML-DSA half could not be destroyed: ' +
+            ((e && e.message) || e) + '. No reference names it; remove it ' +
+            'with the token\'s own tool.');
+  log.debug('Leaving compositeOrphanSaid().');
+}
+
+// The refusal a generation whose second half failed is answered with,
+// after the first half is gone.
+function compositeHalfMadeAlone(alg, e) {
+  log.debug('Entering compositeHalfMadeAlone().');
+  log.warn(errorCodes.tag('STS-KEYS-0294') + 'crypto: a ' + alg + ' key\'s ' +
+           'P-384 half could not be made after its ML-DSA half was; the ' +
+           'ML-DSA half was destroyed and no key was made: ' +
+           ((e && e.message) || e));
+  // Re-marked: the token's own code (a full token, a device error) is the
+  // CAUSE, and a caller that falls back to software asks for this one.
+  const out = errorCodes.mark(new Error('The ' + alg + ' key\'s P-384 half ' +
+    'could not be made; its ML-DSA half was destroyed: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0294');
+  /** @type {any} */ (out).cause = e;
+  log.debug('Leaving compositeHalfMadeAlone().');
+  return out;
+}
+
+/**
+ * Generates a composite ML-DSA + P-384 key in an HSM token as two token
+ * keys under one reference, synchronously (#2637). Refused with
+ * STS-KEYS-0291 before anything is made where the token cannot hold one;
+ * a second half that cannot be made takes the first with it.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL, `-ml` and `-ec` appended per half
+ * @returns `{ privateKey, publicKey }`: the HSM key and the composite
+ *   public key
+ */
+function generatePkcs11CompositeKeyPair(token, tokenUri, alg, label) {
+  log.debug('Entering generatePkcs11CompositeKeyPair(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPair(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = token.generateKeyPair({ kty: 'AKP', alg: parts.ml,
+                                     signOnly: true },
+                                   (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = token.generateKeyPair({ kty: 'EC', crv: parts.crv,
+                                   signOnly: true },
+                                 (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    try {
+      token.destroyById(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPair().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+/**
+ * `generatePkcs11CompositeKeyPair()`, off the event loop.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL
+ * @returns a promise of `{ privateKey, publicKey }`
+ */
+async function generatePkcs11CompositeKeyPairAsync(token, tokenUri, alg,
+                                                   label) {
+  log.debug('Entering generatePkcs11CompositeKeyPairAsync(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPairAsync(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = await token.generateKeyPairAsync(
+    { kty: 'AKP', alg: parts.ml, signOnly: true },
+    (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = await token.generateKeyPairAsync(
+      { kty: 'EC', crv: parts.crv, signOnly: true },
+      (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    try {
+      await token.destroyByIdAsync(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPairAsync().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+// A composite's halves found on the token (`findPkcs11KeyPair()`'s, for a
+// reference with `composite`): either missing is STS-KEYS-0292, a pair that
+// is not the one the reference names STS-KEYS-0293.
+function compositeFound(token, ref, mlFound, tradFound) {
+  log.debug('Entering compositeFound().');
+  const raw = compositeRawPublic(String(ref.alg), mlFound.publicKey,
+                                 tradFound.publicKey);
+  if (compositeFingerprint(raw) !== String(ref.composite.pub || '')) {
+    log.debug('Leaving compositeFound(). Not the pair.');
+    throw errorCodes.mark(new Error('the two token keys a ' + ref.alg +
+      ' reference names (' + ref.composite.ml + ', ' + ref.composite.trad +
+      ') are not the pair it was made as: their public key is not the ' +
+      'one it records'), 'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeFound().');
+  return { token: token, key: { composite: true, ml: mlFound.key,
+                                trad: tradFound.key },
+           publicKey: compositePublicKey(String(ref.alg), raw) };
+}
+
+// A half's search refused as the composite's: not on the token
+// (STS-KEYS-0203) is STS-KEYS-0292; a key there that is not of the half's
+// parameter set or curve (the engine's STS-KEYS-0207 on its public key) is
+// STS-KEYS-0293; anything else (the token away) passes through.
+function compositeHalfMissing(ref, which, e) {
+  log.debug('Entering compositeHalfMissing(). ' + which);
+  const code = errorCodes.codeOf(e);
+  if (code === 'STS-KEYS-0207') {
+    log.debug('Leaving compositeHalfMissing(). Not this half.');
+    return errorCodes.mark(new Error('the ' + which + ' half the ' +
+      ref.alg + ' key ' + String(ref.id) + ' names is not a key of that ' +
+      'half\'s kind: ' + ((e && e.message) || e)), 'STS-KEYS-0293');
+  }
+  if (code !== 'STS-KEYS-0203') {
+    log.debug('Leaving compositeHalfMissing(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfMissing().');
+  return errorCodes.mark(new Error('the ' + which + ' half of the ' +
+    ref.alg + ' key ' + String(ref.id) + ' is not on the token, so the ' +
+    'key is not used: ' + ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+function findPkcs11CompositeKeyPair(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPair(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = token.keyPair(Buffer.from(String(ref.composite.ml), 'hex'),
+                            { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = token.keyPair(Buffer.from(String(ref.composite.trad), 'hex'),
+                              { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPair().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+async function findPkcs11CompositeKeyPairAsync(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPairAsync(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.ml), 'hex'),
+      { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.trad), 'hex'),
+      { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPairAsync().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+// ---------------------------------------------------------------------------
 // A CERTIFICATE AUTHORITY'S SIGNATURE IN THE HSM (ASVS 5.0.0 13.3.3,
 // 2026-11-30). `pki.js` makes the Root, Intermediate and Issuing CA keys in
 // the token where `pki.caKeysInHsm` resolves on, and every certificate, CRL
@@ -25438,11 +26021,17 @@ function hsmAlgForX509(sig) {
     alg = (s.pss ? 'PS' : 'RS') + bits;
   } else if (s.kind === 'ec' && bits) {
     alg = 'ES' + bits;
+  } else if (s.kind === 'pqc' && s.pqc) {
+    // A composite CA key in the HSM (#2637): RFC 10073's signature is the
+    // JOSE composite's, byte for byte, so the key signs it by its JOSE name.
+    const row = algorithmRegistry.bySpelling('x509', String(s.pqc));
+    alg = row && isHsmCompositeAlg(row.jose) ? String(row.jose) : '';
   }
   if (!alg) {
     throw errorCodes.mark(new Error('a certificate authority key in the HSM ' +
       'signs with RSA, RSA-PSS or ECDSA over SHA-256, SHA-384 or SHA-512, ' +
-      'or Ed25519, only (' + String(s.id || s.label || 'this algorithm') +
+      'or Ed25519, or a composite ML-DSA-87 or ML-DSA-65 with ECDSA ' +
+      'P-384, only (' + String(s.id || s.label || 'this algorithm') +
       ' is not one)'), 'STS-KEYS-0206');
   }
   log.debug('Leaving hsmAlgForX509(). ' + alg);
@@ -25487,6 +26076,10 @@ async function hsmX509SignatureAsync(key, sig, data) {
  */
 async function findPkcs11KeyPairAsync(token, ref) {
   log.debug('Entering findPkcs11KeyPairAsync().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPairAsync(). A composite.');
+    return findPkcs11CompositeKeyPairAsync(token, ref);
+  }
   const found = await token.keyPairAsync(Buffer.from(String(ref.id), 'hex'),
                                          { kty: ref.kty, crv: ref.crv,
                                            alg: ref.alg });
@@ -25496,6 +26089,10 @@ async function findPkcs11KeyPairAsync(token, ref) {
 
 function findPkcs11KeyPair(token, ref) {
   log.debug('Entering findPkcs11KeyPair().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPair(). A composite.');
+    return findPkcs11CompositeKeyPair(token, ref);
+  }
   const found = token.keyPair(Buffer.from(String(ref.id), 'hex'),
                               { kty: ref.kty, crv: ref.crv, alg: ref.alg });
   log.debug('Leaving findPkcs11KeyPair().');
@@ -26494,6 +27091,11 @@ module.exports = {
   hsmRefOf: hsmRefOf,
   generatePkcs11KeyPair: generatePkcs11KeyPair,
   generatePkcs11KeyPairAsync: generatePkcs11KeyPairAsync,
+  HSM_COMPOSITE_ALGS: HSM_COMPOSITE_ALGS,
+  isHsmCompositeAlg: isHsmCompositeAlg,
+  hsmCompositeProblem: hsmCompositeProblem,
+  generatePkcs11CompositeKeyPair: generatePkcs11CompositeKeyPair,
+  generatePkcs11CompositeKeyPairAsync: generatePkcs11CompositeKeyPairAsync,
   hsmX509SignatureAsync: hsmX509SignatureAsync,
   findPkcs11KeyPair: findPkcs11KeyPair,
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,

@@ -2523,6 +2523,14 @@
     "en": "328ad6368a172a36",
     "text": "Désactivé, la valeur par défaut : rien de ce qui est fait avec une clé du domaine dans le HSM n'attend sur la boucle d'événements. Chaque porte (un JWS ou jeton d'accès, une signature XML, une assertion SAML, une réponse WS-Federation, un jeton WS-Trust, un déchiffrement XML ou JWE, les certificats d'un jeu de clés) utilise les appels asynchrones `C_SignAsync`, `C_DecryptAsync` et `C_DeriveKeyAsync` de la liaison. Un appel bloquant est refusé (`STS-KEYS-0209`) : c'est ce que reçoit un module sans appel asynchrone. Activé, l'accord explicite aux appels bloquants : un tel module appelle `C_Sign`, `C_Decrypt` ou `C_DeriveKey` et la boucle d'événements attend le jeton. Réglable par domaine."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Créer les clés composites dans le HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Désactivé, la valeur par défaut : chaque clé ML-DSA composite est créée en logiciel. Activé : une clé ML-DSA-87-ES384 ou ML-DSA-65-ES384 est créée dans le HSM sous la forme de deux clés du jeton, une clé ML-DSA et une clé EC P-384, sous une seule référence : chaque moitié y signe, la signature composite est assemblée à partir des deux, et aucune moitié privée ne quitte le jeton. Cela couvre les clés composites publiées d'un domaine lorsque keys.signingKeyStore vaut `pkcs11`, et la clé d'une autorité de certification de l'un de ces algorithmes lorsque pki.caKeysInHsm place les clés d'AC dans le jeton. Le jeton doit offrir CKM_ML_DSA avec une chaîne de contexte (CK_SIGN_ADDITIONAL_CONTEXT) via une liaison capable de la transmettre ; là où ce n'est pas possible (`STS-KEYS-0291`), la clé est créée en logiciel et le journal en donne la raison. S'applique à une clé créée après le changement. Réglable par domaine."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Provenance de la clé de chiffrement de clés de la cellule"

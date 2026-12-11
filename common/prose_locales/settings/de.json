@@ -2523,6 +2523,14 @@
     "en": "328ad6368a172a36",
     "text": "Aus, der Standard: nichts, was mit einem Schlüssel des Vertrauensbereichs im HSM getan wird, wartet auf dem Ereignisloop. Jede Tür (ein JWS oder Zugriffstoken, eine XML-Signatur, eine SAML-Assertion, eine WS-Federation-Antwort, ein WS-Trust-Token, eine XML- oder JWE-Entschlüsselung, die Zertifikate eines Schlüsselsatzes) verwendet die asynchronen `C_SignAsync`, `C_DecryptAsync` und `C_DeriveKeyAsync` der Bindung. Ein blockierender Aufruf wird verweigert (`STS-KEYS-0209`): das bekommt ein Modul ohne asynchronen Aufruf. Ein, die bewusste Zustimmung zu blockierenden Aufrufen: ein solches Modul ruft `C_Sign`, `C_Decrypt` oder `C_DeriveKey` auf, und der Ereignisloop wartet auf das Token. Je Vertrauensbereich setzbar."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Zusammengesetzte Schlüssel im HSM erzeugen"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Aus, die Vorgabe: Jeder zusammengesetzte ML-DSA-Schlüssel wird in Software erzeugt. An: Ein ML-DSA-87-ES384- oder ML-DSA-65-ES384-Schlüssel wird im HSM als zwei Token-Schlüssel erzeugt, ein ML-DSA-Schlüssel und ein EC-P-384-Schlüssel, unter einer Referenz: Jede Hälfte signiert dort, die zusammengesetzte Signatur wird aus beiden gebildet, und keine private Hälfte verlässt das Token. Das gilt für die veröffentlichten zusammengesetzten Schlüssel eines Realms, wenn keys.signingKeyStore `pkcs11` ist, und für den Schlüssel einer Zertifizierungsstelle mit einem dieser Algorithmen, wenn pki.caKeysInHsm CA-Schlüssel in das Token legt. Das Token muss CKM_ML_DSA mit einer Kontextzeichenfolge (CK_SIGN_ADDITIONAL_CONTEXT) über eine Anbindung anbieten, die sie übergeben kann; wo das nicht geht (`STS-KEYS-0291`), wird der Schlüssel in Software erzeugt und das Protokoll nennt den Grund. Gilt für einen nach der Änderung erzeugten Schlüssel. Pro Realm einstellbar."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Woher der Schlüsselverschlüsselungsschlüssel der Zelle gelesen wird"

@@ -2523,6 +2523,14 @@
     "en": "328ad6368a172a36",
     "text": "Desactivado, el valor predeterminado: nada de lo que se hace con una clave del dominio en el HSM espera en el bucle de eventos. Cada puerta (un JWS o token de acceso, una firma XML, una aserción SAML, una respuesta de WS-Federation, un token de WS-Trust, un descifrado XML o JWE, los certificados de un conjunto de claves) usa `C_SignAsync`, `C_DecryptAsync` y `C_DeriveKeyAsync`, asíncronos, del enlace. Una llamada bloqueante se rechaza (`STS-KEYS-0209`): es lo que recibe un módulo sin llamada asíncrona. Activado, la aceptación expresa de las llamadas bloqueantes: ese módulo llama a `C_Sign`, `C_Decrypt` o `C_DeriveKey` y el bucle de eventos espera al token. Configurable por dominio."
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Crear claves compuestas en el HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Desactivado, el valor predeterminado: cada clave ML-DSA compuesta se crea en software. Activado: una clave ML-DSA-87-ES384 o ML-DSA-65-ES384 se crea en el HSM como dos claves del token, una clave ML-DSA y una clave EC P-384, bajo una sola referencia: cada mitad firma allí, la firma compuesta se forma con las dos y ninguna mitad privada sale del token. Abarca las claves compuestas publicadas de un dominio cuando keys.signingKeyStore es `pkcs11`, y la clave de una autoridad de certificación de uno de esos algoritmos cuando pki.caKeysInHsm pone las claves de CA en el token. El token debe ofrecer CKM_ML_DSA con una cadena de contexto (CK_SIGN_ADDITIONAL_CONTEXT) a través de un enlace capaz de pasarla; donde no puede (`STS-KEYS-0291`), la clave se crea en software y el registro indica el motivo. Se aplica a una clave creada después del cambio. Configurable por dominio."
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "Origen de la clave de cifrado de claves de la celda"

@@ -356,6 +356,7 @@ const SITES = {
   'common/crypto.js#cmsCompositeVerify': ['cms', { createHash: 1 }],
   'common/crypto.js#cmsKeyTransportDecrypt': ['cms', { privateDecrypt: 2 }],
   'common/crypto.js#cmsKeyTransportEncrypt': ['cms', { publicEncrypt: 1 }],
+  'common/crypto.js#compositeFingerprint': ['pkcs11', { createHash: 1 }],
   'common/crypto.js#concatKdf': ['jose-encryption', { createHash: 1 }],
   'common/crypto.js#contentDigest':
     ['http-message-signatures', { createHash: 1 }],
@@ -415,6 +416,10 @@ const SITES = {
     ['keys-by-name', { generateKeyPair: 1 }],
   'common/crypto.js#generateKeyPairSync':
     ['keys-by-name', { generateKeyPairSync: 1 }],
+  'common/crypto.js#generatePkcs11CompositeKeyPair':
+    ['pkcs11', { randomBytes: 2 }],
+  'common/crypto.js#generatePkcs11CompositeKeyPairAsync':
+    ['pkcs11', { randomBytes: 2 }],
   'common/crypto.js#generatePkcs11KeyPair': ['pkcs11', { randomBytes: 1 }],
   'common/crypto.js#generatePkcs11KeyPairAsync': ['pkcs11', { randomBytes: 1 }],
   'common/crypto.js#generateSigningJwkPair':
