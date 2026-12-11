@@ -164,8 +164,10 @@ async function run(t) {
   const ANCHORS = 'saml2.metadataTrustAnchors';
   config.setOverride(ANCHORS, keys.anchor.cert.b64);
   try {
-    // Registered before the upgrade step: development mode has no floor.
-    await kit.withSettings(config, { 'global.mode': 'development' },
+    // Registered before the upgrade step: development mode has no floor,
+    // and add-certificate held none before #2602 (its switch off here).
+    await kit.withSettings(config, { 'global.mode': 'development',
+                                     'keys.storedCertificateRsaFloor': false },
       async function () {
         applications.createApplication({ identifier: sp,
           kind: 'saml2-service-provider', protocol: 'SAML 2.0',

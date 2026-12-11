@@ -2115,27 +2115,101 @@ function clientCertificateOf(record) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// THE EVIDENCE A CLIENT CERTIFICATE ROW CARRIES ABOUT ITSELF (#2615).
+//
+// The OpenID Foundation's FAPI client plan `fapi1adv-mtls-cl` failed three
+// times (GitHub Actions runs 43672106260, 48262693132, 48635306732) with the
+// suite refusing the certificate this service presented: the relationship
+// had been issued ONE certificate, its serial and x5t#S256 logged by
+// `issue()` and registered at the suite, and two seconds later the token
+// request presented a different one and `GET /admin-api/federation` showed
+// that different one too — a certificate no logged issuance had made. The
+// writer was not found by reading the code, so every write and every
+// presentation now says, in one line, which certificate it is: its serial,
+// x5t#S256, subject, issuer and notBefore, and the realm, relationship,
+// process and caller `issue()` recorded on the row when it made it
+// (`issuedIn`). A row that names another realm or relationship was copied;
+// a row with no `issuedIn` was written before #2615 or by something that is
+// not `issue()`. Never the private key.
+// ---------------------------------------------------------------------------
+/**
+ * One line's worth of evidence about a client certificate row.
+ *
+ * @param row - the parsed row, or null
+ * @returns the description
+ */
+function clientCertificateEvidence(row) {
+  log.debug("Entering clientCertificateEvidence().");
+  if (!row) {
+    log.debug("Leaving clientCertificateEvidence(). None.");
+    return 'none';
+  }
+  const at = row.issuedIn || {};
+  const out = 'serial ' + String(row.serialHex || '?') + ', x5t#S256 ' +
+    String(row.x5tS256 || '?') + ', subject "' + String(row.subject || '') +
+    '", issuer "' + String(row.issuer || '?') + '", notBefore ' +
+    String(row.notBefore || '?') + ', ' +
+    (at.realm !== undefined
+      ? 'issued in "' + (at.realm || 'default') + '" for ' +
+        String(at.relationship || '?') + ' by ' + String(at.caller || '?') +
+        ' (pid ' + String(at.pid || '?') + ', thread ' +
+        String(at.thread === undefined ? '?' : at.thread) + ') at ' +
+        String(at.at || '?')
+      : 'with no record of where it was issued (a row written before ' +
+        '#2615, or not by issue())');
+  log.debug("Leaving clientCertificateEvidence().");
+  return out;
+}
+
+/**
+ * The frames that called the current function, compact, for a log line
+ * that has to say who wrote something (#2615).
+ *
+ * @returns the frames, innermost first, joined with ` < `
+ */
+function callerFrames() {
+  log.debug("Entering callerFrames().");
+  const frames = String(new Error('caller').stack || '').split('\n')
+    .slice(2, 10).map(function (line) {
+      return line.trim().replace(/^at /, '');
+    });
+  log.debug("Leaving callerFrames().");
+  return frames.join(' < ');
+}
+
 /**
  * Writes a relationship's client certificate row and audits it; the one
- * writer, for `federation_client_certificate.ts`.
+ * writer, for `federation_client_certificate.ts`. It logs what it wrote
+ * and what it replaced, and who called (#2615), and tells the directory the
+ * write is this one's, so `ldap/ldap_server.js` can name any OTHER write
+ * that changes the attribute (`STS-LDAP-0305`).
  *
  * @param id - the relationship id
  * @param row - the row, private key sealed by the caller
  * @param why - the audit sentence
+ * @param caller - who asked, for the log line
  * @returns whether the directory took it
  */
-function writeClientCertificate(id, row, why) {
+function writeClientCertificate(id, row, why, caller) {
   log.debug("Entering writeClientCertificate(). id=" + id);
   const record = get(id);
   if (!record) {
     log.debug("Leaving writeClientCertificate(). No such relationship.");
     return false;
   }
+  const previous = clientCertificateOf(record);
   record.fedClientCertificate = JSON.stringify(row);
-  if (!persist(record)) {
+  if (!persist(record, why, { clientCertificateWrite: true })) {
     log.debug("Leaving writeClientCertificate(). The directory refused it.");
     return false;
   }
+  log.info('federation: ' + id + ' in "' + (realms.currentId() || 'default') +
+           '" — fedClientCertificate written by ' +
+           String(caller || 'an unnamed caller') + ': ' +
+           clientCertificateEvidence(row) + '. It replaces: ' +
+           clientCertificateEvidence(previous) + '. Called from ' +
+           callerFrames() + '.');
   recordChange('federation.client-certificate', record,
                why + ' on the federation relationship ' + id,
                { serial: String(row.serialHex || ''),
@@ -3179,9 +3253,13 @@ function announceReleaseChange(id, before, after) {
 // ---------------------------------------------------------------------------
 // WRITING.
 // ---------------------------------------------------------------------------
-function persist(record, why) {
+// `options.clientCertificateWrite` says the write is
+// writeClientCertificate()'s, the one writer of fedClientCertificate
+// (#2615): the directory names any other write that changes it.
+function persist(record, why, options) {
   log.debug('Entering persist(). id=' + record.fedId);
-  const ok = directory.writeFederation(record.fedId, attributesFor(record));
+  const ok = directory.writeFederation(record.fedId, attributesFor(record),
+                                       options || {});
   log.debug('Leaving persist(). ' + (ok ? 'Written.' : 'Refused by the ' +
                                                        'directory.'));
   return ok;
@@ -4734,6 +4812,7 @@ module.exports = {
   DISCOVERED_FIELDS: DISCOVERED_FIELDS,
   writeEncryptionKeys: writeEncryptionKeys,
   clientCertificateOf: clientCertificateOf,
+  clientCertificateEvidence: clientCertificateEvidence,
   writeClientCertificate: writeClientCertificate,
   remove: remove,
   recordUse: recordUse,

@@ -18,6 +18,7 @@
   "yes": "是",
   "no": "否",
   "notCurrentTitle": "条目上的密码并非派生这些密钥所用的密码，因此 KDC 会拒绝它们。下一次经验证的登录会派生新的密钥。",
+  "outdatedCountTitle": "这些密钥与密码匹配，但派生时使用的 PBKDF2 迭代次数少于 krb5.s2kIterations；领域的宽限期结束后，产品模式的 KDC 会拒绝它们。此人下一次在网页上经验证的登录会派生新的密钥。",
   "clearKeys": "清除密钥",
   "clearPersonTitle": "删除此人的 Kerberos 密钥，包括先前版本。其下一个 AS-REQ 将以“sign in once”被拒绝；其下一次经验证的登录会以下一个 kvno 派生新密钥。",
   "dropPersonTitle": "立即停止接受 kvno {list} 下密封的票据——即此人上次更改密码之前的密钥。其当前密钥及登录不受影响。",

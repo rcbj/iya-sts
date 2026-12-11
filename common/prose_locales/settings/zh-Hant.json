@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "在此領域中 1.2.0 首次執行時已註冊的、至少 2048 位元的對方 RSA 金鑰（應用程式上的 JWK、合作方或人員上的憑證）是否在 keys.peerRsaMinBits 下繼續通過驗證。在領域的記錄產生之前，所有此類金鑰都會被接受。預設值跟隨 saml.xmlSignatureRsaHonourGrandfathered，在此設定有自己的名稱之前由它控制。"
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "對儲存的憑證執行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人員或應用程式上儲存外部憑證（add-certificate，透過主控台或 /admin-api）時，是否拒絕 RSA 金鑰低於 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的憑證，這兩個下限是該憑證在憑證登入及已簽署的 WS-Trust 請求中會遇到的。預設開啟，因此不會儲存每次使用都會被拒絕的憑證。關閉時照舊儲存，每次使用仍會拒絕它。已儲存的憑證永遠不會被重新判定。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 簽章"
@@ -8667,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "在 S4U2Self 與 S4U2Proxy（傳統或基於資源）下，KDC 以誰的角色對照服務條目所要求的角色（appRequiredRole）。user（預設值）：票證所屬的人——PA-FOR-USER 中指名的使用者，或證據票證的用戶端——在本領域中以其完整名稱查詢，若其經由信任而來，則以其經過篩選的 SID 查詢。service：提出請求的服務，即 TGT 的用戶端，這是此設定出現之前 KDC 所檢查的。兩種情況下拒絕皆為 KDC_ERR_POLICY。一般的 TGS 請求只有一個主體，不受影響。規範對此未作規定：[MS-SFU] 只決定服務是否可以委派。"
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "允許由密碼衍生的信任金鑰"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "在此新增或輪替的 Kerberos 信任是否可以從共用密碼衍生其金鑰。正式環境中關閉，因此信任會取得產生的金鑰；對於只能接受密碼的夥伴，請將其開啟。已持有由密碼衍生金鑰的信任仍可繼續使用。"
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "要求信任過濾 SID"
@@ -8810,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "衍生個人新 Kerberos 金鑰所用的 PBKDF2 迭代次數，適用於 RFC 8009 的加密類型（aes128-cts-hmac-sha256-128 與 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 本身的 32768，即開發模式的預設值；產品模式預設 600000。無論 krb5.s2kparams 如何設定，KDC 都會在 PA-ETYPE-INFO2 的 s2kparams 中公布非預設的次數，讓用戶端衍生出相同的金鑰。已儲存的金鑰保留其產生時的次數，並在下次於此處設定或驗證該人密碼時以下一個版本重新衍生。RFC 3962 的加密類型保留 4096：保留它們所服務的用戶端無論 s2kparams 如何都使用該預設值。"
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "舊反覆運算次數的 Kerberos 金鑰被拒絕前的天數"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "僅限正式模式。自某個領域首次啟動 1.2.0 版起經過此天數後，KDC 會拒絕使用某人以少於 krb5.s2kIterations 要求的 PBKDF2 反覆運算次數衍生之 AES-SHA2 金鑰的 Kerberos 登入；在網頁上進行一次經過驗證的登入即可重新衍生。0 表示從該次啟動起即拒絕。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

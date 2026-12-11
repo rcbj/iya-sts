@@ -612,8 +612,11 @@ async function outside(D) {
   const hank = "wsa-hank";
   const ginaDn = await person(D, gina);
   const hankDn = await person(D, hank);
+  // RSA-3072: the product realm stores this leaf (H), and add-certificate
+  // holds a stored certificate to product's 3072-bit floors (#2602).
   const minted = await anchors.mint({ subject: "CN=" + gina +
-                                      ",O=outside authority" });
+                                      ",O=outside authority",
+                                      keyAlg: "rsa-3072" });
   const installed = await anchors.trustRecorded(K.base, minted.anchorPem,
                                                 added);
   assert.ok(installed.ok, "the outside Root was not admitted: " +
