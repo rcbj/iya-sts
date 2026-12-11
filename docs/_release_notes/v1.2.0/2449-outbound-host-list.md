@@ -23,12 +23,12 @@ literal public IP address and a cloud metadata address are refused. Development
 dials every address the list allows and leaves the connection unpinned.
 
 Clear the host list, or leave only spaces and commas, and every host that
-list governs is blocked, in both modes. That includes the hosts of
-`devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl`, and the
-CRL, OCSP and LDAP revocation addresses a certificate names. A list that
-names other hosts still leaves those three risk-download hosts diallable,
-including a literal public IP or a private address the list does not
-admit. A cloud metadata address stays refused in product.
+list governs is blocked, in both modes, the CRL, OCSP and LDAP revocation
+addresses a certificate names included. `devices.androidStatusUrl`,
+`risk.mdsUrl` and `risk.breachApiUrl` each admit their own host for their
+own download only, whatever the list says, and a private address that host
+resolves to still needs the list in product (#2619). A cloud metadata
+address stays refused in product.
 
 Set the list with `STS_SECURITY_OUTBOUND_ALLOWED_HOSTS`. See
 [Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).

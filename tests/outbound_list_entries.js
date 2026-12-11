@@ -13,9 +13,10 @@
 //      request, and the host is put in the same spelling;
 //   B. `outboundListPermits()` says WHY with a structured `kind`, and
 //      `vetHost()` names its refusal from it;
-//   C. the risk-download hosts are parsed once per set of values: a change
-//      is seen at once, two realms with their own values never answer each
-//      other's, and the held parses are bounded;
+//   C. a risk download's URL setting admits its own host for that download
+//      only (#2619): the list itself does not name it, a changed URL is
+//      seen at once, and two realms with their own URLs never admit each
+//      other's;
 //   E. a new product install's list is `private,loopback` (#2587) and
 //      development's is `*`, and
 //      `security.outboundEmptyMeansAny` is off (an upgraded store is given
@@ -27,7 +28,8 @@
 //      parallel callers in two realms still warn once per realm;
 //   D. concurrency: barrier-started parallel `vetHost()` calls in two realms
 //      whose risk URLs and lists differ, many rounds, each answered by its
-//      own realm's values while those values change between rounds.
+//      own realm's values while those values change between rounds — a
+//      download's own host admitted for it, and for no other caller.
 //
 // The settings and realms are put back however a check goes.
 
@@ -68,7 +70,8 @@ async function run(t) {
     }
     t.equal([].concat(productDefault || []).join(',').replace(/\s/g, ''),
             'private,loopback',
-            'E1. a new product install starts with private,loopback (#2587)');
+            'E1. a new product install starts with private,loopback (#2587, ' +
+            '#2619)');
     t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
       .join(','), '*', 'E2. development starts with *');
     t.equal(config.value('security.outboundEmptyMeansAny'), false,
@@ -128,8 +131,9 @@ async function run(t) {
     });
     config.setOverride('risk.mdsUrl', 'https://mds.example.test/blob');
     const risk = http.outboundListPermits('mds.example.test');
-    t.equal(risk.kind + '/' + risk.ok, 'risk-download/true',
-            'B2. a risk-download host is permitted as risk-download');
+    t.equal(risk.kind + '/' + risk.ok, 'unlisted/false',
+            'B2. the list itself does not name a risk download\'s host ' +
+            '(#2619)');
     const ip = await http.vetHost('8.8.8.8');
     t.equal(ip.kind, 'public-ip',
             'B3. vetHost() names an unlisted public IP public-ip');
@@ -182,29 +186,24 @@ async function run(t) {
     config.setOverride('security.outboundEmptyMeansAny', true);
 
     // ------------------------------------------------------------- C
+    config.setOverride('security.outboundEmptyMeansAny', false);
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     config.setOverride('risk.mdsUrl', 'https://first.example.test/blob');
-    t.equal(http.ownedRiskHost('first.example.test'), true,
-            'C1. the parsed host answers');
+    const mds = { ownDownload: 'risk.mdsUrl' };
+    t.equal([(await http.vetHost('first.example.test', mds)).ok,
+             (await http.vetHost('first.example.test')).ok,
+             http.outboundListPermits('first.example.test').ok].join(','),
+            'true,false,false',
+            'C1. the MDS download admits its own host; another caller, and ' +
+            'the list itself, do not');
     config.setOverride('risk.mdsUrl', 'https://second.example.test/blob');
-    t.equal(http.ownedRiskHost('first.example.test') ||
-            !http.ownedRiskHost('second.example.test'), false,
-            'C2. a changed value is seen at once, the old host forgotten');
-    config.setOverride('risk.mdsUrl', 'https://[2001:DB8::9]/blob');
-    t.equal(http.ownedRiskHost('2001:db8::9'), true,
-            'C3. an IPv6 risk host is compared in the canonical spelling');
-    // Bounded: many distinct values leave at most the bound behind. An
-    // instance of this test's own, so the count is only these values'.
-    const own = new FederationHttp(FederationHttp.defaultDeps());
-    let answered = 0;
-    for (let i = 0; i < 200; i++) {
-      config.setOverride('risk.breachApiUrl',
-                         'https://b' + i + '.example.test/range/');
-      answered += own.ownedRiskHost('b' + i + '.example.test') ? 1 : 0;
-    }
-    t.check(answered === 200 && own.riskHostsByValue.size <= 64,
-            'C4. every value answered, and the held parses are bounded (' +
-            own.riskHostsByValue.size + ')');
-    config.clearOverride('risk.breachApiUrl');
+    t.equal([(await http.vetHost('first.example.test', mds)).ok,
+             (await http.vetHost('second.example.test', mds)).ok].join(','),
+            'false,true',
+            'C2. a changed URL is seen at once, the old host no longer ' +
+            'admitted');
+    config.clearOverride('risk.mdsUrl');
+    config.setOverride('security.outboundEmptyMeansAny', true);
 
     const realmA = realms.create({ id: 'ole-a', name: 'ole-a' });
     const realmB = realms.create({ id: 'ole-b', name: 'ole-b' });
@@ -217,17 +216,26 @@ async function run(t) {
     made.push('ole-a', 'ole-b');
     realms.setOverride('ole-a', 'risk.mdsUrl', 'https://a.example.test/x');
     realms.setOverride('ole-b', 'risk.mdsUrl', 'https://b.example.test/x');
-    const inA = realms.run(realmA.realm, function () {
-      return [http.ownedRiskHost('a.example.test'),
-              http.ownedRiskHost('b.example.test')];
-    });
-    const inB = realms.run(realmB.realm, function () {
-      return [http.ownedRiskHost('a.example.test'),
-              http.ownedRiskHost('b.example.test')];
-    });
+    realms.setOverride('ole-a', 'security.outboundAllowedHosts',
+                       'idp.example.test');
+    realms.setOverride('ole-b', 'security.outboundAllowedHosts',
+                       'idp.example.test');
+    const both = function () {
+      return Promise.all([
+        http.vetHost('a.example.test', { ownDownload: 'risk.mdsUrl' }),
+        http.vetHost('b.example.test', { ownDownload: 'risk.mdsUrl' })
+      ]).then(function (answers) {
+        return answers.map(function (one) {
+          return one.ok;
+        });
+      });
+    };
+    const inA = await realms.run(realmA.realm, both);
+    const inB = await realms.run(realmB.realm, both);
     t.equal(JSON.stringify([inA, inB]),
             JSON.stringify([[true, false], [false, true]]),
-            'C5. each realm answers from its own risk URLs');
+            'C3. each realm admits its own risk URL\'s host, never the ' +
+            'other realm\'s');
 
     // F7. Barrier-started callers in both realms, each realm's own list
     // empty, many rounds: every answer reads the empty list as *, and the
@@ -304,12 +312,16 @@ async function run(t) {
           '.example.test';
         callers.push(barrier.then(function () {
           return realms.run(realm, function () {
-            return Promise.all([http.vetHost(own), http.vetHost(other),
-                                http.vetHost(ownListed)]);
+            const mdsOwn = { ownDownload: 'risk.mdsUrl' };
+            return Promise.all([http.vetHost(own, mdsOwn),
+                                http.vetHost(other, mdsOwn),
+                                http.vetHost(ownListed),
+                                http.vetHost(own)]);
           });
         }).then(function (answers) {
-          asked += 3;
-          if (!answers[0].ok || answers[1].ok || !answers[2].ok) {
+          asked += 4;
+          if (!answers[0].ok || answers[1].ok || !answers[2].ok ||
+              answers[3].ok) {
             wrong += 1;
           }
         }));
@@ -333,6 +345,7 @@ async function run(t) {
 module.exports = {
   name: 'outbound_list_entries',
   describe: 'security.outboundAllowedHosts entries in one spelling, a ' +
-            'structured permit, and the risk-download hosts parsed once',
+            'structured permit, and a risk download\'s own host admitted ' +
+            'for it alone',
   run: run
 };

@@ -784,8 +784,8 @@
     "text": "Android 證明狀態清單地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https，不跟隨重新導向，有自己的大小上限）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線。下載被拒絕會使該工作失敗（STS-RISK-0046）。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.appleAppAttestTrustAnchors|description": {
     "en": "fc47ce2909340f4c",
@@ -2468,8 +2468,8 @@
     "text": "預設關閉（#62 P6）。開啟時，登入畫面會執行一個腳本 FingerprintJS（MIT；它不會向任何地方傳送任何內容），依瀏覽器所公開的資訊計算識別碼並放入表單；服務只保留加鍵摘要，而此人員從未從其登入的瀏覽器會成為 new-device 訊號（x2）。瀏覽器指紋屬於個人資料：開啟前請完成 docs/v1.2.0/risk-scoring.md 中的隱私影響評估，並告知登入的人員。如同每項設定，可依領域設定。"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 地址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其地址時，此主機仍保持可連線。"
+    "en": "513a9443e9854d73",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次要求允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線。要求被拒絕時，密碼會在未經檢查的情況下設定（STS-AUTHN-0224）。"
   },
   "risk.mdsTrustAnchors|label": {
     "en": "809c137e64f7ecdb",
@@ -2484,8 +2484,8 @@
     "text": "FIDO 元數據 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https，不跟隨重新導向）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線；下載被拒絕會使該工作失敗（STS-RISK-0027）。只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

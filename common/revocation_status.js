@@ -1422,8 +1422,10 @@ function ldapPolicy() {
 }
 
 // A certificate names these addresses, so they obey the same permit
-// `vetHost()` asks (#1550, #2474). A private address and a risk-download
-// host pass an empty list. A public IP or a domain name does not, and `*`
+// `vetHost()` asks (#1550, #2474). A private address passes an empty list
+// in development. A public IP or a domain name does not, a risk download's
+// host included — its setting admits it for that download alone (#2619) —
+// and `*`
 // does not name a public IP. In product a host named in
 // `pki.revocationInternalHosts` passes too, so a certificate's address is
 // fetched and then pinned, and a cloud metadata address is still

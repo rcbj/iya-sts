@@ -1576,7 +1576,11 @@ class RiskDatasets {
   // THE LIST, DOWNLOADED (#256), as `refreshMds()` downloads a BLOB: the
   // operator's address (`devices.androidStatusUrl`), which no request can
   // name, through `federation_http.fetchPublished()` — the outbound kill
-  // switch, https only, private addresses dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect,
+  // switch, https only, its host admitted for this download by the setting
+  // itself (`ownDownload`, #2619) whether or not
+  // `security.outboundAllowedHosts` names it, a private address only when
+  // the list admits it,
+  // pinned in product, a cloud metadata address refused, no redirect,
   // a timeout — with a cap of its own. A list identical to the active one is
   // a duplicate version (the version is its digest) and loads nothing.
   // -------------------------------------------------------------------------
@@ -1595,7 +1599,8 @@ class RiskDatasets {
     }
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
       accept: 'application/json',
-      maxBytes: Number(config.value('devices.androidStatusMaxBytes')) });
+      maxBytes: Number(config.value('devices.androidStatusMaxBytes')),
+      ownDownload: 'devices.androidStatusUrl' });
     if (!fetched.ok) {
       log.warn(errorCodes.tag('STS-RISK-0046') + 'risk: the Android ' +
                'attestation status list could not be downloaded from ' + url +
@@ -2125,7 +2130,11 @@ class RiskDatasets {
   // argument the root CLAUDE.md's "dial a URL a caller supplied" row makes
   // for `saml2.mdqBaseUrl`, and it is dialled through
   // `federation_http.fetchPublished()` — the outbound kill switch, https
-  // only, private addresses dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect, a timeout —
+  // only, its host admitted for this download by the setting itself
+  // (`ownDownload`, #2619) whether or not `security.outboundAllowedHosts`
+  // names it, a private address only when the list admits it, pinned in
+  // product, a cloud metadata
+  // address refused, no redirect, a timeout —
   // with a size cap of its own, since a BLOB is megabytes.
   //
   // What arrives is believed of nothing: `importVersion()` refuses it
@@ -2161,7 +2170,8 @@ class RiskDatasets {
       ? Number(active.parameters.mdsNo) || 0 : 0;
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
       accept: 'application/jwt, application/octet-stream, */*',
-      maxBytes: Number(config.value('risk.mdsMaxBytes')) });
+      maxBytes: Number(config.value('risk.mdsMaxBytes')),
+      ownDownload: 'risk.mdsUrl' });
     if (!fetched.ok) {
       log.warn(errorCodes.tag('STS-RISK-0027') + 'risk: the FIDO MDS3 BLOB ' +
                'could not be downloaded from ' + url + ': ' +
@@ -2432,7 +2442,10 @@ class RiskDatasets {
     }
     const url = String(config.value(how.setting) || '');
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
-      accept: how.accept, maxBytes: Number(config.value(how.cap)) });
+      accept: how.accept, maxBytes: Number(config.value(how.cap)),
+      // The same download from the same setting's URL (`reloadable()`
+      // insists on it), so the same admission (#2619).
+      ownDownload: how.setting });
     if (!fetched.ok) {
       log.debug("Leaving RiskDatasets.reloadVersion(). Not fetched.");
       return errorCodes.mark({ ok: false, errors: [

@@ -376,8 +376,8 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
+    "en": "12ca580d1902dd76",
+    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。有三个设置各自只为自己的下载允许自己的主机：`devices.androidStatusUrl` 用于 Android 密钥证明状态列表，`risk.mdsUrl` 用于 FIDO 元数据 BLOB，`risk.breachApiUrl` 用于 Pwned Passwords 范围 API。对该主机的任何其他调用都需要在此列出，并且在产品模式下，它解析到的专用地址仍须得到允许。清空其中某个 URL 即关闭其下载。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -3952,8 +3952,8 @@
     "text": "Android 证明状态列表地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向，有其自己的大小上限）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。下载被拒绝会使该作业失败（STS-RISK-0046）。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -10572,8 +10572,8 @@
     "text": "Pwned Passwords 范围 API"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）。当公共 IP 地址被拒绝，或 `security.outboundAllowedHosts` 既未列出此主机也不允许其地址时，此主机仍保持可连接。"
+    "en": "513a9443e9854d73",
+    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次请求允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。请求被拒绝时，密码会在未经检查的情况下设置（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10612,8 +10612,8 @@
     "text": "FIDO 元数据 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接；下载被拒绝会使该作业失败（STS-RISK-0027）。只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

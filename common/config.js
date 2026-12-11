@@ -1910,7 +1910,9 @@ const SETTINGS = [
   // internal destinations too (`federation/federation_http.ts`,
   // `parseEntry()`), and the product default admits private and loopback
   // addresses, so a new install dials them as it did before the list
-  // named them.
+  // named them. Since #2619 nothing is exempt host-wide: the three risk
+  // downloads each admit their own URL setting's host for that call only
+  // (`federation_http.ts`, `OWN_DOWNLOAD_SETTINGS`).
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
     env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
@@ -1931,9 +1933,15 @@ const SETTINGS = [
                  '`private,loopback`, so a list written for product should ' +
                  'keep those two words to go on dialling those addresses. ' +
                  'Development dials an internal address whether or not it ' +
-                 'is listed. The hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl` stay diallable when ' +
-                 'they are not. A cloud metadata address is never dialled ' +
+                 'is listed. Three settings each admit their own host for ' +
+                 'their own download only: `devices.androidStatusUrl` for ' +
+                 'the Android attestation status list, `risk.mdsUrl` for ' +
+                 'the FIDO metadata BLOB and `risk.breachApiUrl` for the ' +
+                 'Pwned Passwords range API. Any other call to that host ' +
+                 'needs an entry here, and in product a private address ' +
+                 'it resolves to must still be admitted. Clearing one of ' +
+                 'those URLs turns its download off. A cloud metadata ' +
+                 'address is never dialled ' +
                  'in product mode. A cloud provider\'s SDK reaches that ' +
                  'provider\'s own service domains without an entry. A ' +
                  'malformed entry is refused. Not governed: the database ' +
@@ -8846,12 +8854,14 @@ const SETTINGS = [
                  'Google\'s Android key attestation status list from (#256): ' +
                  'Google\'s own address by default. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect and a cap of its ' +
-                 'own. Empty dials nobody; the list can still be uploaded ' +
-                 'on Monitoring → Risk.' },
+                 '(`federation.outbound`, https, no redirect, a cap of its ' +
+                 'own): this setting admits its own host for this download ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused download ' +
+                 'fails the job ' +
+                 '(STS-RISK-0046). Empty dials nobody; the list can still ' +
+                 'be uploaded on Monitoring → Risk.' },
   { key: 'devices.androidStatusRefreshS', group: 'Devices',
     label: 'Download the Android status list every (seconds)',
     env: 'STS_DEVICES_ANDROID_STATUS_REFRESH_S', type: 'int', dflt: 86400,
@@ -20188,10 +20198,12 @@ const SETTINGS = [
                  'appended to it. The operator\'s address — a mirror, or ' +
                  'an internal copy of the service — never a caller\'s. ' +
                  'Every request goes through the outbound rules ' +
-                 '(`federation.outbound`, TLS verified in product mode). ' +
-                 'This host stays diallable when a public IP address is ' +
-                 'refused or `security.outboundAllowedHosts` does not name ' +
-                 'it or admit its address.' },
+                 '(`federation.outbound`, TLS verified in product mode): ' +
+                 'this setting admits its own host for this request ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused request ' +
+                 'sets the password unscreened (STS-AUTHN-0224).' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -20235,11 +20247,13 @@ const SETTINGS = [
                  'the BLOB arrives by upload, the dataset directory or the ' +
                  'install-time loader as before. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect, and imported ' +
-                 'only under a ' +
+                 '(`federation.outbound`, https, no redirect): this ' +
+                 'setting admits its own host for this download whether or ' +
+                 'not `security.outboundAllowedHosts` names it; another ' +
+                 'call to that host needs an entry, and a private address ' +
+                 'only when the list admits it; a refused download ' +
+                 'fails the job (STS-RISK-0027). It is imported only under ' +
+                 'a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +
                  'full MDS3 verification; an older or equal serial is a ' +
                  'rollback and is refused.' },
