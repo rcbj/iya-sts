@@ -338,6 +338,11 @@ async function relationship(plan, made, issuer, id, clientId, extra) {
     assert.ok(cert.held && cert.certificatePem, "the relationship " + id +
               " holds no client certificate: " + JSON.stringify(cert));
     client.certificate = cert.certificatePem;
+    // What was registered, by serial, for the service's log (#2615).
+    log.info("  " + plan.key + ": " + id + " registers its client " +
+             "certificate, serial " + String(cert.serialHex || "?") +
+             ", x5t#S256 " + String(cert.x5tS256 || "?") + ", notBefore " +
+             String(cert.notBefore || "?"));
   }
   log.debug("Leaving relationship().");
   return { id: id, client: client,
@@ -532,9 +537,17 @@ async function certificateEvidence(plan, prepared, got) {
   const relationship = prepared.ids[which];
   const registered = (prepared.registered || {})[which] || "";
   let current = "";
+  // The view's serial, subject and validity as well (#2615): the service
+  // logs every write and presentation of the certificate by serial, so the
+  // serial is what finds the line that wrote the one it holds.
+  let held = "";
   try {
     const view = await relationshipView(prepared.realm.api, relationship);
-    current = String((view.clientCertificate || {}).x5tS256 || "");
+    const cert = view.clientCertificate || {};
+    current = String(cert.x5tS256 || "");
+    held = " (serial " + String(cert.serialHex || "?") + ", subject \"" +
+      String(cert.subject || "") + "\", notBefore " +
+      String(cert.notBefore || "?") + ")";
   } catch (e) {
     log.debug("Caught in certificateEvidence(): " + ((e && e.message) || e));
     // Recorded as unread; the evidence below is still worth having.
@@ -557,7 +570,7 @@ async function certificateEvidence(plan, prepared, got) {
   log.info("  " + plan.key + " " + got.module + ": certificate evidence — " +
            which + " " + relationship + " registered x5t#S256 " +
            (registered || "(none)") + ", the relationship holds " +
-           (current || "(none)") + "; in the suite's log: " +
+           (current || "(none)") + held + "; in the suite's log: " +
            (seen.length ? seen.map(function (one) {
              return one.x5tS256 + (one.x5tS256 === registered
                ? " (registered)" : (one.x5tS256 === current

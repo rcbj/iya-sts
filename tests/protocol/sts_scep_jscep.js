@@ -329,9 +329,9 @@ async function test() {
   // verifying its signature with its own key, and logs this WARN when the
   // verifier THROWS rather than answering no. Java's RSA verifier throws when
   // the signature's length is not the key's: in product the SCEP Issuing CA
-  // is RSA-3072 (pki.keyAlgorithm's product default, ASVS 11.2.3) and this
-  // job's key is RSA-2048, so the probe throws; in development both are 2048
-  // and it answers no in silence. Either way jscep concludes "not
+  // may be RSA-3072 while this job's key is another size (RSA-3072 since
+  // #2602, which refuses a request under keys.peerRsaMinBits), so the probe
+  // may throw; where the sizes agree it answers no in silence. Either way jscep concludes "not
   // self-signed", which is right, and the renewal is what is asserted. The
   // line is accepted for the two renewals only, where an identity is given.
   const notSelfSigned = new RegExp("WARN org\\.jscep\\.client\\.Client - " +

@@ -273,7 +273,7 @@ async function scenarios(ctx, bundle, other) {
     assert.ok(/dNSName/.test(parsed.output), parsed.shown);
   });
   const serverReq = await K.opensslRequest(work, ctx.tag + "-server", {
-    subject: "/CN=" + ctx.host, sans: "DNS:" + ctx.host, newkey: "rsa:2048" });
+    subject: "/CN=" + ctx.host, sans: "DNS:" + ctx.host, newkey: "rsa:3072" });
   const e2 = await est(ctx, ["-e"].concat(server, ["-y", serverReq.csr,
                                                    "--pem-output"], basic),
                        { name: "server", secrets: secrets });
@@ -287,7 +287,7 @@ async function scenarios(ctx, bundle, other) {
   });
   const strangerReq = await K.opensslRequest(work, ctx.tag + "-stranger", {
     subject: "/CN=nobody-" + STAMP + ".example.org",
-    sans: "DNS:nobody-" + STAMP + ".example.org", newkey: "rsa:2048" });
+    sans: "DNS:nobody-" + STAMP + ".example.org", newkey: "rsa:3072" });
   const stranger = await est(ctx, ["-e"].concat(server,
                                                 ["-y", strangerReq.csr],
                                                 basic),
@@ -360,7 +360,7 @@ async function scenarios(ctx, bundle, other) {
   // -------------------------------------------------------------------------
   log.info("=== 5. /serverkeygen" + where + " ===");
   const qReq = await K.opensslRequest(work, ctx.tag + "-keygen", {
-    subject: "/CN=" + ctx.person, newkey: "rsa:2048" });
+    subject: "/CN=" + ctx.person, newkey: "rsa:3072" });
   const q = await est(ctx, ["-q", "-x", qReq.key, "--common-name", ctx.person,
                             "--pem-output"].concat(basic),
                       { name: "keygen", secrets: secrets });

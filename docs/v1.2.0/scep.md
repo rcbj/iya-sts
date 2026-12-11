@@ -160,7 +160,7 @@ sscep has no TLS, so it uses the plain-HTTP URL:
 ```bash
 URL=http://host:8082/enroll/scep/tls-client
 sscep getca -u $URL -c ca.crt              # ca.crt-0 is the RA, ca.crt-1 the SCEP Issuing CA
-openssl req -new -newkey rsa:2048 -nodes -keyout key.pem -out req.csr \
+openssl req -new -newkey rsa:3072 -nodes -keyout key.pem -out req.csr \
   -addext "subjectAltName=URI:urn:sts:person:alice" \
   -config <(printf '[req]\nprompt=no\ndistinguished_name=dn\nattributes=a\n[dn]\nCN=alice\nO=Example\nC=US\n[a]\nchallengePassword=%s\n' "$CHALLENGE")
 sscep enroll -u $URL -c ca.crt-0 -e ca.crt-0 -k key.pem -r req.csr -l cert.pem \

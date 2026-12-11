@@ -2051,6 +2051,14 @@
     "en": "cdcefa182210697e",
     "text": "Kung ang RSA key ng kapareha na hindi bababa sa 2048 bits na nakarehistro na noong unang tumakbo ang 1.2.0 sa realm na ito (isang JWK sa isang application, isang certificate sa isang kapareha o tao) ay patuloy na nabe-verify sa ilalim ng keys.peerRsaMinBits. Hangga't hindi pa nagagawa ang talaan ng realm, iginagalang ang bawat ganitong key. Sinusunod ng default ang saml.xmlSignatureRsaHonourGrandfathered, na siyang namamahala rito bago ito nagkaroon ng sariling pangalan."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Ipailalim ang nakaimbak na certificate sa mga RSA floor"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Kung ang pag-iimbak ng panlabas na certificate sa isang tao o application (add-certificate, sa console o sa /admin-api) ay tumatanggi sa isang certificate na ang RSA key ay mas mababa sa keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, ang mga floor na kinakaharap nito sa pag-sign in gamit ang certificate at sa isang naka-sign na WS-Trust request. Naka-on bilang default, kaya hindi iniimbak ang certificate na tatanggihan sa bawat paggamit. Kapag naka-off, iniimbak ito gaya ng dati, at tinatanggihan pa rin ito sa bawat paggamit. Hindi na muling sinusuri ang certificate na nakaimbak na."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA signing"
