@@ -800,7 +800,7 @@
     "text": "可以使用 HPKE KDF TurboSHAKE128 與 TurboSHAKE256，它們在 JavaScript 中執行，因為 OpenSSL 沒有提供。本服務提供的任何 JWE alg 都不使用它們。"
   },
   "mode.requirements.unvalidated-implementations.product": {
-    "en": "8d7d5fca39e746f7",
+    "en": "38ba44353f6e31d7",
     "text": "在任何機密到達它們之前即被拒絕（STS-KEYS-0281）。此處 JWE alg 所指定的每個 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不變。"
   },
   "mode.requirements.smime-authenticated-encryption.what": {

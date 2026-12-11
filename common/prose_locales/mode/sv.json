@@ -800,7 +800,7 @@
     "text": "HPKE-KDF:erna TurboSHAKE128 och TurboSHAKE256, som körs i JavaScript eftersom OpenSSL saknar dem, får användas. Ingen JWE-alg som den här tjänsten erbjuder nämner dem."
   },
   "mode.requirements.unvalidated-implementations.product": {
-    "en": "8d7d5fca39e746f7",
+    "en": "38ba44353f6e31d7",
     "text": "De avvisas innan någon hemlighet når dem (STS-KEYS-0281). Varje HPKE-KDF som en JWE-alg här nämner är HKDF eller SHAKE256 på OpenSSL, så inget annat ändras."
   },
   "mode.requirements.smime-authenticated-encryption.what": {

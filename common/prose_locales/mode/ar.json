@@ -800,7 +800,7 @@
     "text": "يمكن استخدام دالتي اشتقاق المفاتيح TurboSHAKE128 وTurboSHAKE256 في HPKE، اللتين تعملان في JavaScript لأن OpenSSL لا يوفرهما. لا تسمّيهما أي خوارزمية alg لـ JWE تقدمها هذه الخدمة."
   },
   "mode.requirements.unvalidated-implementations.product": {
-    "en": "8d7d5fca39e746f7",
+    "en": "38ba44353f6e31d7",
     "text": "تُرفضان قبل أن يصل إليهما أي سر (STS-KEYS-0281). كل دالة اشتقاق مفاتيح HPKE تسمّيها خوارزمية alg لـ JWE هنا هي HKDF أو SHAKE256 على OpenSSL، لذا لا يتغير شيء آخر."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
