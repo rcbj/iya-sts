@@ -5252,8 +5252,12 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** Passkeys are not ' +
-                 'governed here: see `webauthn.algorithms`.' },
+                 'leaves what each use case does today.** A hybrid ' +
+                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
+                 'where this list names it and `keys.postQuantumSigning` is ' +
+                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
+                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
     path: 'cose.acceptedAlgorithms', env: 'STS_COSE_ACCEPTED_ALGORITHMS',

@@ -4672,6 +4672,12 @@ const CODES = [
       'any secret reached the KDF. No JWE alg this service offers names ' +
       'either; development mode uses them (#2617).',
     spec: 'the caller\'s refusal, as for a JWE it cannot encrypt or decrypt' },
+  { code: 'STS-KEYS-0282',
+    summary: 'A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA ' +
+      'algorithm while keys.postQuantumSigning is off, and was not made ' +
+      '(#2635).',
+    spec: 'none — a caller names an algorithm the realm does not sign with ' +
+      'while post-quantum signing is off' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

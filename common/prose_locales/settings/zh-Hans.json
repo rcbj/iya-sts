@@ -2104,8 +2104,8 @@
     "text": "用于签名的 COSE 算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
+    "en": "40c6afcedd54d024",
+    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）仅在此列表列出它且 `keys.postQuantumSigning` 开启时才用于签名，并且仅由 VC API 的混合 `vc+cose` 签发方使用：mdoc 和状态列表 CWT 从不使用。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",

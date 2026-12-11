@@ -2104,8 +2104,8 @@
     "text": "Mga COSE algorithm sa pagpirma"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Ang isang hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) ay ipinapampirma lamang kung saan ito pinangangalanan ng listahang ito at naka-on ang `keys.postQuantumSigning`, at ng mga hybrid na `vc+cose` issuer ng VC API lamang: hindi kailanman gumagamit nito ang mdoc at ang mga status-list CWT. Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",

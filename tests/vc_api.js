@@ -293,7 +293,12 @@ async function run(t) {
   });
   const issuers = open.issuers({ protocol: 'https', headers:
     { host: 'vc.test' }, get: function () { return 'vc.test'; } });
-  t.check(issuers.length === Object.keys(vcApi.ISSUERS).length &&
+  // The two hybrid issuers (#2635) are listed only where cose.algorithms
+  // names their algorithm, which it does not by default.
+  t.check(issuers.length === Object.keys(vcApi.ISSUERS).filter(
+            function (name) {
+              return !vcApi.ISSUERS[name].alg;
+            }).length &&
           issuers.every(function (one) {
             const key = open.issuerFor(one.name).key;
             return realmDids.indexOf(one.id) < 0 &&

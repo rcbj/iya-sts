@@ -2104,8 +2104,8 @@
     "text": "COSE-algoritmer för signering"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** Lösennycklar styrs inte här: se `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** En hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) signeras det med bara där den här listan nämner den och `keys.postQuantumSigning` är på, och bara av VC API:ets hybrida `vc+cose`-utfärdare: mdoc och statuslistornas CWT:er använder aldrig någon. Lösennycklar styrs inte här: se `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
