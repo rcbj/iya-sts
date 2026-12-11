@@ -250,8 +250,8 @@ async function run(t) {
         // The suite's images turn the screen off (no suite dials the
         // internet); this one dials nothing either.
         set('risk.breachCheck', 'on');
-        const answer = await screener.screen('outbound-risk-' + Date.now() +
-                                             '-' + Math.random());
+        const answer = await screener.screen('outbound-risk-' +
+          require('crypto').randomBytes(12).toString('hex'));
         const line = warned.filter(function (one) {
           return /STS-AUTHN-0224/.test(one);
         })[0] || '';
