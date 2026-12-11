@@ -193,6 +193,21 @@ function create(options) {
                     'needs both the global driver and the cell\'s.');
   }
 
+  // A CELL'S FLUSH ASKS THE GLOBAL REGISTRY WHETHER A REALM WAS REMOVED
+  // (#2621), never its own database: the cell's `sts_realms` is empty or
+  // the conversion's snapshot, and a tombstone left there could call a realm
+  // defined again since then "gone" (`removed_realm_rows.js`). A global
+  // driver that cannot be asked answers "not removed", which supersedes
+  // nothing.
+  if (typeof cellDriver.setRegistryProbe === 'function') {
+    cellDriver.setRegistryProbe(function (realmId) {
+      if (typeof globalDriver.realmGoneInRegistry !== 'function') {
+        return Promise.resolve(false);
+      }
+      return globalDriver.realmGoneInRegistry(realmId);
+    });
+  }
+
   // realm + '\n' + dnKey -> { name, uuid } of every person this process has
   // written or loaded, so a delete (which carries only the DN) can release
   // the entryUUID's index row, and so a person written again does not claim

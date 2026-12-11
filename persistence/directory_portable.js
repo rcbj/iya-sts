@@ -76,7 +76,9 @@
 //     PostgreSQL asks is not in MariaDB's schema).
 //   * REMOVED REALMS: their rows, key rows, count rows, registry row and
 //     minted rows deleted; what the rows held under each data key subtracted,
-//     read a page at a time under the lock.
+//     read a page at a time under the lock. A merged row of a removed realm
+//     that does not open is superseded, removed here or already in the store
+//     (`removed_realm_rows.js`, #2597, #2621).
 //   * SIZE: a DN key over 352 characters, or a realm over 64, cannot be a key
 //     of `sts_ldap_entries` (InnoDB's 3072-byte limit); the flush is refused
 //     before it writes, STS-STORE-0140. A LOOKUP value over 344 is digested
@@ -203,7 +205,7 @@ function shaped(row) {
  *
  * @param deps - `{ dialect, pool, readPool, entryCodec, entryFromRow,
  *   openedOfRow, withTransaction, recordChanges, releaseClaims, maintenance,
- *   extraSealed, sealedLike, resealText, ensurePool }`
+ *   extraSealed, sealedLike, resealText, ensurePool, registryProbe }`
  * @returns the operations the driver delegates to
  */
 function create(deps) {
@@ -223,6 +225,13 @@ function create(deps) {
   const maintenance = deps.maintenance || function (what, fn) {
     return fn();
   };
+  // The driver's registry probe when one is set (#2621): the tiered driver
+  // sets one on a cell's driver. None, and the transaction's own store is
+  // asked (`realmGoneInStore()`).
+  const registryProbe = typeof deps.registryProbe === 'function'
+    ? deps.registryProbe : function () {
+      return null;
+    };
 
   /**
    * Sends one statement, its name at the end as the builder's are.
@@ -889,6 +898,39 @@ function create(deps) {
   }
 
   /**
+   * Whether the store lists a realm as removed (#2621): no `sts_realms` row
+   * and a tombstone in `sts_audit_realm_gone`, asked on the transaction
+   * that holds the row's lock. `removed_realm_rows.js` argues it. MariaDB
+   * rolls back a failing statement alone, so no savepoint is needed; a
+   * failure (no such table, no grant) answers false and the row throws
+   * STS-STORE-0072 as before.
+   *
+   * @param client - the transaction's connection
+   * @param realmId - the stored row's realm
+   * @returns a promise of true only for a realm the store removed
+   */
+  async function realmGoneInStore(client, realmId) {
+    log.debug("Entering realmGoneInStore(). " + realmId);
+    const probe = registryProbe();
+    if (typeof probe === 'function') {
+      log.debug("Leaving realmGoneInStore(). Asking the registry's driver.");
+      return (await probe(String(realmId))) === true;
+    }
+    let gone = false;
+    try {
+      const answer = await send(client, 'realm.gone',
+        removedRealmRows.REGISTRY_GONE_SQL.mariadb,
+        [String(realmId), String(realmId)]);
+      gone = removedRealmRows.goneOfRow(dialect.rowsOf(answer)[0]);
+    } catch (e) {
+      log.debug("Caught in realmGoneInStore(): " + ((e && e.message) || e));
+      gone = false;
+    }
+    log.debug("Leaving realmGoneInStore(). " + gone);
+    return gone;
+  }
+
+  /**
    * A realm that went away: what its rows hold under each data key
    * subtracted, a locked page at a time, then its rows, key rows, counts,
    * registry row and minted rows deleted.
@@ -973,17 +1015,22 @@ function create(deps) {
     });
     const replaces = [];
     const inserts = [];
-    writes.forEach(function (one) {
+    // The store asked about a realm at most once per attempt (#2621).
+    const askStore = removedRealmRows.storeAsker(function (realmId) {
+      return realmGoneInStore(client, realmId);
+    });
+    for (const one of writes) {
       const row = one.row;
       const old = locked.get(idOf(row.realm, row.key)) || null;
       let entry = row.entry;
       if (one.merge) {
         // ONLY A ROW BEING MERGED IS OPENED (PostgreSQL's 2026-10-02 note),
-        // and one of a removed realm is superseded, not a failure (#2597).
-        const theirs = old ? removedRealmRows.openOrSuperseded(entryFromRow,
-                                                               old) : null;
+        // and one of a removed realm is superseded, not a failure (#2597):
+        // removed here, or in the store before this process heard (#2621).
+        const theirs = old ? await removedRealmRows.openOrSuperseded(
+          entryFromRow, old, askStore) : null;
         if (theirs === removedRealmRows.SUPERSEDED) {
-          return;
+          continue;
         }
         const base = row.base ? JSON.parse(row.base) : null;
         const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
@@ -993,7 +1040,7 @@ function create(deps) {
                               outcome: verdict.outcome,
                               entry: verdict.entry,
                               conflicts: verdict.conflicts });
-          return;
+          continue;
         }
         if (verdict.outcome === 'merged') {
           ctx.outcomes.push({ realm: row.realm, key: row.key,
@@ -1008,7 +1055,7 @@ function create(deps) {
       } else {
         inserts.push({ row: row, write: write, blind: !one.merge });
       }
-    });
+    }
     // Each entry's key rows once, as it is when the flush is done: a key
     // written and then deleted by the same flush keeps none.
     const keyed = new Map();
@@ -1070,9 +1117,11 @@ function create(deps) {
     const now = locked.get(id) || null;
     // Throws where the row does not open (STS-STORE-0072): saveDirectory()
     // reads the data keys again and tries once more. A removed realm's row
-    // is superseded instead (#2597).
-    const theirs = now ? removedRealmRows.openOrSuperseded(entryFromRow, now)
-      : null;
+    // is superseded instead (#2597), removed here or in the store (#2621).
+    const theirs = now ? await removedRealmRows.openOrSuperseded(
+      entryFromRow, now, removedRealmRows.storeAsker(function (realmId) {
+        return realmGoneInStore(client, realmId);
+      })) : null;
     for (let i = outcomes.length - 1; i >= 0; i--) {
       if (outcomes[i].realm === row.realm && outcomes[i].key === row.key) {
         outcomes.splice(i, 1);
