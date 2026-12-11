@@ -68,7 +68,7 @@ function check(what, fn) {
 // certificate would reach an administrator.
 function selfSigned(commonName) {
   log.debug("Entering selfSigned(). " + commonName);
-  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const keys = forge.pki.rsa.generateKeyPair(3072);
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
   cert.serialNumber = "01" + nodeCrypto.randomBytes(8).toString("hex");

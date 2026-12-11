@@ -147,7 +147,7 @@ function pemBody(pem) {
 function rsaKey(bits) {
   log.debug("Entering rsaKey().");
   const pair = nodeCrypto.generateKeyPairSync("rsa", {
-    modulusLength: bits || 2048,
+    modulusLength: bits || 3072,
     publicKeyEncoding: { type: "spki", format: "pem" },
     privateKeyEncoding: { type: "pkcs8", format: "pem" }
   });

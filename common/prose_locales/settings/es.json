@@ -2051,6 +2051,14 @@
     "en": "cdcefa182210697e",
     "text": "Si una clave RSA de un tercero de al menos 2048 bits que ya estaba registrada cuando 1.2.0 se ejecutó por primera vez en este dominio (un JWK en una aplicación, un certificado en un socio o una persona) sigue verificando bajo keys.peerRsaMinBits. Hasta que se crea el registro del dominio, se respeta toda clave así. El valor por defecto sigue a saml.xmlSignatureRsaHonourGrandfathered, que regía esto antes de tener nombre propio."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Exigir los mínimos RSA a un certificado almacenado"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Si almacenar un certificado externo en una persona o una aplicación (add-certificate, en la consola o en /admin-api) rechaza uno cuya clave RSA esté por debajo de keys.peerRsaMinBits o saml.xmlSignatureMinRsaBits, los mínimos que encuentra en un inicio de sesión con certificado y en una solicitud WS-Trust firmada. Activado de forma predeterminada, para que no se almacene un certificado cuyo uso se rechazaría siempre. Desactivado, se almacena como antes, y cada uso lo sigue rechazando. Un certificado ya almacenado nunca se vuelve a evaluar."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "Firma EdDSA"

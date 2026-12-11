@@ -5056,6 +5056,29 @@ const SETTINGS = [
                  'every such key is honoured. Defaults to ' +
                  'saml.xmlSignatureRsaHonourGrandfathered, which governed ' +
                  'this before it had a name of its own.' },
+  // A STORED CERTIFICATE HELD TO THE RSA FLOORS (#2602, rcbj 2026-12-10,
+  // superseding his decision on the review of #2408). `add-certificate`
+  // stores an outside certificate on a person or an application, where it
+  // is the certificate sign-in binding (#1061) and a WS-Trust signer
+  // (#521), so a key under either floor was a certificate every use of
+  // which was refused. On by default; off is 1.2.0's behaviour before
+  // #2602 for an operator whose partners cannot reissue yet. Only a new
+  // registration is asked: a certificate already stored, and one the
+  // grandfather record holds, are never re-judged. The reader is
+  // `admin-core/admin_actions.ts`'s storedCertificateAction().
+  { key: 'keys.storedCertificateRsaFloor', group: 'Key material',
+    label: 'Hold a stored certificate to the RSA floors',
+    env: 'STS_KEYS_STORED_CERTIFICATE_RSA_FLOOR', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether storing an outside certificate on a person or an ' +
+                 'application (add-certificate, on the console or ' +
+                 '/admin-api) refuses one whose RSA key is under ' +
+                 'keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the ' +
+                 'floors it meets at a certificate sign-in and on a signed ' +
+                 'WS-Trust request. On by default, so a certificate every ' +
+                 'use of which would be refused is not stored. Off stores ' +
+                 'it as before, and each use still refuses it. A ' +
+                 'certificate already stored is never re-judged.' },
   // EdDSA JOSE SIGNING AS A SWITCH (#1292, 2026-11-03, rcbj: "make the
   // default be whatever passes OIDC conformance"). The OpenID conformance
   // suite's nimbus throws `unknown key type 'OKP'` on an Ed25519 or Ed448

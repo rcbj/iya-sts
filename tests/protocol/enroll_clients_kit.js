@@ -416,7 +416,7 @@ async function opensslRequest(dir, name, spec) {
     lines.push("challengePassword=" + spec.challenge);
   }
   fs.writeFileSync(conf, lines.join("\n") + "\n");
-  const args = ["req", "-new", "-newkey", spec.newkey || "rsa:2048", "-nodes",
+  const args = ["req", "-new", "-newkey", spec.newkey || "rsa:3072", "-nodes",
                 "-keyout", keyFile, "-out", csrFile, "-config", conf];
   if (spec.sans) {
     args.push("-addext", "subjectAltName=" + spec.sans);

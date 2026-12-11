@@ -749,7 +749,7 @@ async function conversation() {
     identifier: ALICE, profile: 'tls-client' });
   async function scepOp(name, challenge, extraOpts) {
     log.debug("Entering scepOp(). " + name);
-    const key = S.rsaKey(2048);
+    const key = S.rsaKey(3072);
     const certPem = S.selfSigned(key, ALICE);
     const der = S.signedMessage({
       content: S.envelope(S.csr(key, { commonName: ALICE,
