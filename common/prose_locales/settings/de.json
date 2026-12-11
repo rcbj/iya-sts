@@ -2104,8 +2104,8 @@
     "text": "COSE-Algorithmen, mit denen signiert wird"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) wird nur signiert, wo diese Liste ihn nennt und `keys.postQuantumSigning` eingeschaltet ist, und nur von den hybriden `vc+cose`-Ausstellern der VC API: mdoc und die Statuslisten-CWTs verwenden nie einen. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -2522,6 +2522,14 @@
   "keys.pkcs11SynchronousSign|description": {
     "en": "328ad6368a172a36",
     "text": "Aus, der Standard: nichts, was mit einem Schlüssel des Vertrauensbereichs im HSM getan wird, wartet auf dem Ereignisloop. Jede Tür (ein JWS oder Zugriffstoken, eine XML-Signatur, eine SAML-Assertion, eine WS-Federation-Antwort, ein WS-Trust-Token, eine XML- oder JWE-Entschlüsselung, die Zertifikate eines Schlüsselsatzes) verwendet die asynchronen `C_SignAsync`, `C_DecryptAsync` und `C_DeriveKeyAsync` der Bindung. Ein blockierender Aufruf wird verweigert (`STS-KEYS-0209`): das bekommt ein Modul ohne asynchronen Aufruf. Ein, die bewusste Zustimmung zu blockierenden Aufrufen: ein solches Modul ruft `C_Sign`, `C_Decrypt` oder `C_DeriveKey` auf, und der Ereignisloop wartet auf das Token. Je Vertrauensbereich setzbar."
+  },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Zusammengesetzte Schlüssel im HSM erzeugen"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Aus, die Vorgabe: Jeder zusammengesetzte ML-DSA-Schlüssel wird in Software erzeugt. An: Ein ML-DSA-87-ES384- oder ML-DSA-65-ES384-Schlüssel wird im HSM als zwei Token-Schlüssel erzeugt, ein ML-DSA-Schlüssel und ein EC-P-384-Schlüssel, unter einer Referenz: Jede Hälfte signiert dort, die zusammengesetzte Signatur wird aus beiden gebildet, und keine private Hälfte verlässt das Token. Das gilt für die veröffentlichten zusammengesetzten Schlüssel eines Realms, wenn keys.signingKeyStore `pkcs11` ist, und für den Schlüssel einer Zertifizierungsstelle mit einem dieser Algorithmen, wenn pki.caKeysInHsm CA-Schlüssel in das Token legt. Das Token muss CKM_ML_DSA mit einer Kontextzeichenfolge (CK_SIGN_ADDITIONAL_CONTEXT) über eine Anbindung anbieten, die sie übergeben kann; wo das nicht geht (`STS-KEYS-0291`), wird der Schlüssel in Software erzeugt und das Protokoll nennt den Grund. Gilt für einen nach der Änderung erzeugten Schlüssel. Pro Realm einstellbar."
   },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
@@ -5096,8 +5104,8 @@
     "text": "Signaturalgorithmus für den Richtlinienexport"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
+    "en": "c19f91872748a75f",
+    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride, zertifiziert nach RFC 10073. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7880,8 @@
     "text": "Algorithmus des Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen."
+    "en": "a631df6c3b2603d7",
+    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride (draft-ietf-jose-pq-composite-sigs): Ein Statement wird nur bestätigt, wenn seine ML-DSA- und seine ECDSA-P-384-Hälfte beide gültig sind."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8800,8 @@
     "text": "Schlüsselalgorithmus des PKINIT-KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Standardmäßig ec-p384 seit #2529 (CNSA 1.0; ec-p256 auf einer von 1.1 aktualisierten Installation), ein klassischer Schlüssel, weil noch kein ausgelieferter PKINIT-Client eine ML-DSA-Signatur prüft, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit."
+    "en": "3be524cf28c2dfc9",
+    "text": "Der Schlüssel, mit dem der KDC seine PKINIT-Antworten signiert, zertifiziert durch die Kerberos KDC Issuing CA des Bereichs. Eine Änderung wirkt, wenn ein Prozess als Nächstes sein KDC-Zertifikat erzeugt — bei seinem nächsten Start oder einen Tag, bevor das aktuelle abläuft. Standardmäßig ec-p384 seit #2529 (CNSA 1.0; ec-p256 auf einer von 1.1 aktualisierten Installation), ein klassischer Schlüssel, weil noch kein ausgelieferter PKINIT-Client eine ML-DSA-Signatur prüft, und ein ML-KEM-Austausch unter diesem Standard schützt nur die Vertraulichkeit. Die beiden hybriden Komposita, mldsa87-ecdsa-p384-sha512 und mldsa65-ecdsa-p384-sha512, signieren nach RFC 10082, und nur solange keys.postQuantumSigning eingeschaltet ist: Ist es aus, verweigert der KDC die Signatur einer Antwort (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

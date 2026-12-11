@@ -368,7 +368,11 @@ from the editor's copy of draft-ietf-kitten-pkinit-pqc. `id-pkinit-KEMKeyData`
 is `{ id-pkinit 7 }` (`1.3.6.1.5.2.3.7`) and `kemInfo` is EXPLICIT `[2]`.
 The reply key is HKDF-SHA-512 over `PkinitKEMSuppPubInfo`, which is not
 sent. `krb5.pkinitKdcKeyAlgorithm` may be `ml-dsa-44`, `ml-dsa-65` or
-`ml-dsa-87`; the reply is then signed under RFC 9882 with SHA-512. The
+`ml-dsa-87`; the reply is then signed under RFC 9882 with SHA-512. It may
+also be a hybrid composite, `mldsa87-ecdsa-p384-sha512` or
+`mldsa65-ecdsa-p384-sha512`, signed under RFC 10082 with SHA-512 while
+`keys.postQuantumSigning` is on; an AuthPack signed with one is verified
+([#2636](https://github.com/rcbj/iya-sts/issues/2636)). The
 default `ec-p256` is confidentiality only. Classical Diffie-Hellman stays,
 and a client that takes the first offered group stays on ECDH P-256.
 Composite KEMs are refused. The PA-PK-AS-REQ hint is not sent. Ticket
@@ -384,7 +388,7 @@ P-256 key. These bytes may move if the RFC does.
 **Next steps.**
 
 1. *Done*, against the editor's copy: the KDC accepts pure ML-KEM beside
-   Diffie-Hellman, and signs with ML-DSA when
+   Diffie-Hellman, and signs with ML-DSA or an RFC 10082 composite when
    `krb5.pkinitKdcKeyAlgorithm` names one.
 2. *When the RFC is published*: move any OID or tag that changed.
 3. *When a client ships*: set `krb5.pkinitKdcKeyAlgorithm` to an ML-DSA id

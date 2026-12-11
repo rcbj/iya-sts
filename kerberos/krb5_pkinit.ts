@@ -101,7 +101,9 @@
 // RFC 9882. id-pkinit-KEMKeyData is { id-pkinit 7 } (1.3.6.1.5.2.3.7).
 // kemInfo is EXPLICIT [2] KEMRepInfo. The reply key is HKDF-SHA-512 over
 // PkinitKEMSuppPubInfo, not RFC 8636's KDF. An ML-DSA KDC key signs under
-// RFC 9882; the default ec-p256 key still signs the classical bytes, and
+// RFC 9882, and a composite KDC key (ML-DSA-87-ES384 or ML-DSA-65-ES384)
+// under RFC 10082 (#2636), as an AuthPack signed with one is verified; the
+// default ec-p256 key still signs the classical bytes, and
 // an ML-KEM exchange under that key is confidentiality only. These bytes
 // move if the RFC moves an OID or a tag. No shipping client sends this
 // yet, and the PA-PK-AS-REQ hint is not sent. TCP is required for an
@@ -126,7 +128,6 @@ import realms = require('../common/realms');
 import mode = require('../common/mode');
 import errorCodes = require('../common/error_codes');
 import claims = require('../cluster/cluster_claims');
-import kcrypto = require('./krb5_crypto');
 import asn1 = require('./krb5_asn1');
 import msgs = require('./krb5_messages');
 import principals = require('./krb5_principals');
@@ -159,7 +160,6 @@ interface Krb5PkinitDeps {
   mode: typeof mode;
   errorCodes: typeof errorCodes;
   claims: Json;
-  kcrypto: Json;
   asn1: Json;
   msgs: Json;
   principals: Json;
@@ -273,7 +273,6 @@ class Krb5Pkinit {
       mode: mode,
       errorCodes: errorCodes,
       claims: claims,
-      kcrypto: kcrypto,
       asn1: asn1,
       msgs: msgs,
       principals: principals,
@@ -443,7 +442,7 @@ class Krb5Pkinit {
    * @returns a promise of the token, or null without a krbtgt key
    */
   async freshnessToken(realm: string): Promise<Uint8Array | null> {
-    const { log, kcrypto, msgs } = this.deps;
+    const { log, cryptoLib, msgs } = this.deps;
     log.debug('Entering Krb5Pkinit.freshnessToken().');
     const key = await this.tgsKey(realm);
     if (!key) {
@@ -453,8 +452,8 @@ class Krb5Pkinit {
     const body = Buffer.from(JSON.stringify({ v: 1, r: realm,
                                               t: this.now().getTime() }),
                              'utf8');
-    const cipher = await kcrypto.etypeById(key.etype).encrypt(
-      key.key, KEY_USAGE_FRESHNESS, body);
+    const cipher = await cryptoLib.krb5Encrypt(key.etype, key.key,
+                                               KEY_USAGE_FRESHNESS, body);
     log.debug('Leaving Krb5Pkinit.freshnessToken().');
     return new Uint8Array(Buffer.concat([
       Buffer.from(FRESHNESS_MAGIC, 'latin1'),
@@ -466,7 +465,7 @@ class Krb5Pkinit {
   // Whether a token a PKAuthenticator carries is one this realm sealed inside
   // the window. Answers `fresh`, `stale` (ours, expired) or `bad`.
   private async tokenState(token: Uint8Array, realm: string): Promise<string> {
-    const { log, kcrypto, msgs, asn1 } = this.deps;
+    const { log, cryptoLib, msgs, asn1 } = this.deps;
     log.debug('Entering Krb5Pkinit.tokenState().');
     const bytes = Buffer.from(token || []);
     if (bytes.length < 5 ||
@@ -483,8 +482,8 @@ class Krb5Pkinit {
         log.debug('Leaving Krb5Pkinit.tokenState(). Key gone.');
         return 'stale';
       }
-      body = JSON.parse(Buffer.from(await kcrypto.etypeById(sealed.etype)
-        .decrypt(key.key, KEY_USAGE_FRESHNESS, sealed.cipher))
+      body = JSON.parse(Buffer.from(await cryptoLib.krb5Decrypt(sealed.etype,
+        key.key, KEY_USAGE_FRESHNESS, sealed.cipher))
         .toString('utf8'));
     } catch (e) {
       log.debug('Caught in Krb5Pkinit.tokenState(): ' +
@@ -1071,7 +1070,7 @@ class Krb5Pkinit {
    * @returns a promise of the outcome, or a refusal
    */
   async checkRequest(opts: Json): Promise<Json> {
-    const { log, codec, cryptoLib, config, claims, kcrypto, msgs } = this.deps;
+    const { log, codec, cryptoLib, config, claims, msgs } = this.deps;
     log.debug('Entering Krb5Pkinit.checkRequest(). anonymous=' +
               !!opts.anonymous);
     const realm = String(opts.realm);
@@ -1177,6 +1176,14 @@ class Krb5Pkinit {
       }
       const verified = cryptoLib.pkinitVerifySignedData(signed,
                                                         certificate.leaf);
+      if (!verified.ok && verified.reason === 'disabled') {
+        // An RFC 10082 composite while keys.postQuantumSigning is off
+        // (#2636): KDC_ERR_INVALID_SIG, under a code of its own so the log
+        // says it was the switch and not the signature.
+        log.debug('Leaving Krb5Pkinit.checkRequest(). Composite, off.');
+        return this.refuse(codec.ERROR.INVALID_SIG, 'STS-KRB-0271',
+                           verified.why);
+      }
       if (!verified.ok) {
         log.debug('Leaving Krb5Pkinit.checkRequest(). The signature.');
         return verified.reason === 'digest'
@@ -1361,15 +1368,14 @@ class Krb5Pkinit {
         const contribution = {
           etype: etype,
           key: new Uint8Array(cryptoLib.randomBytes(
-            kcrypto.etypeById(etype).keyBytes))
+            cryptoLib.krb5Etype(etype).keyBytes))
         };
         const session = cryptoLib.krbFxCf2(contribution, replyKey, 'PKINIT',
                                            'KEYEXCHANGE');
         const kx = msgs.encEncryptedData({
           etype: replyKey.etype,
-          cipher: await kcrypto.etypeById(replyKey.etype).encrypt(
-            replyKey.key, codec.KEY_USAGE_PA_PKINIT_KX,
-            msgs.encEncryptionKey(contribution))
+          cipher: await cryptoLib.krb5Encrypt(replyKey.etype, replyKey.key,
+            codec.KEY_USAGE_PA_PKINIT_KX, msgs.encEncryptionKey(contribution))
         });
         log.debug('Leaving sessionKeyFor().');
         return { sessionKey: session.key,
@@ -1397,7 +1403,7 @@ class Krb5Pkinit {
    */
   private async kemReply(opts: Json, pack: Json, agreed: Json,
                          certificate: Json): Promise<Json> {
-    const { log, codec, cryptoLib, kcrypto, msgs } = this.deps;
+    const { log, codec, cryptoLib, msgs } = this.deps;
     log.debug('Entering Krb5Pkinit.kemReply(). ' + agreed.algorithm);
     const realm = String(opts.realm);
     const body = opts.request.reqBody;
@@ -1491,15 +1497,14 @@ class Krb5Pkinit {
         const contribution = {
           etype: etype,
           key: new Uint8Array(cryptoLib.randomBytes(
-            kcrypto.etypeById(etype).keyBytes))
+            cryptoLib.krb5Etype(etype).keyBytes))
         };
         const session = cryptoLib.krbFxCf2(contribution, replyKey, 'PKINIT',
                                            'KEYEXCHANGE');
         const kx = msgs.encEncryptedData({
           etype: replyKey.etype,
-          cipher: await kcrypto.etypeById(replyKey.etype).encrypt(
-            replyKey.key, codec.KEY_USAGE_PA_PKINIT_KX,
-            msgs.encEncryptionKey(contribution))
+          cipher: await cryptoLib.krb5Encrypt(replyKey.etype, replyKey.key,
+            codec.KEY_USAGE_PA_PKINIT_KX, msgs.encEncryptionKey(contribution))
         });
         log.debug('Leaving sessionKeyFor().');
         return { sessionKey: session.key,
@@ -1555,8 +1560,11 @@ class Krb5Pkinit {
         'editor\'s copy of draft-ietf-kitten-pkinit-pqc ' +
         '(id-pkinit-KEMKeyData 1.3.6.1.5.2.3.7, kemInfo EXPLICIT [2]), ' +
         'with HKDF-SHA-512 over PkinitKEMSuppPubInfo. An ML-DSA CMS ' +
-        'signature is used only when krb5.pkinitKdcKeyAlgorithm is an ' +
-        'ML-DSA id; the default ec-p256 key is confidentiality only. No ' +
+        'signature (RFC 9882) is used only when ' +
+        'krb5.pkinitKdcKeyAlgorithm is an ML-DSA id, and a composite one ' +
+        '(RFC 10082) only when it is a composite id and ' +
+        'keys.postQuantumSigning is on; an AuthPack signed with either is ' +
+        'verified; the default ec-p256 key is confidentiality only. No ' +
         'shipping client sends this yet. Composite KEMs are refused. The ' +
         'PA-PK-AS-REQ hint is not sent'
     };

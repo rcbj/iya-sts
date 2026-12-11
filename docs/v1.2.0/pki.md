@@ -1704,7 +1704,7 @@ that realm SIGNS with for that algorithm, in place of the key it generated:
 
 | Use case | Slots | What the pinned key signs |
 |---|---|---|
-| `jose` | `RS256` (every RS\* and PS\*), `ES256:P-256`, `ES384:P-384`, `ES512:P-521`, `ES256K:secp256k1`, `EdDSA:Ed25519`, `EdDSA:Ed448`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | ID tokens, access tokens, logout tokens, SETs — every JWS the realm signs with that algorithm |
+| `jose` | `RS256` (every RS\* and PS\*), `ES256:P-256`, `ES384:P-384`, `ES512:P-521`, `ES256K:secp256k1`, `EdDSA:Ed25519`, `EdDSA:Ed448`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s`, `ML-DSA-87-ES384`, `ML-DSA-65-ES384` | ID tokens, access tokens, logout tokens, SETs — every JWS the realm signs with that algorithm |
 | `xml` | `RS256` | SAML 2.0 and 1.1, WS-Federation and WS-Trust signatures, and the signing certificate in their metadata — **and DECRYPTION**: the same key is the SAML 2.0 metadata's `use="encryption"` key, and it opens what partners encrypt to it (an `EncryptedID` in a LogoutRequest, an encrypted RFC 7522 assertion) |
 
 `tls` and `assertions` are not signer slots and behave as they always have.
@@ -1712,8 +1712,9 @@ that realm SIGNS with for that algorithm, in place of the key it generated:
 * **The key must be the slot's** (`STS-PKI-0207`): an RSA key of at least 2048
   bits for `RS256`, the slot's curve for ES\* and EdDSA, and the slot's own
   parameter set for ML-DSA and SLH-DSA (a PKCS#8 file carrying the seed). A
-  signer-group slot, a composite post-quantum algorithm, and an `xml` slot
-  other than `RS256` are refused (`STS-PKI-0208`).
+  hybrid slot takes the hybrid's own RFC 10073 PKCS#8 (the ML-DSA seed and the
+  P-384 key). A signer-group slot, any other composite algorithm, and an `xml`
+  slot other than `RS256` are refused (`STS-PKI-0208`).
 * **Your certificate, or ours.** Without one, the key is certified under the
   realm's Issuing CA for the use case and renewed with it. With one, it must
   hold the key and be valid now (`STS-PKI-0210`), and the optional chain —
@@ -1854,6 +1855,32 @@ RSA authority and is marked, and an RSA key certified by an ML-DSA authority
 would not be. The same answer is the `pqc` member of each row of
 `GET /admin-api/keys`, and of the application and person key-pair rows of
 `GET /admin-api/pki`.
+
+### A composite key in a CMS signature (RFC 10082)
+
+A **PQC+** key of ML-DSA-87-ES384 (`mldsa87-ecdsa-p384-sha512`) or
+ML-DSA-65-ES384 (`mldsa65-ecdsa-p384-sha512`) can sign a CMS SignedData
+under RFC 10082 ([#2636](https://github.com/rcbj/iya-sts/issues/2636)). The
+signature algorithm is the key's own OID (`1.3.6.1.5.5.7.6.49` or
+`1.3.6.1.5.5.7.6.46`) with no parameters, the digest algorithm is SHA-512 with
+none, and the signed attributes are the content type, the message digest and
+a CMSAlgorithmProtection (RFC 6211) naming both algorithms. Both halves must
+verify; a SignedData with another digest, parameters on either algorithm, or
+a CMSAlgorithmProtection naming anything else is refused. ML-DSA-65-ES256
+(`1.3.6.1.5.5.7.6.45`) is verified too, which is how the RFC's own example
+is checked.
+
+Two places use it, and both only while `keys.postQuantumSigning` is on:
+
+| Where | Signs | Verifies | Turned on by |
+|---|---|---|---|
+| Kerberos PKINIT | the KDC's reply | a client's AuthPack | `krb5.pkinitKdcKeyAlgorithm` set to a composite id (off by default) for signing; verifying needs nothing more |
+| Passkey attestation evidence | — | an RFC 3161 timestamp token from the configured TSA | `webauthn.attestationEvidenceTsaUrl` and its anchors |
+
+SCEP and EST do not use it: a SCEP reply is encrypted to the requester's
+RSA key and signed with this service's RSA key, and EST answers no signed
+CMS. A composite key is still refused for a certificate authority, so the
+certificates above a composite signer are classical.
 
 ## Looking inside a certificate
 
@@ -2189,7 +2216,7 @@ is checked — see
 | `pki.paranoid` | `STS_PKI_PARANOID` | `auto` | yes | [Paranoid PKI mode](#paranoid-pki-mode): `auto` is on in product and off in development; `on` and `off` force it. |
 | `pki.paranoid<UseCase>` | `STS_PKI_PARANOID_<USE_CASE>` | `true` | yes | One per [use case](pki-use-cases.md). Off, that use case behaves as it did before this mode existed. |
 | `pki.paranoidPolicySigner` | `STS_PKI_PARANOID_POLICY_SIGNER` | `true` | yes | The one row a site forces: while it is on, a policy export's signer chain gets the full checks in every mode, including development. Off, `pki.paranoid` decides, as for every other row. |
-| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87. |
+| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, or the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 (certified under RFC 10073). |
 | `pki.signerTrustAnchorsFile` | `STS_PKI_SIGNER_TRUST_ANCHORS_FILE` | *(empty)* | restart | A PEM bundle read into the default realm's [signer truststore](signer-truststore.md) at start; fatal when named and unusable. |
 | `pki.pinnedCertificateWarningDays` | `STS_PKI_PINNED_CERTIFICATE_WARNING_DAYS` | `30` | yes | How far ahead of `notAfter` a pinned certificate is marked `expiring`. |
 

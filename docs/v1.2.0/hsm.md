@@ -129,9 +129,34 @@ signing one (with `CKF_SIGN`, from `C_GetMechanismList` and
 `C_GetMechanismInfo`); otherwise that key is made in software, and a
 generation the module refuses for want of the mechanism is logged with
 `STS-KEYS-0207`. A module without them (SoftHSM 2.6, the YubiHSM 2) leaves
-all five in software, as before. The seven composites (ML-DSA with ECDSA or
-EdDSA) are always made in software: no PKCS#11 mechanism signs one. A
-rotation makes the next key the same way. The console's **Encryption** page
+all five in software, as before. A rotation makes the next key the same way.
+
+**Composite keys in the HSM (#2637, off by default).** With
+`keys.pkcs11CompositeKeys` on (`STS_KEYS_PKCS11_COMPOSITE_KEYS`, settable per
+realm), a realm's ML-DSA-87-ES384 and ML-DSA-65-ES384 keys, and a composite CA
+key of those two algorithms, are held as two token keys: an ML-DSA key and an
+EC P-384 key. No PKCS#11 mechanism signs a composite, so iya-sts signs each
+half in the token and assembles the signature itself, as
+draft-ietf-jose-pq-composite-sigs and RFC 10073 define it. Neither private half
+leaves the token. The published key (the JWK's AKP `pub`, and a CA
+certificate's SubjectPublicKeyInfo) is the ML-DSA public key followed by the
+P-384 point. The other five composites stay in software.
+
+The ML-DSA half must sign with the composite's label as its context string
+(PKCS#11 3.2's `CK_SIGN_ADDITIONAL_CONTEXT`). The token must offer
+`CKM_ML_DSA_KEY_PAIR_GEN`, `CKM_ML_DSA`, P-384 generation and `CKM_ECDSA`, and
+the PKCS#11 binding must be able to pass the context. **The binding the image
+ships (pkcs11js 2.1.7) cannot, and SoftHSM2 2.6 has no ML-DSA**, so today the
+composites are made in software with `STS-KEYS-0291` in the log. iya-sts never
+signs the ML-DSA half without its context.
+
+The stored reference names both halves: the algorithm by name, the two
+`CKA_ID`s and a fingerprint of the composite public key. A rotation replaces
+the whole reference, so a reader sees both old halves or both new ones, never
+one of each. A key with a half missing is refused with `STS-KEYS-0292`, and one
+whose halves are not a pair (another key's half, another parameter set) with
+`STS-KEYS-0293`. If the second half cannot be made, the first is destroyed
+(`STS-KEYS-0294`). The console's **Encryption** page
 (`/admin/encryption`) and `GET /admin-api/encryption`'s `signingKeys` member
 list, for each realm, which keys are in the HSM and which are in software,
 key by key.
@@ -331,7 +356,8 @@ fails.
 Remove a pair only when nothing it signed is still in use, such as an
 unexpired certificate or CRL. A CA key's label is
 `sts-ca-<scope>-<tier>[-<use case>]`, and a realm signing key's is
-`sts-<realm>-<what>`. Both halves of a pair share one `CKA_ID`. `GET
+`sts-<realm>-<what>`. Both halves of a pair share one `CKA_ID`. A composite
+key is two pairs, labelled `-ml` and `-ec`; remove both. `GET
 /admin-api/pki` (`tree.caKeys`) lists the CAs whose keys are in use.
 
 ```bash

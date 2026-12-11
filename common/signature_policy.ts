@@ -25,7 +25,8 @@
 // WHAT THE FAMILY SWITCHES COVER, AND WHAT THEY DO NOT.
 //
 // `keys.postQuantumSigning` governs JOSE and the HTTP signatures that use a
-// JWS name, in both directions. `keys.eddsaSigning` governs JOSE signing only:
+// JWS name, in both directions, and the signing of a hybrid COSE_Sign1
+// (#2635), which is also made only where `cose.algorithms` names it. `keys.eddsaSigning` governs JOSE signing only:
 // it was never about what this realm accepts (#1292). **Neither touches COSE
 // passkeys, XML signatures, TLS or certificate algorithms**, as their rows say:
 // a realm with post-quantum signing off and a post-quantum CA must still be
@@ -283,6 +284,27 @@ class SignaturePolicy {
       return { code: lists.signCode,
                message: 'this realm does not sign with ' + name + ': ' +
                  lists.sign + ' does not list it.' };
+    }
+    // A HYBRID COSE SIGNATURE IS AN ADMINISTRATOR'S CHOICE (#2635). Its COSE
+    // identifier is draft-ietf-jose-pq-composite-sigs-07's provisional one
+    // (`algorithm_registry.js`, PROVISIONAL_COSE), which IANA may yet give
+    // another number, so an empty `cose.algorithms` — "what each use case
+    // does today" — never signs with one: only a list that NAMES it does.
+    // And `keys.postQuantumSigning` off refuses it whatever the list says, as
+    // JOSE refuses every post-quantum row below. The same code as an
+    // unlisted algorithm for the first: the list is what would admit it.
+    if (surface === 'cose' && row && row.pqc === 'composite') {
+      if (!SignaturePolicy.postQuantumOn()) {
+        return { code: 'STS-KEYS-0282',
+                 message: 'this realm does not sign with ' + name +
+                   ': keys.postQuantumSigning is off.' };
+      }
+      if (!ids) {
+        return { code: lists.signCode,
+                 message: 'this realm does not sign with ' + name + ': its ' +
+                   'COSE identifier is provisional, so it is signed with ' +
+                   'only where ' + lists.sign + ' lists it.' };
+      }
     }
     // The same code as an unlisted algorithm: the list is what would admit it.
     if (surface === 'jose' && SignaturePolicy.unapprovedCurve(name)) {

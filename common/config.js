@@ -5252,8 +5252,12 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** Passkeys are not ' +
-                 'governed here: see `webauthn.algorithms`.' },
+                 'leaves what each use case does today.** A hybrid ' +
+                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
+                 'where this list names it and `keys.postQuantumSigning` is ' +
+                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
+                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
     path: 'cose.acceptedAlgorithms', env: 'STS_COSE_ACCEPTED_ALGORITHMS',
@@ -5812,6 +5816,33 @@ const SETTINGS = [
                  'call gets. On, the opt-in to blocking calls: such a ' +
                  'module calls `C_Sign`, `C_Decrypt` or `C_DeriveKey` and ' +
                  'the event loop waits for the token. Settable per realm.' },
+
+  // -------------------------------------------------------------------------
+  // COMPOSITE KEYS IN THE HSM (#2637). Off by default: nothing makes one
+  // unless an administrator turns this on. `common/crypto.js` (*Composite
+  // keys in the HSM*) holds ML-DSA-87-ES384 and ML-DSA-65-ES384 as two token
+  // keys under one reference; `helpers.js` asks for a realm's published
+  // composites, `pki.js` for a CA key whose algorithm is one of the two.
+  // -------------------------------------------------------------------------
+  { key: 'keys.pkcs11CompositeKeys', group: 'Key material',
+    label: 'Make composite keys in the HSM',
+    env: 'STS_KEYS_PKCS11_COMPOSITE_KEYS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Off, the default: every composite ML-DSA key is made in ' +
+                 'software. On, an ML-DSA-87-ES384 or ML-DSA-65-ES384 key ' +
+                 'is made in the HSM as two token keys, an ML-DSA key and ' +
+                 'an EC P-384 key, under one reference: each half signs ' +
+                 'there and the composite signature is assembled from the ' +
+                 'two, and no private half leaves the token. It covers a ' +
+                 'realm\'s published composite keys where ' +
+                 'keys.signingKeyStore is `pkcs11`, and a certificate ' +
+                 'authority key of one of those algorithms where ' +
+                 'pki.caKeysInHsm puts CA keys in the token. The token must ' +
+                 'offer CKM_ML_DSA with a context string ' +
+                 '(CK_SIGN_ADDITIONAL_CONTEXT) through a binding that can ' +
+                 'pass one; where it cannot (`STS-KEYS-0291`) the key is ' +
+                 'made in software and the log says why. It applies to a ' +
+                 'key made after the change. Settable per realm.' },
 
   // -------------------------------------------------------------------------
   // THE CELL KEY-ENCRYPTION KEY (#98, 2026-09-28). What a cell stores of its
@@ -10809,7 +10840,8 @@ const SETTINGS = [
     label: 'Policy export signing algorithm',
     env: 'STS_PKI_POLICY_EXPORT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA',
-                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
+                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+      .concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a policy export from Directory → ' +
                  'Policies is signed with (#1713). Each export is signed ' +
@@ -10818,7 +10850,9 @@ const SETTINGS = [
                  'carries that certificate and its whole chain in the x5c. ' +
                  'ES384 by default since #2529 (RS256 kept on an upgraded ' +
                  'install): the algorithm of the realm\'s own JOSE ' +
-                 'signing key. An RSA key is 3072 bits. A change applies ' +
+                 'signing key. An RSA key is 3072 bits; ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids, certified under RFC 10073. ' +
+                 'A change applies ' +
                  'to the next export; an export already made keeps the ' +
                  'algorithm it was signed with.' },
   // The signer truststore's file layer (#1360): a PEM bundle read at start
@@ -15756,7 +15790,7 @@ const SETTINGS = [
     label: 'Federation Entity Key algorithm',
     env: 'STS_OIDFED_SIGNING_ALG', type: 'enum',
     enumValues: ['ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
+                 'ML-DSA-87'].concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The algorithm of the key each realm signs its federation ' +
                  'statements with (OpenID Federation 1.1 section 3.1.1), ' +
@@ -15768,7 +15802,10 @@ const SETTINGS = [
                  'a federation whose members verify nothing else; the ' +
                  'ML-DSA keys are post-' +
                  'quantum, and a federation whose members verify them is ' +
-                 'one that can choose them.' },
+                 'one that can choose them. ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids ' +
+                 '(draft-ietf-jose-pq-composite-sigs): a statement verifies ' +
+                 'only when its ML-DSA and its ECDSA P-384 halves both do.' },
 
   { key: 'oidfed.keyRotationDays', group: 'OpenID Federation',
     label: 'Federation Entity Key lifetime (days)',
@@ -17265,7 +17302,8 @@ const SETTINGS = [
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                 'mldsa87-ecdsa-p384-sha512', 'mldsa65-ecdsa-p384-sha512'],
     dflt: 'ec-p384', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
@@ -17275,7 +17313,11 @@ const SETTINGS = [
                  'on an install upgraded from 1.1), a classical key ' +
                  'because no shipping PKINIT ' +
                  'client verifies an ML-DSA signature yet, and an ML-KEM ' +
-                 'exchange under that default is confidentiality only.' },
+                 'exchange under that default is confidentiality only. ' +
+                 'The two hybrid composites, mldsa87-ecdsa-p384-sha512 and ' +
+                 'mldsa65-ecdsa-p384-sha512, sign under RFC 10082, and ' +
+                 'only while keys.postQuantumSigning is on: with it off the ' +
+                 'KDC refuses to sign a reply (STS-KRB-0197).' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',

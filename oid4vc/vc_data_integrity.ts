@@ -182,6 +182,9 @@ interface VcDataIntegrityDeps {
   stsKeysFor: () => any;
   // The ambient realm's VC-API key of a curve, for `vcApiKeyFor()` (#598).
   vcApiKeyFor: (curve: string) => any;
+  // The ambient realm's VC-API hybrid key, for `vcApiCompositeKeyFor()`
+  // (#2635).
+  vcApiCompositeKeyFor: (alg: string) => any;
   sd: typeof vcEcdsaSd;
 }
 
@@ -327,6 +330,11 @@ class VcDataIntegrity {
         helpers.log.debug("Entering vcApiKeyFor().");
         helpers.log.debug("Leaving vcApiKeyFor().");
         return helpers.vcApiKeyFor(curve);
+      },
+      vcApiCompositeKeyFor: function vcApiCompositeKeyFor(alg: string): any {
+        helpers.log.debug("Entering vcApiCompositeKeyFor().");
+        helpers.log.debug("Leaving vcApiCompositeKeyFor().");
+        return helpers.vcApiCompositeKeyFor(alg);
       },
       sd: vcEcdsaSd
     };
@@ -831,6 +839,34 @@ class VcDataIntegrity {
     return { privateKey: found.privateKey, publicJwk: publicJwk, did: did,
              verificationMethod: did + '#' + multikey,
              kid: found.publicJwk.kid };
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE REALM'S VC-API HYBRID KEY, AS A did:jwk (#2635): `vcApiKeyFor()` for
+  // ML-DSA-87-ES384 and ML-DSA-65-ES384, which `vc_api.ts`'s two hybrid
+  // `vc+cose` issuers sign with. A did:jwk and not a did:key because no
+  // multicodec names a composite key, and a did:jwk carries any public JWK,
+  // an AKP one included; it resolves from the identifier with nothing
+  // fetched, which is what `vc_jose_cose.ts`'s verifier holds every key to.
+  // Its verification method is `#0`, the did:jwk method's one.
+  // ---------------------------------------------------------------------------
+  /**
+   * Returns the realm's VC-API key for a hybrid algorithm, named by the
+   * `did:jwk` of its public half.
+   *
+   * @param alg - `ML-DSA-87-ES384` or `ML-DSA-65-ES384`
+   * @returns `{ privateKey, publicJwk, did, verificationMethod, kid }`
+   * @throws Error for any other algorithm
+   */
+  vcApiCompositeKeyFor(alg: string): any {
+    const { log, vcApiCompositeKeyFor } = this.deps;
+    log.debug("Entering VcDataIntegrity.vcApiCompositeKeyFor(). " + alg);
+    const found = vcApiCompositeKeyFor(alg);
+    const publicJwk = this.publicJwkOf(found.publicJwk);
+    const did = this.didJwkOf(publicJwk);
+    log.debug("Leaving VcDataIntegrity.vcApiCompositeKeyFor().");
+    return { privateKey: found.privateKey, publicJwk: publicJwk, did: did,
+             verificationMethod: did + '#0', kid: found.publicJwk.kid };
   }
 
   // Which of the three suites a holder key signs with, or '' — and, for '',
@@ -1659,6 +1695,7 @@ export = {
   verifyAllProofs: slot.forward('verifyAllProofs'),
   realmKeyFor: slot.forward('realmKeyFor'),
   vcApiKeyFor: slot.forward('vcApiKeyFor'),
+  vcApiCompositeKeyFor: slot.forward('vcApiCompositeKeyFor'),
   deriveProof: slot.forward('deriveProof'),
   signPresentation: slot.forward('signPresentation'),
   signDocument: slot.forward('signDocument'),

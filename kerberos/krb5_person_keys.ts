@@ -172,8 +172,7 @@ import applications = require('../common/applications');
 import audit = require('../common/audit');
 import errorCodes = require('../common/error_codes');
 import mode = require('../common/mode');
-import kcrypto = require('./krb5_crypto');
-import prim = require('./krb5_primitives');
+import kbytes = require('./krb5_bytes');
 import principals = require('./krb5_principals');
 import keytab = require('./krb5_keytab');
 // FAST, OTP PRE-AUTHENTICATION AND AUTHENTICATION INDICATORS (#173). Built
@@ -280,8 +279,7 @@ interface Krb5PersonKeysDeps {
   audit: typeof audit;
   errorCodes: typeof errorCodes;
   mode: typeof mode;
-  kcrypto: Json;
-  prim: Json;
+  kbytes: Json;
   principals: PrincipalDatabase;
   keytab: typeof keytab;
   stsCrypto: typeof stsCrypto;
@@ -449,8 +447,7 @@ class Krb5PersonKeys {
       audit: audit,
       errorCodes: errorCodes,
       mode: mode,
-      kcrypto: kcrypto,
-      prim: prim,
+      kbytes: kbytes,
       principals: principals as unknown as PrincipalDatabase,
       keytab: keytab,
       stsCrypto: stsCrypto,
@@ -811,12 +808,12 @@ class Krb5PersonKeys {
    */
   async deriveKey(etype: number, password: unknown, salt: unknown,
                   s2kparams?: unknown): Promise<Uint8Array> {
-    const { log, kcrypto, prim } = this.deps;
+    const { log, stsCrypto, kbytes } = this.deps;
     log.debug("Entering Krb5PersonKeys.deriveKey().");
-    const profile = kcrypto.etypeById(etype);
     log.debug("Leaving Krb5PersonKeys.deriveKey().");
-    return profile.stringToKey(String(password), prim.utf8(String(salt)),
-                               s2kparams || null);
+    return stsCrypto.krb5StringToKey(etype, String(password),
+                                     kbytes.utf8(String(salt)),
+                                     s2kparams || null);
   }
 
   // -------------------------------------------------------------------------
@@ -849,9 +846,9 @@ class Krb5PersonKeys {
    * @returns the count, or null for an enctype with none (rc4-hmac)
    */
   wantedIterations(etype: number): number | null {
-    const { log, kcrypto, config } = this.deps;
+    const { log, stsCrypto, config } = this.deps;
     log.debug("Entering Krb5PersonKeys.wantedIterations(). etype=" + etype);
-    const profile = kcrypto.etypeById(etype) as Json;
+    const profile = stsCrypto.krb5Etype(etype) as Json;
     if (!profile || !profile.defaultIterations) {
       log.debug("Leaving Krb5PersonKeys.wantedIterations(). No count.");
       return null;
@@ -957,9 +954,9 @@ class Krb5PersonKeys {
    * @returns the count, or null for an enctype with none
    */
   recordIterations(record: Json, etype: number): number | null {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5PersonKeys.recordIterations(). etype=" + etype);
-    const profile = kcrypto.etypeById(etype) as Json;
+    const profile = stsCrypto.krb5Etype(etype) as Json;
     if (!profile || !profile.defaultIterations) {
       log.debug("Leaving Krb5PersonKeys.recordIterations(). No count.");
       return null;
@@ -1005,14 +1002,14 @@ class Krb5PersonKeys {
    * @returns true when nothing is derived again for the count
    */
   countIsCurrent(had: number | null, etype: number): boolean {
-    const { log, kcrypto, config } = this.deps;
+    const { log, stsCrypto, config } = this.deps;
     log.debug("Entering Krb5PersonKeys.countIsCurrent(). etype=" + etype);
     const wanted = this.wantedIterations(etype);
     if (had === wanted) {
       log.debug("Leaving Krb5PersonKeys.countIsCurrent(). Equal.");
       return true;
     }
-    const profile = kcrypto.etypeById(etype) as Json;
+    const profile = stsCrypto.krb5Etype(etype) as Json;
     const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
     const held = !!profile && profile.rfc === 'RFC 8009' && setting > 0 &&
       had != null && wanted != null &&
@@ -1071,9 +1068,9 @@ class Krb5PersonKeys {
    * @returns true when it is below
    */
   belowCount(had: number | null, etype: number): boolean {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering Krb5PersonKeys.belowCount(). etype=' + etype);
-    const profile = kcrypto.etypeById(etype) as Json;
+    const profile = stsCrypto.krb5Etype(etype) as Json;
     if (!profile || profile.rfc !== 'RFC 8009') {
       log.debug('Leaving Krb5PersonKeys.belowCount(). Not RFC 8009.');
       return false;
@@ -1377,7 +1374,7 @@ class Krb5PersonKeys {
   private retainedRows(infoRetained: unknown, nowMs: number,
                        ttlS?: number): Json[] {
     const self = this;
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5PersonKeys.retainedRows().");
     log.debug("Leaving Krb5PersonKeys.retainedRows().");
     return this.withinBounds(infoRetained, nowMs, ttlS).map(function (entry) {
@@ -1386,7 +1383,7 @@ class Krb5PersonKeys {
         etypes: (Array.isArray(entry.etypes) ? entry.etypes : []).map(
             function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         retiredAt: String(entry.retiredAt || ''),
         expiresAt: new Date(self.retainedUntilMs(entry, ttlS)).toISOString()
@@ -1972,7 +1969,7 @@ class Krb5PersonKeys {
                        cause?: KeyCause,
                        observed?: ObservedKeys): Promise<Json> {
     const { log, principals, config, errorCodes, audit,
-            kcrypto } = this.deps;
+            stsCrypto } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.derive(). name=' + name + ' event=' +
               event);
@@ -2191,7 +2188,7 @@ class Krb5PersonKeys {
                'password just ' +
                (event === 'set' ? 'set' : event === 'rehash'
                  ? 'rehashed' : 'verified') + ' (kvno ' + kvno +
-               ', ' + wanted.map(kcrypto.etypeName).join(', ') + ')',
+               ', ' + wanted.map(stsCrypto.krb5EtypeName).join(', ') + ')',
       // No key, no salt beyond what ETYPE-INFO2 publishes anyway, no
       // password.
       detail: { kvno: kvno, etypes: wanted, event: event,
@@ -2391,7 +2388,7 @@ class Krb5PersonKeys {
                           context: ActContext | null | undefined,
                           outgoing?: Json, generated?: string): Json {
     const self = this;
-    const { log, principals, kcrypto, keytab, errorCodes, audit } = this.deps;
+    const { log, principals, stsCrypto, keytab, errorCodes, audit } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.mintServiceKeys(). spn=' + spn.spn +
               ' kvno=' + kvno);
@@ -2400,7 +2397,7 @@ class Krb5PersonKeys {
     const keys: Record<string, string> = {};
     const entries = [];
     etypes.forEach(function (etype) {
-      const key = kcrypto.randomBytes(kcrypto.etypeById(etype).keyBytes);
+      const key = stsCrypto.krb5RandomKey(etype);
       keys[etype] = Buffer.from(key).toString('base64');
       entries.push({ realm: principals.REALM, components: spn.components,
                      nameType: keytab.NAME_TYPE_PRINCIPAL, timestamp: now,
@@ -3766,7 +3763,7 @@ class Krb5PersonKeys {
                       context: ActContext | null | undefined, priorInfo: Json,
                       invalidated: boolean, previousKvno?: number | null,
                       reason?: string, atMs?: number): Json {
-    const { log, principals, kcrypto, applications, audit,
+    const { log, principals, stsCrypto, applications, audit,
             errorCodes } = this.deps;
     const directory = this.directory;
     const identifier = this.krbtgtIdentifier();
@@ -3777,8 +3774,8 @@ class Krb5PersonKeys {
     const etypes = principals.KDC_ETYPES.slice();
     const keys: Record<string, string> = {};
     etypes.forEach(function (etype) {
-      keys[etype] = Buffer.from(kcrypto.randomBytes(
-        kcrypto.etypeById(etype).keyBytes)).toString('base64');
+      keys[etype] = Buffer.from(stsCrypto.krb5RandomKey(etype))
+        .toString('base64');
     });
     if (!directory.readService(identifier)) {
       // THE ENTRY, through the registry's own door: `krbtgt/<REALM>@<REALM>`
@@ -3891,7 +3888,7 @@ class Krb5PersonKeys {
    * @returns the state
    */
   krbtgtState(): Json {
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     log.debug("Entering Krb5PersonKeys.krbtgtState().");
     const kerberos = principals.kerberosRealmOf();
     const ttlS = this.krbtgtTtlSeconds();
@@ -3917,7 +3914,7 @@ class Krb5PersonKeys {
       kvno: got.record ? Number(got.record.kvno)
         : source === 'password' ? Number(principals.KVNO) : null,
       etypes: etypes.map(function (etype: number) {
-        return { etype: etype, name: kcrypto.etypeName(etype) };
+        return { etype: etype, name: stsCrypto.krb5EtypeName(etype) };
       }),
       sealed: got.record ? !!info.sealed : false,
       createdAt: got.record ? String(info.createdAt || '') : '',
@@ -4094,7 +4091,7 @@ class Krb5PersonKeys {
    */
   async personKeytab(name: unknown, password: unknown,
                      context?: ActContext): Promise<Json> {
-    const { log, principals, kcrypto, keytab, audit, stsCrypto,
+    const { log, principals, keytab, audit, stsCrypto,
             realms } = this.deps;
     log.debug('Entering Krb5PersonKeys.personKeytab(). name=' + name);
     const refused = this.personKeytabRefusal(name);
@@ -4132,7 +4129,8 @@ class Krb5PersonKeys {
       actor: String((context || {}).actor || who),
       protocol: 'Kerberos', channel: 'internal', target: principal,
       summary: 'A keytab for ' + principal + ' (kvno ' + made.kvno + ', ' +
-               etypes.map(kcrypto.etypeName).join(', ') + ') was made from ' +
+               etypes.map(stsCrypto.krb5EtypeName).join(', ') +
+               ') was made from ' +
                (made.source === 'password'
                  ? 'a password in hand'
                  : 'the development KDC\'s password for the principal') +
@@ -4489,7 +4487,7 @@ class Krb5PersonKeys {
    * @returns the description
    */
   personKerberosState(name: unknown): Json {
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personKerberosState(). name=' + name);
     const who = String(name == null ? '' : name).trim();
@@ -4520,7 +4518,7 @@ class Krb5PersonKeys {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         derivedAt: info.derivedAt || '', derivedOn: info.event || '',
         sealed: !!info.sealed,
@@ -4587,7 +4585,7 @@ class Krb5PersonKeys {
    */
   describePeople(keyRows: Json[]): Json[] {
     const self = this;
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     log.debug('Entering Krb5PersonKeys.describePeople().');
     const nowMs = Date.now();
     const rows = (keyRows || []).map(function (one) {
@@ -4602,7 +4600,7 @@ class Krb5PersonKeys {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         derivedAt: info.derivedAt || '',
         derivedOn: info.event || '',
@@ -4645,7 +4643,7 @@ class Krb5PersonKeys {
    */
   listServices(): Json[] {
     const self = this;
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering Krb5PersonKeys.listServices().');
     if (!this.directory) {
       log.debug('Leaving Krb5PersonKeys.listServices(). No directory.');
@@ -4667,7 +4665,7 @@ class Krb5PersonKeys {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         createdAt: info.createdAt || '',
         rotatedAt: info.rotatedAt || '',

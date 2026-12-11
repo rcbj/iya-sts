@@ -2104,8 +2104,8 @@
     "text": "Mga COSE algorithm sa pagpirma"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Ang isang hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) ay ipinapampirma lamang kung saan ito pinangangalanan ng listahang ito at naka-on ang `keys.postQuantumSigning`, at ng mga hybrid na `vc+cose` issuer ng VC API lamang: hindi kailanman gumagamit nito ang mdoc at ang mga status-list CWT. Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -2522,6 +2522,14 @@
   "keys.pkcs11SynchronousSign|description": {
     "en": "328ad6368a172a36",
     "text": "Naka-off, ang default: walang anumang ginagawa gamit ang susi ng realm sa HSM ang naghihintay sa event loop. Bawat pinto (isang JWS o access token, isang XML signature, isang SAML assertion, isang tugon ng WS-Federation, isang token ng WS-Trust, isang XML o JWE decryption, ang mga sertipiko ng isang key set) ay gumagamit ng asynchronous na `C_SignAsync`, `C_DecryptAsync` at `C_DeriveKeyAsync` ng binding. Tinatanggihan ang isang humaharang na tawag (`STS-KEYS-0209`): iyon ang natatanggap ng module na walang asynchronous na tawag. Naka-on, ang tahasang pagpayag sa mga humaharang na tawag: tumatawag ang ganoong module ng `C_Sign`, `C_Decrypt` o `C_DeriveKey` at naghihintay ang event loop sa token. Maitatakda bawat realm."
+  },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "Gumawa ng composite na key sa HSM"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "Naka-off, ang default: bawat composite na ML-DSA key ay ginagawa sa software. Kapag naka-on, ang ML-DSA-87-ES384 o ML-DSA-65-ES384 na key ay ginagawa sa HSM bilang dalawang key ng token, isang ML-DSA key at isang EC P-384 key, sa ilalim ng iisang reference: bawat kalahati ay pumipirma roon, binubuo ang composite na pirma mula sa dalawa, at walang pribadong kalahati ang lumalabas sa token. Saklaw nito ang mga na-publish na composite key ng realm kapag `pkcs11` ang keys.signingKeyStore, at ang key ng certificate authority na isa sa mga algorithm na iyon kapag inilalagay ng pki.caKeysInHsm ang mga CA key sa token. Dapat mag-alok ang token ng CKM_ML_DSA na may context string (CK_SIGN_ADDITIONAL_CONTEXT) sa pamamagitan ng binding na kayang ipasa ito; kung hindi kaya (`STS-KEYS-0291`), ginagawa ang key sa software at sinasabi ng log kung bakit. Para ito sa key na ginawa pagkatapos ng pagbabago. Maitatakda bawat realm."
   },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
@@ -5096,8 +5104,8 @@
     "text": "Algoritmo sa paglagda ng mga export ng patakaran"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
+    "en": "c19f91872748a75f",
+    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid, na sinesertipika ayon sa RFC 10073. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7880,8 @@
     "text": "Algorithm ng Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
+    "en": "a631df6c3b2603d7",
+    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid (draft-ietf-jose-pq-composite-sigs): ang isang statement ay nave-verify lamang kapag parehong nave-verify ang ML-DSA at ECDSA P-384 na kalahati nito."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8800,8 @@
     "text": "Key algorithm ng PKINIT KDC"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality."
+    "en": "3be524cf28c2dfc9",
+    "text": "Ang key na ipinapampirma ng KDC sa mga PKINIT reply nito, sine-certify ng Kerberos KDC Issuing CA ng realm. Nagkakabisa ang pagbabago sa susunod na paggawa ng process ng KDC certificate nito — sa susunod na start nito, o isang araw bago mag-expire ang kasalukuyan. ec-p384 bilang default mula #2529 (CNSA 1.0; ec-p256 sa install na in-upgrade mula 1.1), isang classical key dahil wala pang inilalabas na PKINIT client na nagve-verify ng ML-DSA signature, at ang ML-KEM exchange sa ilalim ng default na iyon ay para lamang sa confidentiality. Ang dalawang hybrid composite, mldsa87-ecdsa-p384-sha512 at mldsa65-ecdsa-p384-sha512, ay pumipirma ayon sa RFC 10082, at habang naka-on lamang ang keys.postQuantumSigning: kapag naka-off ito, tumatanggi ang KDC na pumirma ng reply (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

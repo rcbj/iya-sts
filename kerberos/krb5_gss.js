@@ -43,9 +43,11 @@
 // whether or not a negotiation happened around it.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
 var asn1 = require("./krb5_asn1.js");
-var kcrypto = require("./krb5_crypto.js");
+// The cryptography is `common/crypto.js`'s (#2647 P2): it alone requires
+// the RFC 3961 engine, and this codec asks it.
+var cryptoLib = require("../common/crypto.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -65,8 +67,8 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_gss log level: " + logLevelProblem);
 }
 
-var toBytes = prim.toBytes;
-var concat = prim.concat;
+var toBytes = kbytes.toBytes;
+var concat = kbytes.concat;
 
 // 1.2.840.113554.1.2.2 — the Kerberos v5 mechanism. Written as the DER-encoded
 // OBJECT IDENTIFIER it appears as on the wire, because that is the form every
@@ -272,7 +274,7 @@ function decodeInitialContextToken(bytes) {
         "OID");
   }
   var oid = value.subarray(0, KRB5_MECH_OID_DER.length);
-  if (!prim.equalConstantTime(oid, KRB5_MECH_OID_DER)) {
+  if (!cryptoLib.bytesEqualConstantTime(oid, KRB5_MECH_OID_DER)) {
     // Naming what was found is the useful part: the SPNEGO OID here means the
     // caller negotiated rather than speaking Kerberos directly. That is a
     // different mechanism and it is NOT this function's job — krb5_spnego.js
@@ -282,14 +284,15 @@ function decodeInitialContextToken(bytes) {
     var spnegoOid = new Uint8Array([0x06, 0x06, 0x2b, 0x06, 0x01, 0x05, 0x05,
         0x02]);
     var isSpnego = value.length >= spnegoOid.length &&
-      prim.equalConstantTime(value.subarray(0, spnegoOid.length), spnegoOid);
+      cryptoLib.bytesEqualConstantTime(value.subarray(0, spnegoOid.length),
+          spnegoOid);
     log.debug("Leaving decodeInitialContextToken().");
     throw new Error("krb5: this GSS token names " +
       (isSpnego ? "the SPNEGO mechanism (1.3.6.1.5.5.2), which is a " +
           "NEGOTIATION around this one rather than this one. Decode it with " +
           "krb5_spnego.js and pass its mechToken here"
-                : "a mechanism this build does not know (" + prim.toHex(oid) +
-                    ")") + ".");
+                : "a mechanism this build does not know (" +
+                    kbytes.toHex(oid) + ")") + ".");
   }
   var rest = value.subarray(KRB5_MECH_OID_DER.length);
   if (rest.length < 2) {
@@ -301,7 +304,7 @@ function decodeInitialContextToken(bytes) {
     return TOK_ID[k][0] === id[0] && TOK_ID[k][1] === id[1];
   })[0] || null;
   log.debug("Leaving decodeInitialContextToken(). tokId=" + (name ||
-      prim.toHex(new Uint8Array(id))));
+      kbytes.toHex(new Uint8Array(id))));
   return {
     tokId: id,
     tokIdName: name,
@@ -327,13 +330,15 @@ function usageFor(role, purpose) {
   }
   if (purpose === "sign") {
     log.debug("Leaving usageFor().");
-    return role === "initiator" ? kcrypto.KEY_USAGE.GSS_INITIATOR_SIGN :
-        kcrypto.KEY_USAGE.GSS_ACCEPTOR_SIGN;
+    return role === "initiator" ?
+        cryptoLib.KRB5_KEY_USAGE.GSS_INITIATOR_SIGN :
+        cryptoLib.KRB5_KEY_USAGE.GSS_ACCEPTOR_SIGN;
   }
   if (purpose === "seal") {
     log.debug("Leaving usageFor().");
-    return role === "initiator" ? kcrypto.KEY_USAGE.GSS_INITIATOR_SEAL :
-        kcrypto.KEY_USAGE.GSS_ACCEPTOR_SEAL;
+    return role === "initiator" ?
+        cryptoLib.KRB5_KEY_USAGE.GSS_INITIATOR_SEAL :
+        cryptoLib.KRB5_KEY_USAGE.GSS_ACCEPTOR_SEAL;
   }
   log.debug("Leaving usageFor().");
   throw new Error('krb5: the GSS purpose must be "sign" or "seal"');
@@ -353,7 +358,7 @@ function messageFlags(role, sealed, acceptorSubkey) {
 async function getMic(options) {
   log.debug("Entering getMic().");
   var opts = options || {};
-  var profile = kcrypto.etypeById(opts.etype);
+  var profile = cryptoLib.krb5Etype(opts.etype);
   var header = concat([
     new Uint8Array(TOK_ID.MIC),
     new Uint8Array([messageFlags(opts.role, false, opts.acceptorSubkey)]),
@@ -363,8 +368,8 @@ async function getMic(options) {
   ]);
   // The checksum covers the message AND the header — so the flags and the
   // sequence number are protected rather than merely present.
-  var checksum = await profile.checksum(opts.key, usageFor(opts.role, "sign"),
-    concat([toBytes(opts.message), header]));
+  var checksum = await cryptoLib.krb5Checksum(profile.id, opts.key,
+      usageFor(opts.role, "sign"), concat([toBytes(opts.message), header]));
   log.debug("Leaving getMic().");
   return concat([header, checksum]);
 }
@@ -381,17 +386,17 @@ async function verifyMic(options) {
   if (token[0] !== TOK_ID.MIC[0] || token[1] !== TOK_ID.MIC[1]) {
     log.debug("Leaving verifyMic().");
     throw new Error("krb5: this is not a MIC token (its id is 0x" +
-      prim.toHex(token.subarray(0, 2)) + ", expected 0404)");
+      kbytes.toHex(token.subarray(0, 2)) + ", expected 0404)");
   }
-  var profile = kcrypto.etypeById(opts.etype);
+  var profile = cryptoLib.krb5Etype(opts.etype);
   var header = token.subarray(0, 16);
   var given = token.subarray(16);
   // The sender's role is IN the token, and the verifier must use the sender's
   // usage number rather than its own — the commonest way this fails.
   var senderRole = (header[2] & 0x01) ? "acceptor" : "initiator";
-  var expected = await profile.checksum(opts.key, usageFor(senderRole, "sign"),
-    concat([toBytes(opts.message), header]));
-  var ok = prim.equalConstantTime(given, expected);
+  var expected = await cryptoLib.krb5Checksum(profile.id, opts.key,
+      usageFor(senderRole, "sign"), concat([toBytes(opts.message), header]));
+  var ok = cryptoLib.bytesEqualConstantTime(given, expected);
   log.debug("Leaving verifyMic(). ok=" + ok);
   return {
     ok: ok,
@@ -412,7 +417,7 @@ async function verifyMic(options) {
 async function wrap(options) {
   log.debug("Entering wrap().");
   var opts = options || {};
-  var profile = kcrypto.etypeById(opts.etype);
+  var profile = cryptoLib.krb5Etype(opts.etype);
   var ec = opts.extraCount || 0;
   var rrc = opts.rrc === undefined ? 0 : opts.rrc;
   var header = concat([
@@ -424,8 +429,8 @@ async function wrap(options) {
     be64(opts.sequenceNumber || 0)
   ]);
   var plaintext = concat([toBytes(opts.message), new Uint8Array(ec), header]);
-  var ciphertext = await profile.encrypt(opts.key, usageFor(opts.role, "seal"),
-      plaintext);
+  var ciphertext = await cryptoLib.krb5Encrypt(profile.id, opts.key,
+      usageFor(opts.role, "seal"), plaintext);
   var rotated = rotateRight(ciphertext, rrc);
   log.debug("Leaving wrap(). bytes=" + (header.length + rotated.length));
   return concat([header, rotated]);
@@ -443,7 +448,7 @@ async function unwrap(options) {
   if (token[0] !== TOK_ID.WRAP[0] || token[1] !== TOK_ID.WRAP[1]) {
     log.debug("Leaving unwrap().");
     throw new Error("krb5: this is not a Wrap token (its id is 0x" +
-      prim.toHex(token.subarray(0, 2)) + ", expected 0504)");
+      kbytes.toHex(token.subarray(0, 2)) + ", expected 0504)");
   }
   var header = token.subarray(0, 16);
   var flags = header[2];
@@ -456,10 +461,10 @@ async function unwrap(options) {
   var ec = (header[4] << 8) | header[5];
   var rrc = (header[6] << 8) | header[7];
   var senderRole = (flags & 0x01) ? "acceptor" : "initiator";
-  var profile = kcrypto.etypeById(opts.etype);
+  var profile = cryptoLib.krb5Etype(opts.etype);
   var unrotated = rotateLeft(token.subarray(16), rrc);
-  var plaintext = await profile.decrypt(opts.key, usageFor(senderRole, "seal"),
-      unrotated);
+  var plaintext = await cryptoLib.krb5Decrypt(profile.id, opts.key,
+      usageFor(senderRole, "seal"), unrotated);
   if (plaintext.length < 16 + ec) {
     log.debug("Leaving unwrap().");
     throw new Error("krb5: the unwrapped plaintext is too short to contain " +

@@ -531,6 +531,78 @@ function generate(alg) {
 }
 
 // ---------------------------------------------------------------------------
+// A COMPOSITE KEY FROM SECRET BYTES THE CALLER ALREADY HOLDS (#2635).
+//
+// `generate()`'s key pair, made from 96 bytes instead of from the random
+// generator: the first 32 are the ML-DSA seed (FIPS 204 KeyGen_internal's
+// xi, RFC 9964 section 3.2's private key), and the other 64 make the
+// traditional half — for ECDSA a scalar reduced into [1, n - 1], whose bias
+// with 64 bytes against a 384-bit order is below 2^-128; for EdDSA the
+// private key is the first `privLen` bytes as they stand (RFC 8032 section
+// 5.1.5 takes any bytes).
+//
+// It exists so that a key every process of a realm must agree on can be
+// DERIVED from one that is already sealed, stored and agreed, rather than
+// made a second time and arbitrated (`helpers.js`, vcApiCompositeKeyFor()).
+// The bytes are a key-derivation function's output, never a constant: the
+// same bytes always give the same key, which is the whole point and the
+// whole danger.
+// ---------------------------------------------------------------------------
+// The group orders of the two ECDSA curves a composite uses (SEC 2, 2.4.2 and
+// 2.5.1), for reducing derived bytes to a scalar.
+const EC_ORDERS = {
+  prime256v1: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84' +
+                     'f3b9cac2fc632551'),
+  secp384r1: BigInt('0xffffffffffffffffffffffffffffffffffffffffffffffff' +
+                    'c7634d81f4372ddf581a0db248b0a77aecec196accc52973')
+};
+
+/**
+ * Makes a composite key pair from 96 secret bytes: the ML-DSA seed, then 64
+ * bytes for the traditional half. Deterministic.
+ *
+ * @param alg - one of the composites in `COMPOSITES`
+ * @param material - 96 bytes of a key-derivation function's output
+ * @returns `{ pub, priv }`, as `generate()` answers them
+ * @throws Error for an algorithm that is not a composite, or too few bytes
+ */
+function generateFromSeed(alg, material) {
+  log.debug('Entering generateFromSeed(). alg=' + alg);
+  const cfg = COMPOSITES[alg];
+  const bytes = Buffer.from(material || []);
+  if (!cfg) {
+    log.debug('Leaving generateFromSeed(). Not a composite.');
+    // error-code: none — a programming error; the callers name a composite
+    throw new Error('pq_jose: ' + alg + ' is not a composite algorithm.');
+  }
+  if (bytes.length < 96) {
+    log.debug('Leaving generateFromSeed(). Too few bytes.');
+    // error-code: none — a programming error; the callers derive 96 bytes
+    throw new Error('pq_jose: a composite key is made from 96 bytes, not ' +
+                    bytes.length + '.');
+  }
+  const spec = TRAD[cfg.trad];
+  const seed = Buffer.from(bytes.subarray(0, 32));
+  const rest = bytes.subarray(32, 96);
+  const mlKp = ML[cfg.ml].keygen(seed);
+  let tradPriv;
+  if (spec.kind === 'ec') {
+    const order = EC_ORDERS[spec.curve];
+    const scalar = (BigInt('0x' + rest.toString('hex')) % (order - 1n)) + 1n;
+    tradPriv = ecPrivateKeyDer(spec, Buffer.from(
+      scalar.toString(16).padStart(spec.privLen * 2, '0'), 'hex'));
+  } else {
+    tradPriv = Buffer.from(rest.subarray(0, spec.privLen));
+  }
+  log.debug('Leaving generateFromSeed(). Composite ' + alg + '.');
+  return {
+    pub: Buffer.concat([Buffer.from(mlKp.publicKey),
+                        tradPublicKey(spec, tradPriv)]),
+    priv: Buffer.concat([seed, tradPriv])
+  };
+}
+
+// ---------------------------------------------------------------------------
 // HEDGED, ALWAYS (#203, 2026-09-24; #363, 2026-09-30).
 //
 // FIPS 204 section 3.4 and FIPS 205 section 9.2 define a deterministic and a
@@ -652,6 +724,70 @@ function verify(alg, pub, message, signature) {
     mPrime, Buffer.from(sig.subarray(sizes.sig)));
   log.debug('Leaving verify(). ml=' + mlOk + ', trad=' + tradOk);
   return mlOk && tradOk;
+}
+
+// ---------------------------------------------------------------------------
+// A COMPOSITE SIGNATURE FROM TWO HALVES SIGNED ELSEWHERE (#2637).
+//
+// A composite key in a hardware security module is two token keys, and each
+// signs its half there: the ML-DSA key M' with the Label as its context
+// (CKM_ML_DSA), the P-384 key SHA-384 of M' (CKM_ECDSA, answering r || s,
+// as every PKCS#11 module does). What leaves the token is two signatures,
+// and this is where they become ONE, in -07's form, which is RFC 10073's
+// byte for byte: the ML-DSA signature, then the DER Ecdsa-Sig-Value. Each
+// half is held to its length first, so a token that answered a signature of
+// the wrong parameter set or curve is refused rather than assembled.
+// M' is `compositeMessage()` above, the same function `sign()` uses.
+// ---------------------------------------------------------------------------
+// A DER INTEGER, minimal: leading zero octets dropped, one put back where
+// the high bit would make the value negative.
+function derUnsigned(raw) {
+  log.debug('Entering derUnsigned().');
+  let v = Buffer.from(raw);
+  while (v.length > 1 && v[0] === 0 && (v[1] & 0x80) === 0) {
+    v = v.subarray(1);
+  }
+  if (v[0] & 0x80) {
+    v = Buffer.concat([Buffer.from([0x00]), v]);
+  }
+  log.debug('Leaving derUnsigned().');
+  return der(0x02, v);
+}
+
+/**
+ * Assembles a composite signature from its two halves: the raw ML-DSA
+ * signature, and the ECDSA signature as r || s (what CKM_ECDSA answers).
+ *
+ * @param alg - an ECDSA composite of `COMPOSITES` (`ML-DSA-87-ES384`,
+ *   `ML-DSA-65-ES384`)
+ * @param mlSig - the ML-DSA half
+ * @param ecdsaRaw - the ECDSA half as r || s
+ * @returns the composite signature, ML-DSA || DER Ecdsa-Sig-Value
+ * @throws Error when either half is not the length its algorithm makes
+ */
+function compositeFromHalves(alg, mlSig, ecdsaRaw) {
+  log.debug('Entering compositeFromHalves(). alg=' + alg);
+  const cfg = COMPOSITES[alg];
+  const spec = cfg ? TRAD[cfg.trad] : null;
+  if (!cfg || spec.kind !== 'ec') {
+    log.debug('Leaving compositeFromHalves(). Not an ECDSA composite.');
+    throw new Error('pq_jose: ' + alg + ' is not a composite with an ' +
+      'ECDSA half.');
+  }
+  const ml = Buffer.from(mlSig || []);
+  const ec = Buffer.from(ecdsaRaw || []);
+  if (ml.length !== ML_SIZES[cfg.ml].sig || ec.length !== spec.sigLen) {
+    log.debug('Leaving compositeFromHalves(). Wrong half length.');
+    throw new Error('a ' + alg + ' signature is ' + ML_SIZES[cfg.ml].sig +
+      ' octets of ' + cfg.ml + ' and an ECDSA signature of ' + spec.sigLen +
+      ' octets (r || s); the halves were ' + ml.length + ' and ' +
+      ec.length + ' octets.');
+  }
+  const half = spec.sigLen / 2;
+  const sequence = der(0x30, Buffer.concat([
+    derUnsigned(ec.subarray(0, half)), derUnsigned(ec.subarray(half))]));
+  log.debug('Leaving compositeFromHalves().');
+  return Buffer.concat([ml, sequence]);
 }
 
 // ---------------------------------------------------------------------------
@@ -794,10 +930,13 @@ module.exports = {
   TRAD: TRAD,
   isPqAlg: isPqAlg,
   generate: generate,
+  generateFromSeed: generateFromSeed,
   sign: sign,
   verify: verify,
   akpPublicJwk: akpPublicJwk,
   compositeMessage: compositeMessage,
+  compositeFromHalves: compositeFromHalves,
+  ML_SIZES: ML_SIZES,
   signAsync: signAsync,
   verifyAsync: verifyAsync,
   generateAsync: generateAsync

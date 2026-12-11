@@ -59,6 +59,7 @@ import stsCrypto = require('../common/crypto');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import vcDataModel = require('./vc_data_model');
 import vcDataIntegrity = require('./vc_data_integrity');
 
@@ -78,6 +79,15 @@ interface VcJoseCoseDeps {
  */
 const ALGORITHMS = ['ES256', 'ES384', 'ES512', 'EdDSA', 'PS256', 'PS384',
                     'PS512', 'RS256', 'RS384', 'RS512'];
+
+// THE HYBRIDS A `vc+cose` ENVELOPE MAY ALSO BE SIGNED WITH (#2635): the two
+// composites whose COSE identifier is draft-ietf-jose-pq-composite-sigs-07's
+// provisional one, read from the registry, the one place it is written.
+// COSE ONLY: a `vc+jwt` keeps `ALGORITHMS`. Accepted only while
+// `keys.postQuantumSigning` is on (`coseAlgorithms()`), as an mdoc offers its
+// post-quantum algorithms (`vc_mdoc.ts`).
+const HYBRIDS: string[] = Object.keys(
+  algorithmRegistry.provisionalCoseIds().ids);
 
 /**
  * The media types and envelope names for a credential (`vc`) and a presentation
@@ -177,11 +187,30 @@ class VcJoseCose {
     const { log } = this.deps;
     log.debug("Entering VcJoseCose.algFor().");
     const k = jwk || {};
-    const alg = k.kty === 'OKP' ? 'EdDSA'
+    // An AKP key names its algorithm (RFC 9964 section 3), a hybrid's
+    // included (#2635); the curve keys are told by their curve.
+    const alg = k.kty === 'AKP' ? String(k.alg || '')
+      : (k.kty === 'OKP' ? 'EdDSA'
       : (k.crv === 'P-384' ? 'ES384' : (k.crv === 'P-521' ? 'ES512'
-      : 'ES256'));
+      : 'ES256')));
     log.debug("Leaving VcJoseCose.algFor(). " + alg);
     return alg;
+  }
+
+  /**
+   * Returns the algorithms a `vc+cose` envelope may be signed with: the
+   * classical ones, and the hybrids while `keys.postQuantumSigning` is on
+   * (#2635).
+   *
+   * @returns the JOSE names
+   */
+  coseAlgorithms(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcJoseCose.coseAlgorithms().");
+    const out = stsCrypto.signaturePolicy.postQuantumOn()
+      ? ALGORITHMS.concat(HYBRIDS) : ALGORITHMS.slice();
+    log.debug("Leaving VcJoseCose.coseAlgorithms(). " + out.length);
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -649,7 +678,7 @@ class VcJoseCose {
         const key = this.keyFor(Buffer.isBuffer(kidBytes)
           ? kidBytes.toString('utf8') : kidBytes, opts);
         const verified = await codec.coseSign1VerifyAsync(bytes, key,
-          { algorithms: ALGORITHMS });
+          { algorithms: this.coseAlgorithms() });
         document = JSON.parse(Buffer.from(verified.payload).toString('utf8'));
       } else {
         throw new Error('"' + form + '" is not a securing mechanism here.');

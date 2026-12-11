@@ -50,6 +50,8 @@
 // ---------------------------------------------------------------------------
 
 var prim = require("./krb5_primitives.js");
+// The byte plumbing, which is not cryptography (#2647 P2).
+var bytes = require("./krb5_bytes.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -69,8 +71,8 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_crypto log level: " + logLevelProblem);
 }
 
-var toBytes = prim.toBytes;
-var concat = prim.concat;
+var toBytes = bytes.toBytes;
+var concat = bytes.concat;
 
 // ---------------------------------------------------------------------------
 // Web Crypto, reached the same way in both runtimes.
@@ -151,7 +153,7 @@ async function cbcDecryptRaw(aesKey, iv, data) {
   var last = input.slice(input.length - 16);
   var padBlock = new Uint8Array(16).fill(16);
   var synthetic = await cbcEncryptRaw(aesKey, new Uint8Array(16),
-      prim.xor(padBlock, last));
+      bytes.xor(padBlock, last));
   var glued = concat([input, synthetic]);
   var out = new Uint8Array(await subtle().decrypt({
     name: "AES-CBC",
@@ -227,7 +229,7 @@ async function ctsDecrypt(keyBytes, iv, ciphertext) {
   // dropped on the wire are exactly the tail of D(C_n).
   var z = await ecbDecryptBlock(aesKey, cLast);
   var cPrev = concat([truncated, z.slice(m)]);
-  var pLast = prim.xor(z, cPrev).slice(0, m);
+  var pLast = bytes.xor(z, cPrev).slice(0, m);
 
   var rest = await cbcDecryptRaw(aesKey, iv, concat([head, cPrev]));
   log.debug("Leaving ctsDecrypt(). recovered=" + (rest.length + pLast.length));
@@ -405,9 +407,9 @@ function aesSha1Profile(id, name, keyBytes) {
           throw new Error("krb5: s2kparams asks for 2^32 iterations");
         }
       }
-      var tkey = await pbkdf2("SHA-1", prim.utf8(password), toBytes(salt),
+      var tkey = await pbkdf2("SHA-1", bytes.utf8(password), toBytes(salt),
           iterations, keyBytes * 8);
-      var key = await deriveRandom(tkey, prim.utf8("kerberos"), keyBytes);
+      var key = await deriveRandom(tkey, bytes.utf8("kerberos"), keyBytes);
       log.debug("Leaving stringToKey(). iterations=" + iterations);
       return key;
     },
@@ -512,10 +514,11 @@ function aesSha2Profile(id, name, keyBytes, hashName, macBytes) {
       }
       // saltp puts the enctype name in front of the salt, so the same password
       // and salt produce different keys for the two RFC 8009 etypes.
-      var saltp = concat([prim.utf8(name), new Uint8Array([0]), toBytes(salt)]);
-      var tkey = await pbkdf2(hashName, prim.utf8(password), saltp, iterations,
-          keyBytes * 8);
-      var key = await kdfHmacSha2(hashName, tkey, prim.utf8("kerberos"),
+      var saltp = concat([bytes.utf8(name), new Uint8Array([0]),
+          toBytes(salt)]);
+      var tkey = await pbkdf2(hashName, bytes.utf8(password), saltp,
+          iterations, keyBytes * 8);
+      var key = await kdfHmacSha2(hashName, tkey, bytes.utf8("kerberos"),
           keyBytes * 8);
       log.debug("Leaving stringToKey(). iterations=" + iterations);
       return key;
@@ -650,7 +653,7 @@ var ARCFOUR = {
   async stringToKey(password) {
     log.debug("Entering stringToKey(). etype=arcfour-hmac-md5 (unsalted)");
     log.debug("Leaving stringToKey().");
-    return prim.md4(prim.utf16le(password));
+    return prim.md4(bytes.utf16le(password));
   },
 
   async encrypt(baseKey, usage, plaintext, confounderForTest) {
@@ -693,8 +696,8 @@ var ARCFOUR = {
   // over the usage and the message, then HMAC of that.
   async checksum(baseKey, usage, message) {
     log.debug("Entering checksum().");
-    var ksign = await hmac("MD5", baseKey, concat([prim.utf8("signaturekey"),
-        new Uint8Array([0])]));
+    var ksign = await hmac("MD5", baseKey,
+        concat([bytes.utf8("signaturekey"), new Uint8Array([0])]));
     var tmp = prim.md5(concat([le32(translateArcfourUsage(usage)),
         toBytes(message)]));
     log.debug("Leaving checksum().");

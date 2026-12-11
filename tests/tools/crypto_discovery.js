@@ -84,8 +84,8 @@
 //     reported too: `tls`, `https` and `http2` carry TLS.
 //   * ENGINES: a require of one of this repository's crypto engines
 //     (`common/crypto_impl/*`, `common/pq_native.js`, `common/pq_jose.js`,
-//     `kerberos/krb5_crypto.js`) from a file that is neither an engine nor
-//     `common/crypto.js`.
+//     `kerberos/krb5_crypto.js`, `kerberos/krb5_primitives.js`) from a file
+//     that is neither an engine nor `common/crypto.js`.
 //
 // WHAT IT CANNOT SEE, stated so nobody reads it as more:
 //
@@ -190,24 +190,24 @@ const GLOBAL_NAMES = ['globalThis', 'window', 'self', 'global'];
 // (`krb5_primitives.md4`). `kerberos/krb5_primitives.js` writes out what
 // etype 23 (arcfour-hmac-md5, RFC 4757) needs and no runtime offers it: MD4
 // for the NT hash, RC4, and MD5 and HMAC-MD5, which Web Crypto lacks. Its
-// other exports (n-fold, the constant-time compare, byte plumbing) compute
-// no algorithm on their own.
+// other exports (n-fold, the constant-time compare) compute no algorithm on
+// their own; the byte plumbing left it for `kerberos/krb5_bytes.js` (#2647
+// P2).
 const HAND_WRITTEN = {
   'kerberos/krb5_primitives': ['md4', 'md5', 'hmacMd5', 'rc4']
 };
 
 // This repository's crypto engines, by path from the root without `.js`:
 // what `common/crypto.js` rests on. A require of one from anywhere else is
-// a site. The eight Kerberos codecs are engines in the other direction too
-// (they call `krb5_crypto` between themselves, which is not a site), as are
-// the post-quantum pair.
+// a site. The Kerberos pair is the RFC 3961 engine and the hand-written
+// primitives under it. Until #2647 P2 (2026-12-11) the other six Kerberos
+// codecs were listed here as the engines' PEERS, whose requires of
+// `krb5_crypto` were not sites; they ask `common/crypto.js` now, so they
+// are ordinary files, and a require of either engine from one of them is a
+// site like any other.
 const ENGINE_PREFIX = 'common/crypto_impl/';
 const ENGINES = ['common/pq_native', 'common/pq_jose',
-                 'kerberos/krb5_crypto'];
-const ENGINE_PEERS = ['kerberos/krb5_primitives', 'kerberos/krb5_asn1',
-                      'kerberos/krb5_messages', 'kerberos/krb5_ndr',
-                      'kerberos/krb5_pac', 'kerberos/krb5_gss',
-                      'kerberos/krb5_spnego'];
+                 'kerberos/krb5_crypto', 'kerberos/krb5_primitives'];
 // Tables under `crypto_impl` that compute nothing: a require of one names
 // algorithms and performs none.
 const NOT_ENGINES = ['common/crypto_impl/algorithm_registry',
@@ -231,7 +231,7 @@ function inEngineLayer(rel) {
   log.debug("Entering inEngineLayer().");
   const bare = rel.replace(/\.(js|ts|cjs|mjs)$/, '');
   const answer = bare === THE_MODULE || isEngine(bare) ||
-    bare.indexOf(ENGINE_PREFIX) === 0 || ENGINE_PEERS.indexOf(bare) >= 0;
+    bare.indexOf(ENGINE_PREFIX) === 0;
   log.debug("Leaving inEngineLayer().");
   return answer;
 }

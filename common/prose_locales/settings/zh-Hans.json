@@ -2104,8 +2104,8 @@
     "text": "用于签名的 COSE 算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
+    "en": "40c6afcedd54d024",
+    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）仅在此列表列出它且 `keys.postQuantumSigning` 开启时才用于签名，并且仅由 VC API 的混合 `vc+cose` 签发方使用：mdoc 和状态列表 CWT 从不使用。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -2522,6 +2522,14 @@
   "keys.pkcs11SynchronousSign|description": {
     "en": "328ad6368a172a36",
     "text": "关闭（默认）：用 HSM 中领域密钥所做的任何事都不会在事件循环上等待。每个入口（JWS 或访问令牌、XML 签名、SAML 断言、WS-Federation 响应、WS-Trust 令牌、XML 或 JWE 解密、密钥集的证书）都使用绑定的异步 `C_SignAsync`、`C_DecryptAsync` 和 `C_DeriveKeyAsync`。阻塞调用会被拒绝（`STS-KEYS-0209`）：没有异步调用的模块得到的就是这个结果。开启：明确同意阻塞调用——这样的模块调用 `C_Sign`、`C_Decrypt` 或 `C_DeriveKey`，事件循环等待令牌。可按领域设置。"
+  },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "在 HSM 中生成组合密钥"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "关闭（默认）：每个组合 ML-DSA 密钥都在软件中生成。开启后，ML-DSA-87-ES384 或 ML-DSA-65-ES384 密钥在 HSM 中以两个令牌密钥生成，即一个 ML-DSA 密钥和一个 EC P-384 密钥，共用一个引用：每一半在令牌内签名，组合签名由两者拼成，任何私钥一半都不会离开令牌。它适用于 keys.signingKeyStore 为 `pkcs11` 时领域发布的组合密钥，以及 pki.caKeysInHsm 将 CA 密钥放入令牌时使用上述算法之一的证书颁发机构密钥。令牌必须通过能够传递上下文字符串的绑定提供带上下文字符串（CK_SIGN_ADDITIONAL_CONTEXT）的 CKM_ML_DSA；做不到时（`STS-KEYS-0291`），密钥在软件中生成，日志会说明原因。适用于更改后生成的密钥。可按领域设置。"
   },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
@@ -5096,8 +5104,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "c19f91872748a75f",
+    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法，按 RFC 10073 签发证书。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7880,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
+    "en": "a631df6c3b2603d7",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分和 ECDSA P-384 部分都验证通过，声明才算验证通过。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8800,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。两种混合复合算法 mldsa87-ecdsa-p384-sha512 和 mldsa65-ecdsa-p384-sha512 按 RFC 10082 签名，且仅在 keys.postQuantumSigning 开启时签名：关闭时 KDC 拒绝签署应答（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

@@ -301,10 +301,10 @@ async function driveAsExchange(password, name) {
   const kdc = require('../kerberos/krb5_kdc.js');
   const msgs = require('../kerberos/krb5_messages.js');
   const kcrypto = require('../kerberos/krb5_crypto.js');
-  const prim = require('../kerberos/krb5_primitives.js');
+  const kbytes = require('../kerberos/krb5_bytes.js');
   const profile = kcrypto.etypeById(18);
   const key = await profile.stringToKey(password,
-                                        prim.utf8(principals.REALM + name),
+                                        kbytes.utf8(principals.REALM + name),
                                         null);
   const now = new Date();
   const cipher = await profile.encrypt(key,
@@ -354,7 +354,7 @@ async function productChild() {
   const service = require(R + '/kerberos/krb5_service.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
@@ -375,7 +375,7 @@ async function productChild() {
     let key = null;
     if (password !== null) {
       key = await profile.stringToKey(password,
-                                      prim.utf8(principals.REALM + name), null);
+        kbytes.utf8(principals.REALM + name), null);
       const now = new Date();
       const cipher = await profile.encrypt(key,
         kcrypto.KEY_USAGE.AS_REQ_PA_ENC_TIMESTAMP,
@@ -726,7 +726,7 @@ async function productChild() {
   const copiedKdc = await (async function () {
     const profile = kcrypto.etypeById(18);
     const key = await profile.stringToKey(PW2 + 'x',
-                                          prim.utf8(
+                                          kbytes.utf8(
                                               principals.REALM + 'kpalice'),
                                           null);
     const now = new Date();

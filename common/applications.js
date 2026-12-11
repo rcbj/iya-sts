@@ -156,6 +156,8 @@
 // `helpers.js` already requires, so this adds nothing to the load path and
 // closes no cycle.
 const ModelTables = require('./model_tables');
+// A leaf (bunyan only): the hybrid names an AKP DID key may carry.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const stsCrypto = require('./crypto');
 const config = require('./config');
 // The mode. A LEAF (rule 3) requiring only `config`, which is already required
@@ -1008,8 +1010,13 @@ const DID_KEY_ALGS = {
   RSA: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512']
 };
 
-/** The ML-DSA parameter sets an AKP key may be. */
-const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+/**
+ * The algorithms an AKP key may name: the ML-DSA parameter sets and, since
+ * #2634, the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384, whose `pub` is the
+ * concatenation draft-ietf-jose-pq-composite-sigs section 4 defines.
+ */
+const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.hybridNames());
 
 // An absolute http(s) URL with a host, parsed rather than matched; null when
 // it is not one.
@@ -20424,6 +20431,9 @@ function prose() {
  * @namespace
  */
 module.exports = {
+  // #2634: what an AKP key in didPublicKeyJwk may name, for
+  // `tests/hybrid_surfaces.js`.
+  DID_AKP_ALGS: DID_AKP_ALGS,
   // #543 phase 2b: the routes whose answers carry this module's prose, and
   // the prose by key.
   PROSE_ROUTES: PROSE_ROUTES,

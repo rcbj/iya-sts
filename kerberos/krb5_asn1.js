@@ -41,7 +41,7 @@
 // field is an attacker-controlled allocation.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -61,8 +61,8 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_asn1 log level: " + logLevelProblem);
 }
 
-var toBytes = prim.toBytes;
-var concat = prim.concat;
+var toBytes = kbytes.toBytes;
+var concat = kbytes.concat;
 
 var MAX_INPUT_BYTES = 2 * 1024 * 1024;
 var MAX_DEPTH = 32;
@@ -196,7 +196,7 @@ function encOctetString(bytes) { return tlv(TAG.OCTET_STRING, toBytes(bytes)); }
 // A hot path: called once per KerberosString of every message, so no
 // Entering/Leaving pair here — it would drown the log.
 function encGeneralString(text) { return tlv(TAG.GENERAL_STRING,
-    prim.utf8(text)); }
+    kbytes.utf8(text)); }
 
 // KerberosFlags ::= BIT STRING (SIZE (32..MAX)). Always 32 bits here, no unused
 // bits. The value is given as a list of set bit numbers, counting from the most
@@ -267,7 +267,7 @@ function parseKerberosTime(text) {
 // A hot path: called once per KerberosTime of every message, so no
 // Entering/Leaving pair here — it would drown the log.
 function encKerberosTime(date) {
-  return tlv(TAG.GENERALIZED_TIME, prim.utf8(formatKerberosTime(date)));
+  return tlv(TAG.GENERALIZED_TIME, kbytes.utf8(formatKerberosTime(date)));
 }
 
 // A hot path: called once per SEQUENCE of every message encoded, so no
@@ -464,7 +464,7 @@ function decGeneralString(t) {
   // the reply's cname, the string-to-key salt — so the client derived a key
   // the KDC did not hold. Bytes that are not well-formed UTF-8 still decode
   // as Latin-1, so such a name reads back byte for byte rather than failing.
-  var s = prim.fromUtf8(t.value);
+  var s = kbytes.fromUtf8(t.value);
   return s !== null ? s : decLatin1(t.value);
 }
 
@@ -681,7 +681,7 @@ function renderPrimitive(t) {
     if (t.tag === TAG.GENERAL_STRING || t.tag === TAG.IA5_STRING) {
       // The reading decGeneralString() gives the protocol, so the tree view
       // shows the name the KDC will act on.
-      var text = prim.fromUtf8(t.value);
+      var text = kbytes.fromUtf8(t.value);
       log.debug("Leaving renderPrimitive().");
       return text !== null ? text : decLatin1(t.value);
     }
@@ -699,7 +699,7 @@ function renderPrimitive(t) {
     // exactly what the reader is here to show.
     log.debug("Caught in renderPrimitive(): " + ((e && e.message) || e));
   }
-  var hex = prim.toHex(t.value);
+  var hex = kbytes.toHex(t.value);
   log.debug("Leaving renderPrimitive().");
   return hex.length > 128 ? hex.slice(0, 128) + "… (" + t.value.length +
       " bytes)" : hex;

@@ -85,7 +85,6 @@ import stsCrypto = require('../common/crypto');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import Classes = require('../common/domain_classes');
-import kcrypto = require('./krb5_crypto');
 // The vendored PAC codec (#430 Phase 2), for SID filtering: it requires only
 // the rest of the codec, which the KDC already loads.
 import kpac = require('./krb5_pac');
@@ -109,7 +108,6 @@ interface Krb5TrustsDeps {
   mode: typeof mode;
   errorCodes: typeof errorCodes;
   stsCrypto: typeof stsCrypto;
-  kcrypto: Json;
   kpac: Json;
   // LAZILY, both: the keystore (the seal), and the principal database (which
   // Kerberos realm a trust realm answers as). The principal database
@@ -326,7 +324,7 @@ class Krb5Trusts {
     log.debug("Leaving Krb5Trusts.defaultDeps().");
     return {
       log: log, config: config, realms: realms, mode: mode,
-      errorCodes: errorCodes, stsCrypto: stsCrypto, kcrypto: kcrypto,
+      errorCodes: errorCodes, stsCrypto: stsCrypto,
       kpac: kpac,
       keystore: function (): Json {
         return require('../common/keystore');
@@ -846,7 +844,7 @@ class Krb5Trusts {
   // hands the partner). Answers { side, secret } or a problem.
   private keySide(input: Json, label: string, enctypes: number[],
                   existing: Json, existingSecret: Json): Json {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.keySide(). " + label);
     if (input === undefined) {
       log.debug("Leaving Krb5Trusts.keySide(). Kept.");
@@ -890,16 +888,17 @@ class Krb5Trusts {
     if (input.generate === true) {
       const keys: Record<string, string> = {};
       enctypes.forEach(function (etype: number): void {
-        if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+        if (!Number.isInteger(etype) ||
+            !stsCrypto.krb5IsSupportedEtype(etype)) {
           // validate() has already recorded STS-KRB-0220 for this enctype and
           // the request will refuse; skip it here rather than let etypeById()
           // throw on a NaN (a fuzzed `enctypes: ["x"]`) into the fault
           // boundary, which the invariant counts as an uncaught 5xx.
           return;
         }
-        const profile = kcrypto.etypeById(etype);
+        const profile = stsCrypto.krb5Etype(etype);
         keys[String(etype)] = Buffer.from(
-          kcrypto.randomBytes(profile.keyBytes)).toString('base64');
+          stsCrypto.krb5RandomBytes(profile.keyBytes)).toString('base64');
       });
       log.debug("Leaving Krb5Trusts.keySide(). Generated.");
       return { side: { kvno: kvno, source: 'generated', setAt: setAt },
@@ -909,7 +908,8 @@ class Krb5Trusts {
       const keys: Record<string, string> = {};
       let wrong = '';
       enctypes.forEach(function (etype: number): void {
-        if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+        if (!Number.isInteger(etype) ||
+            !stsCrypto.krb5IsSupportedEtype(etype)) {
           // See the generate branch above: validate() already refused this
           // enctype, so skip it rather than throw a NaN into the fault
           // boundary.
@@ -918,9 +918,9 @@ class Krb5Trusts {
         const value = input.keys[String(etype)];
         const bytes = typeof value === 'string' ?
           Buffer.from(value, 'base64') : null;
-        const profile = kcrypto.etypeById(etype);
+        const profile = stsCrypto.krb5Etype(etype);
         if (!bytes || bytes.length !== profile.keyBytes) {
-          wrong = wrong || kcrypto.etypeName(etype);
+          wrong = wrong || stsCrypto.krb5EtypeName(etype);
           return;
         }
         keys[String(etype)] = bytes.toString('base64');
@@ -951,7 +951,7 @@ class Krb5Trusts {
    * @returns `{ ok, record, secrets, shown, errors }`
    */
   validate(input: Json, existing?: Json): Json {
-    const { log, realms, mode, kcrypto } = this.deps;
+    const { log, realms, mode, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.validate().");
     const errors: Problem[] = [];
     const given = input || {};
@@ -1142,12 +1142,12 @@ class Krb5Trusts {
         'a trust key is made for at least one' });
     }
     enctypes.forEach(function (etype: number): void {
-      if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+      if (!Number.isInteger(etype) || !stsCrypto.krb5IsSupportedEtype(etype)) {
         errors.push({ code: 'STS-KRB-0220', message: 'enctype ' + etype +
           ' is not one this KDC implements' });
       } else if (!mode.allowsValue('krb5.enctypes', [String(etype)])) {
-        errors.push({ code: 'STS-KRB-0220', message: kcrypto
-          .etypeName(etype) + ' is not used in product mode (RFC 8429 ' +
+        errors.push({ code: 'STS-KRB-0220', message: stsCrypto
+          .krb5EtypeName(etype) + ' is not used in product mode (RFC 8429 ' +
           'deprecates it)' });
       }
     });
@@ -1183,7 +1183,7 @@ class Krb5Trusts {
             errors.push({ code: 'STS-KRB-0220', message: 'the ' + pair[0] +
               ' key was generated without ' + missing.map(function (e:
                 number): string {
-                return kcrypto.etypeName(e);
+                return stsCrypto.krb5EtypeName(e);
               }).join(', ') + '; give it a new key with the new enctypes' });
           }
         }
@@ -1671,7 +1671,7 @@ class Krb5Trusts {
    */
   async previousKey(principal: Json, etype: number,
                     kvno: number): Promise<Json | null> {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.previousKey(). kvno=" + kvno);
     const which = principal && principal.trustKey;
     if (!which || which.direction !== 'incoming') {
@@ -1689,7 +1689,7 @@ class Krb5Trusts {
     }
     let key: Uint8Array | null = null;
     if (typeof secret.password === 'string') {
-      key = await kcrypto.etypeById(etype).stringToKey(secret.password,
+      key = await stsCrypto.krb5StringToKey(etype, secret.password,
         new Uint8Array(Buffer.from(String(principal.salt), 'utf8')), null);
     } else if (secret.keys && secret.keys[String(etype)]) {
       key = new Uint8Array(Buffer.from(String(secret.keys[String(etype)]),

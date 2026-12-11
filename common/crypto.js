@@ -14456,6 +14456,17 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 // `verifyCoseSignature()`.
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
+//
+// THE HYBRIDS SIGN HERE TOO (#2635): ML-DSA-87-ES384 and ML-DSA-65-ES384,
+// under draft-ietf-jose-pq-composite-sigs-07's provisional identifiers, are
+// family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js` (always in
+// software: no PKCS#11 mechanism signs a composite) and the signature is the
+// draft's — the ML-DSA signature, then a DER Ecdsa-Sig-Value, which is not
+// the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
+// question is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0282). The status-list codec and
+// mdoc never name one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -14543,7 +14554,7 @@ function coseSpecToSign(coseAlg) {
  *
  * @param coseAlg - the COSE algorithm identifier
  * @param key - the private key: a KeyObject, PEM or JWK, or for a post-quantum
- *   algorithm its bytes or `{ priv }`
+ *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
  * @param options - `external`, the external additional authenticated data
@@ -21596,6 +21607,11 @@ function pkinitReadSignedData(contentInfoDer) {
           attrs.contentType = pkinitOidOf(values[0]);
         } else if (type === PKINIT_OID.messageDigest) {
           attrs.messageDigest = pkinitOctets(values[0]);
+        } else if (type === CMS_COMPOSITE_OID.algorithmProtection) {
+          // RFC 6211 section 2: at most one. A second is kept as a
+          // marker the verifier refuses, not silently overwritten.
+          attrs.algorithmProtection = attrs.algorithmProtection
+            ? 'repeated' : pkinitRaw(values[0]);
         }
       });
       k++;
@@ -21606,10 +21622,15 @@ function pkinitReadSignedData(contentInfoDer) {
         : { issuer: pkinitRaw(pkinitKids(sid)[0]),
             serial: pkinitRaw(pkinitKids(sid)[1]) },
       digestAlg: pkinitOidOf(pkinitKids(f[2])[0]),
+      // Whether each AlgorithmIdentifier carries parameters, which RFC
+      // 10082 (#2636) requires absent for a composite and its digest.
+      digestAlgHasParams: pkinitKids(f[2]).length > 1,
       signedAttrsRaw: signedAttrsRaw,
       contentTypeAttr: attrs.contentType || '',
       messageDigestAttr: attrs.messageDigest || null,
+      algorithmProtection: attrs.algorithmProtection || null,
       signatureAlg: pkinitOidOf(pkinitKids(f[k])[0]),
+      signatureAlgHasParams: pkinitKids(f[k]).length > 1,
       signature: pkinitOctets(f[k + 1])
     };
   });
@@ -21682,6 +21703,14 @@ function pkinitVerifySignedData(signed, certDer) {
                   '; this KDC accepts SHA-256, SHA-384 and SHA-512' };
   }
   const pqSig = PKINIT_CMS_SIGNATURES[signer.signatureAlg];
+  if (pqSig && pqSig.key === 'composite') {
+    // RFC 10082 (#2636). RFC 4556 section 3.2.1 item 2 requires the
+    // content-type signed attribute, so signed attributes are required.
+    const composite = cmsCompositeVerify(signed, signer, certDer,
+                                         { requireSignedAttrs: true });
+    log.debug("Leaving pkinitVerifySignedData(). Composite.");
+    return composite;
+  }
   if (pqSig && pqSig.key === 'pq') {
     const checked = pkinitVerifyMlDsaSignedData(signed, signer, certDer,
                                                 digest, pqSig);
@@ -21782,6 +21811,12 @@ function pkinitSignedData(opts) {
     const signed = pkinitSignedDataMlDsa(opts, content);
     log.debug("Leaving pkinitSignedData(). ML-DSA.");
     return signed;
+  }
+  if (cmsCompositeForKeyAlg(opts.keyAlg)) {
+    // RFC 10082 (#2636): the one composite signer, SHA-512.
+    const composite = cmsCompositeSignedData(opts);
+    log.debug("Leaving pkinitSignedData(). Composite.");
+    return composite;
   }
   const key = nodeCrypto.createPrivateKey(opts.privateKey);
   const kind = key.asymmetricKeyType;
@@ -22002,6 +22037,401 @@ function pkinitVerifyMlDsaSignedData(signed, signer, certDer, digest, sig) {
   }
   log.debug("Leaving pkinitVerifyMlDsaSignedData(). " + digest.label);
   return { ok: true, digest: digest.id };
+}
+
+// ---------------------------------------------------------------------------
+// COMPOSITE ML-DSA IN CMS (RFC 10082, #2636): ML-DSA-87-ES384,
+// ML-DSA-65-ES384 and ML-DSA-65-ES256, the three rows whose registry entry
+// has a `cms` member. One signer and one verifier, which PKINIT and the
+// passkey evidence's timestamp tokens both call; neither has a composite
+// path of its own.
+//
+// WHAT RFC 10082 FIXES, AND WHERE IT IS ENFORCED BELOW:
+//
+//   * Section 2: the signatureAlgorithm is RFC 10073's OID with the
+//     parameters ABSENT. A SignerInfo whose AlgorithmIdentifier carries
+//     parameters is refused.
+//   * Section 3.1: a composite is pre-hash only, and CMS's digest SHALL be
+//     the composite's own pre-hash. Section 3.4 and Table 1: the
+//     SignerInfo's digestAlgorithm MUST be that digest (SHA-512 for all
+//     three), with its parameters omitted. Section 5 lets a verifier take a
+//     mismatch "for backwards compatibility"; there is nothing here to be
+//     compatible with, so a mismatch is refused, as a `digest` reason the
+//     caller can name (PKINIT's KDC_ERR_DIGEST_IN_SIGNED_DATA_NOT_ACCEPTED).
+//   * Section 3.2: the SignedData's digestAlgorithms SHOULD list it. The
+//     signer lists it; the verifier does not require it, because a one-pass
+//     reader is the only party it helps.
+//   * Section 3.3: with signed attributes the signature is over their
+//     complete DER with the SET OF tag (0x31), as RFC 9882 has ML-DSA do;
+//     without them, over the eContent's octets. The content-type and
+//     message-digest attributes are required, and the message-digest is
+//     recomputed. The composite's own context string is EMPTY, which is the
+//     X.509 form `pq_jose.js` already signs: M' is "CompositeAlgorithm
+//     Signatures2025" || Label || 0x00 || SHA-512(signed bytes), the ML-DSA
+//     half signs it with the Label as its context, the ECDSA half signs it
+//     with SHA-384 (P-384) or SHA-256 (P-256) and is a DER Ecdsa-Sig-Value.
+//   * Section 5: CMSAlgorithmProtection (RFC 6211) SHOULD be signed. The
+//     signer always signs it; the verifier checks it whenever it is there
+//     (RFC 6211 section 3: it MUST then agree with the SignerInfo).
+//
+// **THE ECDSA HALF IS HELD TO RFC 10073's DER.** `pq_jose.verify()` also
+// reads draft -03's raw r || s and raw x || y, for JOSE tokens signed before
+// #2545. CMS never had those forms, so the verifier below requires the
+// certificate's 0x04 point and a DER signature before it asks `pq_jose`.
+//
+// **`keys.postQuantumSigning` IS THE SWITCH, BOTH WAYS**, as #2632 asks of
+// every hybrid surface: while it is off in the ambient realm nothing is
+// signed with a composite here and none is accepted (`disabled`). Pure
+// ML-DSA in CMS (RFC 9882) is not under it and is not moved by this.
+//
+// No state: every call is pure over its arguments, so a worker or a node
+// verifies what any other would.
+// ---------------------------------------------------------------------------
+
+/** The OIDs the composite signer writes beyond PKINIT's. */
+const CMS_COMPOSITE_OID = {
+  data: '1.2.840.113549.1.7.1',
+  // RFC 6211's id-aa-CMSAlgorithmProtection.
+  algorithmProtection: '1.2.840.113549.1.9.52',
+  sha512: '2.16.840.1.101.3.4.2.3'
+};
+
+/**
+ * The composite rows of `PKINIT_CMS_SIGNATURES`, by signatureAlgorithm OID:
+ * `{ key: 'composite', digest, label, alg, pki }`.
+ */
+const CMS_COMPOSITE_SIGNATURES = (function compositeRows() {
+  log.debug("Entering compositeRows().");
+  const out = {};
+  Object.keys(PKINIT_CMS_SIGNATURES).forEach(function (oid) {
+    if (PKINIT_CMS_SIGNATURES[oid].key === 'composite') {
+      out[oid] = PKINIT_CMS_SIGNATURES[oid];
+    }
+  });
+  log.debug("Leaving compositeRows().");
+  return Object.freeze(out);
+})();
+
+/**
+ * The RFC 10082 composite a CMS signatureAlgorithm OID names, or null.
+ *
+ * @param oid - the dotted OID
+ * @returns `{ oid, key, digest, label, alg, pki }`, or null
+ */
+function cmsCompositeSignature(oid) {
+  log.debug("Entering cmsCompositeSignature(). " + oid);
+  const row = Object.prototype.hasOwnProperty.call(CMS_COMPOSITE_SIGNATURES,
+                                                   String(oid))
+    ? Object.assign({ oid: String(oid) }, CMS_COMPOSITE_SIGNATURES[oid])
+    : null;
+  log.debug("Leaving cmsCompositeSignature(). " + !!row);
+  return row;
+}
+
+/**
+ * The RFC 10082 composite a key-material id (`mldsa87-ecdsa-p384-sha512`)
+ * signs CMS with, or null.
+ *
+ * @param keyAlg - a key-material id
+ * @returns the row, as `cmsCompositeSignature()` answers it, or null
+ */
+function cmsCompositeForKeyAlg(keyAlg) {
+  log.debug("Entering cmsCompositeForKeyAlg(). " + keyAlg);
+  const wanted = String(keyAlg || '').toLowerCase();
+  const oid = Object.keys(CMS_COMPOSITE_SIGNATURES).filter(function (one) {
+    return CMS_COMPOSITE_SIGNATURES[one].pki === wanted;
+  })[0];
+  log.debug("Leaving cmsCompositeForKeyAlg(). " + (oid || 'none'));
+  return oid ? cmsCompositeSignature(oid) : null;
+}
+
+// RFC 6211's CMSAlgorithmProtection as this signer writes it: the digest
+// AlgorithmIdentifier, then the signature one under IMPLICIT [1]; both with
+// their parameters absent, as RFC 10082 and RFC 5754 require.
+function cmsAlgorithmProtectionValue(digestOid, signatureOid) {
+  log.debug("Entering cmsAlgorithmProtectionValue().");
+  const out = pkinitTlv(0x30, [
+    pkinitTlv(0x30, [pkinitOidDer(digestOid)]),
+    pkinitTlv(0xa1, [pkinitOidDer(signatureOid)])
+  ]);
+  log.debug("Leaving cmsAlgorithmProtectionValue().");
+  return out;
+}
+
+// The composite private key a PKCS #8 PEM holds: the 32-byte ML-DSA seed
+// followed by the RFC 5915 ECPrivateKey (RFC 10073 section 5.1), which is
+// the form `pq_jose.sign()` takes for a -07 key.
+function cmsCompositePrivateKey(privateKeyPem, row) {
+  log.debug("Entering cmsCompositePrivateKey(). " + row.pki);
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(Buffer.from(stripPem(privateKeyPem),
+                                              'base64'));
+  } catch (e) {
+    // Not a key pqc_x509 reads: answered as the refusal below.
+    log.debug("Caught in cmsCompositePrivateKey(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.pki || !decoded.priv) {
+    log.debug("Leaving cmsCompositePrivateKey(). Not this composite.");
+    // error-code: none — a programming error; the caller records its own
+    throw new Error('cms: this private key is not a ' + row.label +
+                    ' key (it is ' + ((decoded && decoded.alg) ||
+                                     'not a composite') + ')');
+  }
+  log.debug("Leaving cmsCompositePrivateKey().");
+  return Buffer.from(decoded.priv);
+}
+
+// ---------------------------------------------------------------------------
+// WRITE a SignedData with one composite signer: SHA-512, the content-type,
+// message-digest and CMSAlgorithmProtection signed attributes, the signer's
+// certificate and the chain handed in.
+// ---------------------------------------------------------------------------
+/**
+ * Writes a CMS ContentInfo holding a SignedData over `content`, signed by
+ * one RFC 10082 composite signer.
+ *
+ * @param opts - `contentType` (an OID), `content` (bytes), `signerCertDer`,
+ *   `chainDers` (more certificates), `privateKey` (the composite's PKCS #8
+ *   PEM) and `keyAlg` (its key-material id)
+ * @returns the ContentInfo's DER
+ * @throws Error when `keyAlg` is not an RFC 10082 composite, the key is not
+ *   one, or `keys.postQuantumSigning` is off
+ */
+function cmsCompositeSignedData(opts) {
+  log.debug("Entering cmsCompositeSignedData(). " + opts.keyAlg);
+  const row = cmsCompositeForKeyAlg(opts.keyAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeSignedData(). Not a composite.");
+    // error-code: none — a programming error; the caller chose the key
+    throw new Error('cms: ' + opts.keyAlg + ' is not a composite this ' +
+                    'service signs CMS with');
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeSignedData(). Switched off.");
+    // error-code: none — the caller records its own (PKINIT: STS-KRB-0197)
+    throw new Error('cms: a ' + row.label + ' signature is not made ' +
+                    'while keys.postQuantumSigning is off');
+  }
+  const priv = cmsCompositePrivateKey(opts.privateKey, row);
+  const content = Buffer.from(opts.content);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.sha512)]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const signedAttrs = pkinitSetOf([
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04,
+                       nodeCrypto.createHash('sha512').update(content)
+                         .digest())])]),
+    pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.algorithmProtection),
+                     pkinitSetOf([cmsAlgorithmProtectionValue(
+                       CMS_COMPOSITE_OID.sha512, row.oid)])])
+  ]);
+  const signature = Buffer.from(pqJose.sign(row.alg, priv, signedAttrs));
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    // RFC 5652 section 5.1: 3 when the content is not id-data, else 1.
+    pkinitUnsignedIntegerDer([opts.contentType === CMS_COMPOSITE_OID.data
+      ? 1 : 3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving cmsCompositeSignedData(). " + row.label);
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// Is this an Ecdsa-Sig-Value in DER, and nothing after it: a SEQUENCE of
+// exactly two INTEGERs? `pq_jose.verify()` would also read -03's r || s.
+function cmsEcdsaHalfIsDer(half) {
+  log.debug("Entering cmsEcdsaHalfIsDer().");
+  let node = null;
+  try {
+    node = pkinitReadOne(half, 'the ECDSA half');
+  } catch (e) {
+    // Not one DER value: the answer is no.
+    log.debug("Caught in cmsEcdsaHalfIsDer(): " + ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const ok = !!node && pkinitIs(node, 1, 16) && kids.length === 2 &&
+    pkinitIs(kids[0], 1, 2) && pkinitIs(kids[1], 1, 2);
+  log.debug("Leaving cmsEcdsaHalfIsDer(). " + ok);
+  return ok;
+}
+
+// RFC 6211 section 3: a CMSAlgorithmProtection that is present must name
+// the SignerInfo's digestAlgorithm and signatureAlgorithm, and no MAC.
+function cmsAlgorithmProtectionAgrees(raw, signer) {
+  log.debug("Entering cmsAlgorithmProtectionAgrees().");
+  let node = null;
+  try {
+    node = pkinitReadOne(raw, 'the CMSAlgorithmProtection');
+  } catch (e) {
+    // Unreadable: it does not agree.
+    log.debug("Caught in cmsAlgorithmProtectionAgrees(): " +
+              ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const digestOk = kids.length >= 1 && pkinitIs(kids[0], 1, 16) &&
+    pkinitOidOf(pkinitKids(kids[0])[0]) === signer.digestAlg;
+  const sig = kids.filter(function (one) {
+    return pkinitIs(one, 3, 1);
+  });
+  const mac = kids.filter(function (one) {
+    return pkinitIs(one, 3, 2);
+  });
+  const ok = !!node && pkinitIs(node, 1, 16) && digestOk &&
+    sig.length === 1 && mac.length === 0 && kids.length === 2 &&
+    pkinitOidOf(pkinitKids(sig[0])[0]) === signer.signatureAlg;
+  log.debug("Leaving cmsAlgorithmProtectionAgrees(). " + ok);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// VERIFY one composite SignerInfo of a `pkinitReadSignedData()` answer with
+// the signer's certificate. `{ ok: true, digest }`, or `{ ok: false,
+// reason, why }` with a reason of `disabled` (the switch is off), `digest`
+// (Table 1) or `signature` (everything else).
+// ---------------------------------------------------------------------------
+/**
+ * Verifies an RFC 10082 composite SignerInfo: the switch, the parameters,
+ * Table 1's digest, the content-type, message-digest and
+ * CMSAlgorithmProtection attributes, the certificate's composite key and
+ * both halves of the signature.
+ *
+ * @param signed - a `pkinitReadSignedData()` answer
+ * @param signer - one of its `signerInfos`
+ * @param certDer - the signer's certificate
+ * @param options - `requireSignedAttrs` (PKINIT's rule) when set
+ * @returns `{ ok: true, digest }`, or `{ ok: false, reason, why }`
+ */
+function cmsCompositeVerify(signed, signer, certDer, options) {
+  log.debug("Entering cmsCompositeVerify(). " + signer.signatureAlg);
+  const opts = options || {};
+  const row = cmsCompositeSignature(signer.signatureAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeVerify(). Not a composite.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an RFC 10082 composite this service verifies' };
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeVerify(). Switched off.");
+    return { ok: false, reason: 'disabled',
+             why: 'a ' + row.label + ' signature is not accepted while ' +
+                  'keys.postQuantumSigning is off' };
+  }
+  if (signer.signatureAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Parameters present.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signatureAlgorithm carries ' +
+                  'parameters, which RFC 10082 section 2 requires absent' };
+  }
+  const digest = PKINIT_CMS_DIGEST_OIDS[signer.digestAlg];
+  if (!digest || digest.id !== row.digest || signer.digestAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.label + ' requires SHA-512, parameters omitted, as ' +
+                  'the SignerInfo digestAlgorithm (RFC 10082 section 3.4, ' +
+                  'Table 1); this one names ' +
+                  (digest ? digest.label : signer.digestAlg) +
+                  (signer.digestAlgHasParams ? ' with parameters' : '') };
+  }
+  let signedBytes;
+  if (signer.signedAttrsRaw) {
+    if (signer.contentTypeAttr !== signed.eContentType) {
+      log.debug("Leaving cmsCompositeVerify(). content-type.");
+      return { ok: false, reason: 'signature',
+               why: 'the SignedData carries no content-type signed ' +
+                    'attribute naming its content (' + signed.eContentType +
+                    ')' };
+    }
+    const computed = nodeCrypto.createHash('sha512')
+      .update(signed.eContent || Buffer.alloc(0)).digest();
+    const claimed = signer.messageDigestAttr;
+    if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
+      log.debug("Leaving cmsCompositeVerify(). message-digest.");
+      return { ok: false, reason: 'signature',
+               why: 'the message-digest signed attribute is not the ' +
+                    'SHA-512 of the signed content' };
+    }
+    if (signer.algorithmProtection &&
+        (signer.algorithmProtection === 'repeated' ||
+         !cmsAlgorithmProtectionAgrees(signer.algorithmProtection, signer))) {
+      log.debug("Leaving cmsCompositeVerify(). CMSAlgorithmProtection.");
+      return { ok: false, reason: 'signature',
+               why: 'the CMSAlgorithmProtection signed attribute does not ' +
+                    'name this SignerInfo\'s digest and signature ' +
+                    'algorithms (RFC 6211 section 3)' };
+    }
+    signedBytes = Buffer.from(signer.signedAttrsRaw);
+    signedBytes[0] = 0x31;
+  } else if (opts.requireSignedAttrs) {
+    log.debug("Leaving cmsCompositeVerify(). No signed attributes.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignerInfo carries no signed attributes' };
+  } else {
+    signedBytes = Buffer.from(signed.eContent || Buffer.alloc(0));
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // A certificate that is not one fails closed, as a bad signature.
+    log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  const cfg = pqJose.COMPOSITES[row.alg];
+  const trad = cfg && pqJose.TRAD[cfg.trad];
+  const mlPub = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.publicKey;
+  const mlSig = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.signature;
+  const pub = decoded && decoded.pub ? Buffer.from(decoded.pub) : null;
+  if (!decoded || decoded.alg !== row.pki || !pub || !trad ||
+      pub.length !== mlPub + 1 + trad.pubLen || pub[mlPub] !== 0x04) {
+    log.debug("Leaving cmsCompositeVerify(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry a ' + row.label +
+                  ' public key' };
+  }
+  const signature = Buffer.from(signer.signature || Buffer.alloc(0));
+  let verified = false;
+  if (signature.length > mlSig &&
+      cmsEcdsaHalfIsDer(signature.subarray(mlSig))) {
+    try {
+      verified = pqJose.verify(row.alg, pub, signedBytes, signature);
+    } catch (e) {
+      log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+      verified = false;
+    }
+  }
+  if (!verified) {
+    log.debug("Leaving cmsCompositeVerify(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signature does not verify with ' +
+                  'the signer\'s certificate: both halves must' };
+  }
+  log.debug("Leaving cmsCompositeVerify(). " + row.label);
+  return { ok: true, digest: 'sha512' };
 }
 
 // ---------------------------------------------------------------------------
@@ -23226,11 +23656,17 @@ function presentedAnchorProblem(cert, purpose) {
 //     which `helpers.js` makes through `pkcs11SigningKey()` and every signing
 //     choke point in this file recognises by `isHsmKey()`.
 //
-// STILL A LEAF. The binding (`pkcs11js`) is loaded by `secrets.js`, which
-// owns the missing-package sentence, and handed in; the engine requires node,
-// bunyan and `error_codes.js`.
+// STILL A LEAF. The binding (`pkcs11js`) is loaded by the key-encryption
+// key's door (`crypto_impl/door_kek.js`, `kekSdk('pkcs11')`, #2647 P4),
+// which `secrets.js` asks — it owns the missing-package sentence — and hands
+// in here; the engine requires node, bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P4: every call on a remote key service or a PKCS#11 token for the
+// key-encryption key (`secrets.js`), and the packages they need. A leaf.
+const kekDoor = require('./crypto_impl/door_kek');
+// #2647 P2: every Kerberos operation (door_kerberos.js says why).
+const kerberosDoor = require('./crypto_impl/door_kerberos');
 // #2647 P3: the PKI layer's door (x509.js, key_material.js, pqc.js,
 // pqc_x509.js), and rule 4's methods of a cryptographic object.
 const doorPki = require('./crypto_impl/door_pki');
@@ -24256,6 +24692,11 @@ function hsmKeyOf(key) {
 // token's C_Sign behind it.
 function makeHsmKey(token, engineKey, publicKey, ref) {
   log.debug('Entering makeHsmKey().');
+  if (ref && ref.composite) {
+    // Two token keys under one reference (#2637).
+    log.debug('Leaving makeHsmKey(). A composite.');
+    return makeHsmCompositeKey(token, engineKey, publicKey, ref);
+  }
   const text = hsmRefText(ref);
   const kind = publicKey.asymmetricKeyType;
   const out = Object.freeze({
@@ -24435,6 +24876,16 @@ function ecPointOf(publicKey) {
 // is called in the engine (`crypto_impl/pkcs11.js`'s SIGNING).
 function hsmSigningAlg(key, jwsAlg) {
   log.debug('Entering hsmSigningAlg(). ' + jwsAlg);
+  // A COMPOSITE IN THE HSM (#2637) signs its own algorithm and nothing
+  // else; its object assembles the two halves.
+  if (key.composite) {
+    if (key.composite !== jwsAlg) {
+      throw errorCodes.mark(new Error('the HSM key (' + key.composite +
+        ') does not sign ' + jwsAlg), 'STS-KEYS-0206');
+    }
+    log.debug('Leaving hsmSigningAlg(). A composite.');
+    return jwsAlg;
+  }
   const spec = JWS_ALGS[jwsAlg];
   const kind = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails || {};
@@ -24459,8 +24910,8 @@ function hsmSigningAlg(key, jwsAlg) {
   if (!fits || signing === undefined) {
     throw errorCodes.mark(new Error('the HSM key (' + kind + ') does not ' +
       'sign ' + jwsAlg + '; ML-DSA and SLH-DSA are asked of the HSM only ' +
-      'for a key of that parameter set, and the composites, HMAC and ' +
-      'Ed448 stay in software'), 'STS-KEYS-0206');
+      'for a key of that parameter set, a composite only of a composite ' +
+      'key there, and HMAC and Ed448 stay in software'), 'STS-KEYS-0206');
   }
   log.debug('Leaving hsmSigningAlg().');
   return jwsAlg;
@@ -24979,6 +25430,574 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
 }
 
 // ---------------------------------------------------------------------------
+// COMPOSITE KEYS IN THE HSM (#2637, umbrella #2632; rcbj, 2026-12-11:
+// "implement, not only design").
+//
+// PKCS#11 has no composite mechanism, so a composite ML-DSA-87-ES384 or
+// ML-DSA-65-ES384 key in the token is TWO token keys: an ML-DSA key
+// (CKM_ML_DSA_KEY_PAIR_GEN, the parameter set on the key) and an EC P-384
+// key, each sensitive, non-extractable and sign-only, each signing its own
+// half there, and the composite signature assembled here
+// (`pq_jose.compositeFromHalves()`):
+//
+//   M'  = "CompositeAlgorithmSignatures2025" || Label || 0x00 || SHA-512(M)
+//   sig = CKM_ML_DSA(M', ctx = Label) || DER(CKM_ECDSA(SHA-384(M')))
+//
+// which is draft-ietf-jose-pq-composite-sigs-07's JWS signature and RFC
+// 10073's X.509 one byte for byte, so one key serves the JWKS and a CA.
+//
+// ONE REFERENCE NAMES BOTH HALVES, and it is the unit everything holds:
+// `pkcs11-key:v1:<b64url {token, kty: 'AKP', alg, id, composite: {ml,
+// trad, pub}}>` — the algorithm by its NAME, the two CKA_IDs, and SHA-256
+// of the composite public key. A reference without `composite` is the
+// single key it always was, read as before, so nothing stored changes. A
+// key set, a CA tier row, the pool's channel and the store carry the one
+// string; a rotation replaces it whole (`helpers.js`'s generations, under
+// the realm's compare-and-swap); so no process, worker or node can ever
+// hold one new half and one old. The fingerprint is what makes a
+// resolution refuse a pair that is not the pair it was made as.
+//
+// REFUSED, NEVER HALF-SIGNED (each with its code):
+//   * STS-KEYS-0291 — the token cannot take the ML-DSA half's context
+//     string (no CKM_ML_DSA, or a binding that cannot pass
+//     CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js 2.1.7 cannot), checked before
+//     any C_SignInit and before a generation;
+//   * STS-KEYS-0292 — a half is not on the token, found missing at a
+//     resolution or at a signature;
+//   * STS-KEYS-0293 — the halves found are not the pair the reference
+//     names (the fingerprint differs, or a half is of another parameter set
+//     or curve), or a half's signature is not the length its algorithm
+//     makes;
+//   * STS-KEYS-0294 — a generation that failed after its first half was
+//     made: that half is destroyed, and logged where it could not be.
+// The two halves are signed concurrently and the composite exists only when
+// both answered; either failing fails the whole, and nothing of the other
+// is returned.
+//
+// OFF BY DEFAULT: nothing makes one unless `keys.pkcs11CompositeKeys` is on
+// (`helpers.js` for a realm's published set, `pki.js` for a CA key whose
+// algorithm an administrator chose). Only these two algorithms: the other
+// composites' traditional halves (P-256, Ed25519, Ed448) are not offered.
+// ---------------------------------------------------------------------------
+const HSM_COMPOSITE_ALGS = Object.freeze(['ML-DSA-87-ES384',
+                                          'ML-DSA-65-ES384']);
+
+/**
+ * Whether a JOSE algorithm is one whose composite key can be held in an HSM
+ * as two token keys (#2637).
+ *
+ * @param alg - a JOSE algorithm name
+ * @returns true for ML-DSA-87-ES384 and ML-DSA-65-ES384
+ */
+function isHsmCompositeAlg(alg) {
+  log.debug('Entering isHsmCompositeAlg(). ' + alg);
+  const out = HSM_COMPOSITE_ALGS.indexOf(String(alg)) >= 0;
+  log.debug('Leaving isHsmCompositeAlg(). ' + out);
+  return out;
+}
+
+// The composite's halves: its pq_jose row, the ML-DSA set, the curve and
+// JOSE name of its ECDSA half, its Label as bytes, and its X.509 id.
+function hsmCompositeParts(alg) {
+  log.debug('Entering hsmCompositeParts(). ' + alg);
+  const cfg = pqJose.COMPOSITES[alg];
+  const trad = cfg ? pkcs11Engine.SIGNING[cfg.trad] : null;
+  if (!isHsmCompositeAlg(alg) || !cfg || !trad) {
+    throw errorCodes.mark(new Error('no composite key of "' + alg + '" is ' +
+      'held in an HSM; only ' + HSM_COMPOSITE_ALGS.join(' and ') +
+      ' are'), 'STS-KEYS-0291');
+  }
+  log.debug('Leaving hsmCompositeParts().');
+  return { cfg: cfg, ml: cfg.ml, trad: cfg.trad, crv: trad.crv,
+           label: Buffer.from(cfg.label, 'utf8'),
+           x509: algorithmRegistry.spelling(alg, 'x509') };
+}
+
+/**
+ * Why a composite key of this algorithm cannot be made and signed in this
+ * token, or null where it can: both generation mechanisms, CKM_ECDSA with
+ * CKF_SIGN, and an ML-DSA signature with a context string
+ * (`Pkcs11Token.contextSigning()`).
+ *
+ * @param token - the token
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @returns a STS-KEYS-0291 error, or null
+ */
+function hsmCompositeProblem(token, alg) {
+  log.debug('Entering hsmCompositeProblem(). ' + alg);
+  let parts;
+  try {
+    parts = hsmCompositeParts(alg);
+  } catch (e) {
+    log.debug('Caught in hsmCompositeProblem(): ' + ((e && e.message) || e));
+    log.debug('Leaving hsmCompositeProblem(). Not one.');
+    return e;
+  }
+  const CK = pkcs11Engine.CK;
+  const missing = [];
+  if (!token.canGenerate({ kty: 'AKP', alg: parts.ml })) {
+    missing.push('CKM_ML_DSA_KEY_PAIR_GEN and CKM_ML_DSA for ' + parts.ml);
+  }
+  if (!token.canGenerate({ kty: 'EC', crv: parts.crv }) ||
+      !token.offers(CK.CKM_ECDSA, CK.CKF_SIGN)) {
+    missing.push('CKM_EC_KEY_PAIR_GEN and CKM_ECDSA for ' + parts.crv);
+  }
+  if (!token.contextSigning()) {
+    missing.push('an ML-DSA context string (CKM_ML_DSA with ' +
+                 'CK_SIGN_ADDITIONAL_CONTEXT, through a binding that can ' +
+                 'pass it)');
+  }
+  if (!missing.length) {
+    log.debug('Leaving hsmCompositeProblem(). None.');
+    return null;
+  }
+  log.debug('Leaving hsmCompositeProblem(). ' + missing.length + '.');
+  return errorCodes.mark(new Error('a ' + alg + ' key cannot be held in ' +
+    token.describe() + ' as two token keys: it lacks ' +
+    missing.join('; ')), 'STS-KEYS-0291');
+}
+
+// SHA-256 of a composite public key, as the reference carries it.
+function compositeFingerprint(raw) {
+  log.debug('Entering compositeFingerprint().');
+  log.debug('Leaving compositeFingerprint().');
+  return b64u(nodeCrypto.createHash('sha256').update(raw).digest());
+}
+
+// The composite public key from its two halves' public keys — the raw
+// ML-DSA key (`raw`, as the engine answers it) and the P-384 KeyObject —
+// held to their lengths (STS-KEYS-0293): a half of another parameter set
+// or curve is not this composite's.
+function compositeRawPublic(alg, mlPublic, ecPublic) {
+  log.debug('Entering compositeRawPublic(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const mlRaw = Buffer.from((mlPublic && mlPublic.raw) || []);
+  const details = (ecPublic && ecPublic.asymmetricKeyDetails) || {};
+  const setOk = String((mlPublic && mlPublic.asymmetricKeyDetails &&
+                        mlPublic.asymmetricKeyDetails.parameterSet) || '') ===
+                parts.ml && mlRaw.length === pqJose.ML_SIZES[parts.ml].pub;
+  if (!setOk || details.namedCurve !== 'secp384r1') {
+    log.debug('Leaving compositeRawPublic(). Not this pair.');
+    throw errorCodes.mark(new Error('the token keys named as the halves of ' +
+      'a ' + alg + ' key are not an ' + parts.ml + ' key and a P-384 key'),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeRawPublic().');
+  return Buffer.concat([mlRaw, ecPointOf(ecPublic)]);
+}
+
+// The composite public key as the rest of the service reads a public key:
+// its raw octets (the AKP JWK's `pub`), and an `export()` that answers the
+// RFC 10073 SubjectPublicKeyInfo (DER or PEM) or the AKP JWK.
+function compositePublicKey(alg, raw) {
+  log.debug('Entering compositePublicKey(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const bytes = Buffer.from(raw);
+  const out = Object.freeze({
+    raw: bytes,
+    type: 'public',
+    asymmetricKeyType: 'ml-dsa-composite',
+    asymmetricKeyDetails: Object.freeze({ parameterSet: alg }),
+    export: function (opts) {
+      log.debug('Entering compositePublic.export().');
+      const o = opts || {};
+      if (o.format === 'jwk') {
+        log.debug('Leaving compositePublic.export(). The AKP JWK.');
+        return pqJose.akpPublicJwk(alg, bytes);
+      }
+      if (o.format === 'pem') {
+        log.debug('Leaving compositePublic.export(). PEM.');
+        return pqcX509.publicPem(parts.x509, bytes);
+      }
+      log.debug('Leaving compositePublic.export(). The SPKI.');
+      return Buffer.from(pqcX509.encodeSpki(parts.x509, bytes));
+    }
+  });
+  log.debug('Leaving compositePublicKey().');
+  return out;
+}
+
+// A half's refusal at a signature, said as the composite's: a key gone
+// from the token (STS-KEYS-0203) is STS-KEYS-0292 naming the half; any
+// other refusal passes through with its own code.
+function compositeHalfRefusal(alg, which, e) {
+  log.debug('Entering compositeHalfRefusal(). ' + which);
+  // CKR_KEY_HANDLE_INVALID (0x60) and CKR_OBJECT_HANDLE_INVALID (0x82): the
+  // module's own word for a key destroyed under a handle held.
+  const ckr = Number((e && (e.ckr || e.code)) || 0);
+  if (errorCodes.codeOf(e) !== 'STS-KEYS-0203' && ckr !== 0x60 &&
+      ckr !== 0x82) {
+    log.debug('Leaving compositeHalfRefusal(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfRefusal().');
+  return errorCodes.mark(new Error('the ' + which + ' half of a ' + alg +
+    ' key is not on the token, so no ' + alg + ' signature is made: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+// The two halves' signatures as one, or STS-KEYS-0293.
+function compositeAssembled(alg, mlSig, ecSig) {
+  log.debug('Entering compositeAssembled(). ' + alg);
+  let out;
+  try {
+    out = pqJose.compositeFromHalves(alg, mlSig, ecSig);
+  } catch (e) {
+    log.debug('Caught in compositeAssembled(): ' + ((e && e.message) || e));
+    throw errorCodes.mark(new Error('the token\'s halves of a ' + alg +
+      ' signature are not this composite\'s: ' + ((e && e.message) || e)),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeAssembled().');
+  return out;
+}
+
+// The key object of a composite in the HSM: a KeyObject's shape where a
+// check reads one, both halves' C_Sign behind it, and nothing else — it
+// decrypts and agrees nothing.
+function makeHsmCompositeKey(token, halves, publicKey, ref) {
+  log.debug('Entering makeHsmCompositeKey(). ' + ref.alg);
+  const text = hsmRefText(ref);
+  const alg = String(ref.alg);
+  const parts = hsmCompositeParts(alg);
+  const asked = function (signAlg) {
+    if (signAlg !== alg) {
+      throw errorCodes.mark(new Error('a ' + alg + ' key in the HSM signs ' +
+        alg + ' only, not ' + signAlg), 'STS-KEYS-0206');
+    }
+    if (!token.contextSigning()) {
+      throw hsmCompositeProblem(token, alg) ||
+        errorCodes.mark(new Error('no ML-DSA context string'),
+                        'STS-KEYS-0291');
+    }
+  };
+  const refuseUse = function () {
+    throw errorCodes.mark(new Error('a composite key in the HSM only ' +
+      'signs'), 'STS-KEYS-0206');
+  };
+  const out = Object.freeze({
+    hsm: true,
+    type: 'private',
+    composite: alg,
+    asymmetricKeyType: publicKey.asymmetricKeyType,
+    asymmetricKeyDetails: publicKey.asymmetricKeyDetails,
+    publicKey: publicKey,
+    ref: text,
+    token: token.describe(),
+    export: function (opts) {
+      log.debug('Entering hsmCompositeKey.export().');
+      if (opts && opts.format === 'jwk') {
+        throw errorCodes.mark(new Error('a signing key in the HSM has no ' +
+          'private JWK; it does not leave the HSM'), 'STS-KEYS-0206');
+      }
+      log.debug('Leaving hsmCompositeKey.export(). The reference.');
+      return text;
+    },
+    // Both halves at once, off the event loop; the composite only when
+    // both answered.
+    sign: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.sign(). ' + signAlg);
+      let mPrime;
+      try {
+        asked(signAlg);
+        mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.sign(): ' +
+                  ((e && e.message) || e));
+        return Promise.reject(e);
+      }
+      const half = function (which, run) {
+        return Promise.resolve().then(run).catch(function (e) {
+          throw compositeHalfRefusal(alg, which, e);
+        });
+      };
+      log.debug('Leaving hsmCompositeKey.sign().');
+      return Promise.all([
+        half('ML-DSA', function () {
+          return token.sign(halves.ml, parts.ml, mPrime,
+                            { context: parts.label });
+        }),
+        half('ECDSA', function () {
+          return token.sign(halves.trad, parts.trad, mPrime);
+        })
+      ]).then(function (sigs) {
+        return compositeAssembled(alg, sigs[0], sigs[1]);
+      });
+    },
+    // The blocking door, only where keys.pkcs11SynchronousSign is on.
+    signSync: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.signSync(). ' + signAlg);
+      asked(signAlg);
+      const mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      let mlSig;
+      let ecSig;
+      try {
+        mlSig = token.signSync(halves.ml, parts.ml, mPrime,
+                               { context: parts.label });
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ML-DSA', e);
+      }
+      try {
+        ecSig = token.signSync(halves.trad, parts.trad, mPrime);
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ECDSA', e);
+      }
+      log.debug('Leaving hsmCompositeKey.signSync().');
+      return compositeAssembled(alg, mlSig, ecSig);
+    },
+    decryptOaep: refuseUse,
+    deriveEcdh: refuseUse
+  });
+  hsmKeys.set(text, out);
+  log.debug('Leaving makeHsmCompositeKey().');
+  return out;
+}
+
+// The reference a composite is stored under (see the block above).
+function hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw) {
+  log.debug('Entering hsmCompositeRefFor(). ' + alg);
+  const ml = Buffer.from(mlId).toString('hex');
+  const trad = Buffer.from(tradId).toString('hex');
+  log.debug('Leaving hsmCompositeRefFor().');
+  return { token: String(tokenUri), kty: 'AKP', alg: String(alg),
+           id: ml + '+' + trad,
+           composite: { ml: ml, trad: trad,
+                        pub: compositeFingerprint(raw) } };
+}
+
+// A first half destroyed because its partner could not be made; logged,
+// with STS-KEYS-0294, where even that fails (an orphan in the token, which
+// no reference names and nothing signs with).
+function compositeOrphanSaid(token, alg, id, e) {
+  log.debug('Entering compositeOrphanSaid().');
+  log.error(errorCodes.tag('STS-KEYS-0294') + 'crypto: the ML-DSA half of ' +
+            'a ' + alg + ' key (CKA_ID ' + Buffer.from(id).toString('hex') +
+            ') was made in ' + token.describe() + ', its P-384 half was ' +
+            'not, and the ML-DSA half could not be destroyed: ' +
+            ((e && e.message) || e) + '. No reference names it; remove it ' +
+            'with the token\'s own tool.');
+  log.debug('Leaving compositeOrphanSaid().');
+}
+
+// The refusal a generation whose second half failed is answered with,
+// after the first half is gone.
+function compositeHalfMadeAlone(alg, e) {
+  log.debug('Entering compositeHalfMadeAlone().');
+  log.warn(errorCodes.tag('STS-KEYS-0294') + 'crypto: a ' + alg + ' key\'s ' +
+           'P-384 half could not be made after its ML-DSA half was; the ' +
+           'ML-DSA half was destroyed and no key was made: ' +
+           ((e && e.message) || e));
+  // Re-marked: the token's own code (a full token, a device error) is the
+  // CAUSE, and a caller that falls back to software asks for this one.
+  const out = errorCodes.mark(new Error('The ' + alg + ' key\'s P-384 half ' +
+    'could not be made; its ML-DSA half was destroyed: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0294');
+  /** @type {any} */ (out).cause = e;
+  log.debug('Leaving compositeHalfMadeAlone().');
+  return out;
+}
+
+/**
+ * Generates a composite ML-DSA + P-384 key in an HSM token as two token
+ * keys under one reference, synchronously (#2637). Refused with
+ * STS-KEYS-0291 before anything is made where the token cannot hold one;
+ * a second half that cannot be made takes the first with it.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL, `-ml` and `-ec` appended per half
+ * @returns `{ privateKey, publicKey }`: the HSM key and the composite
+ *   public key
+ */
+function generatePkcs11CompositeKeyPair(token, tokenUri, alg, label) {
+  log.debug('Entering generatePkcs11CompositeKeyPair(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPair(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = token.generateKeyPair({ kty: 'AKP', alg: parts.ml,
+                                     signOnly: true },
+                                   (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = token.generateKeyPair({ kty: 'EC', crv: parts.crv,
+                                   signOnly: true },
+                                 (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    try {
+      token.destroyById(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPair().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+/**
+ * `generatePkcs11CompositeKeyPair()`, off the event loop.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL
+ * @returns a promise of `{ privateKey, publicKey }`
+ */
+async function generatePkcs11CompositeKeyPairAsync(token, tokenUri, alg,
+                                                   label) {
+  log.debug('Entering generatePkcs11CompositeKeyPairAsync(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPairAsync(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = await token.generateKeyPairAsync(
+    { kty: 'AKP', alg: parts.ml, signOnly: true },
+    (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = await token.generateKeyPairAsync(
+      { kty: 'EC', crv: parts.crv, signOnly: true },
+      (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    try {
+      await token.destroyByIdAsync(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPairAsync().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+// A composite's halves found on the token (`findPkcs11KeyPair()`'s, for a
+// reference with `composite`): either missing is STS-KEYS-0292, a pair that
+// is not the one the reference names STS-KEYS-0293.
+function compositeFound(token, ref, mlFound, tradFound) {
+  log.debug('Entering compositeFound().');
+  const raw = compositeRawPublic(String(ref.alg), mlFound.publicKey,
+                                 tradFound.publicKey);
+  if (compositeFingerprint(raw) !== String(ref.composite.pub || '')) {
+    log.debug('Leaving compositeFound(). Not the pair.');
+    throw errorCodes.mark(new Error('the two token keys a ' + ref.alg +
+      ' reference names (' + ref.composite.ml + ', ' + ref.composite.trad +
+      ') are not the pair it was made as: their public key is not the ' +
+      'one it records'), 'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeFound().');
+  return { token: token, key: { composite: true, ml: mlFound.key,
+                                trad: tradFound.key },
+           publicKey: compositePublicKey(String(ref.alg), raw) };
+}
+
+// A half's search refused as the composite's: not on the token
+// (STS-KEYS-0203) is STS-KEYS-0292; a key there that is not of the half's
+// parameter set or curve (the engine's STS-KEYS-0207 on its public key) is
+// STS-KEYS-0293; anything else (the token away) passes through.
+function compositeHalfMissing(ref, which, e) {
+  log.debug('Entering compositeHalfMissing(). ' + which);
+  const code = errorCodes.codeOf(e);
+  if (code === 'STS-KEYS-0207') {
+    log.debug('Leaving compositeHalfMissing(). Not this half.');
+    return errorCodes.mark(new Error('the ' + which + ' half the ' +
+      ref.alg + ' key ' + String(ref.id) + ' names is not a key of that ' +
+      'half\'s kind: ' + ((e && e.message) || e)), 'STS-KEYS-0293');
+  }
+  if (code !== 'STS-KEYS-0203') {
+    log.debug('Leaving compositeHalfMissing(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfMissing().');
+  return errorCodes.mark(new Error('the ' + which + ' half of the ' +
+    ref.alg + ' key ' + String(ref.id) + ' is not on the token, so the ' +
+    'key is not used: ' + ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+function findPkcs11CompositeKeyPair(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPair(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = token.keyPair(Buffer.from(String(ref.composite.ml), 'hex'),
+                            { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = token.keyPair(Buffer.from(String(ref.composite.trad), 'hex'),
+                              { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPair().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+async function findPkcs11CompositeKeyPairAsync(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPairAsync(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.ml), 'hex'),
+      { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.trad), 'hex'),
+      { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPairAsync().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+// ---------------------------------------------------------------------------
 // A CERTIFICATE AUTHORITY'S SIGNATURE IN THE HSM (ASVS 5.0.0 13.3.3,
 // 2026-11-30). `pki.js` makes the Root, Intermediate and Issuing CA keys in
 // the token where `pki.caKeysInHsm` resolves on, and every certificate, CRL
@@ -25007,11 +26026,17 @@ function hsmAlgForX509(sig) {
     alg = (s.pss ? 'PS' : 'RS') + bits;
   } else if (s.kind === 'ec' && bits) {
     alg = 'ES' + bits;
+  } else if (s.kind === 'pqc' && s.pqc) {
+    // A composite CA key in the HSM (#2637): RFC 10073's signature is the
+    // JOSE composite's, byte for byte, so the key signs it by its JOSE name.
+    const row = algorithmRegistry.bySpelling('x509', String(s.pqc));
+    alg = row && isHsmCompositeAlg(row.jose) ? String(row.jose) : '';
   }
   if (!alg) {
     throw errorCodes.mark(new Error('a certificate authority key in the HSM ' +
       'signs with RSA, RSA-PSS or ECDSA over SHA-256, SHA-384 or SHA-512, ' +
-      'or Ed25519, only (' + String(s.id || s.label || 'this algorithm') +
+      'or Ed25519, or a composite ML-DSA-87 or ML-DSA-65 with ECDSA ' +
+      'P-384, only (' + String(s.id || s.label || 'this algorithm') +
       ' is not one)'), 'STS-KEYS-0206');
   }
   log.debug('Leaving hsmAlgForX509(). ' + alg);
@@ -25056,6 +26081,10 @@ async function hsmX509SignatureAsync(key, sig, data) {
  */
 async function findPkcs11KeyPairAsync(token, ref) {
   log.debug('Entering findPkcs11KeyPairAsync().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPairAsync(). A composite.');
+    return findPkcs11CompositeKeyPairAsync(token, ref);
+  }
   const found = await token.keyPairAsync(Buffer.from(String(ref.id), 'hex'),
                                          { kty: ref.kty, crv: ref.crv,
                                            alg: ref.alg });
@@ -25065,6 +26094,10 @@ async function findPkcs11KeyPairAsync(token, ref) {
 
 function findPkcs11KeyPair(token, ref) {
   log.debug('Entering findPkcs11KeyPair().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPair(). A composite.');
+    return findPkcs11CompositeKeyPair(token, ref);
+  }
   const found = token.keyPair(Buffer.from(String(ref.id), 'hex'),
                               { kty: ref.kty, crv: ref.crv, alg: ref.alg });
   log.debug('Leaving findPkcs11KeyPair().');
@@ -25980,6 +27013,57 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * @namespace
  */
 module.exports = {
+  // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).
+  setKekSdkLoader: kekDoor.setKekSdkLoader,
+  kekSdkPackage: kekDoor.kekSdkPackage,
+  kekSdk: kekDoor.kekSdk,
+  kekVaultClient: kekDoor.kekVaultClient,
+  kekTransitKey: kekDoor.kekTransitKey,
+  kekTransitEncrypt: kekDoor.kekTransitEncrypt,
+  kekTransitDecrypt: kekDoor.kekTransitDecrypt,
+  kekTransitRotate: kekDoor.kekTransitRotate,
+  kekAwsKmsConnect: kekDoor.kekAwsKmsConnect,
+  kekAwsKmsDescribeKey: kekDoor.kekAwsKmsDescribeKey,
+  kekAwsKmsEncrypt: kekDoor.kekAwsKmsEncrypt,
+  kekAwsKmsDecrypt: kekDoor.kekAwsKmsDecrypt,
+  kekAwsKmsRotateOnDemand: kekDoor.kekAwsKmsRotateOnDemand,
+  kekAwsKmsListRotations: kekDoor.kekAwsKmsListRotations,
+  kekAwsKmsRotationStatus: kekDoor.kekAwsKmsRotationStatus,
+  kekGcpKmsClient: kekDoor.kekGcpKmsClient,
+  kekGcpKmsGetKey: kekDoor.kekGcpKmsGetKey,
+  kekGcpKmsEncrypt: kekDoor.kekGcpKmsEncrypt,
+  kekGcpKmsDecrypt: kekDoor.kekGcpKmsDecrypt,
+  kekGcpKmsNewVersion: kekDoor.kekGcpKmsNewVersion,
+  kekGcpKmsSetPrimary: kekDoor.kekGcpKmsSetPrimary,
+  kekAzureConnect: kekDoor.kekAzureConnect,
+  kekAzureCryptoClient: kekDoor.kekAzureCryptoClient,
+  kekAzureGetKey: kekDoor.kekAzureGetKey,
+  kekAzureRotateKey: kekDoor.kekAzureRotateKey,
+  kekAzureRotationPolicy: kekDoor.kekAzureRotationPolicy,
+  kekAzureEncrypt: kekDoor.kekAzureEncrypt,
+  kekAzureDecrypt: kekDoor.kekAzureDecrypt,
+  kekAzureWrapKey: kekDoor.kekAzureWrapKey,
+  kekAzureUnwrapKey: kekDoor.kekAzureUnwrapKey,
+  kekPkcs11Key: kekDoor.kekPkcs11Key,
+  kekPkcs11Mechanism: kekDoor.kekPkcs11Mechanism,
+  kekPkcs11Wrap: kekDoor.kekPkcs11Wrap,
+  kekPkcs11Unwrap: kekDoor.kekPkcs11Unwrap,
+  kekPkcs11KeyFacts: kekDoor.kekPkcs11KeyFacts,
+  closePkcs11Token: kekDoor.closePkcs11Token,
+  // #2647 P2: Kerberos.
+  KRB5_KEY_USAGE: kerberosDoor.KRB5_KEY_USAGE,
+  KRB5_DEFAULT_ETYPE_PREFERENCE: kerberosDoor.KRB5_DEFAULT_ETYPE_PREFERENCE,
+  KRB5_ETYPE_IDS: kerberosDoor.KRB5_ETYPE_IDS,
+  krb5Etype: kerberosDoor.krb5Etype,
+  krb5EtypeName: kerberosDoor.krb5EtypeName,
+  krb5IsSupportedEtype: kerberosDoor.krb5IsSupportedEtype,
+  krb5Encrypt: kerberosDoor.krb5Encrypt,
+  krb5Decrypt: kerberosDoor.krb5Decrypt,
+  krb5Checksum: kerberosDoor.krb5Checksum,
+  krb5VerifyChecksum: kerberosDoor.krb5VerifyChecksum,
+  krb5StringToKey: kerberosDoor.krb5StringToKey,
+  krb5RandomBytes: kerberosDoor.krb5RandomBytes,
+  krb5RandomKey: kerberosDoor.krb5RandomKey,
   // #2647 P3: the PKI layer, and the methods of a cryptographic object
   // (common/crypto_impl/door_pki.js).
   X509_SIG_ALGS: doorPki.X509_SIG_ALGS,
@@ -26090,6 +27174,11 @@ module.exports = {
   hsmRefOf: hsmRefOf,
   generatePkcs11KeyPair: generatePkcs11KeyPair,
   generatePkcs11KeyPairAsync: generatePkcs11KeyPairAsync,
+  HSM_COMPOSITE_ALGS: HSM_COMPOSITE_ALGS,
+  isHsmCompositeAlg: isHsmCompositeAlg,
+  hsmCompositeProblem: hsmCompositeProblem,
+  generatePkcs11CompositeKeyPair: generatePkcs11CompositeKeyPair,
+  generatePkcs11CompositeKeyPairAsync: generatePkcs11CompositeKeyPairAsync,
   hsmX509SignatureAsync: hsmX509SignatureAsync,
   findPkcs11KeyPair: findPkcs11KeyPair,
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,
@@ -26208,6 +27297,12 @@ module.exports = {
   pkinitSignerIdentifies: pkinitSignerIdentifies,
   pkinitVerifySignedData: pkinitVerifySignedData,
   pkinitSignedData: pkinitSignedData,
+  // RFC 10082's composites in CMS (#2636), for every consumer.
+  CMS_COMPOSITE_SIGNATURES: CMS_COMPOSITE_SIGNATURES,
+  cmsCompositeSignature: cmsCompositeSignature,
+  cmsCompositeForKeyAlg: cmsCompositeForKeyAlg,
+  cmsCompositeSignedData: cmsCompositeSignedData,
+  cmsCompositeVerify: cmsCompositeVerify,
   pkinitKeyAgreement: pkinitKeyAgreement,
   pkinitKemHkdf: pkinitKemHkdf,
   pkinitDhParameters: pkinitDhParameters,

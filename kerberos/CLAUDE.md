@@ -11,9 +11,39 @@ group and are described at the foot.
 
 **The codec**, which knows nothing about this service: `krb5_primitives.js`,
 `krb5_asn1.js`, `krb5_crypto.js`, `krb5_messages.js`, `krb5_ndr.js`,
-`krb5_pac.js`, `krb5_gss.js`. They require only each other and bunyan, so they
-load in a test with no configuration at all — which is what the guarded
-`require(process.env.CONFIG_FILE)` at the top of each is for.
+`krb5_pac.js`, `krb5_gss.js`, and since #2647 P2 `krb5_bytes.js`. The guarded
+`require(process.env.CONFIG_FILE)` at the top of each is so that it loads in a
+test with no configuration of its own.
+
+**EVERY KERBEROS CRYPTOGRAPHIC OPERATION IS A CALL OF `common/crypto.js`
+(#2647 P2, 2026-12-11; rcbj: "Everything passes through the crypto
+module").** The two ENGINES are `krb5_crypto.js` (RFC 3961/3962/8009) and
+`krb5_primitives.js` (MD4, MD5, HMAC-MD5, RC4, n-fold, the engine's
+constant-time compare), and **only `crypto.js` requires them**, through
+`common/crypto_impl/door_kerberos.js`; they require bunyan and
+`krb5_bytes.js` and nothing else, so `crypto.js` stays a leaf. Everything
+else here — the KDC, the acceptor, FAST, PKINIT, S4U, the trust and
+person-key registers, WS-Trust's tokens, and the codecs that make GSS
+tokens (`krb5_gss.js`), PAC signatures (`krb5_pac.js`) and read etype names
+(`krb5_messages.js`, `krb5_spnego.js`) — asks `crypto.js`: `krb5Encrypt`,
+`krb5Decrypt`, `krb5Checksum`, `krb5VerifyChecksum`, `krb5StringToKey`,
+`krb5RandomKey`, `krb5RandomBytes`, `bytesEqualConstantTime`, the PRF and
+KRB-FX-CF2 that were already there, and for what a caller READS about an
+etype `krb5Etype(id)` (a frozen description with no methods), `krb5EtypeName`,
+`krb5IsSupportedEtype` and the tables `KRB5_KEY_USAGE`,
+`KRB5_DEFAULT_ETYPE_PREFERENCE` and `KRB5_ETYPE_IDS`. **The engine's etype
+object is never handed out**, because its methods perform the cryptography;
+a new need is a new function in the door, not a profile returned. Each
+operation takes the etype NUMBER and throws an unknown one synchronously,
+as `etypeById(x).decrypt(...)` did, so a caller's `try` sees the same error
+at the same place. **The byte plumbing (`toBytes`, `utf8`, `fromUtf8`,
+`utf16le`, `concat`, `xor`, `toHex`, `fromHex`) is `krb5_bytes.js`**, split
+out of `krb5_primitives.js` the same day because it is not cryptography;
+every module that wants bytes requires it. `tests/crypto_centralised.js`
+exempts only the two engines from its node-crypto claim now, and
+`tests/tools/crypto_discovery.js` counts a require of either from anywhere
+but the engine layer as a site. Tests may still require the engines
+directly — they drive the KDC as an independent client.
 
 **THEY ARE THIS SERVICE'S OWN SINCE #1280 (2026-11-02), and so is
 `krb5_spnego.js` below.** Until then the eight were byte-identical copies of
