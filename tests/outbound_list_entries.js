@@ -16,7 +16,8 @@
 //   C. the risk-download hosts are parsed once per set of values: a change
 //      is seen at once, two realms with their own values never answer each
 //      other's, and the held parses are bounded;
-//   E. a new product install's list is empty and development's is `*`, and
+//   E. a new product install's list is `private,loopback` (#2587) and
+//      development's is `*`, and
 //      `security.outboundEmptyMeansAny` is off (an upgraded store is given
 //      that marker by upgrade-1.1.0.sql, which tests/postgres_schema.js and
 //      tests/mariadb_schema.js hold);
@@ -65,9 +66,9 @@ async function run(t) {
     } finally {
       config.clearOverride('global.mode');
     }
-    t.equal(JSON.stringify([].concat(productDefault || [])
-      .join(',').trim()), '""',
-            'E1. a new product install starts with an empty list');
+    t.equal([].concat(productDefault || []).join(',').replace(/\s/g, ''),
+            'private,loopback',
+            'E1. a new product install starts with private,loopback (#2587)');
     t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
       .join(','), '*', 'E2. development starts with *');
     t.equal(config.value('security.outboundEmptyMeansAny'), false,

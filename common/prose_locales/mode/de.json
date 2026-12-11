@@ -356,8 +356,8 @@
     "text": "Ein von einer URL geholtes Dokument wird mit einer Warnung importiert, wenn sein `resource` nicht zur Well-Known-URL passt, von der es stammt (Abschnitt 3.3), oder nicht https ist, und die URL darf sich zu Loopback oder einer privaten Adresse auflösen."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "Beides wird abgelehnt. Eine private, Loopback-, Link-Local- oder reservierte Adresse wird angewählt und die Verbindung an die geprüfte Adresse gebunden, sofern security.blockPrivateAddresses nicht eingeschaltet ist. Eine wörtliche öffentliche IP-Adresse wird nicht angewählt. Eine Cloud-Metadatenadresse wird nicht angewählt. Ein fehlerhaftes Dokument wird in beiden Modi abgelehnt."
+    "en": "521e1874a6929cd3",
+    "text": "Beides wird abgelehnt. Eine private, Loopback-, Link-Local- oder reservierte Adresse wird nur angewählt und die Verbindung an die geprüfte Adresse gebunden, wenn security.outboundAllowedHosts sie zulässt, wie die Liste standardmäßig private und Loopback-Adressen zulässt. Eine wörtliche öffentliche IP-Adresse wird nicht angewählt. Eine Cloud-Metadatenadresse wird nicht angewählt. Ein fehlerhaftes Dokument wird in beiden Modi abgelehnt."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -392,8 +392,8 @@
     "text": "Abschlüsse eines GNAP-Push, Push-Zustellungen von SSF, die Back-Channels der Föderation und Anstöße des XACML-PEP beachten ihre Einstellungen …SkipTlsVerification (Prüfung aus, bei jeder Anfrage gewarnt) und ihre Einstellungen …AllowHttp (Klartext-http an jeden Host). Auch spiffe.k8sSkipKubeletVerification von SPIRE wird beachtet."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "Jede Einstellung …SkipTlsVerification und spiffe.k8sSkipKubeletVerification wird IGNORIERT — einmal mit ihrem Code protokolliert — und beim Schreiben über /admin und /admin-api abgelehnt (STS-CORE-0103); eine private CA wird über die …CaFile der Familie mit eingeschalteter Prüfung erreicht. Klartext-http wird für SSF, die Föderation und XACML abgelehnt, was auch immer …AllowHttp sagt, und für einen Abschluss eines GNAP-Push nur an eine Loopback-Adresse erlaubt (RFC 9635 Abschnitt 2.5.2.1). Dieser Loopback-Push wird zugestellt, sofern security.blockPrivateAddresses nicht eingeschaltet ist; eingeschaltet lehnen die Regeln für ausgehende Adressen ihn ab (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Jede Einstellung …SkipTlsVerification und spiffe.k8sSkipKubeletVerification wird IGNORIERT — einmal mit ihrem Code protokolliert — und beim Schreiben über /admin und /admin-api abgelehnt (STS-CORE-0103); eine private CA wird über die …CaFile der Familie mit eingeschalteter Prüfung erreicht. Klartext-http wird für SSF, die Föderation und XACML abgelehnt, was auch immer …AllowHttp sagt, und für einen Abschluss eines GNAP-Push nur an eine Loopback-Adresse erlaubt (RFC 9635 Abschnitt 2.5.2.1). Dieser Loopback-Push wird zugestellt, wenn security.outboundAllowedHosts Loopback-Adressen zulässt, wie standardmäßig, und andernfalls von den Regeln für ausgehende Adressen abgelehnt (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

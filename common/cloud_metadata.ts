@@ -18,7 +18,7 @@
 // (`federation/federation_http.ts`'s `metadataHost()` and
 // `common/audit_export.ts`'s `isMetadata()`). That was enough while product
 // refused every link-local and private address; since #2449 product dials
-// them unless `security.blockPrivateAddresses` is on, and this list is then
+// them when `security.outboundAllowedHosts` admits it, and this list is then
 // the only thing between a caller's URL and the credentials endpoints below.
 // Both callers read this module now, so the list cannot drift between them.
 //

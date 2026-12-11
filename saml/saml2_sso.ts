@@ -2028,7 +2028,8 @@ class Saml2Sso {
     }
     // THE FIRST REGISTERED SIGNING CERTIFICATE THAT CAN BE ENCRYPTED TO:
     // since the #37 follow-up a service provider may sign with EC, EdDSA or a
-    // post-quantum key, and key transport here wraps to RSA.
+    // post-quantum key, and key transport here wraps to RSA (an ML-KEM key,
+    // #2601, is never a signing certificate).
     const rsaOnly = function (value) {
       log.debug("Entering rsaOnly().");
       const list = Array.isArray(value) ? value : (value ? [value] : []);

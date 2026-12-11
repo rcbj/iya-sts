@@ -18023,7 +18023,7 @@ op `importUserLdif`(@js(#{
   #{
     `operationId`:"issueUserSigningCertificate",
     `summary`:"Issue somebody a message-signing certificate from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:person:<username>` as its subjectAltName (`urn:sts:sa:<username>` for a service account, #1827). A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the person as its requester; it signs nobody in over TLS. An administrator's act: the person has no door to it on the user portal (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:person:<username>` as its subjectAltName (`urn:sts:sa:<username>` for a service account, #1827). A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the person as its requester; it signs nobody in over TLS. An administrator's act: the person has no door to it on the user portal (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` (ML-DSA since #2601: a WS-Trust request signed with it is verified under draft-eastlake-rfc9231bis-xmlsec-uris's SignatureMethod), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -18056,7 +18056,7 @@ op `issueUserSigningCertificate`(@js(#{
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`minLength`:8,`maxLength`:256}) `password`: string;
     `confirm`?: string;
-    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
+    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87";
     @js(#{`maxLength`:40}) `label`?: string;
     @js(#{`minimum`:1}) `days`?: integer;
     @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
@@ -28830,7 +28830,7 @@ op `revokeApplicationTlsClientCertificate`(@js(#{
   #{
     `operationId`:"issueApplicationSigningCertificate",
     `summary`:"Issue an application a message-signing certificate from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:application:<identifier>` as its subjectAltName. A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the application as its requester; it signs nobody in over TLS (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, for an application the registry does not hold (`STS-ADMIN-0904`), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:application:<identifier>` as its subjectAltName. A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the application as its requester; it signs nobody in over TLS (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` (ML-DSA since #2601), for an application the registry does not hold (`STS-ADMIN-0904`), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -28858,7 +28858,15 @@ op `issueApplicationSigningCertificate`(@js(#{
         `label`:"signer 1"
       }
     ]
-  }) `requestBody/content/application~1json/schema`: WithApplicationMinLengthMaxLengthEtc10,
+  }) `requestBody/content/application~1json/schema`: {
+    `application`: string;
+    @js(#{`minLength`:8,`maxLength`:256}) `password`: string;
+    `confirm`?: string;
+    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87";
+    @js(#{`maxLength`:40}) `label`?: string;
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
+  },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors99`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors99`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -28991,7 +28999,7 @@ op `removeApplicationCertificate`(@js(#{
   #{
     `operationId`:"issueApplicationWsTrustDecryptionKey",
     `summary`:"Issue an application its own WS-Trust decryption key pair from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072 or ec-p256 (STS-ADMIN-0945), and for an application the registry does not hold (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ml-kem-512, ml-kem-768 or ml-kem-1024 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -29021,7 +29029,7 @@ op `issueApplicationWsTrustDecryptionKey`(@js(#{
     @js(#{
       `description`:"The application's identifier, exactly as this registry holds it."
     }) `application`: string;
-    @js(#{`description`:"The key type: `rsa-3072` (the default) or `ec-p256`."}) `keyAlg`?: "rsa-3072" | "ec-p256";
+    @js(#{`description`:"The key type: `rsa-3072` (the default), `ec-p256`, or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601)."}) `keyAlg`?: "rsa-3072" | "ec-p256" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
     @js(#{`description`:"The certificate's lifetime in days; pki.leafLifetimeDays when absent. Clamped to the Issuing CA's own expiry."}) `days`?: integer
   },
   `responses/200/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
@@ -29034,7 +29042,7 @@ op `issueApplicationWsTrustDecryptionKey`(@js(#{
   #{
     `operationId`:"uploadApplicationWsTrustDecryptionKey",
     `summary`:"Store a certificate and private key as an application's WS-Trust decryption key pair",
-    `description`:"Stores an uploaded certificate and its private key as the application's WS-Trust decryption key pair, in place of the one it held (#1668). Both are PEM; PKCS#12 is not taken. Refused when the certificate is not exactly one certificate or the key is not an unencrypted PEM private key (STS-ADMIN-0946), when the key is not the certificate's private half (STS-ADMIN-0947), when the key is not RSA of at least 2048 bits or EC on P-256, P-384 or P-521 — what XML Encryption here unwraps a content key with (STS-ADMIN-0948) — when the certificate's keyUsage leaves out keyEncipherment (RSA) or keyAgreement (EC) or it has expired (STS-ADMIN-0949), and when the certificate is already another application's or the registry holds no such application (STS-ADMIN-0950). The private key is sealed where keys persist and is in no answer.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"Stores an uploaded certificate and its private key as the application's WS-Trust decryption key pair, in place of the one it held (#1668). Both are PEM; PKCS#12 is not taken. Refused when the certificate is not exactly one certificate or the key is not an unencrypted PEM private key (STS-ADMIN-0946), when the key is not the certificate's private half (STS-ADMIN-0947), when the key is not RSA of at least 2048 bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 or -1024 (#2601) — what XML Encryption here unwraps, agrees or decapsulates a content key with (STS-ADMIN-0948) — when the certificate's keyUsage leaves out keyEncipherment (RSA, ML-KEM) or keyAgreement (EC) or it has expired (STS-ADMIN-0949), and when the certificate is already another application's or the registry holds no such application (STS-ADMIN-0950). The private key is sealed where keys persist and is in no answer.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{

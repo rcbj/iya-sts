@@ -872,7 +872,8 @@ by hand.
   `SecurityTokenReference` to an `#X509v3` `BinarySecurityToken`, a
   `#ThumbprintSHA1` or `#X509SubjectKeyIdentifier` `KeyIdentifier`, an
   `X509SKI`, or an `X509IssuerSerial`; for ECDH-ES, the same inside the
-  `RecipientKeyInfo`. A recipient that is an application's certificate
+  `RecipientKeyInfo`; for ML-KEM, also a `dsig11:DEREncodedKeyValue`
+  holding the key, raw or as a SubjectPublicKeyInfo (#2601). A recipient that is an application's certificate
   chooses that application's key. Anything else, or no recipient, is
   opened with the realm's keys, as before. The `AppliesTo` may be inside
   the ciphertext: the key is chosen before it is read.
@@ -911,7 +912,8 @@ The algorithms are `wstrust.encryptionAlgorithm`
 algorithms are allowed, and product mode ignores `rsa-1_5` and uses
 `rsa-oaep-mgf1p`. Where legacy hashes are not allowed, `rsa-oaep-mgf1p` is
 used as `rsa-oaep`. An elliptic-curve recipient uses ECDH-ES whatever the
-key transport says. `wst:EncryptionAlgorithm` and `wst:EncryptWith` may name
+key transport says, and an ML-KEM recipient (#2601) ML-KEM key encapsulation
+with an HKDF-derived key ([Post-quantum algorithms](#post-quantum-algorithms)). `wst:EncryptionAlgorithm` and `wst:EncryptWith` may name
 the configured cipher, by its short name or its XML Encryption URI, only
 while response encryption is on. Anything else is `wst:InvalidRequest`
 (`STS-WSTRUST-0078`).
@@ -999,8 +1001,9 @@ canonicalization, and its `KeyInfo` is a `SecurityTokenReference` to the
 token. A fault is never signed. An expression that matches nothing, or one
 that selects the `wsse:Security` header itself, is `wst:RequestFailed`
 (`STS-WSTRUST-0086`), and the token is not sent. The algorithm is
-`saml.signatureAlgorithm`'s. A post-quantum XML signer has no certificate to
-reference, so an answer it would sign is `STS-WSTRUST-0086` too.
+`saml.signatureAlgorithm`'s, ML-DSA or SLH-DSA included (#2601) when the
+realm signs XML with a post-quantum key (`keys.signerModel` `hybrid-groups`,
+which gives that key a certificate to reference).
 
 **Signed and encrypted.** With both on, `wstrustResponseProtectionOrder`
 (`wstrust.responseProtectionOrder`) decides the order:
@@ -1049,6 +1052,40 @@ the Header preset needs. A `not()` inside a `not()` is `STS-WSTRUST-0079`.
 The console's *XPath builder*, opened from the card of each field that holds
 expressions, writes an expression for an element you click in a sample
 message, with these prefixes, and adds the list you build to that field.
+
+### Post-quantum algorithms
+
+Every leg of a WS-Trust exchange can be post-quantum (#2601). Classical
+behaviour and defaults are unchanged: each leg turns post-quantum only when a
+key in it is post-quantum.
+
+| Leg | How it becomes post-quantum | Algorithm URI |
+|---|---|---|
+| The request signature | the requester's message-signing certificate is ML-DSA (`keyAlg` `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`) | `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44`, `#ml-dsa-65`, `#ml-dsa-87` (SLH-DSA's `#slh-dsa-*` are verified too) |
+| The request's encryption | the application's decryption key is ML-KEM (`keyAlg` `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`) | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-512`, `#ml-kem-768`, `#ml-kem-1024`, with HKDF `http://www.w3.org/2021/04/xmldsig-more#hkdf` |
+| The response signature, and the issued SAML assertion | the realm signs XML with ML-DSA: `keys.signerModel` `hybrid-groups` and `saml.signatureAlgorithm` `ml-dsa-65` (or `-44`, `-87`) | as the request signature |
+| The response's encryption | `wstrustEncryptionCertificate` is an ML-KEM certificate | as the request's encryption |
+
+A reference's digest is whatever the signer chose: SHA-256
+(`http://www.w3.org/2001/04/xmlenc#sha256`), SHA-384
+(`http://www.w3.org/2001/04/xmldsig-more#sha384`), SHA-512
+(`http://www.w3.org/2001/04/xmlenc#sha512`), or SHA3-256/384/512
+(`http://www.w3.org/2007/05/xmldsig-more#sha3-256` and so on). This service
+signs ML-DSA-44 with SHA-256, ML-DSA-65 with SHA-384 and ML-DSA-87 with
+SHA-512. The content cipher stays AES-GCM
+(`http://www.w3.org/2009/xmlenc11#aes256-gcm`). The XML Encryption form, the
+refusals and their codes are in
+[Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem).
+
+An ML-DSA certificate cannot be a response recipient: it can only sign. A
+requester that signs with ML-DSA and wants its answer encrypted gives the
+application an ML-KEM certificate as `wstrustEncryptionCertificate`.
+
+**The WSDL does not advertise these.** WS-SecurityPolicy names no
+post-quantum algorithm suite, and the IYA-STS suite names RSA-OAEP and
+RSA-SHA256. A client configures the post-quantum algorithms out of band.
+All the identifiers come from draft-eastlake-rfc9231bis-xmlsec-uris, an
+individual Internet-Draft.
 
 ### Not implemented
 

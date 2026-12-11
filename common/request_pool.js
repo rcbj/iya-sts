@@ -130,6 +130,9 @@ const Http2Express = require('./http2_express');
 // budget, which fork() hands each worker, and the container's OOM-kill count,
 // which reap() reads for a worker that was SIGKILLed (#341).
 const processMemory = require('./process_memory');
+// A LEAF (worker_threads, perf_hooks, bunyan): a worker's name for the
+// scheduler's run lines (#2614).
+const threadActivity = require('./thread_activity');
 // THE JA4 READER (#62 P0) IS REQUIRED LAZILY, in `clientHelloModule()`
 // below: this file is loaded by `app.js` before the composition root defers
 // instance building, and a load here would build `tls/client_hello`'s
@@ -9315,7 +9318,11 @@ function schedulerWorkers() {
       ? one.loopLag.p99Ms : null;
     return { id: one.pid,
              inFlight: (Number(one.inFlight) || 0) + (running.get(one) || 0),
-             lagMs: lag };
+             lagMs: lag,
+             // The name the scheduler's run lines give it (#2614), the one
+             // the worker gives itself (`thread_activity.ts`'s label()).
+             name: threadActivity.workerLabel(PROTOCOL_POOL, one.slot,
+                                              one.pid) };
   });
   log.debug("Leaving schedulerWorkers(). " + out.length + ".");
   return out;

@@ -39,8 +39,8 @@
 // OUTBOUND REQUEST to a URL a client registered, argued with the others in
 // `federation/CLAUDE.md`: it is fetched through `federation_http.ts`'s
 // `fetchPublished()` — the outbound kill switch, https only, a private
-// address dialled and pinned in product unless
-// security.blockPrivateAddresses is on, a literal public IP or cloud
+// address dialled and pinned in product when
+// security.outboundAllowedHosts admits it, a literal public IP or cloud
 // metadata address refused, no redirect, a size cap, a timeout — once, at
 // registration, never while issuing.
 //

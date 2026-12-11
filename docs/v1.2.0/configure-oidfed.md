@@ -58,7 +58,7 @@ its Entity Configuration is that identifier plus
   again after a restart.** A rotation by hand works in both modes.
 * **Fetching.** Every fetch a resolution or a crawl makes goes through the
   federation outbound policy (`federation.outbound`, `https`, no redirect, a
-  size cap and a timeout). Product mode dials a private address and pins it unless `security.blockPrivateAddresses` is on, and refuses a literal public IP address and a cloud metadata address.
+  size cap and a timeout). Product mode dials a private address and pins it when `security.outboundAllowedHosts` admits it, and refuses a literal public IP address and a cloud metadata address.
   Name a privately certified peer's CA in `federation.outboundCaFile`.
 * **Client registration through the federation is the same in both modes.**
   A relying party registered through a Trust Anchor you configured is a

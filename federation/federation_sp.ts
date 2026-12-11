@@ -7617,8 +7617,8 @@ class FederationSp {
   //
   //   * off by default, per relationship;
   //   * the outbound policy of fetchPublished() — https only, verified; in
-  //     product a private address dialled and pinned unless
-  //     security.blockPrivateAddresses is on, a literal public IP or cloud
+  //     product a private address dialled and pinned when
+  //     security.outboundAllowedHosts admits it, a literal public IP or cloud
   //     metadata address refused; no redirect; the cap and the timeout;
   //   * the issuer found must BEGIN WITH fedPeer, so it can only select
   //     within the partner an administrator configured, and its discovery

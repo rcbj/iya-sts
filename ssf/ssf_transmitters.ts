@@ -25,8 +25,8 @@
 // (SSF 1.0 section 7; the path inserted before the issuer's own, as RFC 8414
 // does) must name it, and every address dialled afterwards comes from that
 // document, through `federation_http.fetchPublished()` — in product a
-// private address dialled and pinned unless
-// security.blockPrivateAddresses is on, a literal public IP or cloud
+// private address dialled and pinned when
+// security.outboundAllowedHosts admits it, a literal public IP or cloud
 // metadata address refused, no redirect, a cap. That
 // is the fifteenth row of root CLAUDE.md's "Dial a URL" index. Nothing is
 // received unless the relationship is enabled AND its signals are.

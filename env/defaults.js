@@ -88,7 +88,6 @@ var config = {
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
-    blockPrivateAddresses: false,                                                                                                      // Block private addresses
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
@@ -355,6 +354,7 @@ var config = {
     mode: "memory",                                        // Persistence mode; restart to apply
     sqlDialect: "native",                                  // Cluster SQL dialect; restart to apply
     metricsTimeoutMs: 5000,                                // Database metrics statement timeout (ms)
+    blockReportMs: 5000,                                   // Blocked event loop report threshold (ms)
     poolSize: 0,                                           // Database connections per process; restart to apply
     poolWaitMs: 5000,                                      // Wait for a database connection (ms); restart to apply
     connectTimeoutMs: 5000,                                // Database connect timeout (ms); restart to apply

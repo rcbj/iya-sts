@@ -730,13 +730,13 @@ class MailTransports {
     // call checks the list), with the product metadata refusal, and the
     // relay dialled at the vetted address while the certificate is still
     // checked against its name (`servername` above). A relay usually sits
-    // on a private network, so a private address stays diallable as before
-    // (`internalAllowed`). Vetted when the transport is built, which
-    // `common/mail.ts` repeats when the settings change and on its own
-    // interval.
+    // on a private network: a private address is diallable when the list
+    // admits it, as its product default `private,loopback` does (#2587).
+    // Vetted when the transport is built, which `common/mail.ts` repeats
+    // when the settings change and on its own interval.
     let dialled = host;
     if (this.deps.vetHost) {
-      const vetted = await this.deps.vetHost(host, { internalAllowed: true });
+      const vetted = await this.deps.vetHost(host, {});
       if (!vetted || !vetted.ok) {
         log.debug("Leaving MailTransports.smtp(). Host refused.");
         throw sendError('the relay ' + host + ' cannot be dialled: ' +

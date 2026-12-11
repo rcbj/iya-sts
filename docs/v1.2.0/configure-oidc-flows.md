@@ -361,8 +361,9 @@ and serves its request objects and key set itself. It checks that:
   key at the registered `jwks_uri`;
 * the flow ends at the client with the object's `state`, not the query's;
 * a `request_uri` that was not registered is refused and never fetched;
-* in a product realm with `security.blockPrivateAddresses` on, a registered
-  `request_uri` at a private address is refused and never fetched;
+* in a product realm whose `security.outboundAllowedHosts` does not admit
+  it, a registered `request_uri` at a private address is refused and never
+  fetched;
 * an object signed with another algorithm, or with a key that is not in the
   set, is refused;
 * an unsigned object is refused while `oauthRequireSignedRequestObject` is
@@ -617,19 +618,20 @@ api applications/create '{"identifier":"bcl-ok","name":"bcl-ok","protocols":["oa
 ```
 
 A public client cannot have an `http` back-channel URI, and product mode never
-sends to `http`. **With `security.blockPrivateAddresses` on, product mode
-refuses an address on a private, loopback, link-local or reserved network**:
-the delivery is dead-lettered with `STS-OAUTH-0534` and nothing is dialled.
-The default dials that address and pins the connection. A cloud metadata
-address and a literal public IP are refused in product with the switch off.
+sends to `http`. **Product mode refuses an address on a private, loopback,
+link-local or reserved network that `security.outboundAllowedHosts` does not
+admit**: the delivery is dead-lettered with `STS-OAUTH-0534` and nothing is
+dialled. The default list (`private,loopback`) dials a private or loopback
+address and pins the connection. A cloud metadata address and an unlisted
+literal public IP are refused in product whatever the list says.
 
 The job `sts_backchannel_logout.js` delivers to the test peer, which plays
 the relying party and verifies each Logout Token as section 2.6 asks (the
 signature, `typ: logout+jwt`, `iss`, `aud`, `iat`, `jti`, the event, `sub` or
 `sid`, no `nonce`, no replay). In a development realm, RP-initiated logout and
 the console's global logout each send one token, naming the ID Token's `sub`
-and `sid`. In a product realm with `security.blockPrivateAddresses` on, the
-same sign-out sends nothing to the peer's private address and records
+and `sid`. In a product realm whose `security.outboundAllowedHosts` leaves
+out `private`, the same sign-out sends nothing to the peer's private address and records
 `STS-OAUTH-0534`. Failed deliveries are listed on **Sign-out**
 (`/admin/logout`) → **Back-channel Logout Tokens**, which has a State filter
 and a **Retry** button on each dead row, and on **Outbound deliveries**

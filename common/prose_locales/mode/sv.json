@@ -356,8 +356,8 @@
     "text": "Ett dokument som hämtats från en URL importeras med en varning när dess `resource` inte matchar den well-known-URL det kom från (avsnitt 3.3) eller inte är https, och URL:en får lösas upp till loopback eller en privat adress."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "Båda avvisas. En privat, loopback-, länklokal eller reserverad adress anropas och anslutningen låses till den adress som kontrollerades, om inte security.blockPrivateAddresses är på. En bokstavlig publik IP-adress anropas inte. En molnmetadataadress anropas inte. Ett felformat dokument avvisas i båda lägena."
+    "en": "521e1874a6929cd3",
+    "text": "Båda avvisas. En privat, loopback-, länklokal eller reserverad adress anropas, och anslutningen låses till den adress som kontrollerades, bara när security.outboundAllowedHosts tillåter den, så som den som standard tillåter privata adresser och loopback-adresser. En bokstavlig publik IP-adress anropas inte. En molnmetadataadress anropas inte. Ett felformat dokument avvisas i båda lägena."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -392,8 +392,8 @@
     "text": "GNAP-push-avslutningar, SSF-push-leveranser, federationens bakkanaler och XACML PEP-knuffar respekterar sina …SkipTlsVerification-inställningar (verifiering avstängd, varnas vid varje begäran) och sina …AllowHttp-inställningar (vanlig http till vilken värd som helst). SPIRE:s spiffe.k8sSkipKubeletVerification respekteras också."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "Varje …SkipTlsVerification-inställning, och spiffe.k8sSkipKubeletVerification, IGNORERAS — loggas en gång med sin kod — och avvisas vid skrivning via /admin och /admin-api (STS-CORE-0103); en privat CA nås via familjens …CaFile med verifiering påslagen. Vanlig http avvisas för SSF, federation och XACML oavsett vad …AllowHttp säger, och tillåts för en GNAP-push-avslutning bara till en loopback-adress (RFC 9635 avsnitt 2.5.2.1). Den loopback-pushen levereras om inte security.blockPrivateAddresses är på, då reglerna för utgående adresser avvisar den (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Varje …SkipTlsVerification-inställning, och spiffe.k8sSkipKubeletVerification, IGNORERAS — loggas en gång med sin kod — och avvisas vid skrivning via /admin och /admin-api (STS-CORE-0103); en privat CA nås via familjens …CaFile med verifiering påslagen. Vanlig http avvisas för SSF, federation och XACML oavsett vad …AllowHttp säger, och tillåts för en GNAP-push-avslutning bara till en loopback-adress (RFC 9635 avsnitt 2.5.2.1). Den loopback-pushen levereras när security.outboundAllowedHosts tillåter loopback, vilket den gör som standard, och avvisas annars av reglerna för utgående adresser (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

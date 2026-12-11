@@ -667,23 +667,28 @@ async function test() {
                      { interact: { start: ["redirect"],
                                    finish: { method: "push", uri: pushUri,
                                                                       nonce: "push-nonce-1" } } });
-    // A PRODUCT REALM WITH security.blockPrivateAddresses PUSHES NOTHING
-    // TO A PRIVATE ADDRESS (#1614, ASVS 5.0.0 1.3.6). The push finish URI
-    // goes through the federation outbound policy's address rules, which
-    // then resolve the name once and refuse a loopback, private,
-    // link-local or reserved address — at the grant request, so the client
-    // learns at once (STS-GNAP-0606). The compose stacks' `tests` container
-    // is such an address, so there the product half turns the setting on
-    // and asserts that refusal; only a job host with a public address sees
-    // the push delivered — sts_jar_admin_client.js's arrangement for a
-    // request_uri (#1609). The default dials the private address.
+    // A PRODUCT REALM WHOSE OUTBOUND LIST ADMITS NO INTERNAL ADDRESS
+    // PUSHES NOTHING TO A PRIVATE ONE (#1614, #2587, ASVS 5.0.0 1.3.6). The
+    // push finish URI goes through the federation outbound policy's address
+    // rules, which then resolve the name once and refuse a loopback,
+    // private, link-local or reserved address security.outboundAllowedHosts
+    // does not admit — at the grant request, so the client learns at once
+    // (STS-GNAP-0606). The compose stacks' `tests` container is such an
+    // address, so there the product half writes a list naming the host and
+    // no internal address and asserts that refusal; only a job host with a
+    // public address sees the push delivered — sts_jar_admin_client.js's
+    // arrangement for a request_uri (#1609). The default list
+    // `private,loopback` dials the private address.
     if (await registry.isProduct(base) && await isPrivateHost(callbackHost)) {
-      await h.setting("security.blockPrivateAddresses", true);
+      await h.setting("security.outboundAllowedHosts",
+                      net.isIP(callbackHost) ? "unlisted.invalid" :
+                        callbackHost);
       try {
         r = await pusher.send("POST", GRANT, { json: body });
         check("product: a push finish URI at a private address is refused " +
               "invalid_interaction at the grant request when " +
-              "security.blockPrivateAddresses is on", function () {
+              "security.outboundAllowedHosts admits no internal address",
+              function () {
           refused(r, "invalid_interaction", "a private push finish URI");
           assert.ok(/loopback, private, link-local or reserved/.test(
             JSON.stringify(r.json)), r.text.slice(0, 400));
@@ -693,8 +698,8 @@ async function test() {
         });
       } finally {
         await h.ok(realmApi + "/config/reset",
-                   { key: "security.blockPrivateAddresses" },
-                   "reset security.blockPrivateAddresses");
+                   { key: "security.outboundAllowedHosts" },
+                   "reset security.outboundAllowedHosts");
       }
       listener.close();
     } else {
