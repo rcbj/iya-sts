@@ -57,7 +57,7 @@ this:
 * The consumer address must be one that is registered, matching exactly.
 * Requests must be signed (`saml2.requireSignedAuthnRequests` is `auto`, which means on in product mode).
 * Assertions are always signed.
-* `rsa-1_5` and SHA-1 are refused.
+* `rsa-1_5` and SHA-1 are refused, and so is RIPEMD-160 unless an accept list names it.
 
 ---
 

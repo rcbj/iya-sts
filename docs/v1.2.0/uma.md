@@ -172,7 +172,10 @@ A policy that needs to know who is asking answers `need_info` with
   `ticket` and the `state`. The `claims_redirect_uri` must be one the client
   registered in **`oauthClaimsRedirectUri`**, matched exactly; any other is
   told to the person and never redirected to. A ticket that cannot be used
-  goes back with `authorization_state=not_authorized`.
+  goes back with `authorization_state=not_authorized`. While
+  `security.protocolLeavingNotice` is on (the product default), a browser
+  is shown the address and asked to continue before it is sent back
+  ([Security in product mode](product-security.md#browser-pages)).
 * **Pushes a `claim_token`** with
   `claim_token_format=http://openid.net/specs/openid-connect-core-1_0.html#IDToken`:
   an ID Token this realm issued, or one from a declared assertion issuer,

@@ -2112,16 +2112,16 @@
     "text": "接受的 XML 算法"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "此领域在 SP 请求和元数据、RFC 7522 断言、合作方断言及 WS-Security 上接受的 XML SignatureMethod。**留空（默认）时接受其原本验证的全部算法。**SHA-1 仍由 `saml.allowSha1Signatures` 决定，该设置关闭时列出的 SHA-1 方法会被拒绝。"
+    "en": "f07a60b578ecd560",
+    "text": "此领域在 SP 请求和元数据、RFC 7522 断言、合作方断言及 WS-Security 上接受的 XML SignatureMethod。**留空（默认）时接受其原本验证的全部算法。**但在产品模式下，弱方法（RIPEMD-160）会被拒绝，除非此列表列出了它。SHA-1 仍由 `saml.allowSha1Signatures` 决定，该设置关闭时列出的 SHA-1 方法会被拒绝。"
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "接受的 XML 摘要"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "此领域接受的 XML DigestMethod。**留空（默认）时接受其计算的全部摘要。**SHA-1 仍由 `saml.allowSha1Signatures` 决定。"
+    "en": "3475a8dc85b29c68",
+    "text": "此领域接受的 XML DigestMethod。**留空（默认）时接受其计算的全部摘要。**但在产品模式下，RIPEMD-160 会被拒绝，除非此列表列出了它。SHA-1 仍由 `saml.allowSha1Signatures` 决定。"
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",

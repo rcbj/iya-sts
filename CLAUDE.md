@@ -1235,7 +1235,12 @@ run was cancelled by the next merge.
   merge goes through it, one at a time, and waits for `mirror`,
   `dependency-windows` and `rust`; `.github/workflows/tests.yml` runs those
   on `merge_group` and skips `build` there. Nothing pushes to `develop`
-  directly.
+  directly. **So the queue gates nothing else**: `build`, `unit` (which
+  needs `build`) and `openapi-breaking` run only on the pull request, and a
+  pull request is enqueued, or given auto-merge, only once they have
+  passed on its head. #2426 reached `develop` on 2026-12-01 eighteen
+  minutes before its own `build` finished, and its `unit` job failed after
+  it had landed.
 * **Claim a ticket before starting on it**: a `claimed:claude`,
   `claimed:grok` or `claimed:copilot` label, and a comment naming the branch.
   A ticket claimed by another agent is not yours; ask rcbj.
@@ -1306,6 +1311,7 @@ the file the row names.
 | Authorize an LDAP write or read, **in development mode** | `ldap/CLAUDE.md` |
 | Check a Kerberos password, **in development mode** — though it cannot not check the KEY | `kerberos/CLAUDE.md` |
 | Verify an access token at the OpenID4VCI endpoints or in RFC 8693 token exchange, **in development mode** | `oauth-oidc/CLAUDE.md`, `oid4vc/CLAUDE.md` |
+| Refuse a credential configuration the access token does not authorize, **in development mode** (#2583) | `oid4vc/CLAUDE.md` |
 | Accept an RFC 7523 assertion from an issuer nobody DECLARED | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md` |
 | Accept an RFC 7522 assertion from an `<Issuer>` nobody DECLARED, or on a certificate that merely chains to the realm's CA | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md` |
 | ~~Revoke a certificate it issued~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `admin-ui/CLAUDE.md`, `docs/v1.2.0/pki.md` |

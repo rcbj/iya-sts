@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Un token que no se verifica contra la clave de firma de este dominio, o que este dominio revocó, se rechaza con invalid_token (HTTP 401) antes de emitir nada."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "El endpoint de credenciales emite solo una configuración que el token de acceso autoriza"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Una credential_configuration_id que ofrece este emisor se emite con cualquier token de acceso, porque un token de otro servidor de autorización se lee sin verificar y su scope nombra los scopes de ese servidor."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "El scope del token debe contener el scope de la configuración, o sus authorization_details una entrada openid_credential para esa credential_configuration_id; de lo contrario la solicitud se rechaza con unknown_credential_configuration (HTTP 400, STS-VC-0188) y no se emite nada (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Se rechaza un Security Event Token recibido cuya firma no se verifica"
@@ -388,12 +400,12 @@
     "text": "No se usa ningún algoritmo roto: SHA-1 en una firma, o transporte de claves RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 firma toda firma XML con SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (o el saml2KeyTransportAlgorithm de una aplicación) envuelve la clave de una aserción cifrada con RSAES-PKCS1-v1_5, saml.allowSha1Signatures activado acepta SHA-1 en una firma que este servicio verifica, pki.signatureAlgorithm sha1-rsa o sha1-ecdsa (o un formulario de construcción que nombre cualquiera de ellos) hace que una autoridad de certificación firme con SHA-1, se desenvuelve un elemento XML cifrado para este servicio con rsa-1_5, y scim.digestMd5 activado ofrece y acepta MD5 en el HTTP Digest de SCIM. Todos están desactivados salvo que se definan."
+    "en": "6bc60b12ef7d7504",
+    "text": "saml.signatureAlgorithm rsa-sha1 firma toda firma XML con SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (o el saml2KeyTransportAlgorithm de una aplicación) envuelve la clave de una aserción cifrada con RSAES-PKCS1-v1_5, saml.allowSha1Signatures activado acepta SHA-1 en una firma que este servicio verifica, pki.signatureAlgorithm sha1-rsa o sha1-ecdsa (o un formulario de construcción que nombre cualquiera de ellos) hace que una autoridad de certificación firme con SHA-1, se desenvuelve un elemento XML cifrado para este servicio con rsa-1_5, y scim.digestMd5 activado ofrece y acepta MD5 en el HTTP Digest de SCIM. Todos están desactivados salvo que se definan. Una firma XML o una DigestMethod en RIPEMD-160 se acepta y se registra como débil."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "Cada valor débil se IGNORA donde se lee (registrado una vez, STS-CORE-0106) y se rechaza al escribirse (STS-CORE-0103, y STS-REG-0193 en una aplicación): el XML se firma con el rsa-sha256 predeterminado, las claves se envuelven con rsa-oaep (y con rsa-oaep-mgf1p solo con crypto.allowLegacyHashes activado), una firma SHA-1 se rechaza, una construcción de CA o un par de claves que nombre SHA-1 se rechaza (STS-PKI-0191) y uno heredado de una rama construida en desarrollo se sustituye por el predeterminado de la clave, y un EncryptedKey rsa-1_5 se rechaza antes de desenvolverse (STS-KEYS-0070) — XML Encryption 1.1 sección 6.1.2. scim.digestMd5 es irrelevante, ya que el modo producto no ofrece Digest en absoluto (STS-SCIM-0056). Los valores más fuertes de cada ajuste siguen disponibles. RSA1_5 de JOSE se rechaza en ambos modos."
+    "en": "fe38dd87aa120df3",
+    "text": "Cada valor débil se IGNORA donde se lee (registrado una vez, STS-CORE-0106) y se rechaza al escribirse (STS-CORE-0103, y STS-REG-0193 en una aplicación): el XML se firma con el rsa-sha256 predeterminado, las claves se envuelven con rsa-oaep (y con rsa-oaep-mgf1p solo con crypto.allowLegacyHashes activado), una firma SHA-1 se rechaza, una construcción de CA o un par de claves que nombre SHA-1 se rechaza (STS-PKI-0191) y uno heredado de una rama construida en desarrollo se sustituye por el predeterminado de la clave, y un EncryptedKey rsa-1_5 se rechaza antes de desenvolverse (STS-KEYS-0070) — XML Encryption 1.1 sección 6.1.2. scim.digestMd5 es irrelevante, ya que el modo producto no ofrece Digest en absoluto (STS-SCIM-0056). Los valores más fuertes de cada ajuste siguen disponibles. RSA1_5 de JOSE se rechaza en ambos modos. Una firma XML o una DigestMethod en RIPEMD-160 se rechaza (STS-KEYS-0275) a menos que saml.acceptedSignatureAlgorithms o saml.acceptedDigestAlgorithms la nombre; entonces se acepta y se registra una advertencia una vez (STS-KEYS-0276)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",

@@ -10,7 +10,10 @@
 -- idempotent, postgres/upgrade-1.1.0.sql's, argued there in full:
 --
 --   * THE APPEND-ONLY AUDIT LOG (#1616): `sts_audit`, its index, the two SQL
---     SECURITY DEFINER procedures rows leave it through, and the version row
+--     SECURITY DEFINER procedures rows leave it through (on the server's
+--     clock, with the realm purge waiting on `sts_audit_realm_gone` and the
+--     owner's four triggers on `sts_realms` that write it, #2585), and the
+--     version row
 --     — and THE APPLICATION ACCOUNT'S GRANTS MADE PER TABLE, where 1.1.x gave
 --     one on `<db>.*`: MariaDB cannot take one table out of a database
 --     grant, and the audit log's must be SELECT and INSERT alone. The grant
@@ -212,9 +215,59 @@ CREATE TABLE IF NOT EXISTS sts_audit (
 
 CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);;
 
-CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP() * 1000 - 2592000000;
+-- WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585): PostgreSQL's
+-- `sts_audit_realm_gone`, argued there. The application account may read it
+-- (its per-table grant is SELECT) and nothing more; the four triggers below
+-- write it, as the account that ran this file — a trigger runs as its
+-- DEFINER, and the application account holds no TRIGGER privilege to drop
+-- one. `gone_at` is NULL while the realm is live.
+CREATE TABLE IF NOT EXISTS sts_audit_realm_gone (
+  realm   VARCHAR(64) NOT NULL,
+  gone_at BIGINT,
+  PRIMARY KEY (realm)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
 
-CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND at < UNIX_TIMESTAMP() * 1000 - 2592000000;
+-- THE CLOCK IS SYSDATE() (#2585), never UNIX_TIMESTAMP() with no argument
+-- or NOW(): those read the session's `timestamp`, which any account may SET
+-- — measured on 11.8, an account holding SELECT and INSERT alone set it
+-- thirty years ahead — and inside a SQL SECURITY DEFINER routine or a
+-- trigger the session is still the caller's. SYSDATE() is the server's
+-- clock whatever the session sets (unless the server runs with
+-- --sysdate-is-now, which is the owner's to leave off). UNIX_TIMESTAMP()
+-- reads the DATETIME back in the same session time zone, so the epoch is
+-- right but for the hour a DST change repeats, far inside thirty days.
+-- Each trigger is one statement, as every routine here is, so the file
+-- needs no DELIMITER. A trigger, like a stored function, needs SUPER (or
+-- log_bin_trust_function_creators) where binary logging is on.
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_insert AFTER INSERT ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (NEW.id, IF(NEW.retiring_at IS NULL, NULL, UNIX_TIMESTAMP(SYSDATE()) * 1000)) ON DUPLICATE KEY UPDATE gone_at = IF(VALUES(gone_at) IS NULL, NULL, COALESCE(gone_at, VALUES(gone_at)));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_update AFTER UPDATE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (NEW.id, IF(NEW.retiring_at IS NULL, NULL, UNIX_TIMESTAMP(SYSDATE()) * 1000)) ON DUPLICATE KEY UPDATE gone_at = IF(VALUES(gone_at) IS NULL, NULL, COALESCE(gone_at, VALUES(gone_at)));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_rename AFTER UPDATE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) SELECT OLD.id, UNIX_TIMESTAMP(SYSDATE()) * 1000 FROM DUAL WHERE OLD.id <> NEW.id ON DUPLICATE KEY UPDATE gone_at = COALESCE(sts_audit_realm_gone.gone_at, VALUES(gone_at));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_delete AFTER DELETE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (OLD.id, UNIX_TIMESTAMP(SYSDATE()) * 1000) ON DUPLICATE KEY UPDATE gone_at = COALESCE(gone_at, VALUES(gone_at));
+
+-- Everything in a realm older than its newest `p_keep` rows, keeping at
+-- least 1000 whatever it is asked — the caller is the account this table is
+-- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both
+-- procedures, only rows older than thirty days (2592000000 ms, #2403):
+-- PostgreSQL's sts_audit_floor_age_ms() argues it, on SYSDATE() for the
+-- reason above. Written into each
+-- statement rather than a stored function, which MariaDB with binary
+-- logging lets only a SUPER account create; an owner who wants another age
+-- replaces both procedures. Each carries the COMMENT
+-- 'sts-audit-floor-ms=<ms> sts-audit-clock=sysdate', and the purge
+-- ' sts-audit-realm-gone' after it, which is how the service tells a store
+-- that has this file's procedures: the application account cannot read a
+-- procedure's body (information_schema shows it only to the definer) but
+-- can read its comment, and cannot change it (ALTER ROUTINE). A
+-- replacement keeps the comment, with its own age.
+CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate' DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000;
+
+-- A realm's rows only when it is not live in sts_realms and
+-- sts_audit_realm_gone says it went more than thirty days ago (#2585), only
+-- those older than thirty days, and never the default realm's.
+CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate sts-audit-realm-gone' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND EXISTS (SELECT 1 FROM sts_audit_realm_gone g WHERE g.realm = p_realm AND g.gone_at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000) AND at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000;
 
 -- THE TRANSACTION REGISTRY (#2447, #2482): mariadb/schema.sql's
 -- `sts_transactions` and its indexes, which a 1.1.x store does not have.
@@ -300,6 +353,7 @@ EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_da
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_report_artifacts` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_report_artifact_pieces` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_transactions` TO ', @sts_app_account);
+EXECUTE IMMEDIATE CONCAT('GRANT SELECT ON ', @sts_app_database, '.`sts_audit_realm_gone` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT ON ', @sts_app_database, '.`sts_audit` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.`sts_schema` TO ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`sts_audit_retain` TO ', @sts_app_account);

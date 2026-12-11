@@ -13448,7 +13448,8 @@ class AdminViews {
       ca: {
         available: chainAvailable,
         keyAlg: described && described.keyAlg ? String(described.keyAlg) : '',
-        keyAlgorithms: pki.keyAlgorithms(),
+        // What this realm's RSA floor admits for a signing key (#2595).
+        keyAlgorithms: pki.signingKeyAlgorithms(undefined, 'jwt'),
         leafLifetimeDays: pki.leafLifetimeDays()
       },
       sources: applications.KEY_SOURCES.slice(),
@@ -13571,8 +13572,11 @@ class AdminViews {
       selfSignedThumbprint: String(oauth.tlsClientCertificateThumbprint || ''),
       bindingAvailable: mtls.available(),
       caAvailable: !!caAvailable,
-      keyAlgorithms: tlsClientCertificates.KEY_ALGS.slice(),
-      defaultKeyAlg: tlsClientCertificates.DEFAULT_KEY_ALG,
+      // What this realm's floor admits (#2595).
+      keyAlgorithms: tlsClientCertificates.keyAlgorithmsFor(undefined,
+                                                            'tls-client'),
+      defaultKeyAlg: tlsClientCertificates.defaultKeyAlgFor(undefined,
+                                                            'tls-client'),
       revocationReasons: tlsClientCertificates.REVOCATION_REASONS.slice(),
       passwordMin: tlsClientCertificates.PKCS12_PASSWORD_MIN
     };
@@ -13757,7 +13761,8 @@ class AdminViews {
       ca: {
         available: chainAvailable,
         keyAlg: described && described.keyAlg ? String(described.keyAlg) : '',
-        keyAlgorithms: pki.keyAlgorithms(),
+        // What this realm's RSA floor admits for a signing key (#2595).
+        keyAlgorithms: pki.signingKeyAlgorithms(undefined, 'jwt'),
         leafLifetimeDays: pki.leafLifetimeDays()
       },
       sealsAtRest: storable && keystore.persists(),

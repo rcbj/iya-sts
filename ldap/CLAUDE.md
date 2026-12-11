@@ -2908,12 +2908,16 @@ parser at both ends" argument, transposed.
   is a file descriptor the front process holds. There is nothing in it for a
   worker to do, and it is named in `DISPATCHABLE_OPERATIONS`'s absence rather
   than left to be inferred — `tests/ldap_operations.js` asserts it is not
-  registered.
+  registered. **Its audit row is the front process's too** (#2603, *THE END
+  OF A BOUND CONNECTION IS AUDITED* below), and so is the row for a
+  connection closing without one: neither event crosses.
 * **The bind's effect on the SOCKET.** The DECISION crosses — the refused
   password, the credential check, both audit rows — and
   `req.connection.stsBoundAt` and `publishConnectionsSoon()` stay in the front
   process, applied by `applyOperationResult()` when the worker says the bind
-  succeeded. **This is the mirror of the bug the section above documents,
+  succeeded. Since #2603 the outcome also carries the MECHANISM the bind
+  stamped (`stampBound()`), which the front process puts on the socket as
+  `stsBindMechanism` for the row the connection's end writes. **This is the mirror of the bug the section above documents,
   pointing the other way**: a worker stamping its own copy of a socket it does
   not hold would leave `/admin/sessions` unable to date the session and every
   other worker's mirror showing the socket as unbound — so a global sign-out
@@ -3543,7 +3547,9 @@ A person's Kerberos long-term keys, derived from their password by
 every enctype's key) and `stsKrb5KeyInfo` (the public half). A service principal's
 random keys are the same pair under `ou=applications`, `krb5ServiceKeys` and
 `krb5ServiceKeyInfo`, which are rows in `applications.js`'s schema.
-`kerberos/CLAUDE.md` argues the design; three things are this file's.
+`kerberos/CLAUDE.md` argues the design; three things are this file's. (Since #2606 a
+cleared person keeps a TOMBSTONE `stsKrb5KeyInfo` and no `stsKrb5Keys`, so
+`personKeyInfos()` answers `hasKeys` for the register to leave it off its list.)
 
 * **THE SLOT FOLLOWS THE AMBIENT REALM SINCE 2026-09-15**, where all six functions
   were wrapped in `inDefaultRealm()` before it. The reason for the pin — *the KDC's
@@ -3646,6 +3652,43 @@ bind — unverified in both modes, which is the specification rather than a perm
 **`REFUSED_PASSWORD` stays refused in BOTH modes, deliberately**: it can only turn a bind
 that would have been verified into a refusal, never the reverse, and `common/credentials.ts`
 refuses the same literal first at every door.
+
+## THE END OF A BOUND CONNECTION IS AUDITED (#2603, rcbj 2026-12-10)
+
+A bind wrote `directory.bind` and `authentication`, and the end of the
+session it started wrote nothing — not an Unbind, not a client dropping the
+socket, not `/logout`'s `dropConnectionsFor()`. Now it is ONE row per
+connection, from `recordConnectionEnd()`:
+
+* **`directory.unbind`** for the client's UnbindRequest, written IN the
+  unbind handler, because ldapjs puts `cn=anonymous` back on the connection
+  as soon as the handler chain returns — the `close` that follows would find
+  nobody;
+* **`directory.disconnect`** for every other end, written on the socket's
+  `close` with `detail.reason`: `sign-out` (noted by `dropConnectionsFor()`
+  before its `destroy()`, so a worker's header and another node's
+  instruction say it too), `message-too-large` (noted by the size guard's
+  `refused`; the row is `refused` and coded `STS-LDAP-0227`), `error` (the
+  socket's `error` event, because ldapjs destroys an erring socket with no
+  error and `close`'s `hadError` is then false), or `client-closed`. The
+  first reason noted wins (`noteConnectionEnding()`).
+
+**One row**: the first writer marks the SOCKET (`stsEndRecorded`), so an
+Unbind and its close are one row; every fact is the socket's own, so
+concurrent connections share nothing. **Only a connection bound as
+somebody**: anonymous and never-bound ones are nobody's session, as on
+/logout, and a health-checked directory would otherwise be all rows. **The
+identity is read at the end** (`socket.ldap.bindDN`, never copied), so A then
+B ends as B's; the mechanism is the last successful bind's `stampBound()`.
+The row is written in `inRealmOf(the bound DN)` — the realm of the bind it
+closes. **Not recorded**: a process exit (no `close` runs, and the store is
+closed), and the number of operations a connection ran (nothing counts
+them, and a per-operation counter was not worth its place on the hot path).
+A failure to write is logged `STS-LDAP-0230`. `tests/ldap_connection_end_audit.js`
+holds it over the plain listener (Unbind, client close, sign-out, anonymous,
+re-bind, two at once, the guard, a worker's mechanism);
+`tests/ldap_sasl_external.js` A1 and `sts_ldap_sasl_external` the SASL
+EXTERNAL mechanism over LDAPS.
 
 ## THE SOCKETS
 

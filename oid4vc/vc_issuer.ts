@@ -2797,6 +2797,77 @@ class VcIssuer {
     return presented;
   }
 
+  // ---------------------------------------------------------------------------
+  // WHETHER THE ACCESS TOKEN AUTHORIZES THE CONFIGURATION IT IS SPENT ON
+  // (#2583, ASVS 5.0.0 10.3.2). OpenID4VCI 1.0 section 8.2: a
+  // `credential_configuration_id` names a configuration whose `scope` the
+  // wallet asked for (section 5.1.2), or one an `openid_credential` entry of
+  // its `authorization_details` named (section 5.1.1). Until #2583 only the
+  // configuration's EXISTENCE was asked, so any token addressed to this
+  // issuer — one a relying party got for `openid profile` — bought any
+  // credential about its subject.
+  //
+  // What each grant puts in the token, and so what this accepts:
+  //   * the authorization code (wallet- or issuer-initiated) and its refresh:
+  //     the scope the wallet asked for, narrowed by its client's declaration
+  //     in product (`common/scope_policy.ts`); or `authorization_details`,
+  //     which grant `credential_identifiers` and so never reach this check
+  //     (section 8.2: the identifier is then the only way to ask);
+  //   * the pre-authorized code: the OFFER's configurations' scopes
+  //     (`OAuth2Server.offerScopesOf()`, #2169) — kept for an anonymous
+  //     wallet, narrowed by its declaration for a wallet that names a
+  //     client — or the `authorization_details` its Token Request sent,
+  //     bounded by the offer (STS-OAUTH-0212).
+  // Both members are read off the token `presentedIssuerToken()` already
+  // accepted, which in product is one this realm signed and has not revoked,
+  // so a wallet cannot widen what it holds by editing anything. `scope` is
+  // RFC 9068's space-separated string; an array is read as the same list.
+  // Development answers "authorized" for everything
+  // (`mode.issuesUnauthorizedCredentialConfigurations()`, whose comment says
+  // why) and says in the log what product would have refused.
+  //
+  // Answers null when the token authorizes it, or the error description.
+  private configurationRefusal(presented: any, configId: string):
+      string | null {
+    const { log, mode, VCI_CONFIGS } = this.deps;
+    log.debug("Entering VcIssuer.configurationRefusal(). configId=" +
+              configId);
+    const claims = (presented && presented.claims) || {};
+    const wanted = String((VCI_CONFIGS[configId] || {}).scope || '');
+    const raw = claims.scope;
+    const scopes: string[] = Array.isArray(raw)
+      ? raw.map(String)
+      : String(raw == null ? '' : raw).split(/\s+/);
+    const byScope = !!wanted && scopes.indexOf(wanted) !== -1;
+    const details = Array.isArray(claims.authorization_details)
+      ? claims.authorization_details : [];
+    const byDetail = details.some(function (d: any): boolean {
+      return !!d && d.type === 'openid_credential' &&
+             d.credential_configuration_id === configId;
+    });
+    if (byScope || byDetail) {
+      log.debug("Leaving VcIssuer.configurationRefusal(). Authorized by " +
+                (byScope ? "the scope " + wanted : "authorization_details") +
+                ".");
+      return null;
+    }
+    const description = 'credential_configuration_id "' + configId +
+      '" is not authorized by this access token: its scope does not ' +
+      'carry "' + wanted + '" and its authorization_details name no ' +
+      'openid_credential entry for it. Ask for that scope, or for that ' +
+      'configuration in authorization_details, when the token is ' +
+      'requested (OpenID4VCI section 8.2).';
+    if (mode.issuesUnauthorizedCredentialConfigurations()) {
+      log.info('oid4vci: issuing "' + configId + '" on a token that does ' +
+               'not authorize it, as development does; product mode ' +
+               'refuses it (STS-VC-0188).');
+      log.debug("Leaving VcIssuer.configurationRefusal(). Development.");
+      return null;
+    }
+    log.debug("Leaving VcIssuer.configurationRefusal(). Not authorized.");
+    return description;
+  }
+
   // The claims the credential asserts.
   //
   // WHICH claims those are is configuration now (vc_claims.ts, set on
@@ -3828,6 +3899,20 @@ class VcIssuer {
             vciConfigIds().map((id) => {
               return '"' + id + '"';
             }).join(' and ') + '.');
+        }
+        // THE TOKEN MUST AUTHORIZE IT (#2583): its scope, or an
+        // openid_credential detail. OpenID4VCI 1.0 section 8.3.1.2's
+        // name for a configuration this request may not have, the
+        // counterpart of unknown_credential_identifier above.
+        const unauthorized = this.configurationRefusal(presented, configId);
+        if (unauthorized) {
+          log.info(errorCodes.tag('STS-VC-0188') + 'oid4vci: a credential ' +
+                   'request was refused. ' + unauthorized);
+          errorCodes.mark(res, 'STS-VC-0188');
+          log.debug("Leaving the OID4VCI credential endpoint. The token " +
+                    "does not authorize the configuration.");
+          return vciError(res, 400, 'unknown_credential_configuration',
+                          unauthorized);
         }
       } else {
         errorCodes.mark(res, 'STS-VC-0014');

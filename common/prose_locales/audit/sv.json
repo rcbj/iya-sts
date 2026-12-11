@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "Ett meddelande köades, skickades, fångades, blev en dead letter eller avvisades (ett hastighetstak, en avanmälan, ingen adress), och e-postkanalens egna handlingar: ett nytt försök, ett testmeddelande, en sparad mall. En rad namnger mottagaren och kategorin, aldrig innehållet."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Transaktioner"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "En transaktion skapades, inlöstes, avgjordes, återkallades, pensionerades eller nekades. Raden namnger hashen av identifieraren och, när en finns, inlösenidentifieraren. Den bär varken identifieraren eller statushandtaget."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "En autentiseringsuppgift godtogs"
@@ -790,6 +798,14 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "En bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "En bunden anslutning avslutades med en Unbind"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "En bunden anslutning stängdes utan Unbind"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -1767,6 +1783,10 @@
     "en": "7f9ec638380e53d7",
     "text": "En persons keytab skapades från ett lösenord som fanns till hands"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "En persons exporterade keytab ersattes av nya nycklar"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "En död leverans av en Logout Token via bakkanalen prövades igen"
@@ -2626,18 +2646,6 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Konfigurationen för omvänd proxy för ett kluster av fjärr-PEP:er togs bort"
-  },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "En persons exporterade keytab ersattes av nya nycklar"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "Transaktioner"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "En transaktion skapades, inlöstes, avgjordes, återkallades, pensionerades eller nekades. Raden namnger hashen av identifieraren och, när en finns, inlösenidentifieraren. Den bär varken identifieraren eller statushandtaget."
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

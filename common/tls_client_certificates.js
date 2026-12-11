@@ -224,6 +224,142 @@ function purposeOf(purpose) {
   return PURPOSES[id] ? id : null;
 }
 
+// ---------------------------------------------------------------------------
+// A LEAF THE REALM WOULD REFUSE IS NOT ISSUED (#2595, rcbj 2026-12-10: "when
+// a minimum RSA key size is required, we shouldn't issue or accept
+// keys/certs like this"). A product realm issued an RSA-2048 message-signing
+// certificate, and the first WS-Trust request signed with it was refused
+// (STS-WSTRUST-0045, under saml.xmlSignatureMinRsaBits). #2543 made the same
+// rule for `pki.issueSigningKeyPair()`; this is its twin for the two
+// purposes this module issues, each held to every floor its USE meets:
+//
+//   * `tls-client` — presented at a handshake and validated as a peer
+//     certificate, `crypto.js`'s `certificateKeyStrengthProblem()`:
+//     keys.peerRsaMinBits, in every mode (that check is not mode-gated);
+//   * `message-signing` — that door again (its chain is validated as a
+//     peer's), and the WS-Security signature it makes is XML, so
+//     saml.xmlSignatureMinRsaBits as well; the stricter one is named.
+//
+// Read in the realm the leaf is issued in, per call, so a floor changed at
+// the console applies to the next issue and two realms never share an
+// answer. A NEW issue is never grandfathered: the grandfather records hold
+// keys that were registered before a floor, and this key does not exist yet.
+// ---------------------------------------------------------------------------
+// The RSA floors that apply to a purpose, each `{ name, bits }`, read in the
+// ambient realm.
+function rsaFloorsOf(purposeId) {
+  log.debug("Entering rsaFloorsOf(). " + purposeId);
+  // keys.peerRsaMinBits is never read under the RFC floor (crypto.js's
+  // `peerRsaFloorBits()`), and a certificate under 2048 is refused anyway.
+  const peer = Math.floor(Number(config.value('keys.peerRsaMinBits')));
+  const floors = [{ name: 'keys.peerRsaMinBits',
+                    bits: peer > 2048 ? peer : 2048 }];
+  if (purposeId === MESSAGE_SIGNING_USE_CASE) {
+    const xml = Math.floor(Number(
+      config.value('saml.xmlSignatureMinRsaBits')));
+    floors.push({ name: 'saml.xmlSignatureMinRsaBits',
+                  bits: xml > 0 ? xml : 0 });
+  }
+  log.debug("Leaving rsaFloorsOf().");
+  return floors;
+}
+
+/**
+ * The strictest RSA floor a leaf of one purpose is held to wherever it is
+ * used, in a realm.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns `{ name, bits }`: the setting that binds and its value
+ */
+function rsaFloorFor(realmId, purpose) {
+  log.debug("Entering rsaFloorFor().");
+  const purposeId = purposeOf(purpose) || 'tls-client';
+  const strictest = inScope(scopeOf(realmId), function () {
+    return rsaFloorsOf(purposeId).reduce(function (best, one) {
+      return one.bits > best.bits ? one : best;
+    });
+  });
+  log.debug("Leaving rsaFloorFor(). " + strictest.bits + " bits.");
+  return strictest;
+}
+
+/**
+ * The key algorithms a leaf of one purpose may be issued with in a realm:
+ * `KEY_ALGS` less every RSA size under the floor its use is held to. What
+ * the console's and the portal's pickers offer.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns the ids, in `KEY_ALGS`'s order
+ */
+function keyAlgorithmsFor(realmId, purpose) {
+  log.debug("Entering keyAlgorithmsFor().");
+  const floor = rsaFloorFor(realmId, purpose);
+  const out = KEY_ALGS.filter(function (id) {
+    const desc = keyMaterial.keyAlg(id);
+    return !desc || desc.kind !== 'rsa' ||
+           Number(desc.bits || 0) >= floor.bits;
+  });
+  log.debug("Leaving keyAlgorithmsFor(). " + out.length + " admitted.");
+  return out;
+}
+
+/**
+ * The key algorithm a leaf of one purpose is issued with when none is
+ * named: `DEFAULT_KEY_ALG` where the realm admits it, else the smallest RSA
+ * size it admits (the family a certificate store imports most readily),
+ * else the first admitted algorithm.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @returns the id
+ */
+function defaultKeyAlgFor(realmId, purpose) {
+  log.debug("Entering defaultKeyAlgFor().");
+  const admitted = keyAlgorithmsFor(realmId, purpose);
+  const rsa = admitted.filter(function (id) {
+    return (keyMaterial.keyAlg(id) || {}).kind === 'rsa';
+  });
+  const out = admitted.indexOf(DEFAULT_KEY_ALG) >= 0 ? DEFAULT_KEY_ALG
+    : (rsa[0] || admitted[0] || DEFAULT_KEY_ALG);
+  log.debug("Leaving defaultKeyAlgFor(). " + out);
+  return out;
+}
+
+/**
+ * Why a key algorithm would be refused for a leaf of one purpose in a
+ * realm, because its RSA key is under a floor that leaf's use is held to;
+ * '' when it would not.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purpose - 'tls-client' (the default) or 'message-signing'
+ * @param keyAlgId - a key algorithm id, `rsa-3072`
+ * @returns the sentence, or ''
+ */
+function keyAlgFloorProblem(realmId, purpose, keyAlgId) {
+  log.debug("Entering keyAlgFloorProblem(). " + keyAlgId);
+  const desc = keyMaterial.keyAlg(String(keyAlgId || ''));
+  if (!desc || desc.kind !== 'rsa') {
+    log.debug("Leaving keyAlgFloorProblem(). Not RSA.");
+    return '';
+  }
+  const purposeId = purposeOf(purpose) || 'tls-client';
+  const floor = rsaFloorFor(realmId, purposeId);
+  if (Number(desc.bits || 0) >= floor.bits) {
+    log.debug("Leaving keyAlgFloorProblem(). At or above the floor.");
+    return '';
+  }
+  const admitted = keyAlgorithmsFor(realmId, purposeId);
+  log.debug("Leaving keyAlgFloorProblem(). Under " + floor.bits + ".");
+  return 'A ' + desc.id + ' ' + PURPOSES[purposeId].noun + ' is not ' +
+    'issued: this realm refuses an RSA key under ' + floor.bits + ' bits (' +
+    floor.name + ') wherever such a certificate is used, so every use of ' +
+    'it would be refused. Choose ' +
+    (admitted.length ? admitted.join(', ') : 'another key algorithm') +
+    ', or lower ' + floor.name + ' for this realm.';
+}
+
 // The use cases whose register this module keeps by slot.
 const SLOTTED_USE_CASES = ['tls-client', MESSAGE_SIGNING_USE_CASE];
 
@@ -1904,7 +2040,10 @@ async function issueHeld(realmId, spec, lock) {
              errors: ['The holder is named by a printable identifier of at ' +
                       'most 256 characters.'] }, 'STS-PKI-0168');
   }
-  const keyAlgId = String(s.keyAlg || DEFAULT_KEY_ALG);
+  // AN UNNAMED SIZE IS THE SMALLEST THE REALM ADMITS, A NAMED ONE UNDER ITS
+  // FLOOR IS REFUSED (#2595, `keyAlgFloorProblem()` above): the console's
+  // and the portal's default asked for RSA-2048 whatever the realm required.
+  const keyAlgId = String(s.keyAlg || defaultKeyAlgFor(scope, purposeId));
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
   if (!keyDesc || KEY_ALGS.indexOf(keyAlgId) < 0) {
     log.debug("Leaving issueHeld(). Key algorithm refused.");
@@ -1912,6 +2051,12 @@ async function issueHeld(realmId, spec, lock) {
              errors: ['"' + keyAlgId + '" is not a key algorithm a ' +
                       purpose.noun + ' is issued with here. It may be ' +
                       KEY_ALGS.join(', ') + '.'] }, 'STS-PKI-0169');
+  }
+  const floorProblem = keyAlgFloorProblem(scope, purposeId, keyAlgId);
+  if (floorProblem) {
+    log.debug("Leaving issueHeld(). Under the realm's RSA floor.");
+    return errorCodes.mark({ ok: false, errors: [floorProblem] },
+                           'STS-PKI-0329');
   }
   const labelSaid = labelProblem(s.label);
   if (labelSaid) {
@@ -3704,8 +3849,9 @@ function report() {
     trusted: !!anchor,
     rootSubject: rootSubject,
     useCase: USE_CASE,
-    keyAlgorithms: KEY_ALGS.slice(),
-    defaultKeyAlg: DEFAULT_KEY_ALG,
+    // What this realm admits (#2595), not the whole list.
+    keyAlgorithms: keyAlgorithmsFor(undefined, 'tls-client'),
+    defaultKeyAlg: defaultKeyAlgFor(undefined, 'tls-client'),
     maxPerPerson: maxPerPerson(),
     note: !on
       ? 'tls.trustIssuedClientCertificates is off, so the TLS listeners do ' +
@@ -3734,6 +3880,10 @@ module.exports = {
   holderUrn: holderUrn,
   KEY_ALGS: KEY_ALGS,
   DEFAULT_KEY_ALG: DEFAULT_KEY_ALG,
+  rsaFloorFor: rsaFloorFor,
+  keyAlgorithmsFor: keyAlgorithmsFor,
+  defaultKeyAlgFor: defaultKeyAlgFor,
+  keyAlgFloorProblem: keyAlgFloorProblem,
   REVOCATION_REASONS: REVOCATION_REASONS,
   PKCS12_PASSWORD_MIN: PKCS12_PASSWORD_MIN,
   holderOfSlot: holderOfSlot,

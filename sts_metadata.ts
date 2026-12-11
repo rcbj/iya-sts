@@ -1818,7 +1818,9 @@ const SPECS: Spec[] = [
               'RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — and the ' +
               'ML-DSA and SLH-DSA identifiers of the draft ' +
               'draft-eastlake-rfc9231bis-xmlsec-uris; SHA-224, SHA-2, SHA-3 ' +
-              'and RIPEMD-160 digests; SHA-1 only with ' +
+              'and RIPEMD-160 digests (RIPEMD-160, as a digest or a ' +
+              'method, in product mode only where an accept list names ' +
+              'it); SHA-1 only with ' +
               'saml.allowSha1Signatures, in development mode. NOT ' +
               'verified, and refused by name: ' +
               'MD5, the MACs, Whirlpool, ESIGN, pre-hashed EdDSA and the ' +

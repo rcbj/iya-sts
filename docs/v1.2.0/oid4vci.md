@@ -258,6 +258,16 @@ means the whole configured set.
   `unknown_credential_identifier`, `invalid_proof`, and `invalid_nonce` for a
   proof whose `c_nonce` this issuer does not hold (the wallet fetches a new
   one).
+* **The token must authorize the configuration** (section 8.2). In product
+  mode a `credential_configuration_id` is issued only when the access token's
+  `scope` carries that configuration's `scope`, or its `authorization_details`
+  hold an `openid_credential` entry for it; anything else is refused
+  `unknown_credential_configuration` (`STS-VC-0188`). A token from a
+  pre-authorized code carries the scopes of the configurations the offer
+  named. A wallet that names a client gets only the credential scopes that
+  client declares in its allowed scopes, so register them. Development mode
+  issues any configuration this issuer offers, because it also reads access
+  tokens from other authorization servers without verifying them.
 * **Proofs** (section 8.2.1, Appendix F): the `jwt` proof type
   (`openid4vci-proof+jwt`, every asymmetric algorithm this service signs with,
   post-quantum included except in

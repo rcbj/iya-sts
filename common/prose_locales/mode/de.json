@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Ein Token, das sich nicht mit dem Signierschlüssel dieses Bereichs prüfen lässt oder das dieser Bereich widerrufen hat, wird mit invalid_token abgelehnt (HTTP 401), bevor etwas ausgestellt wird."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Der Credential-Endpunkt stellt nur eine Konfiguration aus, die das Zugriffstoken autorisiert"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Eine credential_configuration_id, die dieser Aussteller anbietet, wird auf jedes Zugriffstoken ausgestellt, weil ein Token eines anderen Autorisierungsservers ungeprüft gelesen wird und sein Scope die Scopes jenes Servers nennt."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Der Scope des Tokens muss den Scope der Konfiguration enthalten, oder seine authorization_details einen openid_credential-Eintrag für diese credential_configuration_id; andernfalls wird die Anfrage mit unknown_credential_configuration abgelehnt (HTTP 400, STS-VC-0188) und nichts ausgestellt (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Ein empfangenes Security Event Token, dessen Signatur sich nicht prüfen lässt, wird abgelehnt"
@@ -388,12 +400,12 @@
     "text": "Es wird kein gebrochener Algorithmus verwendet: SHA-1 in einer Signatur oder Schlüsseltransport mit RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 signiert jede XML-Signatur mit SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (oder das saml2KeyTransportAlgorithm einer Anwendung) hüllt den Schlüssel einer verschlüsselten Assertion mit RSAES-PKCS1-v1_5 ein, saml.allowSha1Signatures on akzeptiert SHA-1 in einer Signatur, die dieser Dienst prüft, pki.signatureAlgorithm sha1-rsa oder sha1-ecdsa (oder ein Build-Formular, das eines von beiden nennt) lässt eine Zertifizierungsstelle mit SHA-1 signieren, ein an diesen Dienst mit rsa-1_5 verschlüsseltes XML-Element wird entpackt, und scim.digestMd5 on bietet MD5 im HTTP Digest von SCIM an und akzeptiert es. Jedes ist off, sofern es nicht gesetzt ist."
+    "en": "6bc60b12ef7d7504",
+    "text": "saml.signatureAlgorithm rsa-sha1 signiert jede XML-Signatur mit SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (oder das saml2KeyTransportAlgorithm einer Anwendung) hüllt den Schlüssel einer verschlüsselten Assertion mit RSAES-PKCS1-v1_5 ein, saml.allowSha1Signatures on akzeptiert SHA-1 in einer Signatur, die dieser Dienst prüft, pki.signatureAlgorithm sha1-rsa oder sha1-ecdsa (oder ein Build-Formular, das eines von beiden nennt) lässt eine Zertifizierungsstelle mit SHA-1 signieren, ein an diesen Dienst mit rsa-1_5 verschlüsseltes XML-Element wird entpackt, und scim.digestMd5 on bietet MD5 im HTTP Digest von SCIM an und akzeptiert es. Jedes ist off, sofern es nicht gesetzt ist. Eine XML-Signatur oder DigestMethod mit RIPEMD-160 wird akzeptiert und als schwach aufgezeichnet."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "Jeder schwache Wert wird dort IGNORIERT, wo er gelesen wird (einmal protokolliert, STS-CORE-0106), und beim Schreiben abgelehnt (STS-CORE-0103 und STS-REG-0193 an einer Anwendung): XML wird mit der Vorgabe rsa-sha256 signiert, Schlüssel werden mit rsa-oaep eingehüllt (und rsa-oaep-mgf1p nur bei crypto.allowLegacyHashes on), eine SHA-1-Signatur wird abgelehnt, ein CA-Build oder ein Schlüsselpaar, das SHA-1 nennt, wird abgelehnt (STS-PKI-0191), und eines, das von einem in der Entwicklung gebauten Zweig geerbt wurde, wird durch die Vorgabe des Schlüssels ersetzt, und ein rsa-1_5 EncryptedKey wird abgelehnt, bevor er entpackt wird (STS-KEYS-0070) — XML Encryption 1.1 Abschnitt 6.1.2. scim.digestMd5 ist gegenstandslos, da der Produktmodus überhaupt kein Digest anbietet (STS-SCIM-0056). Die stärkeren Werte jeder Einstellung bleiben verfügbar. JOSE RSA1_5 wird in beiden Modi abgelehnt."
+    "en": "fe38dd87aa120df3",
+    "text": "Jeder schwache Wert wird dort IGNORIERT, wo er gelesen wird (einmal protokolliert, STS-CORE-0106), und beim Schreiben abgelehnt (STS-CORE-0103 und STS-REG-0193 an einer Anwendung): XML wird mit der Vorgabe rsa-sha256 signiert, Schlüssel werden mit rsa-oaep eingehüllt (und rsa-oaep-mgf1p nur bei crypto.allowLegacyHashes on), eine SHA-1-Signatur wird abgelehnt, ein CA-Build oder ein Schlüsselpaar, das SHA-1 nennt, wird abgelehnt (STS-PKI-0191), und eines, das von einem in der Entwicklung gebauten Zweig geerbt wurde, wird durch die Vorgabe des Schlüssels ersetzt, und ein rsa-1_5 EncryptedKey wird abgelehnt, bevor er entpackt wird (STS-KEYS-0070) — XML Encryption 1.1 Abschnitt 6.1.2. scim.digestMd5 ist gegenstandslos, da der Produktmodus überhaupt kein Digest anbietet (STS-SCIM-0056). Die stärkeren Werte jeder Einstellung bleiben verfügbar. JOSE RSA1_5 wird in beiden Modi abgelehnt. Eine XML-Signatur oder DigestMethod mit RIPEMD-160 wird abgelehnt (STS-KEYS-0275), sofern saml.acceptedSignatureAlgorithms oder saml.acceptedDigestAlgorithms sie nicht nennt; dann wird sie akzeptiert und einmal eine Warnung protokolliert (STS-KEYS-0276)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",

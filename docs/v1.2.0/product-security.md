@@ -373,7 +373,13 @@ relying party or a federation partner stops on a page that shows the
 address, with **Continue** and **Cancel**, and nothing is sent until
 Continue. That covers an authorization redirect, a form post, a SAML or
 WS-Federation reply, a federation hand-off, a post-logout redirect, an
-identity-provider-initiated launch and GNAP's finish redirect. An
+identity-provider-initiated launch, GNAP's finish redirect, the OpenID4VP
+and SIOPv2 verifier's return to the completion page a verification named
+(`response_mode=form_post`) and UMA's return to a client's claims
+redirect URI. On the user portal, connecting an account to a sign-in
+provider or linking a claim source shows the same dialog its outside links
+use before the browser goes to that provider. A completion page on this
+service's own address leaves at once. An
 authorization error page waits for the click: its
 `oauth2.errorPageAutoRedirectS` refresh is dropped while the notice would
 ask. Development mode leaves at once, and so does a program that does not
@@ -556,9 +562,11 @@ management service or an HSM. See [Keys in memory](key-management.md#keys-in-mem
   before it: `GET /admin-api/audit/integrity` lists any row that no longer
   matches, any place a row is missing, and whether the newest rows are there.
   By default the log this service keeps in its own database counts as the
-  audit export target (ASVS 5.0.0 16.4.3, the owner's decision of
-  2026-12-09), so a product install starts with no destination; only a
-  PostgreSQL or MariaDB store keeps it across a restart. Set
+  audit export target (the owner's decision of 2026-12-09), so a product
+  install starts with no destination; only a PostgreSQL or MariaDB store
+  keeps it across a restart. That table is not on a separate system, so
+  ASVS 5.0.0 16.4.3 is met only once a destination outside the service is
+  added. Set
   `auditExport.localDatabase` to `false` to require a destination outside
   the service ([When there is no destination](audit-export.md#when-there-is-no-destination)).
 * **Clocks.** With a database store, a node whose clock differs from the

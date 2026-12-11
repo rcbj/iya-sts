@@ -491,7 +491,14 @@ process sees something waiting on, so a realm nobody uses costs a walk of an
 empty queue and no request. `/ssf/poll` answers an internal stream to its own
 receiver's credential only (`authorizesPoll()`, `STS-SSF-0145`), since no
 remote caller owns one; a stream seeded as push before #771 is moved to poll by
-the next seeding, and a push stream an operator pointed elsewhere is left
+the next seeding, **and since #793 by every run of `pollAll()` as well**
+(the `ssf.internal-poll` job, `moveToPoll()`): seeding runs as the module
+loads, before a persisted store's push record arrives and wins, so on 8081
+the move made there never stuck. The move clears the dead-stream fields and
+lifts a `pausedForHealth` pause, since that pause was about pushes a poll
+stream never receives (the console's stream was paused with 356,000 SETs
+queued); an operator's pause is kept. A push stream an operator pointed
+elsewhere is left
 alone. The receive endpoints stay, and refuse a push while the stream is poll
 (`STS-SSF-0146`). `tests/internal_signals_poll.js` holds it.
 

@@ -154,6 +154,7 @@
     - { title: OpenID4VP and wallet sign-in, url: /oid4vp.html }
     - { title: "Configuring OpenID4VP and wallet sign-in", url: /configure-oid4vp.html }
     - { title: "Videos: issuing and presenting a credential, with idptools.com", url: /verifiable-credential-videos.html }
+    - { title: "Videos: post-quantum credential issuance and presentation", url: /verifiable-credential-pqc-videos.html }
     - { title: Published DIDs for people, url: /person-dids.html }
     - { title: W3C VC API, url: /vc-api.html }
 
@@ -174,6 +175,7 @@
     - { title: Service accounts, url: /service-accounts.html }
     - { title: LDAP, url: /ldap.html }
     - { title: LDAP schema, url: /ldap-schema.html }
+    - { title: "Video: LDAP over LDAPS, with the protocol debugger", url: /ldap-video.html }
     - { title: Abstract data model, url: /data-model.html }
     - { title: Directory models, url: /data-model-directory.html }
     - { title: Persistence models, url: /data-model-persistence.html }

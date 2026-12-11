@@ -60,6 +60,10 @@
 //      (J9). I1 and I6: the answer announces its ciphertext in its
 //      security header, and a recipient expression selects only what the
 //      accepted signature covers (0081).
+//   K. one log line per outcome (#2594): no refusal logged for a reading a
+//      later one supersedes, one line for a refusal however many readings
+//      it took, and a refusal past the digests answered over a 0045 from
+//      the reading over the ciphertext.
 //
 // IN A CHILD PROCESS, for `wstrust_client_certificate.js`'s reason: it loads
 // the stack and builds a certificate authority, both process state `run.js`
@@ -986,6 +990,95 @@ async function childBody() {
           /FailedCheck/.test(String(r.body)) && !r.signIn,
           'J7. a ciphertext that will not open is STS-WSTRUST-0075',
           brief(r));
+
+  // -------------------------------------------------------------------------
+  // K. ONE LOG LINE PER OUTCOME (#2594)
+  //
+  // A request is read more than once: prepared, then answered, and — with
+  // ciphertext in it — over the message as it arrived and over an opened
+  // copy. Each reading used to log its own refusal, so an accepted request
+  // signed before its Body was encrypted logged STS-WSTRUST-0045 ("altered
+  // after it was signed") twice, and one refused request logged its line
+  // once per reading. The WsTrust here is the test's own, over a logger
+  // that records every info line.
+  // -------------------------------------------------------------------------
+  const lines = [];
+  const baseDeps = wstrustModule.WsTrust.defaultDeps();
+  const realLog = baseDeps.log;
+  const spyLog = new Proxy(realLog, {
+    get: function (target, prop) {
+      if (prop === 'info') {
+        return function () {
+          const args = Array.prototype.slice.call(arguments);
+          if (args.length) {
+            lines.push(args.map(String).join(' '));
+          }
+          return target.info.apply(target, args);
+        };
+      }
+      const value = target[prop];
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  const spied = new wstrustModule.WsTrust(
+    Object.assign({}, baseDeps, { log: spyLog }));
+  const askSpied = async function (xml) {
+    log.debug("Entering askSpied().");
+    lines.length = 0;
+    config.setOverride('global.mode', 'product');
+    try {
+      const req = {};
+      const doc = new xmldom.DOMParser().parseFromString(xml, 'text/xml');
+      await spied.prepareMessageSignature(req, doc);
+      const answer = await spied.handleRst(xml, 'application/soap+xml', {
+        base: BASE,
+        connection: { socket: null, revocation: null,
+                      signature: req.stsMessageSignature || null } });
+      log.debug("Leaving askSpied().");
+      return answer;
+    } finally {
+      config.clearOverride('global.mode');
+    }
+  };
+  const tagged = function (code) {
+    log.debug("Entering tagged(). " + code);
+    log.debug("Leaving tagged().");
+    return lines.filter(function (line) {
+      return line.indexOf('[' + code + ']') === 0;
+    });
+  };
+  // Signed, then the Body encrypted with the key in the EncryptedData's own
+  // KeyInfo: the signature stands first in the header, so the reading over
+  // the message as it arrived is taken first and fails its digests.
+  const signedThenSealed = encryptBody(true)(sign('alice'));
+  r = await askSpied(signedThenSealed);
+  t.check(issuedTo(r, 'wmsalice') && tagged('STS-WSTRUST-0045').length === 0,
+          'K1. an accepted request signed before its Body was encrypted ' +
+          'logs no STS-WSTRUST-0045 for its reading over the ciphertext',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(signedThenSealed);
+  t.check(failed(r, 'STS-WSTRUST-0050') &&
+          tagged('STS-WSTRUST-0050').length === 1 &&
+          tagged('STS-WSTRUST-0045').length === 0,
+          'K2. the same request again is answered and logged once as the ' +
+          'replay the opened reading found, not as the ciphertext\'s 0045',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(sign('alice', { after: function (xml) {
+    return xml.replace('Context="urn:uuid:', 'Context="urn:uuid:0');
+  } }));
+  t.check(failed(r, 'STS-WSTRUST-0045') &&
+          tagged('STS-WSTRUST-0045').length === 1,
+          'K3. a refused request in the clear logs its refusal once, not ' +
+          'once for the prepare step and once for the answer',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(encryptBody(true)(sign('alice', { after:
+    function (xml) {
+      return xml.replace('Context="urn:uuid:', 'Context="urn:uuid:0');
+    } })));
+  t.check(failed(r, 'STS-WSTRUST-0045') &&
+          tagged('STS-WSTRUST-0045').length === 1,
+          'K4. an encrypted request altered after signing is refused ' +
+          'STS-WSTRUST-0045 and logs it once, though it was read four times',
+          brief(r) + ' ' + JSON.stringify(lines));
   accept('');
 
   // -------------------------------------------------------------------------
