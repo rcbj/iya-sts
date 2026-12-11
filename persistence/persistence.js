@@ -255,6 +255,8 @@ const sqlDialect = require('./sql_dialect');
 // Which request wrote which key, and what of it the store dropped (#1590's
 // smaller option). A leaf: async_hooks and bunyan.
 const writeScope = require('./write_scope');
+// What each flush and key row asks of the store, counted (#1590 P0).
+const storeMetrics = require('./store_metrics');
 // WHICH CELL THIS IS (#98). A LEAF (config, error codes, a logger), so a
 // require from here closes nothing; it is how start() knows the store is two
 // databases.
@@ -3167,8 +3169,12 @@ function flush() {
   // back as well). The restore's order, for the restore's reason: a realm
   // has to exist before its directory can be loaded into it.
   flushingSince = Date.now();
+  // WHAT THIS FLUSH ASKS OF THE STORE, counted (#1590 P0): every step below
+  // that sends a statement runs inside it, and it is counted when the flush
+  // has settled, written or not (`store_metrics.js`).
+  const flushWork = storeMetrics.begin('flush');
   flushing = Promise.resolve(typeof keystore.settleDeks === 'function'
-    ? keystore.settleDeks() : null).then(function () {
+    ? keystore.settleDeks() : null).then(flushWork.within(function () {
     if (!wantRealms) {
       return null;
     }
@@ -3197,7 +3203,7 @@ function flush() {
       advanceRealmShadow(saved || realmChanges);
       announceSettingsCommitted();
     });
-  }).then(function () {
+  })).then(flushWork.within(function () {
     if (!wantConfig) {
       return null;
     }
@@ -3221,7 +3227,7 @@ function flush() {
         advanceAppconfigShadow(saved || configChanges);
         announceSettingsCommitted();
       });
-  }).then(function () {
+  })).then(flushWork.within(function () {
     if (!changes) {
       return null;
     }
@@ -3559,7 +3565,7 @@ function flush() {
         directoryWritten({ outcomes: outcome.outcomes || [] }, skipped);
       });
     });
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // THE CLAIMS WHOSE WRITES HAVE COMMITTED AND WHICH NO DIRECTORY
     // TRANSACTION CARRIED (#628): this flush wrote no entry, or they were
     // handed over while its transaction ran. Given back on their own, and a
@@ -3569,7 +3575,7 @@ function flush() {
     // out equal to the store's, so nothing was written to refuse.
     settleGuards(takeGuards(takenAt), null, null);
     return alone.length ? releaseClaimsAlone(alone) : null;
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // THE DIRECTORY, THE REALMS AND THE SETTINGS HAVE COMMITTED; the minted
     // write below is a separate transaction with generations of its own.
     dirCommittedAt = Math.max(dirCommittedAt, takenAt);
@@ -3582,7 +3588,7 @@ function flush() {
     // The counts, after the generation this flush took has been published.
     // A failure here is swallowed: it must not look like this flush failed.
     return observedNow.size ? writeObservations(observedNow) : null;
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // ---------------------------------------------------------------------
     // THE MINTED ROWS RIDE THE SAME SCHEDULE AND NOT THE SAME TRANSACTION.
     //
@@ -3604,7 +3610,7 @@ function flush() {
       return null;
     }
     return minted.flush();
-  }).then(function (mintedAnswer) {
+  })).then(function (mintedAnswer) {
     // The minted write reports its own failure and keeps its journal; what
     // it cannot do is retry, so a failure here arms the retry (#351).
     if (mintedAnswer && mintedAnswer.error) {
@@ -3685,6 +3691,7 @@ function flush() {
     log.debug('Leaving flush(). It failed.');
     return { written: false, error: err.message };
   }).then(function (result) {
+    flushWork.end();
     inFlightDirectory.clear();
     sentDirectory.clear();
     flushing = null;
@@ -8193,6 +8200,11 @@ function status() {
     eventLoop: lagHistogram ? { lastReport: lagReport,
                                 sinceReport: lagSample(false),
                                 warnAboveMs: LAG_WARN_MS } : null,
+    // WHAT THE WRITES COST THE STORE (#1590 P0): transactions, round trips,
+    // connection-hold and pool-wait time per flush, per minted write and per
+    // key row, this process's since it started, and their spread over the
+    // latest of each. `store_metrics.js` says what is counted against what.
+    flush: storeMetrics.snapshot(),
     note: replication.status().coordinating ? STATUS_PROSE.coordinating
                                             : STATUS_PROSE.notCoordinating
   };

@@ -1082,6 +1082,157 @@ Scope: `admin:read`.
 | `persistence.eventLoop.sinceReport.p99Ms` | number |  |  |
 | `persistence.eventLoop.warnAboveMs` | number |  |  |
 | `persistence.failures` | number |  |  |
+| `persistence.flush` | object |  | What the writes cost the store, in the process that answered (#1590): per flush, per minted write and per key row, and everything else as `other`. A minted write a flush makes is counted in both. |
+| `persistence.flush.flush` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `persistence.flush.flush.autocommits` | integer |  |  |
+| `persistence.flush.flush.connections` | integer |  |  |
+| `persistence.flush.flush.count` | integer |  |  |
+| `persistence.flush.flush.durationMs` | number |  |  |
+| `persistence.flush.flush.holdMs` | number |  |  |
+| `persistence.flush.flush.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `persistence.flush.flush.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.flush.recent.durationMs.max` | number |  |  |
+| `persistence.flush.flush.recent.durationMs.mean` | number |  |  |
+| `persistence.flush.flush.recent.durationMs.p50` | number |  |  |
+| `persistence.flush.flush.recent.durationMs.p95` | number |  |  |
+| `persistence.flush.flush.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.flush.recent.holdMs.max` | number |  |  |
+| `persistence.flush.flush.recent.holdMs.mean` | number |  |  |
+| `persistence.flush.flush.recent.holdMs.p50` | number |  |  |
+| `persistence.flush.flush.recent.holdMs.p95` | number |  |  |
+| `persistence.flush.flush.recent.operations` | integer |  |  |
+| `persistence.flush.flush.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.flush.recent.roundTrips.max` | number |  |  |
+| `persistence.flush.flush.recent.roundTrips.mean` | number |  |  |
+| `persistence.flush.flush.recent.roundTrips.p50` | number |  |  |
+| `persistence.flush.flush.recent.roundTrips.p95` | number |  |  |
+| `persistence.flush.flush.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.flush.recent.transactions.max` | number |  |  |
+| `persistence.flush.flush.recent.transactions.mean` | number |  |  |
+| `persistence.flush.flush.recent.transactions.p50` | number |  |  |
+| `persistence.flush.flush.recent.transactions.p95` | number |  |  |
+| `persistence.flush.flush.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.flush.recent.waitMs.max` | number |  |  |
+| `persistence.flush.flush.recent.waitMs.mean` | number |  |  |
+| `persistence.flush.flush.recent.waitMs.p50` | number |  |  |
+| `persistence.flush.flush.recent.waitMs.p95` | number |  |  |
+| `persistence.flush.flush.retries` | integer |  |  |
+| `persistence.flush.flush.roundTrips` | integer |  |  |
+| `persistence.flush.flush.transactions` | integer |  |  |
+| `persistence.flush.flush.waitMs` | number |  |  |
+| `persistence.flush.keyRow` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `persistence.flush.keyRow.autocommits` | integer |  |  |
+| `persistence.flush.keyRow.connections` | integer |  |  |
+| `persistence.flush.keyRow.count` | integer |  |  |
+| `persistence.flush.keyRow.durationMs` | number |  |  |
+| `persistence.flush.keyRow.holdMs` | number |  |  |
+| `persistence.flush.keyRow.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `persistence.flush.keyRow.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.keyRow.recent.durationMs.max` | number |  |  |
+| `persistence.flush.keyRow.recent.durationMs.mean` | number |  |  |
+| `persistence.flush.keyRow.recent.durationMs.p50` | number |  |  |
+| `persistence.flush.keyRow.recent.durationMs.p95` | number |  |  |
+| `persistence.flush.keyRow.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.keyRow.recent.holdMs.max` | number |  |  |
+| `persistence.flush.keyRow.recent.holdMs.mean` | number |  |  |
+| `persistence.flush.keyRow.recent.holdMs.p50` | number |  |  |
+| `persistence.flush.keyRow.recent.holdMs.p95` | number |  |  |
+| `persistence.flush.keyRow.recent.operations` | integer |  |  |
+| `persistence.flush.keyRow.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.keyRow.recent.roundTrips.max` | number |  |  |
+| `persistence.flush.keyRow.recent.roundTrips.mean` | number |  |  |
+| `persistence.flush.keyRow.recent.roundTrips.p50` | number |  |  |
+| `persistence.flush.keyRow.recent.roundTrips.p95` | number |  |  |
+| `persistence.flush.keyRow.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.keyRow.recent.transactions.max` | number |  |  |
+| `persistence.flush.keyRow.recent.transactions.mean` | number |  |  |
+| `persistence.flush.keyRow.recent.transactions.p50` | number |  |  |
+| `persistence.flush.keyRow.recent.transactions.p95` | number |  |  |
+| `persistence.flush.keyRow.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.keyRow.recent.waitMs.max` | number |  |  |
+| `persistence.flush.keyRow.recent.waitMs.mean` | number |  |  |
+| `persistence.flush.keyRow.recent.waitMs.p50` | number |  |  |
+| `persistence.flush.keyRow.recent.waitMs.p95` | number |  |  |
+| `persistence.flush.keyRow.retries` | integer |  |  |
+| `persistence.flush.keyRow.roundTrips` | integer |  |  |
+| `persistence.flush.keyRow.transactions` | integer |  |  |
+| `persistence.flush.keyRow.waitMs` | number |  |  |
+| `persistence.flush.mintedFlush` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `persistence.flush.mintedFlush.autocommits` | integer |  |  |
+| `persistence.flush.mintedFlush.connections` | integer |  |  |
+| `persistence.flush.mintedFlush.count` | integer |  |  |
+| `persistence.flush.mintedFlush.durationMs` | number |  |  |
+| `persistence.flush.mintedFlush.holdMs` | number |  |  |
+| `persistence.flush.mintedFlush.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `persistence.flush.mintedFlush.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.mintedFlush.recent.durationMs.max` | number |  |  |
+| `persistence.flush.mintedFlush.recent.durationMs.mean` | number |  |  |
+| `persistence.flush.mintedFlush.recent.durationMs.p50` | number |  |  |
+| `persistence.flush.mintedFlush.recent.durationMs.p95` | number |  |  |
+| `persistence.flush.mintedFlush.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.mintedFlush.recent.holdMs.max` | number |  |  |
+| `persistence.flush.mintedFlush.recent.holdMs.mean` | number |  |  |
+| `persistence.flush.mintedFlush.recent.holdMs.p50` | number |  |  |
+| `persistence.flush.mintedFlush.recent.holdMs.p95` | number |  |  |
+| `persistence.flush.mintedFlush.recent.operations` | integer |  |  |
+| `persistence.flush.mintedFlush.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.mintedFlush.recent.roundTrips.max` | number |  |  |
+| `persistence.flush.mintedFlush.recent.roundTrips.mean` | number |  |  |
+| `persistence.flush.mintedFlush.recent.roundTrips.p50` | number |  |  |
+| `persistence.flush.mintedFlush.recent.roundTrips.p95` | number |  |  |
+| `persistence.flush.mintedFlush.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.mintedFlush.recent.transactions.max` | number |  |  |
+| `persistence.flush.mintedFlush.recent.transactions.mean` | number |  |  |
+| `persistence.flush.mintedFlush.recent.transactions.p50` | number |  |  |
+| `persistence.flush.mintedFlush.recent.transactions.p95` | number |  |  |
+| `persistence.flush.mintedFlush.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.mintedFlush.recent.waitMs.max` | number |  |  |
+| `persistence.flush.mintedFlush.recent.waitMs.mean` | number |  |  |
+| `persistence.flush.mintedFlush.recent.waitMs.p50` | number |  |  |
+| `persistence.flush.mintedFlush.recent.waitMs.p95` | number |  |  |
+| `persistence.flush.mintedFlush.retries` | integer |  |  |
+| `persistence.flush.mintedFlush.roundTrips` | integer |  |  |
+| `persistence.flush.mintedFlush.transactions` | integer |  |  |
+| `persistence.flush.mintedFlush.waitMs` | number |  |  |
+| `persistence.flush.other` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `persistence.flush.other.autocommits` | integer |  |  |
+| `persistence.flush.other.connections` | integer |  |  |
+| `persistence.flush.other.count` | integer |  |  |
+| `persistence.flush.other.durationMs` | number |  |  |
+| `persistence.flush.other.holdMs` | number |  |  |
+| `persistence.flush.other.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `persistence.flush.other.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.other.recent.durationMs.max` | number |  |  |
+| `persistence.flush.other.recent.durationMs.mean` | number |  |  |
+| `persistence.flush.other.recent.durationMs.p50` | number |  |  |
+| `persistence.flush.other.recent.durationMs.p95` | number |  |  |
+| `persistence.flush.other.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.other.recent.holdMs.max` | number |  |  |
+| `persistence.flush.other.recent.holdMs.mean` | number |  |  |
+| `persistence.flush.other.recent.holdMs.p50` | number |  |  |
+| `persistence.flush.other.recent.holdMs.p95` | number |  |  |
+| `persistence.flush.other.recent.operations` | integer |  |  |
+| `persistence.flush.other.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.other.recent.roundTrips.max` | number |  |  |
+| `persistence.flush.other.recent.roundTrips.mean` | number |  |  |
+| `persistence.flush.other.recent.roundTrips.p50` | number |  |  |
+| `persistence.flush.other.recent.roundTrips.p95` | number |  |  |
+| `persistence.flush.other.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.other.recent.transactions.max` | number |  |  |
+| `persistence.flush.other.recent.transactions.mean` | number |  |  |
+| `persistence.flush.other.recent.transactions.p50` | number |  |  |
+| `persistence.flush.other.recent.transactions.p95` | number |  |  |
+| `persistence.flush.other.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `persistence.flush.other.recent.waitMs.max` | number |  |  |
+| `persistence.flush.other.recent.waitMs.mean` | number |  |  |
+| `persistence.flush.other.recent.waitMs.p50` | number |  |  |
+| `persistence.flush.other.recent.waitMs.p95` | number |  |  |
+| `persistence.flush.other.retries` | integer |  |  |
+| `persistence.flush.other.roundTrips` | integer |  |  |
+| `persistence.flush.other.transactions` | integer |  |  |
+| `persistence.flush.other.waitMs` | number |  |  |
+| `persistence.flush.since` | string |  |  |
+| `persistence.flush.window` | integer |  |  |
 | `persistence.healthy` | boolean, or null |  |  |
 | `persistence.lastError` | string, or null |  |  |
 | `persistence.lastWriteAt` | number, or string, or null |  |  |
