@@ -1018,6 +1018,21 @@ started or answered more than half the claim's lifetime late logs
 STS-STORE-0069 naming the loop's worst delay, so the next lost origin says
 whether the loop, the pool or the database was the cause.
 
+**And it says WHICH THREAD, and what that thread was running (#2614,
+2026-12-10).** Every thread logged as pid 1, `sts-persistence`, so a CI run's
+35 STS-STORE-0068 lines could not say whether the front or which request
+worker was blocked. The line now names the node and the thread
+(`common/thread_activity.ts`'s `label()`: `front`, or `protocol worker 3
+(thread 9)`). Past `persistence.blockReportMs` (5000; 0 is off) a second
+warning, STS-STORE-0192, lists the requests (method and path, no query
+string, long segments replaced by their length) and job bodies that thread
+had in flight and the five longest that finished in the window. **It is after
+the fact and has to be**: a blocked loop runs nothing, so the register keeps
+the longest finished rather than dropping them, and each report resets that
+list with the histogram's window. A block inside no request or job (a
+listener, a replicated change applied, garbage collection) shows as nothing
+of the block's length in either list, which is itself an answer.
+
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
 **This moved here from the root `CLAUDE.md`'s *Four modules start listeners*
