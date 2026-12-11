@@ -35,7 +35,7 @@ rather than repeating them. Every setting in full is in
 | **user handle** | The random identifier a passkey is created under (64 bytes on the person's entry). It is never the username. |
 | **attestation** | A statement from the authenticator, at registration, about what model it is (its **AAGUID**) and who made it. |
 | **lane** | `primary` or `pqc`. The lane names the **user handle** a passkey is made under, not its algorithm: `primary` is the person's own handle, `pqc` the second one. A person has two lanes only where [a classical and a post-quantum passkey side by side](#a-classical-and-a-post-quantum-passkey-side-by-side) is on for them; otherwise every passkey is in the one (`primary`) lane, whatever its algorithm. Before 1.2.0 the `primary` lane was called `classical`; see [The lane's old name](#the-lanes-old-name-classical). |
-| **classical** / **post-quantum** | A passkey's kind, from its signature algorithm alone: an **ML-DSA passkey** (ML-DSA-44, -65 or -87) is post-quantum, any other is classical. The lane does not decide it. |
+| **classical** / **post-quantum** | A passkey's kind, from its signature algorithm alone: an **ML-DSA passkey** (ML-DSA-44, -65 or -87) or a [hybrid passkey](#hybrid-composite-passkeys) (ML-DSA-87-ES384 or ML-DSA-65-ES384) is post-quantum, any other is classical. The lane does not decide it. |
 | **post-login activity** | Something a realm asks a person to do after they sign in, before they return to the application: today, registering an ML-DSA passkey. See [Post-login activities](#post-login-activities-moving-people-to-post-quantum-passkeys). |
 
 ### Where things are
@@ -765,6 +765,9 @@ operator chooses it:
   `ESP512`, `ES512`, `Ed448`, `ES256K`, `PS256`, `PS384`, `PS512`,
   `RS384`, `RS512`. `RS1` (SHA-1) appears only while
   `webauthn.insecureAlgorithms` is on.
+* **Hybrid post-quantum, offered and unticked:** `ML-DSA-87-ES384` and
+  `ML-DSA-65-ES384` (provisional COSE -57 and -56). See
+  [Hybrid (composite) passkeys](#hybrid-composite-passkeys).
 
 On **Protocols → WebAuthn**, the Settings tab gives each algorithm a checkbox
 (offered or not) and a number (its place in the order). A passkey whose
@@ -772,8 +775,8 @@ algorithm was not offered is refused at registration (`STS-AUTHN-0228`).
 
 * **Select all** is a switch above the list. Switching it on ticks every
   algorithm the two settings below allow: not `RS1` unless
-  `webauthn.insecureAlgorithms` is on, and only ML-DSA while
-  `webauthn.pqcOnly` is on. It reads those two as the form shows them, so a
+  `webauthn.insecureAlgorithms` is on, and only the post-quantum ones
+  (ML-DSA and the hybrids) while `webauthn.pqcOnly` is on. It reads those two as the form shows them, so a
   change you have not saved yet counts. Switching it off unticks every
   algorithm.
 * **At least one must be ticked.** With none ticked, Save is disabled and the
@@ -788,8 +791,10 @@ algorithm was not offered is refused at registration (`STS-AUTHN-0228`).
 
 Three more settings change what a ceremony requests:
 * **`webauthn.pqcOnly`** (`STS_WEBAUTHN_PQC_ONLY`, default `false`) offers
-  only ML-DSA. A passkey made with anything else is then refused at
-  registration. Passkeys already registered keep working.
+  only post-quantum algorithms: the ML-DSA and hybrid ones the list ticks,
+  or the three ML-DSA where it ticks none. A passkey made with anything
+  else is then refused at registration. Passkeys already registered keep
+  working.
 * **`webauthn.insecureAlgorithms`** (`STS_WEBAUTHN_INSECURE_ALGORITHMS`,
   default `false`, development mode only) also offers SHA-1's `RS1`. While
   it is off, a passkey made with `RS1` does not sign in (`STS-AUTHN-0294`).
@@ -807,6 +812,42 @@ authenticator can make an `ES256` passkey; Windows Hello and some older TPMs
 make `RS256`. **Few authenticators can make an ML-DSA passkey yet.** With the
 default list, an authenticator that can make ML-DSA does so, and every other
 one falls back to a classical algorithm, so nobody is shut out.
+
+### Hybrid (composite) passkeys
+
+A hybrid passkey signs with ML-DSA and with classical ECDSA P-384 at once,
+and a signature counts only when **both** halves verify. It stays secure as
+long as either algorithm holds: against a quantum computer, and against a
+future weakness found in ML-DSA. The WebAuthn working group is discussing
+these for its recommended list
+([w3c/webauthn#2521](https://github.com/w3c/webauthn/issues/2521)).
+
+| Algorithm | COSE (provisional) | Halves |
+|---|---|---|
+| `ML-DSA-87-ES384` | -57 | ML-DSA-87 and ECDSA P-384 |
+| `ML-DSA-65-ES384` | -56 | ML-DSA-65 and ECDSA P-384 |
+
+**They are a draft.** The format is
+[draft-ietf-jose-pq-composite-sigs-07](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/),
+over RFC 10073's composite ML-DSA. IANA has not yet assigned the COSE
+identifiers, so this service uses the ones the draft asks for. When the
+specification is final, a later release follows it, and passkeys registered
+before then keep signing in.
+
+**To offer them**, tick them under `webauthn.algorithms` on **Protocols →
+WebAuthn** and give them a place in the order. For the order the WebAuthn
+discussion favours, put them first:
+
+```
+STS_WEBAUTHN_ALGORITHMS=ML-DSA-87-ES384,ML-DSA-65-ES384,ML-DSA-87,ML-DSA-65,ML-DSA-44,ES512,ES384,RS256,EdDSA,ES256
+```
+
+They are never requested by default, and `webauthn.pqcOnly` falls back to
+ML-DSA, never to a hybrid. A hybrid passkey counts as post-quantum
+everywhere else: the passkey policy's `postQuantumRequired`, the
+post-quantum lane, and the passkey report. **Almost no authenticator makes
+one yet.** An authenticator that cannot skips them and takes the next
+algorithm on the list.
 
 ### When the device cannot make an ML-DSA passkey
 

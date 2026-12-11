@@ -264,12 +264,17 @@ function coseKeyToJwk(coseKey) {
     jwk = { kty: 'OKP', crv: crv, x: b64u(coseKey.get(-2)) };
   } else if (kty === COSE_KTY_AKP) {
     // RFC 9964: the algorithm is part of an AKP key, not beside it, so a key
-    // whose `alg` is not an ML-DSA identifier is not one this reads.
+    // whose `alg` is not an ML-DSA identifier is not one this reads. A
+    // hybrid composite (#2630, ML-DSA-87-ES384 and ML-DSA-65-ES384) is an
+    // AKP key too, by draft-ietf-jose-pq-composite-sigs-07 section 4.1: its
+    // `pub` is the ML-DSA key followed by the uncompressed P-384 point, and
+    // `crypto.js`'s `verifyCoseSignature()` hands it to `pq_jose.js`, which
+    // needs BOTH halves of the signature to verify.
     if (!/^ML-DSA-/.test(String(COSE_ALGS[String(alg)] || '')) ||
         !Buffer.isBuffer(coseKey.get(-1))) {
       log.debug('Leaving coseKeyToJwk(). Threw.');
-      throw new Error('an AKP COSE key needs an ML-DSA alg and a pub; this ' +
-                      'one has alg ' + alg);
+      throw new Error('an AKP COSE key needs an ML-DSA or composite ' +
+                      'ML-DSA alg and a pub; this one has alg ' + alg);
     }
     jwk = { kty: 'AKP', pub: b64u(coseKey.get(-1)) };
   } else {
