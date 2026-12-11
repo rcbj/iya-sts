@@ -2051,6 +2051,14 @@
     "en": "cdcefa182210697e",
     "text": "Om en partners RSA-nyckel på minst 2048 bitar som redan var registrerad när 1.2.0 körde första gången i denna realm (en JWK på en applikation, ett certifikat på en partner eller en person) fortsätter att verifiera under keys.peerRsaMinBits. Tills realmens register är gjort godtas varje sådan nyckel. Standardvärdet följer saml.xmlSignatureRsaHonourGrandfathered, som styrde detta innan det fick ett eget namn."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Håll ett lagrat certifikat till RSA-golven"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Om lagring av ett externt certifikat på en person eller ett program (add-certificate, i konsolen eller via /admin-api) avvisar ett certifikat vars RSA-nyckel ligger under keys.peerRsaMinBits eller saml.xmlSignatureMinRsaBits, de golv det möter vid en certifikatinloggning och i en signerad WS-Trust-begäran. På som standard, så att ett certifikat vars varje användning skulle avvisas inte lagras. Av lagras det som tidigare, och varje användning avvisar det fortfarande. Ett redan lagrat certifikat bedöms aldrig om."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA-signering"

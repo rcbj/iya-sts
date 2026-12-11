@@ -1399,6 +1399,11 @@ class Est {
   // The key algorithm a /serverkeygen template asks for: the template key's own
   // when this service generates that algorithm, and otherwise the profile's
   // sensible default — RSA for key encipherment, P-256 for everything else.
+  // An RSA size under the realm's floor for the profile is RAISED to the
+  // smallest it admits (#2602): RFC 7030 section 4.4.1.1 makes the template a
+  // hint, and a key this service generates it chooses, so it never makes one
+  // the realm would refuse (`core.admittedKeyAlg()`). The default RSA was
+  // rsa-2048, under product's 3072.
   /**
    * Returns the key algorithm a `serverkeygen` template asks for: the template
    * key's own when this service generates it, else RSA for key encipherment and
@@ -1409,14 +1414,15 @@ class Est {
    * @returns the key algorithm's id
    */
   serverKeyAlgorithm(csr, profile) {
-    const { log, keyMaterial } = this.deps;
+    const { log, keyMaterial, core } = this.deps;
     log.debug("Entering Est.serverKeyAlgorithm().");
     const ids = keyMaterial.keyAlgIds();
     const alg = ids.indexOf(String(csr.keyAlg)) >= 0
       ? String(csr.keyAlg)
       : (profile === 'key-encipherment' ? 'rsa-2048' : 'ec-p256');
-    log.debug("Leaving Est.serverKeyAlgorithm(). " + alg);
-    return alg;
+    const admitted = core.admittedKeyAlg(profile, alg);
+    log.debug("Leaving Est.serverKeyAlgorithm(). " + admitted);
+    return admitted;
   }
 
   // 4.4 — a key pair generated here and certified in the same act. The private
