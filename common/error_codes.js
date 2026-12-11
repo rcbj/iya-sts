@@ -34512,10 +34512,15 @@ function markdown() {
   lines.push('');
   lines.push('Every way this service can fail or refuse has a code of the ' +
              'form');
-  lines.push('`STS-<SUBSYSTEM>-<NNNN>`. There are **' +
-             CODES.filter(function (r) {
-    return !r.retired;
-  }).length + '** of them, in **' + SUBSYSTEMS.length + '** subsystems.');
+  // NO COUNT OF CODES, HERE OR IN THE CONTENTS BELOW (#2638). A count is a
+  // line every pull request that adds a code changes, so any two of them
+  // conflicted in this generated page whatever subsystems they touched, and
+  // the merge queue dropped one each time the other landed — a dozen times
+  // on 2026-12-11, three of them "resolved" to a wrong number by a shared
+  // rerere cache. The live table, with counts, is /admin/error-codes. The
+  // number of subsystems stays: it changes only with a new subsystem.
+  lines.push('`STS-<SUBSYSTEM>-<NNNN>`, in **' + SUBSYSTEMS.length +
+             '** subsystems.');
   lines.push('');
   lines.push('## Where a code appears');
   lines.push('');
@@ -34574,12 +34579,8 @@ function markdown() {
   lines.push('## Contents');
   lines.push('');
   SUBSYSTEMS.forEach(function (s) {
-    const count = CODES.filter(function (r) {
-      return subsystemOf(r.code) === s.id;
-    }).length;
     lines.push('* [' + s.label + ' (`STS-' + s.id + '`)](#sts-' +
-               s.id.toLowerCase() +
-               ') — ' + count);
+               s.id.toLowerCase() + ')');
   });
   lines.push('');
   SUBSYSTEMS.forEach(function (s) {
