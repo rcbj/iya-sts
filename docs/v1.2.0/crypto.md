@@ -64,7 +64,7 @@ A realm can sign a COSE_Sign1 with a hybrid of ML-DSA and ECDSA P-384: `ML-DSA-8
 
 **Nothing signs with a hybrid until you choose one.** To turn one on:
 
-1. Keep `keys.postQuantumSigning` on. While it is off, a hybrid COSE signature is refused (`STS-KEYS-0281`), whatever the list says.
+1. Keep `keys.postQuantumSigning` on. While it is off, a hybrid COSE signature is refused (`STS-KEYS-0282`), whatever the list says.
 2. Name the hybrid in `cose.algorithms`, for example `ML-DSA-87-ES384,ES256`. An empty list never signs with a hybrid, and a list that leaves it out refuses it (`STS-KEYS-0186`).
 3. If `cose.acceptedAlgorithms` is set, include the hybrid there too, or the write is refused (`STS-KEYS-0190`).
 

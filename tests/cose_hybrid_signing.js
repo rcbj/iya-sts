@@ -21,7 +21,7 @@
 //   B. OFF BY DEFAULT: an empty `cose.algorithms` signs with no hybrid
 //      (STS-KEYS-0186), nor does a list that leaves it out; a list that
 //      names it signs; `keys.postQuantumSigning` off refuses it whatever the
-//      list says (STS-KEYS-0281); ES256 is untouched.
+//      list says (STS-KEYS-0282); ES256 is untouched.
 //   C. EXEMPT: a Status List Token is never signed with a hybrid, and
 //      neither the status list's nor mdoc's COSE list names one.
 //   D. THE VC API'S HYBRID ISSUERS: the key is derived, the same on every
@@ -323,9 +323,9 @@ async function run(t) {
     set('keys.postQuantumSigning', false);
     t.check(codeThrownBy(function () {
       return stsCrypto.coseSign1Sign(id87, key87.priv, prot87, payload);
-    }) === 'STS-KEYS-0281',
+    }) === 'STS-KEYS-0282',
     'B6. keys.postQuantumSigning off refuses it whatever the list says ' +
-    '(STS-KEYS-0281)');
+    '(STS-KEYS-0282)');
     t.check(policy.signCause('cose', 'ES256') === null,
       'B7. and leaves ES256 alone');
     clear();
@@ -467,12 +467,12 @@ async function run(t) {
                       body: JSON.stringify({ credential: credential }) },
                     pqOffIssue);
     t.check(!pqOff.ok && pqOffIssue.statusCode === 400 &&
-            errorCodes.codeOf(pqOffIssue) === 'STS-KEYS-0281' &&
+            errorCodes.codeOf(pqOffIssue) === 'STS-KEYS-0282' &&
             api.issuers(req).every(function (one) {
               return hybridNames.indexOf(one.name) < 0;
             }),
       'D11. keys.postQuantumSigning off: a hybrid vc+cose is not verified, ' +
-      'not issued (STS-KEYS-0281) and not listed',
+      'not issued (STS-KEYS-0282) and not listed',
       JSON.stringify(pqOff.errors) + ' ' + pqOffIssue.statusCode);
     config.clearOverride('keys.postQuantumSigning');
 

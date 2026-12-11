@@ -295,7 +295,7 @@ class SignaturePolicy {
     // unlisted algorithm for the first: the list is what would admit it.
     if (surface === 'cose' && row && row.pqc === 'composite') {
       if (!SignaturePolicy.postQuantumOn()) {
-        return { code: 'STS-KEYS-0281',
+        return { code: 'STS-KEYS-0282',
                  message: 'this realm does not sign with ' + name +
                    ': keys.postQuantumSigning is off.' };
       }

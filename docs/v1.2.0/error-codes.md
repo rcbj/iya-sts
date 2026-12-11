@@ -940,7 +940,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0278` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its EncryptionMethod states no usable derivation: no HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, or a KeyLength that is not the content cipher's key (#2601). | RFC 5869; XML Encryption 1.1 section 5.4; the caller's own refusal |
 | `STS-KEYS-0279` | An XML Encryption EncryptedKey encapsulated with one ML-KEM parameter set was refused because the recipient's private key is of another type, before any decapsulation (#2601). | FIPS 203; the caller's own refusal |
 | `STS-KEYS-0280` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its HKDF derives with HMAC-SHA-1, which is used only while crypto.allowLegacyHashes is on (#2601). | ASVS 5.0.0 11.4.1; the caller's own refusal |
-| `STS-KEYS-0281` | A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA algorithm while keys.postQuantumSigning is off, and was not made (#2635). | none — a caller names an algorithm the realm does not sign with while post-quantum signing is off |
+| `STS-KEYS-0282` | A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA algorithm while keys.postQuantumSigning is off, and was not made (#2635). | none — a caller names an algorithm the realm does not sign with while post-quantum signing is off |
 
 ## STS-PKI
 

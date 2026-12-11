@@ -807,7 +807,7 @@ class VcApi {
     }
     const unsignable = this.hybridRefusal(issuer.name);
     if (unsignable) {
-      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0281
+      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0282
       this.refuse(res, 400, unsignable.code, 'The issuer "' + issuer.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.issue(). A hybrid issuer that is off.");
@@ -1015,7 +1015,7 @@ class VcApi {
     }
     const unsignable = this.hybridRefusal(holder.name);
     if (unsignable) {
-      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0281
+      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0282
       this.refuse(res, 400, unsignable.code, 'The holder "' + holder.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.prove(). A hybrid holder that is off.");

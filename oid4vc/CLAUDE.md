@@ -1962,7 +1962,7 @@ header:
   input KeyObject). Named by a did:jwk (`#0`), because no multicodec names a
   composite key. OFF until `cose.algorithms` NAMES the algorithm with
   `keys.postQuantumSigning` on (`signature_policy.ts`; `STS-KEYS-0186`,
-  `STS-KEYS-0281`): until then they are left out of `GET /vc-api/issuers`
+  `STS-KEYS-0282`): until then they are left out of `GET /vc-api/issuers`
   and an issue or a proof with them is refused before an index is allocated
   (`hybridRefusal()`). The `vc+cose` verifier accepts the two only while
   `keys.postQuantumSigning` is on (`VcJoseCose.coseAlgorithms()`); a `vc+jwt`

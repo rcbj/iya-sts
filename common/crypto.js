@@ -14424,7 +14424,7 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 // the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
 // question is what keeps them off by default: `signature_policy.ts` signs a
 // composite COSE row only where `cose.algorithms` names it, and never with
-// `keys.postQuantumSigning` off (STS-KEYS-0281). The status-list codec and
+// `keys.postQuantumSigning` off (STS-KEYS-0282). The status-list codec and
 // mdoc never name one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
