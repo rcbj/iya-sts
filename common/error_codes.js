@@ -2536,9 +2536,11 @@ const CODES = [
     spec: 'none — a warning in the log; the door refuses' },
   { code: 'STS-STORE-0191',
     summary: 'A directory flush left out a change to an entry of a realm ' +
-      'this process saw removed: the stored row does not open, because its ' +
-      'data key went with the realm, and the removal deletes the realm\'s ' +
-      'rows. Every other row of the flush is written (#2597).',
+      'this process saw removed, or that the store already lists as ' +
+      'removed (no registry row, and a tombstone) before this process ' +
+      'heard: the stored row does not open, because its data key went ' +
+      'with the realm, and the removal deletes the realm\'s rows. Every ' +
+      'other row of the flush is written (#2597, #2621).',
     spec: 'none — a warning in the log; the flush commits' },
   { code: 'STS-STORE-0192',
     summary: 'A thread\'s event loop (the front process or a named request ' +
