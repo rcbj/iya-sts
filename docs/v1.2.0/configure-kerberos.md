@@ -179,7 +179,9 @@ api users/create '{"username":"alice","invent":false,"credential":"password",
   password no longer signs in.
 * **Clear the keys** on the person's row (API
   `kerberos/principals/clear-person-keys` with `{"username":"alice"}`) removes
-  them; the next verified sign-in derives new ones.
+  them; the next verified sign-in derives new ones. A key derivation still
+  running from a password set or sign-in before the clear is cancelled, so
+  no keys come back afterwards.
 * `krb5.personKeys` off makes the KDC refuse every person. It is for a
   deployment that uses this service only as an acceptor.
 

@@ -4092,6 +4092,14 @@ document's `Config` schema, and in the startup audit — none of which has a lis
 its own to update. A `process.env` read added anywhere else is invisible to all four,
 which is the state this file exists to end.
 
+**An `enum` row names its allowed set `enumValues`, and nothing else.**
+`TYPES.enum.check()` reads no other member, and `refuseMalformedSettings()`
+runs it over every layer that holds a value as `config.js` loads, the
+default in `env/defaults.js` included; so a row that calls the set
+`choices` throws a TypeError there and no process starts.
+`webauthn.attestationEvidenceHashAlgorithm` did exactly that until
+7b73cf98, and nothing but a start found it.
+
 **`runtime: false` is a claim you have to be able to defend.** It means the value was
 consumed before the service was listening, so changing it now would do nothing — and
 `set` refuses it with the `restartReason` rather than accepting it, because an

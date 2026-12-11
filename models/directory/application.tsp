@@ -463,7 +463,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "POST /oauth2/register, the console, or by hand",
-    what: "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; a private address dialled and pinned in product unless security.blockPrivateAddresses is on, and a literal public IP or cloud metadata address refused). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123)."
+    what: "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123)."
   })
   oauthBackchannelLogoutUri?: string;
   @attr(#{
@@ -871,7 +871,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "POST /oauth2/register",
-    what: "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, a private address dialled and pinned in product unless security.blockPrivateAddresses is on, and a literal public IP or cloud metadata address refused), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other."
+    what: "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other."
   })
   oauthJwksUri?: string;
   // -------------------------------------------------------------------

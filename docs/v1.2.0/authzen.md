@@ -1324,7 +1324,7 @@ When the task finishes with a requested event the service POSTs
 by the realm (verify it with the realm's JWKS, `GET /oauth2/jwks`). The
 notification has no `result`: fetch the task before enforcing. It goes out
 under the outbound policy (https verified, no redirect; in product a private
-address is dialled and pinned unless `security.blockPrivateAddresses` is on,
+address is dialled and pinned when `security.outboundAllowedHosts` admits it,
 and a literal public IP or cloud metadata address is refused).
 
 A network error, a timeout or an HTTP 5xx is tried again, up to

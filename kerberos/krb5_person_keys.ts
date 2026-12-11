@@ -329,6 +329,13 @@ const RECORD_VERSION = 1;
 // ---------------------------------------------------------------------------
 const inFlight: Map<string, Promise<unknown>> = new Map();
 
+// What the password observer saw of a person's keys at the act (#2606):
+// `Krb5PersonKeys.clearedSince()` compares the entry against it.
+interface ObservedKeys {
+  generation: number;
+  hadKeys: boolean;
+}
+
 // THE KRBTGT CREATIONS IN FLIGHT, per trust realm (#169) — see
 // `ensureKrbtgtKey()`. Bounded by the realms, like the queue above.
 const krbtgtInFlight: Map<string, Promise<Json>> = new Map();
@@ -680,6 +687,90 @@ class Krb5PersonKeys {
       // judged from the seal, never from this.
       return null;
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606).
+  //
+  // The superseded checks in `derive()` asked only whether the password hash
+  // was still the one the derivation started beside, and a clear does not
+  // change the hash: a PBKDF2 in flight when an administrator cleared the
+  // keys passed every check and wrote a new kvno after the clear (CI,
+  // cluster: cleared at .190, kvno 4 written at .421). A derivation QUEUED
+  // behind another when the clear landed was worse off still: it read the
+  // entry only after the clear, so it had nothing to compare against.
+  //
+  // **THE CLEAR GENERATION.** A clear that finds keys no longer empties the
+  // public info: it writes a TOMBSTONE, `{ clearGeneration, clearedAt }` and
+  // no keys, the generation one above the one the info carried (0 when it
+  // carried none, as every record written before this does). Every write of
+  // keys carries the generation on: `derive()` from the entry as it is at
+  // the write, and a re-stamp, a drop and a keytab mark by `Object.assign`
+  // of the info they read. The password observer reads the generation IN
+  // THE SAME TURN AS THE PASSWORD ACT, before anything is queued, and
+  // `derive()` abandons itself (`why: 'superseded'`) when the entry's
+  // generation is not that one, at its start and again at its write, with
+  // no await between that read and the write. Keys present at the act and
+  // gone at the write are a clear too, whoever made it (a node older than
+  // this one, which writes no tombstone; an `ldapmodify` deleting them).
+  //
+  // **ACROSS PROCESSES** the write is guarded on `stsKrb5KeyInfo` (#2503), so
+  // a tombstone another worker or node committed and this process has not
+  // applied yet fails the guard, and the tombstone stands. A clear that
+  // FINDS NOTHING changes nothing, as before: it writes no tombstone, so a
+  // derivation it raced still lands (`sts_admin_api_operations` relies on
+  // that while it waits for a new person's first keys).
+  //
+  // A tombstone is not a key: `personKerberosState()`, the people list and a
+  // keytab mark read it as none, and a clear finding only a tombstone
+  // answers `cleared: false`. Having no `kvno`, it keeps the next first key
+  // at `krb5.kvno` with a `create` signal, exactly as an emptied info did.
+  // -------------------------------------------------------------------------
+  private infoIsTombstone(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoIsTombstone().');
+    const tombstone = !!info && typeof info === 'object' &&
+      info.kvno == null && info.clearGeneration != null;
+    log.debug('Leaving Krb5PersonKeys.infoIsTombstone(). ' + tombstone);
+    return tombstone;
+  }
+
+  private clearGenerationOf(entry: Json): number {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.clearGenerationOf().');
+    const info = entry ? this.parseInfo(entry.info) : null;
+    const generation = info ? Number(info.clearGeneration) : 0;
+    log.debug('Leaving Krb5PersonKeys.clearGenerationOf().');
+    return Number.isFinite(generation) && generation > 0 ? generation : 0;
+  }
+
+  // What the password observer saw of the keys at the act: the generation,
+  // and whether keys were held. Read in the act's own turn.
+  private observedKeys(name: string): ObservedKeys {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.observedKeys(). name=' + name);
+    const seen = this.directory ? this.directory.readPerson(name) : null;
+    const observed = { generation: this.clearGenerationOf(seen),
+                       hadKeys: !!(seen && seen.keys) };
+    log.debug('Leaving Krb5PersonKeys.observedKeys(). generation ' +
+              observed.generation + ', keys ' + observed.hadKeys + '.');
+    return observed;
+  }
+
+  // Whether a clear landed on `entry` after the act `observed` describes.
+  private clearedSince(observed: ObservedKeys | null | undefined,
+                       entry: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.clearedSince().');
+    if (!observed) {
+      log.debug('Leaving Krb5PersonKeys.clearedSince(). Nothing observed.');
+      return false;
+    }
+    const cleared = !entry ||
+      this.clearGenerationOf(entry) !== observed.generation ||
+      (observed.hadKeys && !entry.keys);
+    log.debug('Leaving Krb5PersonKeys.clearedSince(). ' + cleared);
+    return cleared;
   }
 
   // -------------------------------------------------------------------------
@@ -1551,6 +1642,9 @@ class Krb5PersonKeys {
                   : 'this trust realm has no KDC') + ').');
       return;
     }
+    // WHAT THE KEYS WERE AT THE ACT (#2606), read now, before the queue: a
+    // clear landing while this waits or derives supersedes it.
+    const observed = this.observedKeys(name);
     const queue = this.inFlightKey(name);
     const previous = inFlight.get(queue) || Promise.resolve();
     const next = previous.then(function () {
@@ -1565,7 +1659,8 @@ class Krb5PersonKeys {
                          // #2236: who made the password act, and when.
                          { initiatingEntity: String((info &&
                              info.initiatingEntity) || ''),
-                           atMs: Number(info && info.atMs) || 0 });
+                           atMs: Number(info && info.atMs) || 0 },
+                         observed);
     }).catch(function (e) {
       log.error(errorCodes.tag('STS-KRB-0107') + 'krb5-keys: deriving the ' +
                 'Kerberos keys for ' + name + ' failed: ' +
@@ -1700,7 +1795,8 @@ class Krb5PersonKeys {
                        event: string, hash: string | null,
                        holdMs?: number,
                        previousHash?: string | null,
-                       cause?: KeyCause): Promise<Json> {
+                       cause?: KeyCause,
+                       observed?: ObservedKeys): Promise<Json> {
     const { log, principals, config, errorCodes, audit,
             kcrypto } = this.deps;
     const directory = this.directory;
@@ -1727,6 +1823,15 @@ class Krb5PersonKeys {
                'queued derivation started, so none was made from it; the ' +
                'newer password\'s derivation writes its own.');
       log.debug('Leaving Krb5PersonKeys.derive(). Superseded before it ran.');
+      return { derived: false, why: 'superseded' };
+    }
+    // CLEARED SINCE THE ACT (#2606): an administrator's clear landed while
+    // this waited in the queue. See `clearedSince()`.
+    if (this.clearedSince(observed, current)) {
+      log.info('krb5-keys: ' + name + '\'s Kerberos keys were cleared after ' +
+               'the password was ' + event + ' and before its queued ' +
+               'derivation started, so none was made from it.');
+      log.debug('Leaving Krb5PersonKeys.derive(). Cleared before it ran.');
       return { derived: false, why: 'superseded' };
     }
     const stamp = this.stampOf(current.passwordHash);
@@ -1807,6 +1912,16 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Superseded.');
       return { derived: false, why: 'superseded' };
     }
+    // CLEARED WHILE IT RAN (#2606): the clear does not change the password
+    // hash, so the check above passes it. `again` is read and the write below
+    // is made with no await between them.
+    if (this.clearedSince(observed, again)) {
+      log.info('krb5-keys: ' + name + '\'s Kerberos keys were cleared while ' +
+               'they were being derived, so these were thrown away; the ' +
+               'next password set or verified sign-in derives new ones.');
+      log.debug('Leaving Krb5PersonKeys.derive(). Cleared while it ran.');
+      return { derived: false, why: 'superseded' };
+    }
     const nowMs = Date.now();
     const derivedAt = new Date(nowMs).toISOString();
     // THE OUTGOING RECORD IS THE ONE ON THE ENTRY NOW, not the one read before
@@ -1846,12 +1961,16 @@ class Krb5PersonKeys {
     const againInfo = this.parseInfo(again.info);
     const exported = againInfo && againInfo.keytab &&
       againInfo.keytab.kvno != null ? againInfo.keytab : null;
+    // THE CLEAR GENERATION IS CARRIED ON (#2606), from the entry as it is
+    // now, which `clearedSince()` has just found to be the act's.
+    const generation = this.clearGenerationOf(again);
     const infoValue = JSON.stringify(Object.assign({
       kvno: kvno, etypes: wanted, derivedAt: derivedAt,
       iterations: iterations,
       sealed: sealed.sealed, event: event, stamp: stamp,
       retained: this.retainedInfo(previous, nowMs)
-    }, exported ? { keytab: exported } : {}));
+    }, exported ? { keytab: exported } : {},
+    generation ? { clearGeneration: generation } : {}));
     if (!directory.writePerson(name, sealed.value, infoValue)) {
       log.error(errorCodes.tag('STS-KRB-0109') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be written to their entry.');
@@ -2455,13 +2574,22 @@ class Krb5PersonKeys {
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
-    if (!current.keys && !current.info) {
+    // A TOMBSTONE IS NOTHING HELD (#2606): only keys, or an info that
+    // describes some, are something to clear.
+    const heldInfo = this.parseInfo(current.info);
+    if (!current.keys &&
+        (!current.info || this.infoIsTombstone(heldInfo))) {
       log.debug('Leaving Krb5PersonKeys.clearPersonKeys(). Nothing held.');
       return { ok: true, cleared: false, username: who,
                message: who + ' holds no Kerberos keys, so there was ' +
                         'nothing to clear.' };
     }
-    if (!directory.writePerson(who, null, null)) {
+    // THE TOMBSTONE, one generation up (#2606): every derivation that read
+    // the generation before this write abandons itself when it next looks.
+    const generation = this.clearGenerationOf(current) + 1;
+    const tombstone = JSON.stringify({ clearGeneration: generation,
+                                       clearedAt: new Date().toISOString() });
+    if (!directory.writePerson(who, null, tombstone)) {
       log.debug('Leaving Krb5PersonKeys.clearPersonKeys(). Not written.');
       return this.refusal('STS-ADMIN-0607', 'The Kerberos keys on ' + who +
                           '\'s entry could not be removed.');
@@ -4055,7 +4183,8 @@ class Krb5PersonKeys {
     log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
     const current = directory ? directory.readPerson(name) : null;
     const info = current ? this.parseInfo(current.info) : null;
-    if (!current || !info) {
+    // No keys, a clear's tombstone (#2606) included: nothing to mark.
+    if (!current || !info || !current.keys || this.infoIsTombstone(info)) {
       log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). No keys.');
       return false;
     }
@@ -4211,7 +4340,8 @@ class Krb5PersonKeys {
     out.person = !!current;
     out.disabled = !!(current && current.disabled);
     const info = current ? this.parseInfo(current.info) : null;
-    if (kdc && info) {
+    // A clear's tombstone describes no keys (#2606).
+    if (kdc && info && !this.infoIsTombstone(info)) {
       out.keys = {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
@@ -4257,7 +4387,13 @@ class Krb5PersonKeys {
       return [];
     }
     const collator = new Intl.Collator();
-    const rows = this.directory.personKeyInfos().slice(0);
+    // A CLEAR'S TOMBSTONE IS NOT A ROW (#2606). Only a row the directory says
+    // holds no keys is parsed, so a holder's row still costs nothing here.
+    const self = this;
+    const rows = this.directory.personKeyInfos().filter(function (one) {
+      return one.hasKeys !== false ||
+             !self.infoIsTombstone(self.parseInfo(one.info));
+    });
     // `a.username.localeCompare(b.username)`, which this collator's compare
     // is by definition, built once rather than per comparison.
     rows.sort(function (a, b) {

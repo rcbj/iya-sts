@@ -3160,50 +3160,49 @@ const SPECS: Spec[] = [
     url: 'https://openid.net/specs/openid-connect-backchannel-1_0.html',
     coverage: 'full for the provider (2026-09-17): the two discovery ' +
               'members, the two per-client registration members (https, no ' +
-              'fragment; http only for a confidential client and only where ' +
-              'the outbound policy sends over http — ' +
-              'federation.outboundAllowHttp, development mode — section 2.2, ' +
-              '#123; ' +
-              'at registration, the console, /admin-api and again when ' +
-              'read; backchannel_logout_session_required is stored and ' +
-              'always met, since every token carries sid), the sid claim, ' +
-              'section 2.7\'s revocation at sign-out in every mode of the ' +
-              'refresh tokens issued on the session without offline_access ' +
-              '(oauth2.revokeRefreshOnLogout, #123), and a Logout Token — ' +
-              'typ logout+jwt, iss, aud, iat, exp two minutes on, jti, the ' +
-              'events member, sub and sid, no nonce, signed like the ' +
-              'client\'s ID Token (any algorithm of the table, post-quantum ' +
-              'included) and never with none, and ENCRYPTED like it when the ' +
-              'client registered id_token_encrypted_response_alg — POSTed ' +
-              'form-encoded to every relying party on a session that ends by ' +
-              'ANY sign-out (/oauth2/logout, /logout, wsignout1.0, SAML ' +
-              'Single Logout, the console, /admin-api, an account disabled) ' +
-              'or by EXPIRY (oauth2.backchannelLogoutOnExpiry). Each ' +
-              'delivery is a row of a persisted, replicated store: sent once ' +
-              'for the cluster (the session-end claim, and a claimed lease ' +
-              'per attempt whose time fences a late writer), retried with ' +
-              'backoff by any node across restarts (a timeout, a connection ' +
-              'failure, 5xx, 408 and 429; 200 and 204 success; 400 final, ' +
-              'section 2.8), taken over when the node sending it dies, and ' +
-              'dead-lettered on a final failure — listed, paged and retried ' +
-              'from /admin/logout and /admin-api/logout. Through the ' +
-              'outbound policy (https with the certificate verified; a ' +
-              'private address dialled and pinned in product unless ' +
-              'security.blockPrivateAddresses is on, and a literal ' +
-              'public IP or cloud metadata address refused); one audit ' +
-              'row per outcome and a periodic ' +
-              'summary line. Front-channel logout cannot follow an expiry: ' +
-              'it needs the browser. oauth2.backchannelLogout turns the ' +
-              'members, the claim contribution and the fan-out off ' +
-              'together. And for the RELYING PARTY, as a federation ' +
-              'service provider (#167): /federation/backchannel-logout/{id} ' +
-              'runs section 2.6 whole — signature, iss, aud, iat, the events ' +
-              'member, no nonce, sub or sid, and the jti once ever — ends ' +
-              'the matched session by sid or by sub (section 2.7) and ' +
-              'answers section 2.8. An ENCRYPTED Logout Token (#168) is ' +
-              'decrypted with the relationship\'s own key under the alg and ' +
-              'enc it publishes, and what is inside must be the signed ' +
-              'token.' },
+              'fragment; http only for a confidential client and only ' +
+              'where the outbound policy sends over http — ' +
+              'federation.outboundAllowHttp, development mode — section ' +
+              '2.2, #123; at registration, the console, /admin-api and ' +
+              'again when read; backchannel_logout_session_required is ' +
+              'stored and always met, since every token carries sid), the ' +
+              'sid claim, section 2.7\'s revocation at sign-out in every ' +
+              'mode of the refresh tokens issued on the session without ' +
+              'offline_access (oauth2.revokeRefreshOnLogout, #123), and a ' +
+              'Logout Token — typ logout+jwt, iss, aud, iat, exp two ' +
+              'minutes on, jti, the events member, sub and sid, no nonce, ' +
+              'signed like the client\'s ID Token (any algorithm of the ' +
+              'table, post-quantum included) and never with none, and ' +
+              'ENCRYPTED like it when the client registered ' +
+              'id_token_encrypted_response_alg — POSTed form-encoded to ' +
+              'every relying party on a session that ends by ANY sign-out ' +
+              '(/oauth2/logout, /logout, wsignout1.0, SAML Single Logout, ' +
+              'the console, /admin-api, an account disabled) or by EXPIRY ' +
+              '(oauth2.backchannelLogoutOnExpiry). Each delivery is a row ' +
+              'of a persisted, replicated store: sent once for the cluster ' +
+              '(the session-end claim, and a claimed lease per attempt ' +
+              'whose time fences a late writer), retried with backoff by ' +
+              'any node across restarts (a timeout, a connection failure, ' +
+              '5xx, 408 and 429; 200 and 204 success; 400 final, section ' +
+              '2.8), taken over when the node sending it dies, and ' +
+              'dead-lettered on a final failure — listed, paged and ' +
+              'retried from /admin/logout and /admin-api/logout. Through ' +
+              'the outbound policy (https with the certificate verified; a ' +
+              'private address dialled and pinned in product when ' +
+              'security.outboundAllowedHosts admits it, and a literal ' +
+              'public IP or cloud metadata address refused); one audit row ' +
+              'per outcome and a periodic summary line. Front-channel ' +
+              'logout cannot follow an expiry: it needs the browser. ' +
+              'oauth2.backchannelLogout turns the members, the claim ' +
+              'contribution and the fan-out off together. And for the ' +
+              'RELYING PARTY, as a federation service provider (#167): ' +
+              '/federation/backchannel-logout/{id} runs section 2.6 whole ' +
+              '— signature, iss, aud, iat, the events member, no nonce, ' +
+              'sub or sid, and the jti once ever — ends the matched ' +
+              'session by sid or by sub (section 2.7) and answers section ' +
+              '2.8. An ENCRYPTED Logout Token (#168) is decrypted with the ' +
+              'relationship\'s own key under the alg and enc it publishes, ' +
+              'and what is inside must be the signed token.' },
   { id: 'oidc-discovery', name: 'OpenID Connect Discovery 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-connect-discovery-1_0.html',
@@ -9231,12 +9230,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'relationship with fedWebFinger and fedDiscovery on: a form for ' +
           'an identifier (acct:user@host or a URL), and its answer — ' +
           'WebFinger at that host under the outbound policy (a private ' +
-          'address dialled and pinned in product unless ' +
-          'security.blockPrivateAddresses is on, and a literal public IP ' +
-          'or cloud metadata address refused, no redirect, the cap), an ' +
-          'issuer that ' +
-          'must begin with fedPeer, its discovery document, and a link the ' +
-          'person must follow to sign in there. Off, 403.' },
+          'address dialled and pinned in product when ' +
+          'security.outboundAllowedHosts admits it, and a literal public ' +
+          'IP or cloud metadata address refused, no redirect, the cap), an ' +
+          'issuer that must begin with fedPeer, its discovery document, ' +
+          'and a link the person must follow to sign in there. Off, 403.' },
   { path: '/federation/fragment.js', group: 'Federation',
     name: 'The assertion consumer service\'s fragment script',
     specs: ['oidc', 'oauth-multiple-response-types'],

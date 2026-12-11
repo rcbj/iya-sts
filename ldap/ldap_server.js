@@ -18144,9 +18144,12 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       eachHolderOfAny(['stskrb5keyinfo', 'stskrb5keys'], function (stored) {
         if ((stored.attributes.stskrb5keyinfo ||
              stored.attributes.stskrb5keys) && isPersonEntry(stored)) {
+          // `hasKeys` (#2606): a clear leaves a tombstone info and no keys,
+          // which the register leaves off its list.
           out.push({ username: usernameOfEntry(stored) || stored.dn,
                      info: firstValue(stored, 'stskrb5keyinfo'),
-                     passwordHash: firstValue(stored, 'userpassword') });
+                     passwordHash: firstValue(stored, 'userpassword'),
+                     hasKeys: !!firstValue(stored, 'stskrb5keys') });
         }
       });
       log.debug('Leaving personKeyInfos(). ' + out.length + ' person(s).');
@@ -19728,6 +19731,8 @@ function guardMessages(socket) {
     },
     refused: function (one, refusal) {
       log.debug("Entering refused().");
+      // Before the guard's destroy(), whose `close` writes the row (#2603).
+      noteConnectionEnding(one, 'message-too-large');
       const now = Date.now();
       if (now - messageRefusalLoggedAt < 60000) {
         messageRefusalsUnlogged += 1;
@@ -19769,11 +19774,222 @@ function holdSocket(socket) {
   log.debug("Entering holdSocket().");
   liveConnections.add(socket);
   publishConnectionsSoon();
-  socket.on('close', function () {
+  // A CONNECTION ERROR IS NOTED FOR THE END ROW (#2603): ldapjs destroys a
+  // socket that errs with no error of its own, so `close`'s `hadError` is
+  // false for a TLS failure it handled, and only this listener knows. It
+  // changes nothing else — ldapjs's own `error` listener is already there,
+  // so no error becomes unhandled or handled because of this one.
+  socket.on('error', function (err) {
+    noteConnectionEnding(socket, 'error', (err && err.message) || err);
+  });
+  socket.on('close', function (hadError) {
     liveConnections.delete(socket);
     publishConnectionsSoon();
+    recordConnectionEnd(socket, socket.stsEndReason ||
+      (hadError ? 'error' : 'client-closed'));
   });
   log.debug("Leaving holdSocket().");
+}
+
+// ---------------------------------------------------------------------------
+// THE END OF A BOUND CONNECTION IS AUDITED (#2603, rcbj 2026-12-10).
+//
+// A bound connection IS the LDAP session (RFC 4511 section 4.2; *The
+// connection IS the session* in ldap/CLAUDE.md). Its start has had a
+// `directory.bind` row since the beginning and its end had none: an
+// Unbind, a client that dropped the connection, a sign-out that destroyed
+// it — nothing was recorded, where a browser session's end is
+// `session.end`. Two actions, in the protocol's own vocabulary, as
+// `directory.bind` is:
+//
+//   * `directory.unbind` — the client sent an UnbindRequest (section 4.3),
+//     the one orderly end the protocol has.
+//   * `directory.disconnect` — the connection ended WITHOUT one, and
+//     `detail.reason` says how: `client-closed` (the client closed or
+//     reset it), `sign-out` (this service destroyed it in
+//     `dropConnectionsFor()`: `/logout`, a worker's header, another node's
+//     instruction), `message-too-large` (the message size guard,
+//     `STS-LDAP-0227`, the row `refused` and coded), or `error` (a
+//     connection or TLS error). One action with a reason rather than four,
+//     because the question a reader filters on is "did the client say
+//     goodbye", and `session.end` keeps its reason in the detail too.
+//
+// ONLY A CONNECTION BOUND AS SOMEBODY IS RECORDED. An anonymous or never-
+// bound connection is nobody's session — /logout lists only connections
+// with a key, and `localBoundConnections()` reports `cn=anonymous` as no
+// bind — and on a directory that a load balancer's health check opens and
+// drops every few seconds, a row for each would bury the rows that mean
+// something. A connection whose last bind was anonymous (a re-bind to
+// nobody) ends as nobody's for the same reason; that re-bind has its own
+// `directory.bind` row, which is where the earlier session ended.
+//
+// THE IDENTITY IS THE ONE BOUND AT THE END. `socket.ldap.bindDN` is read at
+// that moment and never copied at the bind (the rule above
+// `liveConnections`): a connection bound as A and then as B ends as B's,
+// and B's own bind row says when it became B's. The mechanism is the one
+// the LAST successful bind stamped (`stampBound()`), for the same reason.
+//
+// EXACTLY ONE ROW PER CONNECTION. An Unbind is followed by the socket's
+// `close`, and both reach here; the first writes the row and marks the
+// SOCKET (`stsEndRecorded`), and the second finds the mark. ldapjs resets
+// the bound DN to `cn=anonymous` after an Unbind as well, so the close
+// would find nobody anyway — the mark is what keeps the rule from resting
+// on that. No shared state: every fact read or written is the socket's
+// own, and node runs a socket's events one at a time, so two connections
+// ending together cannot see each other's marks.
+//
+// WRITTEN IN THE PROCESS THAT HOLDS THE SOCKET, ALWAYS. Neither an Unbind
+// nor a `close` is dispatched to a request worker (*Four things
+// deliberately do not cross*), so with `workers.dispatch` naming `ldap`
+// the row is still the front process's, which writes the audit store like
+// any other process. What a worker decides about a bind reaches the socket
+// through `applyOperationResult()`, the mechanism with it.
+//
+// IN THE REALM OF THE BOUND ENTRY (`inRealmOf()`), the realm whose
+// `directory.bind` row this one closes: a socket carries no realm, and the
+// DN names one, as it does for every handler here.
+//
+// NOT RECORDED: a process that exits. A shutdown ends the process without
+// closing its sockets one by one, no `close` runs, and the audit ring could
+// not be written down after the store closes anyway. Nor the number of
+// operations a connection ran: nothing counts them today, and a counter on
+// every operation is a cost on the hot path this row does not justify.
+//
+// Per connection, not per message, so the Entering and Leaving lines stay.
+// ---------------------------------------------------------------------------
+const CONNECTION_END_SENTENCES = {
+  'client-closed': 'was closed by the client without an Unbind',
+  'sign-out': 'was closed by this service on a sign-out',
+  'message-too-large': 'was closed by this service: a message was over ' +
+                       'the size limit',
+  'error': 'ended on a connection error'
+};
+
+// The first reason this service learns wins: a guard's refusal or a
+// sign-out comes before the `error` and `close` its own destroy() causes.
+/**
+ * Notes why a connection is about to end, unless a reason is noted already.
+ *
+ * @param socket - the connection
+ * @param reason - a key of CONNECTION_END_SENTENCES
+ * @param message - the error's message, for `error`
+ */
+function noteConnectionEnding(socket, reason, message) {
+  log.debug("Entering noteConnectionEnding(). reason=" + reason);
+  if (socket && !socket.stsEndReason) {
+    socket.stsEndReason = reason;
+    if (message) {
+      socket.stsEndError = String(message);
+    }
+  }
+  log.debug("Leaving noteConnectionEnding().");
+}
+
+// What a successful bind leaves on the connection: when, and how. Called on
+// every successful bind (a re-bind is a new session on the same socket) and
+// by `applyOperationResult()` for one a worker decided. `res` carries the
+// mechanism back from a worker, whose `req.connection` is a stub.
+/**
+ * Stamps the connection with the instant and the mechanism of its bind.
+ *
+ * @param req - the bind request
+ * @param res - the bind response
+ * @param mechanism - `simple`, `simple (app password)`, `anonymous` or
+ *   `SASL EXTERNAL`
+ */
+function stampBound(req, res, mechanism) {
+  log.debug("Entering stampBound(). mechanism=" + mechanism);
+  if (req && req.connection) {
+    req.connection.stsBoundAt = Date.now();
+    req.connection.stsBindMechanism = mechanism;
+  }
+  if (res) {
+    res.stsBindMechanism = mechanism;
+  }
+  log.debug("Leaving stampBound().");
+}
+
+/**
+ * Writes the one audit row for the end of a connection bound as somebody:
+ * `directory.unbind` for an Unbind, `directory.disconnect` otherwise.
+ *
+ * @param socket - the connection
+ * @param reason - `unbind`, or a key of CONNECTION_END_SENTENCES
+ * @returns the row written, or null
+ */
+function recordConnectionEnd(socket, reason) {
+  log.debug("Entering recordConnectionEnd(). reason=" + reason);
+  if (!socket || socket.stsEndRecorded) {
+    log.debug("Leaving recordConnectionEnd(). Recorded already.");
+    return null;
+  }
+  const raw = socket.ldap && socket.ldap.bindDN ?
+    String(socket.ldap.bindDN) : '';
+  const dn = raw.toLowerCase() === 'cn=anonymous' ? '' : raw;
+  if (!dn) {
+    log.debug("Leaving recordConnectionEnd(). Nobody was bound.");
+    return null;
+  }
+  socket.stsEndRecorded = true;
+  const unbind = reason === 'unbind';
+  const why = unbind ? 'unbind'
+    : (CONNECTION_END_SENTENCES[reason] ? reason : 'client-closed');
+  const refused = why === 'message-too-large';
+  const secure = !!socket.encrypted;
+  const protocol = secure ? 'LDAPS' : 'LDAP';
+  const mechanism = String(socket.stsBindMechanism || '');
+  const boundAt = Number(socket.stsBoundAt) || 0;
+  const boundForMs = boundAt ? Math.max(0, Date.now() - boundAt) : 0;
+  // The peer's address: node keeps it once read, and ldapjs read it to name
+  // the connection, so it is still there after the close. `ldap.id`
+  // (`address:port`) is the fallback for a socket that never had it read.
+  const address = String(socket.remoteAddress ||
+    String((socket.ldap && socket.ldap.id) || '').replace(/:[^:]*$/, ''));
+  const tail = ' (' + (mechanism || 'mechanism not recorded') +
+    (boundAt ? ', bound ' + Math.round(boundForMs / 1000) + 's' : '') + ')';
+  let row = null;
+  try {
+    row = inRealmOf(dn, function () {
+      return audit.recordDirectory({
+        action: unbind ? 'directory.unbind' : 'directory.disconnect',
+        outcome: refused ? 'refused' : 'success',
+        errorCode: refused ? 'STS-LDAP-0227' : '',
+        actor: consoleKeyFor(dn, getEntry(dn)),
+        actorForm: dn,
+        target: dn,
+        protocol: protocol,
+        channel: secure ? 'ldaps' : 'ldap',
+        address: address,
+        summary: unbind
+          ? 'an Unbind ended the ' + protocol + ' connection bound as ' +
+            dn + tail
+          : 'the ' + protocol + ' connection bound as ' + dn + ' ' +
+            CONNECTION_END_SENTENCES[why] + tail,
+        detail: {
+          reason: why,
+          mechanism: mechanism || undefined,
+          secure: secure,
+          port: secure ? boundTlsPort : boundPort,
+          connection: (socket.ldap && socket.ldap.id) || undefined,
+          boundAt: boundAt ? new Date(boundAt).toISOString() : undefined,
+          boundForMs: boundAt ? boundForMs : undefined,
+          error: why === 'error' && socket.stsEndError
+            ? socket.stsEndError : undefined
+        }
+      });
+    });
+  } catch (e) {
+    // Logged rather than thrown: this runs in a socket's `close` handler,
+    // where a throw is an uncaught exception, and the connection has ended
+    // whether or not its row was written.
+    log.error(errorCodes.tag('STS-LDAP-0230') + 'ldap: the end of the ' +
+              protocol + ' connection bound as ' + dn + ' could not be ' +
+              'audited: ' + ((e && e.message) || e));
+  }
+  log.info('ldap: the ' + protocol + ' connection bound as ' + dn + ' ' +
+           (unbind ? 'ended with an Unbind' : 'ended: ' + why) + '.');
+  log.debug("Leaving recordConnectionEnd().");
+  return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -19991,6 +20207,9 @@ function dropConnectionsFor(key, options) {
     if (!row.key || row.key !== wanted) return;
     dropped.push({ id: row.id, dn: row.dn, secure: row.secure,
                    port: row.port });
+    // The reason the row for this connection's end gives (#2603): the
+    // `close` this destroy() causes reads it.
+    noteConnectionEnding(row.socket, 'sign-out');
     try {
       row.socket.destroy();
     } catch (e) {
@@ -20853,8 +21072,12 @@ function operationOutcome(operation, req, res, failure) {
   // THE DN A CERTIFICATE BIND NAMED (#1047): set by the handler on the
   // response, and set by `applyOperationResult()` on the real one, where
   // node-ldapjs reads it.
+  // AND THE MECHANISM A BIND STAMPED (#2603), which the front process puts
+  // on the socket for the row its end writes: `stampBound()`.
   return { ok: true, entries: rest, endArg: res.collected.endArg,
-           bindDN: typeof res.bindDN === 'string' ? res.bindDN : undefined };
+           bindDN: typeof res.bindDN === 'string' ? res.bindDN : undefined,
+           mechanism: typeof res.stsBindMechanism === 'string'
+             ? res.stsBindMechanism : undefined };
 }
 
 // SEARCH ENTRIES A WORKER COLLECTED, WRITTEN TO THE REAL RESPONSE: at the end
@@ -20915,9 +21138,7 @@ function applyOperationResult(operation, req, res, next, result) {
     // handler does on its own success path, and they are ordered the same way:
     // stamp the socket, then publish a TICK LATER, because ldapjs sets the
     // bound DN only once the handler chain has returned.
-    if (req.connection) {
-      req.connection.stsBoundAt = Date.now();
-    }
+    stampBound(req, null, String(result.mechanism || ''));
     if (typeof result.bindDN === 'string') {
       res.bindDN = result.bindDN;
     }
@@ -21602,9 +21823,7 @@ function externalBind(req, res, next) {
         identity.username
       : 'a TLS client certificate issued to ' + identity.username
   });
-  if (req.connection) {
-    req.connection.stsBoundAt = Date.now();
-  }
+  stampBound(req, res, 'SASL EXTERNAL');
   publishConnectionsSoon();
   res.bindDN = entryDn;
   res.end();
@@ -22071,9 +22290,11 @@ server.bind('', function (req, res, next) {
   // It is set on every successful bind, including a re-bind on a connection
   // that was already bound as somebody else — that is a new session on the same
   // socket, and dating it from the first bind would age it wrongly.
-  if (req.connection) {
-    req.connection.stsBoundAt = Date.now();
-  }
+  //
+  // And HOW it was bound (#2603), which the row for the connection's end
+  // names: `stampBound()`.
+  stampBound(req, res, !dn ? 'anonymous'
+    : appPassword ? 'simple (app password)' : 'simple');
   // AND TELL THE REQUEST WORKERS, because this is the event that matters to
   // them: an unbound socket is nobody's session and a bound one is, so a
   // snapshot taken before this line is a snapshot in which this person is not
@@ -24253,6 +24474,11 @@ async function* windowedSearchCandidates(base, filter) {
 server.unbind(function (req, res, next) {
   log.debug('Entering the LDAP unbind handler.');
   log.info('ldap: UNBIND');
+  // THE END OF THE SESSION (#2603), written here rather than at the `close`
+  // that follows: ldapjs puts `cn=anonymous` back on the connection once
+  // this handler returns, so this is the last moment the bound DN is there
+  // to read. The close then finds the row written. `recordConnectionEnd()`.
+  recordConnectionEnd(req.connection, 'unbind');
   res.end();
   log.debug('Leaving the LDAP unbind handler.');
   return next();

@@ -376,32 +376,24 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "e06d92d1ec6dfafa",
-    "text": "`*` 允许任何主机名，并且是开发模式的默认值。产品模式默认为空。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机。本服务发出的每一个出站调用都会查询此列表：公共 IP 地址或域名只有出现在其中才会被连接。`*` 条目并不表示公共 IP 地址；请写上地址本身。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。专用地址无需列出也会被连接。`security.blockPrivateAddresses` 只在调用方或已发布的文档给出该地址时拒绝它，从不拒绝管理员配置的地址。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
+    "en": "ade1ea23a082463b",
+    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。`devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机在未列出时仍可连接。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "将空主机列表视为任意主机"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "ebb506a1eb3a0599",
-    "text": "开启时，空的 `security.outboundAllowedHosts` 被读作 `*`，即任意主机名，与 1.1.x 版本的读法相同，并会发出一次警告说明这一点。1.1.x 的升级脚本会开启它；新安装保持关闭。无论哪种情况，列出主机的列表都按原样使用。关闭（默认）时，空列表会拒绝所有公网 IP 地址和域名。若要收紧已升级的安装，请将其关闭，或列出主机。"
-  },
-  "security.blockPrivateAddresses|label": {
-    "en": "907f1578a2877feb",
-    "text": "阻止专用地址"
-  },
-  "security.blockPrivateAddresses|description": {
-    "en": "0a564ab8158ec398",
-    "text": "关闭（默认）时，出站请求可以访问专用、环回、链路本地或保留地址，并且产品模式会把连接固定到已检查的地址。开启时，产品模式拒绝由调用方或已发布的文档给出的这些地址，但 `devices.androidStatusUrl`、`risk.mdsUrl` 和 `risk.breachApiUrl` 的主机除外。管理员配置的地址，例如联合伙伴、邮件中继或数据库，仍会被连接。云元数据地址无论开关如何都会被拒绝。字面公共 IP 地址只有写入 `security.outboundAllowedHosts` 时才会在产品模式下被连接。开发模式无论此项如何设置都会连接专用地址，并连接列表允许的地址且不固定。"
+    "en": "fbed7e88b98bb513",
+    "text": "开启时，`security.outboundAllowedHosts` 按 1.1.x 版本的读法读取，并会发出一次警告说明这一点：未列出任何主机名、域或公网 IP 地址的列表被读作 `*`，即任意主机名；列出了主机但未列出内部地址的列表则允许所有内部地址。1.1.x 的升级脚本会开启它；新安装保持关闭。无论哪种情况，两者都列出的列表都按原样使用。关闭（默认）时，列表按原样读取。若要收紧已升级的安装，请将其关闭，或列出主机和内部地址。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "对本服务可连接的主机跳过离开提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "48b8568f7be81d2a",
-    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。单个星号是该列表的默认值，表示每一台主机，因此在不收窄列表的情况下开启此项会信任每一个外部站点。关闭（默认）时，每个外部站点都会先询问。"
+    "en": "028bb16ce14ef0be",
+    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。单个星号表示每一台主机，因此在列表为单个星号时开启此项会信任每一个外部站点。该星号是开发模式的默认值；产品模式将该列表默认为 `private,loopback`，它不表示任何主机。关闭（默认）时，每个外部站点都会先询问。"
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3952,8 +3944,8 @@
     "text": "Android 证明状态列表地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "1cd127a60627a7e7",
-    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且除非开启 `security.blockPrivateAddresses`，否则会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
+    "en": "11023bdf6b6330ae",
+    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4840,8 +4832,8 @@
     "text": "可从中获取吊销信息的内部主机"
   },
   "pki.revocationInternalHosts|description": {
-    "en": "b0dff70f1852b20b",
-    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，除非开启 `security.blockPrivateAddresses`，此时拒绝这样的主机（STS-PKI-0326）。此处列出的主机仍会被连接并固定，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。列在此处的字面公共 IP 地址会被连接并固定。仅在 `security.outboundAllowedHosts` 中指名的地址在产品模式下会被连接并固定，两个列表都未指名的地址会被拒绝。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接出站列表允许的地址。"
+    "en": "0891fcf16795e33f",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，前提是 `security.outboundAllowedHosts` 允许它；列表不允许的主机会被拒绝（STS-PKI-0326）。此处列出的主机仍会被连接并固定，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。列在此处的字面公共 IP 地址会被连接并固定。仅在 `security.outboundAllowedHosts` 中指名的地址在产品模式下会被连接并固定，两个列表都未指名的地址会被拒绝。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接出站列表允许的地址。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -5764,8 +5756,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "c518c1bdec2e17db",
-    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下会拨打并固定专用地址，除非打开了 security.blockPrivateAddresses；字面公共 IP 地址和云元数据地址一律拒绝），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
+    "en": "85efb71ce71daa32",
+    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下，当 security.outboundAllowedHosts 允许时会拨打并固定专用地址；字面公共 IP 地址和云元数据地址一律拒绝），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -10556,8 +10548,8 @@
     "text": "Pwned Passwords 范围 API"
   },
   "risk.breachApiUrl|description": {
-    "en": "ecd9bde4ccd26068",
-    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）。当公共 IP 地址被拒绝或开启 `security.blockPrivateAddresses` 时，此主机仍保持可连接。"
+    "en": "902a3218ab990054",
+    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）。当公共 IP 地址被拒绝，或 `security.outboundAllowedHosts` 既未列出此主机也不允许其地址时，此主机仍保持可连接。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10596,8 +10588,8 @@
     "text": "FIDO 元数据 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "42c642b6e6c03536",
-    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且除非开启 `security.blockPrivateAddresses`，否则会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
+    "en": "81a33ae85e0bcaa8",
+    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https）。产品模式下拒绝公共 IP 地址，并且当 `security.outboundAllowedHosts` 允许时会连接专用地址；此主机无论哪种情况都会被连接，不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

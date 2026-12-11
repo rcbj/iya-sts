@@ -21,7 +21,8 @@
 //      A1 alice's certificate binds her, with an empty name, with her own
 //         `dn:` and `u:` authzId; the connection is bound as her entry
 //         (`boundConnections()`), and in product a search of her entry,
-//         refused unbound, succeeds bound;
+//         refused unbound, succeeds bound; an Unbind after the bind is
+//         one `directory.unbind` row naming her and SASL EXTERNAL (#2603);
 //      A2 refusals, each with its result code and its STS-LDAP code: an
 //         authzId naming bob (50, 0189) or in neither form (50, 0189), a
 //         bind name naming bob (49, 0190), no certificate (48, 0179), a
@@ -131,8 +132,13 @@ function connection(socket) {
   socket.on('error', function (e) {
     fail('error: ' + ((e && e.message) || e));
   });
+  let closedResolve = null;
+  const whenClosed = new Promise(function (resolve) {
+    closedResolve = resolve;
+  });
   socket.on('close', function () {
     fail('closed');
+    closedResolve();
   });
   let next = 1;
   log.debug("Leaving connection().");
@@ -156,6 +162,15 @@ function connection(socket) {
         timer.unref();
         socket.write(build(id));
       });
+    },
+    // RFC 4511 section 4.3 (#2603): no answer, and the server closes the
+    // connection; resolved when it has.
+    unbind: function () {
+      log.debug("Entering unbind().");
+      const id = next++;
+      socket.write(Buffer.from([0x30, 0x05, 0x02, 0x01, id, 0x42, 0x00]));
+      log.debug("Leaving unbind().");
+      return whenClosed;
     },
     end: function () {
       log.debug("Entering end().");
@@ -462,6 +477,35 @@ async function childBody() {
     got.conn.end();
     t.check(got.answer.status === 0, 'A1. with her own DN as the bind name',
             brief(got.answer));
+    // AND ITS END (#2603): an Unbind on a connection SASL EXTERNAL bound is
+    // one `directory.unbind` row naming her and the mechanism, over LDAPS.
+    const unbindSince = Date.now();
+    got = await bindOnce(port, issued.alice, 'EXTERNAL');
+    await got.conn.unbind();
+    let ends = [];
+    for (let i = 0; i < 40; i += 1) {
+      ends = audit.list().filter(function (row) {
+        return row && row.action === 'directory.unbind' &&
+               Number(row.at) >= unbindSince;
+      });
+      if (ends.length) {
+        break;
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 50);
+      });
+    }
+    const end = ends[0] || {};
+    t.check(got.answer.status === 0 && ends.length === 1 &&
+            String(end.target).toLowerCase() === aliceDn.toLowerCase() &&
+            end.actor === 'lsealice' && end.protocol === 'LDAPS' &&
+            (end.detail || {}).mechanism === 'SASL EXTERNAL' &&
+            (end.detail || {}).secure === true &&
+            (end.detail || {}).port === port &&
+            /\(SASL EXTERNAL, bound \d+s\)$/.test(String(end.summary)),
+            'A1. an Unbind after a SASL EXTERNAL bind is one ' +
+            'directory.unbind row naming her and the mechanism',
+            JSON.stringify(ends));
 
     // -----------------------------------------------------------------------
     // A2. REFUSALS

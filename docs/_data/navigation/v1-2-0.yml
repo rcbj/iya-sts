@@ -175,6 +175,7 @@
     - { title: Service accounts, url: /service-accounts.html }
     - { title: LDAP, url: /ldap.html }
     - { title: LDAP schema, url: /ldap-schema.html }
+    - { title: "Video: LDAP over LDAPS, with the protocol debugger", url: /ldap-video.html }
     - { title: Abstract data model, url: /data-model.html }
     - { title: Directory models, url: /data-model-directory.html }
     - { title: Persistence models, url: /data-model-persistence.html }
