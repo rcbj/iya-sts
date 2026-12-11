@@ -722,7 +722,8 @@ function logUnitRefusal(u, doom, answer) {
   log.error(errorCodes.tag(doom.code) + 'persistence: ' + u.name +
             ' was rolled back because ' + doom.why + '; it is answered ' +
             answer + ' instead of its result, and a retry starts from the ' +
-            'state before both. #1590.');
+            'state before both. #1590.' +
+            (doom.cause ? ' Cause: ' + doom.cause + '.' : ''));
   log.debug("Leaving logUnitRefusal().");
 }
 

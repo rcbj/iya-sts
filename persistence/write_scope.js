@@ -227,7 +227,8 @@ const DOOMS = {
  *   state: string, name?: string, parent?: any, deps?: Set<number>,
  *   dependants?: Set<number>, children?: Set<number>, saved?: Set<string>,
  *   after?: Function[], waiters?: Function[], doom?: any,
- *   pinned?: number, spared?: Set<number> }} WriteRecord
+ *   pinned?: number, spared?: Set<number>,
+ *   depKinds?: Map<number, string> }} WriteRecord
  */
 
 /**
@@ -420,10 +421,10 @@ function noteDependency(rec, key) {
       victim.spared.add(id);
     });
     if (victim === mine) {
-      doom(rec, 'cycle');
+      doom(rec, 'cycle', 'it met ' + describe(other, kindOf(key)));
       return;
     }
-    doom(victim, 'cycle');
+    doom(victim, 'cycle', 'it was met by ' + describe(mine, kindOf(key)));
     if (topOf(other) === victim) {
       // No edge into the operation rolled back: this write stands on its
       // own, and the abort gives its frame that operation's image.
@@ -432,6 +433,10 @@ function noteDependency(rec, key) {
   }
   rec.deps.add(prev);
   other.dependants.add(rec.id);
+  if (!rec.depKinds) {
+    rec.depKinds = new Map();
+  }
+  rec.depKinds.set(prev, kindOf(key));
 }
 
 // Whether `from`, or a unit it depends on, directly or not, belongs to the
@@ -469,19 +474,58 @@ function reaches(from, top, tops) {
   return false;
 }
 
+// An open unit for a refusal's log line: what it is and how long it has
+// been open, and the KIND of the key it was met over (never the key's id,
+// which can be a handle or a token). Not hot: only a refusal asks.
+function describe(u, kind) {
+  log.debug("Entering describe().");
+  if (!u) {
+    log.debug("Leaving describe(). None.");
+    return 'an operation that has ended';
+  }
+  let text = u.name + ' (open ' + (Date.now() - u.at) + ' ms';
+  const waits = [];
+  (u.deps || new Set()).forEach(function (id) {
+    const dep = live.get(id);
+    if (dep) {
+      waits.push(dep.name);
+    }
+  });
+  if (waits.length) {
+    text += ', itself waiting on ' + waits.join(', ');
+  }
+  text += ')';
+  if (kind) {
+    text += ' over ' + kind;
+  }
+  log.debug("Leaving describe().");
+  return text;
+}
+
+// The kind of a key (`kind\u0000id`).
+function kindOf(key) {
+  log.debug("Entering kindOf().");
+  log.debug("Leaving kindOf().");
+  return String(key).split('\u0000')[0];
+}
+
 /**
  * Marks an open unit to be rolled back at its end, and wakes its wait.
  * The first reason given is the one kept.
  * @param u - the unit
  * @param why - a key of DOOMS
+ * @param cause - the other operation, for the log; optional
  */
-function doom(u, why) {
+function doom(u, why, cause) {
   log.debug("Entering doom(). " + why);
   if (!u || u.doom || !DOOMS[why]) {
     log.debug("Leaving doom(). Already doomed or not a reason.");
     return;
   }
   u.doom = Object.assign({ reason: why }, DOOMS[why]);
+  // WHICH OPERATION, for the refusal's log line (#1590 P1): a 503 that
+  // names only its own route cannot be traced to what held it.
+  u.doom.cause = cause || '';
   if (why === 'cycle') {
     unitCounts.cycles += 1;
   } else if (why === 'timeout') {
@@ -1083,7 +1127,15 @@ function ready(u, waitMs) {
     check();
     if (!done) {
       timer = setTimeout(function () {
-        doom(u, 'timeout');
+        const open = [];
+        u.deps.forEach(function (id) {
+          const dep = live.get(id);
+          if (dep) {
+            open.push(describe(dep, u.depKinds && u.depKinds.get(id)));
+          }
+        });
+        doom(u, 'timeout', 'it waited ' + bound + ' ms on ' +
+             (open.length ? open.join('; ') : 'nothing still open'));
         finish();
       }, bound);
       if (timer && typeof timer.unref === 'function') {
@@ -1194,7 +1246,9 @@ function abortUnit(u, why) {
   log.debug("Entering abortUnit(). " + why);
   const others = dependantsOf(u);
   others.forEach(function (one) {
-    doom(one, topOf(one) === topOf(u) ? 'parent' : 'cascade');
+    doom(one, topOf(one) === topOf(u) ? 'parent' : 'cascade',
+         'it wrote on top of ' + describe(u, one.depKinds &&
+                                          one.depKinds.get(u.id)));
     if (topOf(one) !== topOf(u)) {
       unitCounts.cascaded += 1;
     }
