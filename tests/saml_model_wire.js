@@ -850,6 +850,12 @@ function normalise(record) {
     // A page's incident number, a held request's and a pending sign-in's
     // handle.
     ['incident', /(Incident ID<\/dt><dd><code>)\d+/g],
+    // AN ERROR PAGE'S SESSION, BY NAME: the session's sid is random, and
+    // `random` below needs a capital AND a digit, which a random sid
+    // sometimes lacks, and the page then differed from the snapshot (unit
+    // runs of #2640 and #2643, 2026-12-11). Written as `<random>`, which is
+    // what the snapshot recorded.
+    ['session', /(Session<\/dt><dd><code>)[^<]+/g],
     ['handle', /\b(authn|rid|fid)=[A-Za-z0-9_-]{12,}/g],
     // The step's text is JSON.stringify()'s, with no space after a colon:
     // until #1579 this read `": "` and never matched, so a handle with no
@@ -883,6 +889,8 @@ function normalise(record) {
         text = text.replace(pair[1], 'value=\\"<value>\\"');
       } else if (pair[0] === 'incident') {
         text = text.replace(pair[1], '$1<incident>');
+      } else if (pair[0] === 'session') {
+        text = text.replace(pair[1], '$1<random>');
       } else if (pair[0] === 'handle') {
         text = text.replace(pair[1], '$1=<handle>');
       } else if (pair[0] === 'handleParam') {
