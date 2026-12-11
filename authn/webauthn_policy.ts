@@ -132,7 +132,19 @@ const FALLBACK_ALGS = ['ES256', 'RS256'];
  */
 // ONE COPY since #718: the passkey policy's, which decides whether a key's
 // algorithm is post-quantum and cannot require this module back.
+// TWO LISTS SINCE #2630: `PQC_ALGS` answers "is this post-quantum?" and
+// holds the hybrid composites too (ML-DSA-87-ES384, ML-DSA-65-ES384);
+// `PQC_DEFAULT_ALGS`, the ML-DSA three, is what is REQUESTED where a list
+// names no post-quantum algorithm, because a composite's COSE identifier is
+// still a draft's request and is offered only where an administrator ticked
+// it.
 const PQC_ALGS = passkeyPolicy.POST_QUANTUM_ALGORITHMS.slice();
+/**
+ * The post-quantum algorithms requested where a list names none: ML-DSA
+ * only, never a composite (#2630).
+ */
+const PQC_DEFAULT_ALGS =
+  passkeyPolicy.POST_QUANTUM_DEFAULT_ALGORITHMS.slice();
 
 // ---------------------------------------------------------------------------
 // THE TWO LANES (#643, 2026-10-19): a classical passkey and a post-quantum
@@ -932,7 +944,7 @@ class WebauthnPolicy {
     const pq = offered.filter(function (name) {
       return PQC_ALGS.indexOf(name) >= 0;
     });
-    const out = pq.length ? pq : PQC_ALGS.filter(function (name) {
+    const out = pq.length ? pq : PQC_DEFAULT_ALGS.filter(function (name) {
       return ALG_IDS[name] !== undefined;
     });
     log.debug('Leaving WebauthnPolicy.algorithmsOffered(). ' + out.length +
@@ -1291,7 +1303,8 @@ class WebauthnPolicy {
     const named = this.lanedAlgorithms(lane).filter(function (name) {
       return PQC_ALGS.indexOf(name) >= 0;
     });
-    const out = named.length ? named : PQC_ALGS.filter(function (name) {
+    const out = named.length ? named
+      : PQC_DEFAULT_ALGS.filter(function (name) {
       return ALG_IDS[name] !== undefined;
     });
     log.debug('Leaving WebauthnPolicy.upgradeAlgorithms(). ' + out.length +
@@ -1355,7 +1368,8 @@ class WebauthnPolicy {
       const named = all.filter(function (name) {
         return PQC_ALGS.indexOf(name) >= 0;
       });
-      const out = named.length ? named : PQC_ALGS.filter(function (name) {
+      const out = named.length ? named
+      : PQC_DEFAULT_ALGS.filter(function (name) {
         return ALG_IDS[name] !== undefined;
       });
       log.debug('Leaving WebauthnPolicy.lanedAlgorithms(). ' + out.length +
@@ -1441,7 +1455,7 @@ class WebauthnPolicy {
       if (!kept.length) {
         log.debug('Leaving WebauthnPolicy.configuredAlgorithms(). PQC ' +
                   'only, and the list names no ML-DSA: all three.');
-        return PQC_ALGS.slice();
+        return PQC_DEFAULT_ALGS.slice();
       }
     }
     if (mode === 'pq-first') {
@@ -1451,7 +1465,8 @@ class WebauthnPolicy {
       const named = kept.filter(function (name) {
         return PQC_ALGS.indexOf(name) >= 0;
       });
-      const pq = named.length ? named : PQC_ALGS.filter(function (name) {
+      const pq = named.length ? named
+        : PQC_DEFAULT_ALGS.filter(function (name) {
         return ALG_IDS[name] !== undefined;
       });
       kept = pq.concat(kept.filter(function (name) {
@@ -2661,6 +2676,7 @@ export = {
   LANES: LANES,
   PRIMARY_LANE: PRIMARY_LANE,
   PQC_ALGS: PQC_ALGS,
+  PQC_DEFAULT_ALGS: PQC_DEFAULT_ALGS,
   INSECURE_ALGS: INSECURE_ALGS,
   creationOptions: slot.forward('creationOptions'),
   authenticatorKinds: slot.forward('authenticatorKinds'),

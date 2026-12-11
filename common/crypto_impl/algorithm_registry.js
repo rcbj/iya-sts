@@ -61,8 +61,9 @@
 // `RECORDED` is what each surface and consumer does TODAY, member by member.
 // An empty setting means that order. COSE has three such lists on purpose:
 // mdoc (ISO/IEC 18013-5) takes no RSA, the status-list engine takes neither
-// the fully specified forms nor RS1, and the verifier takes all twenty. A row
-// on a surface is therefore not a promise that every consumer takes it.
+// the fully specified forms nor RS1, and the verifier takes all twenty-two
+// (the two composites since #2630). A row on a surface is therefore not a
+// promise that every consumer takes it.
 //
 // ---------------------------------------------------------------------------
 // WHAT IS NOT HERE: the settings' narrower lists that are a decision about one
@@ -143,6 +144,34 @@ const SURFACES = ['jose', 'cose', 'xml', 'x509', 'cms', 'di', 'httpsig',
 // names is with the others.
 const RAW_SIGNATURE_FAMILIES = ['rsa-pkcs1', 'rsa-pss', 'ecdsa', 'eddsa',
                                 'pq'];
+
+// THE COMPOSITES' COSE IDENTIFIERS ARE PROVISIONAL (#2630, 2026-12-11), and
+// this is the ONE place they are written. draft-ietf-jose-pq-composite-sigs-07
+// section 5.2 asks IANA for them ("TBD (request assignment -57)"), and none is
+// assigned yet. When IANA assigns them, or a later revision asks for others,
+// change the number here and nothing else: the rows below, the COSE list the
+// verifier reads, the passkey setting's notes and the documentation all read
+// it from here. A passkey stores its algorithm's NAME (`authn/webauthn.js`'s
+// `coseKeyToJwk()` puts the JOSE name on the JWK) and is mapped to a number
+// only at verification, so a passkey enrolled under the old number goes on
+// signing in after the change. `COMPOSITE_COSE_REVISION` names the revision the
+// numbers and the bytes come from; `tests/algorithm_registry.js` holds every
+// provisional row to it.
+//
+// The bytes need no such care: section 4 is RFC 10073's SerializePublicKey
+// (the ML-DSA key, then the uncompressed P-384 point) in an AKP key's `pub`,
+// and SerializeSignatureValue (the ML-DSA signature, then a DER
+// Ecdsa-Sig-Value) as the signature, with an empty context string — what
+// `pq_jose.js` already signs and verifies for the JOSE spelling.
+//
+// Only the two the WebAuthn discussion asks for (w3c/webauthn#2521) are here.
+// The draft also asks for -54 (ML-DSA-44-ES256), -55 (ML-DSA-65-ES256) and -58
+// (ML-DSA-44-Ed25519); each is one entry below and a `cose` on its row.
+const COMPOSITE_COSE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
+const PROVISIONAL_COSE = Object.freeze({
+  'ML-DSA-87-ES384': -57,
+  'ML-DSA-65-ES384': -56
+});
 
 // The rows, in preference order. Generated once from the tables they replaced
 // and edited here since.
@@ -478,6 +507,7 @@ const ROWS = [
   { id: 'ML-DSA-87-ES384', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-87-ES384',
+    cose: PROVISIONAL_COSE['ML-DSA-87-ES384'],
     pki: 'mldsa87-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.49',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -488,13 +518,16 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-87-ES384',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-87-ES384', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   // JOSE's name since draft -07 (#2545); X.509's id-MLDSA65-ECDSA-P384-
   // SHA512, one row because the two sign under the same Label.
   { id: 'ML-DSA-65-ES384', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-ES384',
+    cose: PROVISIONAL_COSE['ML-DSA-65-ES384'],
     pki: 'mldsa65-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.46',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -505,7 +538,9 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-65-ES384',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-65-ES384', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-65-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
@@ -1479,8 +1514,10 @@ const RECORDED = {
          'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
          'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
          'ML-DSA-87-Ed448'],
+  // The two composites last (#2630), read from `PROVISIONAL_COSE` above.
   cose: [-7, -35, -36, -8, -257, -258, -259, -37, -38, -39, -48, -49, -50, -9,
-         -51, -52, -47, -19, -53, -65535],
+         -51, -52, -47, -19, -53, -65535, PROVISIONAL_COSE['ML-DSA-87-ES384'],
+         PROVISIONAL_COSE['ML-DSA-65-ES384']],
   'cose.status': [-7, -35, -36, -8, -47, -37, -38, -39, -257, -258, -259, -48,
                   -49, -50],
   'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50],
@@ -1904,6 +1941,20 @@ function coseNames() {
   return table;
 }
 
+/**
+ * The COSE identifiers that are a draft's request rather than an IANA
+ * assignment (#2630), by name, with the revision they come from.
+ *
+ * @returns `{ revision, ids: { name: identifier } }`
+ */
+function provisionalCoseIds() {
+  log.debug("Entering provisionalCoseIds().");
+  const out = { revision: COMPOSITE_COSE_REVISION,
+                ids: Object.assign({}, PROVISIONAL_COSE) };
+  log.debug("Leaving provisionalCoseIds().");
+  return out;
+}
+
 /** @returns the COSE identifiers of the broken algorithms */
 function insecureCoseIds() {
   log.debug("Entering insecureCoseIds().");
@@ -2063,6 +2114,7 @@ module.exports = {
   coseTable: coseTable,
   coseNames: coseNames,
   insecureCoseIds: insecureCoseIds,
+  provisionalCoseIds: provisionalCoseIds,
   coseIds: coseIds,
   coseIdsByName: coseIdsByName,
   xmlSignatureMethods: xmlSignatureMethods,

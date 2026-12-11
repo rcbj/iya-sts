@@ -154,7 +154,8 @@ async function runBody(t) {
   })) === '["webauthn.insecureAlgorithms:RS1"]' &&
           JSON.stringify((rules.aloneWhileOn || []).map(function (rule) {
             return rule.setting + ':' + rule.values.slice().sort().join('|');
-          })) === '["webauthn.pqcOnly:ML-DSA-44|ML-DSA-65|ML-DSA-87"]',
+          })) === '["webauthn.pqcOnly:ML-DSA-44|ML-DSA-65|ML-DSA-65-ES384|' +
+                  'ML-DSA-87|ML-DSA-87-ES384"]',
           '8. the setting describes Select all\'s two rules',
           JSON.stringify(rules));
   t.check(other.selectAll === undefined,
@@ -183,9 +184,11 @@ async function runBody(t) {
           plain.join(','));
   t.check(pick({ 'webauthn.insecureAlgorithms': true }).indexOf('RS1') >= 0,
           '8. with insecure algorithms on, it ticks RS1 too');
+  // The hybrid composites are post-quantum too (#2630).
   t.equal(pick({ 'webauthn.pqcOnly': true }).join(','),
-          'ML-DSA-87,ML-DSA-65,ML-DSA-44',
-          '8. with post-quantum only on, it ticks ML-DSA alone');
+          'ML-DSA-87,ML-DSA-65,ML-DSA-44,ML-DSA-87-ES384,ML-DSA-65-ES384',
+          '8. with post-quantum only on, it ticks the post-quantum ones ' +
+          'alone');
   const locked = JSON.parse(JSON.stringify(described));
   locked.selectAll.onlyWhileOn[0].canBeOn = false;
   t.check(SettingsForms.selectAllValues(locked, function () {
