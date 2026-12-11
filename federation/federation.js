@@ -4578,7 +4578,12 @@ function recordFailure(id, why) {
     }
     record.fedLastError = String(why || 'refused, with no reason recorded');
     record.fedLastErrorAt = generalizedTime();
-    persist(record);
+    // OUTSIDE THE OPERATION'S UNIT (#1590 P1): the sign-in it describes is
+    // often answered 502 and rolled back, and the record of why is the one
+    // thing that must outlive it — as the audit row below does.
+    require('../persistence/write_scope').independent(function () {
+      persist(record);
+    });
     forgetReleaseIndexes();
     // An audit row as well as the attribute, because the attribute holds ONE
     // failure and somebody debugging a partner that intermittently fails needs

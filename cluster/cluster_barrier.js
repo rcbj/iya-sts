@@ -186,6 +186,9 @@ const writeScope = require('../persistence/write_scope');
 const UNIT = Symbol('sts.clusterBarrier.unit');
 // Why an operation failed, set by an error handler on its response.
 const FAILED = Symbol('sts.clusterBarrier.failed');
+// A 5xx the PROTOCOL requires for a refusal (a SOAP Sender fault): what the
+// operation wrote about the refusal commits, as a 4xx's does.
+const REFUSAL = Symbol('sts.clusterBarrier.refusal');
 // Set once the answer was handed over, so a `close` does not end the unit.
 const ANSWERED = Symbol('sts.clusterBarrier.answered');
 // The LDAP results that are a FAILURE of the operation rather than its
@@ -661,6 +664,24 @@ function noteFailure(res, err) {
 }
 
 /**
+ * Records that a 5xx answer is a REFUSAL, not a failure (#1590 P1): a
+ * protocol that answers a refusal with 500 (WS-Trust's SOAP Sender faults,
+ * WS-Trust 1.4 section 11) commits what it wrote about it — the delegation
+ * act, a failure count — as a 4xx would (rcbj's Q1). An exception or a
+ * `next(err)` on the same response still makes it a failure.
+ *
+ * @param res - the response
+ * @param why - what was refused, for the log
+ */
+function noteRefusal(res, why) {
+  log.debug("Entering noteRefusal().");
+  if (res) {
+    res[REFUSAL] = String(why || 'a refusal');
+  }
+  log.debug("Leaving noteRefusal().");
+}
+
+/**
  * The error middleware the composition root installs after every route, so
  * an exception or a `next(err)` from any of them marks its response before
  * anything answers it. It answers nothing itself.
@@ -682,7 +703,7 @@ function failureMarker() {
 function failedAnswer(res) {
   log.debug("Entering failedAnswer().");
   const why = res[FAILED] ||
-    (Number(res.statusCode) >= 500
+    (Number(res.statusCode) >= 500 && !res[REFUSAL]
       ? 'it was answered ' + res.statusCode : '');
   log.debug("Leaving failedAnswer(). " + (why ? 'Failed.' : 'Not failed.'));
   return why;
@@ -1636,6 +1657,7 @@ module.exports = {
   settleAnswered: settleAnswered,
   abandon: abandon,
   noteFailure: noteFailure,
+  noteRefusal: noteRefusal,
   failureMarker: failureMarker,
   unitReport: unitReport,
   tracked: tracked,

@@ -53,6 +53,12 @@
 //    key set and certificate authority, whose rows are not in the unit
 //    until #1590 P3, and a new realm's existence has no before-image yet;
 //    `pki/build` is P3's too.
+//
+// C. WHAT A 5XX KEEPS, in the same child (full run 48854639083): a route
+//    of the test's own behind the barrier. C1 a 500 rolls back; C2 a 500
+//    marked a refusal (`noteRefusal()`, WS-Trust's SOAP Sender faults)
+//    commits; C3 a 502 rolls back while a write made `independent()` (a
+//    relationship's lastError) stays; C4 a 4xx commits.
 // ===========================================================================
 
 const fs = require('fs');
@@ -666,6 +672,63 @@ function childMain() {
            unequal.join('; ').slice(0, 1500));
     }
     writeScope.wrote = wrote;
+
+    // C. WHAT A 5XX KEEPS (full run 48854639083): a route of this child's
+    // own behind the barrier, writing a store of its own.
+    const kept = new Map();
+    writeScope.setApplier('uac', function (id, image) {
+      if (image === undefined) {
+        kept.delete(id);
+      } else {
+        kept.set(id, image);
+      }
+    });
+    const put = function (key, value) {
+      writeScope.remember('uac', key, kept.has(key) ? kept.get(key)
+        : undefined);
+      kept.set(key, value);
+      writeScope.wrote('uac', key);
+    };
+    const barrier = require(ROOT_DIR + '/cluster/cluster_barrier');
+    app.post('/ua-test/answer', function (req, res) {
+      const q = req.query || {};
+      put(String(q.key), 'written');
+      if (q.outside) {
+        writeScope.independent(function () {
+          put(String(q.key) + '-why', 'recorded');
+        });
+      }
+      if (q.refusal) {
+        barrier.noteRefusal(res, 'a test refusal');
+      }
+      res.status(Number(q.status)).json({ answered: Number(q.status) });
+    });
+    const answer = async function (query) {
+      const got = await call(port, 'POST', '/ua-test/answer?' + query, {},
+                             {});
+      await settle();
+      return got;
+    };
+    let got = await answer('key=c1&status=500');
+    note(got.status === 500 && !kept.has('c1'),
+         'C1. a 500 rolls back what its operation wrote',
+         got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
+    got = await answer('key=c2&status=500&refusal=1');
+    note(got.status === 500 && kept.get('c2') === 'written',
+         'C2. a 500 marked a refusal (a SOAP Sender fault) commits, as a ' +
+         '4xx does — the delegation act a WS-Trust refusal records',
+         got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
+    got = await answer('key=c3&status=502&outside=1');
+    note(got.status === 502 && !kept.has('c3') &&
+         kept.get('c3-why') === 'recorded',
+         'C3. a 502 rolls back, and what was written outside its unit ' +
+         '(a federation relationship\'s lastError) stays',
+         got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
+    got = await answer('key=c4&status=400');
+    note(got.status === 400 && kept.get('c4') === 'written',
+         'C4. a 4xx commits',
+         got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
+
     note(writeScope.unitStats().open === 0,
          'B. no unit is left open', JSON.stringify(writeScope.unitStats()));
     server.close();
@@ -724,7 +787,7 @@ function inAChild(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 10, 'B. every assertion ran',
+  t.check(findings.length >= 14, 'B. every assertion ran',
           String(findings.length));
   log.debug("Leaving inAChild().");
 }
