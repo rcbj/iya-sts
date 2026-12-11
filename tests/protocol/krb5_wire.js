@@ -61,7 +61,7 @@ function codec(name) {
   return require(path.join(__dirname, "..", "..", "kerberos", name));
 }
 
-const prim = codec("krb5_primitives.js");
+const kbytes = codec("krb5_bytes.js");
 const asn1 = codec("krb5_asn1.js");
 const msgs = codec("krb5_messages.js");
 const kcrypto = codec("krb5_crypto.js");
@@ -184,7 +184,7 @@ async function sendProxy(baseUrl, bytes) {
     throw new Error("POST " + baseUrl + "/KdcProxy answered " + r.status +
                     ": " + raw.toString("utf8").slice(0, 300));
   }
-  const outer = asn1.readTlv(prim.toBytes(raw), 0);
+  const outer = asn1.readTlv(kbytes.toBytes(raw), 0);
   const fields = asn1.readTaggedSequence(outer.value);
   const unwrapped = asn1.decOctetString(fields[0]);
   log.debug("Leaving sendProxy().");
@@ -355,7 +355,7 @@ async function asExchange(transport, realm, username, opts) {
   const key = options.key ? options.key
     : given ? Uint8Array.from(given[chosen.etype])
     : await profile.stringToKey(
-      String(options.password), prim.utf8(chosen.salt || (realm + username)),
+      String(options.password), kbytes.utf8(chosen.salt || (realm + username)),
       chosen.s2kparams);
   const stamp = msgs.encPaEncTsEnc(
     new Date(Date.now() + Number(options.stampOffsetMs || 0)), 0);
@@ -543,8 +543,8 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
 async function paForUser(tgt, userName, userRealm) {
   log.debug("Entering paForUser(). " + userName + "@" + userRealm);
   const name = { type: msgs.NAME_TYPE.PRINCIPAL, name: [userName] };
-  const bytes = prim.concat([Uint8Array.from([name.type & 0xff, 0, 0, 0]),
-    prim.utf8(userName), prim.utf8(userRealm), prim.utf8("Kerberos")]);
+  const bytes = kbytes.concat([Uint8Array.from([name.type & 0xff, 0, 0, 0]),
+    kbytes.utf8(userName), kbytes.utf8(userRealm), kbytes.utf8("Kerberos")]);
   const arcfour = kcrypto.etypeById(23);
   const checksum = await arcfour.checksum(tgt.sessionKey, 17, bytes);
   log.debug("Leaving paForUser().");
@@ -1106,7 +1106,7 @@ async function fastAsExchange(transport, realm, username, armor, inner,
 async function stringToKey(password, salt, etype) {
   log.debug("Entering stringToKey().");
   const key = await kcrypto.etypeById(etype || 18).stringToKey(
-    String(password), prim.utf8(String(salt)), null);
+    String(password), kbytes.utf8(String(salt)), null);
   log.debug("Leaving stringToKey().");
   return key;
 }

@@ -75,11 +75,13 @@
 // below, and `kerberos/CLAUDE.md`.
 // ---------------------------------------------------------------------------
 
-const kcrypto = require('./krb5_crypto.js');
-const prim = require('./krb5_primitives.js');
+// The codec's byte plumbing; the cryptography is `common/crypto.js`'s
+// (#2647 P2), required below.
+const kbytes = require('./krb5_bytes.js');
 // `common/crypto.js`, for the SHA-256 an on-demand RID is derived from (see
-// autoRidFor()). `helpers.js` below already requires it at load, so this
-// adds no file to what this module loads (#453).
+// autoRidFor()) and, since #2647 P2, for every long-term key's
+// string-to-key and the etype tables. `helpers.js` below already requires
+// it at load, so this adds no file to what this module loads (#453).
 const stsCrypto = require('../common/crypto');
 const { log } = require('../common/helpers');
 const config = require('../common/config');
@@ -221,7 +223,7 @@ function parseEtypes(list) {
       return;
     }
     const id = Number(text);
-    if (!/^\d+$/.test(text) || !kcrypto.isSupportedEtype(id)) {
+    if (!/^\d+$/.test(text) || !stsCrypto.krb5IsSupportedEtype(id)) {
       problems.push(text);
       return;
     }
@@ -1301,7 +1303,7 @@ const derivedKeyCount = cacheRegistry.register({
   // One row per principal and encryption type, and at most
   // MAX_KEYED_PRINCIPALS principals hold keys at once (see noteKeyed()).
   maxEntries: function () {
-    return MAX_KEYED_PRINCIPALS * Object.keys(kcrypto.ETYPES).length;
+    return MAX_KEYED_PRINCIPALS * stsCrypto.KRB5_ETYPE_IDS.length;
   },
   bound: 'Enforced: at most ' + MAX_KEYED_PRINCIPALS + ' principals hold ' +
     'keys at once, one row per encryption type; the least recently used ' +
@@ -1322,7 +1324,7 @@ const derivedKeyCount = cacheRegistry.register({
         principals.realmMap(id).forEach(function (principal, name) {
           if (principal && principal.keys instanceof Map) {
             principal.keys.forEach(function (key, etype) {
-              out.set(name + ' — ' + kcrypto.etypeName(etype), etype);
+              out.set(name + ' — ' + stsCrypto.krb5EtypeName(etype), etype);
             });
           }
         });
@@ -3877,9 +3879,10 @@ async function longTermKey(principal, etype) {
   // key it cannot have: pre-authentication, a ticket that will not open.
   if (!etypePermitted(etype)) {
     log.debug("Leaving longTermKey(). Withheld by the mode.");
-    throw new Error('krb5: ' + kcrypto.etypeName(etype) + ' is not used ' +
-                    'in product mode (RFC 8429 deprecates it), so no key of ' +
-                    'that type is derived or used for ' + keyOf(principal));
+    throw new Error('krb5: ' + stsCrypto.krb5EtypeName(etype) +
+                    ' is not used in product mode (RFC 8429 deprecates ' +
+                    'it), so no key of that type is derived or used for ' +
+                    keyOf(principal));
   }
   withKeyCache(principal);
   if (principal.keys.has(etype)) {
@@ -3900,7 +3903,7 @@ async function longTermKey(principal, etype) {
       return material;
     }
     throw new Error('krb5: the trust key ' + keyOf(principal) + ' was ' +
-                    'generated without a ' + kcrypto.etypeName(etype) +
+                    'generated without a ' + stsCrypto.krb5EtypeName(etype) +
                     ' key');
   }
   if (principal.directoryKeys) {
@@ -3913,12 +3916,14 @@ async function longTermKey(principal, etype) {
       return again.keys.get(etype);
     }
     throw new Error('krb5: ' + keyOf(principal) + ' holds no stored key for ' +
-                    kcrypto.etypeName(etype) + ', and a directory-keyed ' +
-                    'principal is never derived from a password here');
+                    stsCrypto.krb5EtypeName(etype) +
+                    ', and a directory-keyed principal is never derived ' +
+                    'from a password here');
   }
-  const profile = kcrypto.etypeById(etype);
-  const key = await profile.stringToKey(principal.password,
-                                        prim.utf8(principal.salt), null);
+  const profile = stsCrypto.krb5Etype(etype);
+  const key = await stsCrypto.krb5StringToKey(profile.id, principal.password,
+                                              kbytes.utf8(principal.salt),
+                                              null);
   principal.keys.set(etype, key);
   noteKeyed(principal);
   log.debug('krb5: derived the ' + profile.name + ' key for ' +
@@ -4088,7 +4093,7 @@ function keyS2kparams(principal, etype) {
     log.debug("Leaving keyS2kparams(). rc4-hmac has no count.");
     return null;
   }
-  const profile = kcrypto.etypeById(etype);
+  const profile = stsCrypto.krb5Etype(etype);
   const stored = principal && principal.iterations
     ? Number(principal.iterations[etype]) : NaN;
   if (!(stored > 0) || stored === profile.defaultIterations) {
@@ -4155,7 +4160,7 @@ function etypeInfo2For(principal, requested) {
     if (s2kparamsMode() === 'omit') {
       return { etype: id, salt: principal.salt, s2kparams: null };
     }
-    const profile = kcrypto.etypeById(id);
+    const profile = stsCrypto.krb5Etype(id);
     const iterations = profile.defaultIterations;
     return {
       etype: id,
@@ -4647,7 +4652,7 @@ module.exports = {
         nameType: p.type,
         salt: p.salt,
         etypes: supportedEtypes(p).map(function (id) {
-          return { etype: id, name: kcrypto.etypeName(id) };
+          return { etype: id, name: stsCrypto.krb5EtypeName(id) };
         }),
         requiresPreAuth: !!p.requiresPreAuth,
         revoked: !!p.revoked,

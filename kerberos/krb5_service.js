@@ -62,12 +62,15 @@ const config = require('../common/config');
 // file to what this file loads.
 const mode = require('../common/mode');
 const msgs = require('./krb5_messages.js');
-const kcrypto = require('./krb5_crypto.js');
+// Every Kerberos encryption, checksum, string-to-key and random key is a
+// call of `common/crypto.js` (#2647 P2), which alone requires the RFC 3961
+// engine; `helpers.js` above already requires it, so this adds no file.
+const stsCrypto = require('../common/crypto');
 // PER TRUST REALM SINCE 2026-09-15 — see the store below and accept()'s step
 // 2a, which enters the realm whose Kerberos realm issued the ticket. A LEAF
 // that registers no route, so this cannot move a route or join a cycle.
 const realms = require('../common/realms');
-const prim = require('./krb5_primitives.js');
+const kbytes = require('./krb5_bytes.js');
 const gss = require('./krb5_gss.js');
 const principals = require('./krb5_principals.js');
 const stats = require('../common/admin_stats');
@@ -261,7 +264,7 @@ async function acceptInRealm(tokenBytes, opts) {
     token = gss.decodeInitialContextToken(tokenBytes);
     check('GSS InitialContextToken', true, 'mechanism ' + token.mechOid + ', ' +
         'token id ' +
-      (token.tokIdName || prim.toHex(new Uint8Array(token.tokId))));
+      (token.tokIdName || kbytes.toHex(new Uint8Array(token.tokId))));
   } catch (e) {
     check('GSS InitialContextToken', false, e.message);
     log.debug("Leaving acceptInRealm().");
@@ -463,7 +466,7 @@ async function acceptInRealm(tokenBytes, opts) {
                              ')'
     : 'kvno ' + me.kvno);
 
-  const ticketProfile = kcrypto.etypeById(apReq.ticket.encPart.etype);
+  const ticketProfile = stsCrypto.krb5Etype(apReq.ticket.encPart.etype);
   let ticketPart;
   // Kept past the decryption for one more use: the ticket's RFC 8129
   // authentication indicators are believed only from an AD-CAMMAC whose
@@ -472,8 +475,8 @@ async function acceptInRealm(tokenBytes, opts) {
   try {
     ticketKey = retained ? retained.key :
       await principals.longTermKey(me, apReq.ticket.encPart.etype);
-    ticketPart = msgs.readEncTicketPart(await ticketProfile.decrypt(
-      ticketKey, kcrypto.KEY_USAGE.KDC_REP_TICKET,
+    ticketPart = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
+      ticketProfile.id, ticketKey, stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET,
       apReq.ticket.encPart.cipher));
     check('ticket decrypts with this service\'s key', true,
           ticketProfile.name + ', ' +
@@ -489,11 +492,12 @@ async function acceptInRealm(tokenBytes, opts) {
 
   // 4. The Authenticator, under the ticket's session key at key usage 11.
   const sessionKey = ticketPart.key.key;
-  const authProfile = kcrypto.etypeById(apReq.authenticator.etype);
+  const authProfile = stsCrypto.krb5Etype(apReq.authenticator.etype);
   let authenticator;
   try {
-    authenticator = msgs.readAuthenticator(await authProfile.decrypt(
-      sessionKey, kcrypto.KEY_USAGE.AP_REQ_AUTH, apReq.authenticator.cipher));
+    authenticator = msgs.readAuthenticator(await stsCrypto.krb5Decrypt(
+      authProfile.id, sessionKey, stsCrypto.KRB5_KEY_USAGE.AP_REQ_AUTH,
+      apReq.authenticator.cipher));
     check('Authenticator decrypts with the session key', true, 'key usage 11');
   } catch (e) {
     check('Authenticator decrypts with the session key', false, e.message);
@@ -517,7 +521,7 @@ async function acceptInRealm(tokenBytes, opts) {
       authenticator.subkey.etype : null);
   if (withheldKey !== null) {
     check('no key of an enctype product mode withholds', false,
-          kcrypto.etypeName(withheldKey));
+          stsCrypto.krb5EtypeName(withheldKey));
     log.debug("Leaving acceptInRealm().");
     return { errorCode: 'STS-KRB-0158',
              reply: errorReply(14, 'the ' +
@@ -525,7 +529,7 @@ async function acceptInRealm(tokenBytes, opts) {
                                                       'key'
                                                     : 'Authenticator\'s ' +
                                                       'subkey') +
-               ' is ' + kcrypto.etypeName(withheldKey) + ', which this ' +
+               ' is ' + stsCrypto.krb5EtypeName(withheldKey) + ', which this ' +
                'service does not use in product mode (RFC 8429 deprecates ' +
                'it)'),
              checks: checks, ok: false };
@@ -885,11 +889,12 @@ async function acceptInRealm(tokenBytes, opts) {
   // identity: only something holding this service's long-term key could have
   // decrypted the ticket to learn that session key.
   const acceptorSubkey = { etype: ticketPart.key.etype,
-                           key: kcrypto.randomBytes(ticketProfile.keyBytes) };
+                           key: stsCrypto.krb5RandomBytes(
+                             ticketProfile.keyBytes) };
   // Same draw as the initiator's Authenticator in krb5_tokens.ts: four bytes
   // from the Kerberos CSPRNG, top bit clear so a peer that reads the field
   // as signed does not treat the number as negative.
-  const seq = kcrypto.randomBytes(4);
+  const seq = stsCrypto.krb5RandomBytes(4);
   const encApRepPart = msgs.encEncApRepPart({
     ctime: authenticator.ctime,
     cusec: authenticator.cusec,
@@ -900,9 +905,8 @@ async function acceptInRealm(tokenBytes, opts) {
   const apRep = msgs.encApRep({
     encPart: {
       etype: ticketPart.key.etype,
-      cipher: await ticketProfile.encrypt(sessionKey,
-                                          kcrypto.KEY_USAGE.AP_REP_ENCPART,
-                                          encApRepPart)
+      cipher: await stsCrypto.krb5Encrypt(ticketProfile.id, sessionKey,
+        stsCrypto.KRB5_KEY_USAGE.AP_REP_ENCPART, encApRepPart)
     }
   });
   log.debug("Leaving acceptInRealm().");

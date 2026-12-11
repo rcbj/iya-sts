@@ -82,7 +82,7 @@ async function child(phase) {
   const views = require(ROOT + '/admin-core/admin_views');
   const events = require(ROOT + '/ssf/ssf_events');
   const kcrypto = require(ROOT + '/kerberos/krb5_crypto.js');
-  const prim = require(ROOT + '/kerberos/krb5_primitives.js');
+  const kbytes = require(ROOT + '/kerberos/krb5_bytes.js');
   const asn1 = require(ROOT + '/kerberos/krb5_asn1.js');
   const wire = require(ROOT + '/tests/protocol/krb5_wire.js');
   const msgs = wire.msgs;
@@ -189,7 +189,7 @@ async function child(phase) {
       try {
         const key = await kcrypto.etypeById(tgt.ticket.encPart.etype)
           .stringToKey(String(config.value('krb5.krbtgtPassword')),
-                       prim.utf8(principals.userSalt(REALM, 'krbtgt')), null);
+                       kbytes.utf8(principals.userSalt(REALM, 'krbtgt')), null);
         await kcrypto.etypeById(tgt.ticket.encPart.etype).decrypt(key,
           kcrypto.KEY_USAGE.KDC_REP_TICKET, tgt.ticket.encPart.cipher);
         log.debug("Leaving opens(). It opens.");
