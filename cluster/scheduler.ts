@@ -130,6 +130,9 @@ import usedAssertions = require('../common/used_assertions');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
+// A LEAF (#2614): this thread's name for the run lines, and the activity
+// register every job body is entered in (`asJob()`).
+import ThreadActivity = require('../common/thread_activity');
 import WebKit = require('../admin-ui/web_kit');
 
 type Json = any;
@@ -306,6 +309,8 @@ interface WorkerLoad {
   // Its event loop's recent delay in milliseconds, or null when it has not
   // reported one lately.
   lagMs: number | null;
+  // Its name for a log line (#2614): `protocol worker 3 (thread 9)`.
+  name?: string;
 }
 
 interface RunRunner {
@@ -547,6 +552,31 @@ const runStore = realms.map({
 
 // A quiet job's run is recorded at most this often while its outcome holds.
 const QUIET_RECORD_MS = 60000;
+
+// ---------------------------------------------------------------------------
+// EVERY RUN'S START AND END, LOGGED WITH WHERE IT RAN (#2614, 2026-12-10).
+//
+// A node-b request worker's loop blocked for 6–26 s at a time in CI, and
+// nothing could say whether a job body was running on it then: the run row
+// says `ranIn: 'worker'`, not which worker, and no line said when a body
+// started or ended. Now each run — a cluster run where the leader hands it
+// out (`runClaimed()`), a per-process run where it runs
+// (`runInThisProcess()`) — logs its start and its end, naming the job, the
+// realm, the node and the thread (`front`, or `protocol worker 3 (thread
+// 9)`), and the end its start instant, outcome and duration.
+//
+// AT INFO ONLY FOR A RUN OF AT LEAST RUN_LOG_INFO_MS, AND AT DEBUG
+// OTHERWISE. Both lines at info for every run would be a line per run of
+// `oauth2.claim-sources-refresh` every minute in every realm (135 realms on
+// testidp), and of every per-process job in every thread every few seconds
+// — the per-event noise this service does not log. A body that could have
+// blocked a loop for seconds is a run of at least that long, and its END
+// line carries its start, so it lines up with an STS-STORE-0068 window
+// without the start line. One still running when its thread blocked is
+// named by the block report (STS-STORE-0192). A constant, as LAG_WARN_MS
+// is: a diagnostic threshold on a log line that decides nothing.
+// ---------------------------------------------------------------------------
+const RUN_LOG_INFO_MS = 1000;
 
 // ---------------------------------------------------------------------------
 // THE RUN HISTORY'S BOUND (#338). Measured on testidp on 2026-09-29: 126,160
@@ -2830,7 +2860,13 @@ class Scheduler {
     // WHERE THE BODY RUNS (#408), decided now rather than at the tick, so
     // the load it is decided on is the load the run meets.
     const runner = this.runnerFor(job);
-    const target = runner ? Scheduler.leastLoaded(runner.workers()) : null;
+    const loads = runner ? runner.workers() : [];
+    const target = runner ? Scheduler.leastLoaded(loads) : null;
+    // ITS NAME FOR THE RUN LINES (#2614): which worker, not just "worker".
+    const targetName = target === null ? 'front'
+      : String((loads.filter(function (one: WorkerLoad): boolean {
+          return one.id === target;
+        })[0] || {}).name || 'request worker (thread ' + target + ')');
     const heldMs = Number(this.deferredMs.get(row.runId)) || 0;
     this.deferredMs.delete(row.runId);
     const running = Object.assign({}, stored, {
@@ -2852,6 +2888,10 @@ class Scheduler {
     // The instant, on this process's clock, the time limit falls at: a body
     // on a worker stops owning the run there by itself (#1305).
     flight.deadline = startedLocal + timeoutMs;
+    const runWords = Scheduler.runWords(row.runId, job.id, realmId);
+    const startedIso = new Date(running.startedAt).toISOString();
+    Scheduler.logRun(log, 'scheduler: ' + runWords + ' started on node ' +
+                     me.nodeName + ', in ' + targetName + '.', -1);
     const ctx: RunContext = {
       realm: realmId, runId: row.runId, trigger: running.trigger,
       params: running.params || null,
@@ -2883,7 +2923,7 @@ class Scheduler {
         // Routine info from the body is debug (common/job_log.ts).
         return Scheduler.asJob(job, function (): Json {
           return job.run(ctx);
-        });
+        }, realmId);
       });
     };
     const work = Promise.resolve().then(function (): Json {
@@ -2915,6 +2955,16 @@ class Scheduler {
         self.tick();
       }
       const endedAt = self.nowMs();
+      // THE END LINE (#2614), before any outcome is written or refused: a
+      // body sent back by its worker ran here after all.
+      const tookMs = self.deps.now() - startedLocal;
+      Scheduler.logRun(log, 'scheduler: ' + runWords + ' ' +
+                       (outcome.timedOut ? 'timed out' : outcome.ok
+                         ? 'succeeded' : 'failed') + ' on node ' +
+                       me.nodeName + ', in ' +
+                       (target !== null && !flight.runner ? 'front'
+                         : targetName) + ': started ' + startedIso +
+                       ', ran ' + tookMs + ' ms.', tookMs);
       if (flight.realmGone || !self.realmDefined(realmId)) {
         log.info(errorCodes.tag('STS-SCHED-0018') + 'scheduler: the ' +
                  'outcome of run ' + row.runId + ' of ' + job.id + ' is not ' +
@@ -3467,7 +3517,7 @@ class Scheduler {
         // Routine info from the body is debug (common/job_log.ts).
         return Scheduler.asJob(job, function (): Json {
           return job.run(ctx);
-        });
+        }, realm.id || String(r.realm));
       });
     }).then(function (result: Json): Json {
       // The leader keeps a summary of at most 500 characters; the same
@@ -3577,13 +3627,52 @@ class Scheduler {
    * @param fn - its body
    * @returns what the body returns
    */
-  static asJob(job: Json, fn: () => Json): Json {
+  static asJob(job: Json, fn: () => Json, realmId?: string): Json {
     helpers.log.debug("Entering Scheduler.asJob().");
+    const id = String((job && job.id) || '');
     helpers.log.debug("Leaving Scheduler.asJob().");
     return JobLog.during(function (): Json {
-      return audit.withSource({ actor: 'job:' + String((job && job.id) ||
-                                                       '') }, fn);
+      return audit.withSource({ actor: 'job:' + id }, function (): Json {
+        // AN ACTIVITY OF THIS THREAD while it runs (#2614), so a blocked
+        // loop's report names the body.
+        return ThreadActivity.during(id, String(realmId || ''), fn);
+      });
     });
+  }
+
+  /**
+   * A run's start or end as a log line: at info for a run of at least
+   * RUN_LOG_INFO_MS, at debug otherwise (see RUN_LOG_INFO_MS).
+   *
+   * @param log - the logger
+   * @param text - the line
+   * @param durationMs - the run's duration, or -1 for a start
+   */
+  static logRun(log: Json, text: string, durationMs: number): void {
+    log.debug("Entering Scheduler.logRun().");
+    if (durationMs >= RUN_LOG_INFO_MS) {
+      log.info(text);
+    } else {
+      log.debug(text);
+    }
+    log.debug("Leaving Scheduler.logRun().");
+  }
+
+  /**
+   * The words naming a run for its start and end lines.
+   *
+   * @param runId - the run, or '' for a per-process run (whose key names
+   *   the process, which the line names anyway)
+   * @param jobId - its job
+   * @param realmId - its realm
+   * @returns e.g. `run 12 of pki.crl in realm acme`
+   */
+  static runWords(runId: string, jobId: string, realmId: string): string {
+    helpers.log.debug("Entering Scheduler.runWords().");
+    helpers.log.debug("Leaving Scheduler.runWords().");
+    return 'run ' + (runId ? runId + ' ' : '') + 'of ' + jobId +
+      (realmId && realmId !== realms.DEFAULT_ID ? ' in realm ' + realmId
+        : '');
   }
 
   static whyOf(result: Json): string {
@@ -3698,6 +3787,12 @@ class Scheduler {
     const startedLocal = this.deps.now();
     const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
     let outcome: Json;
+    // THE START AND END LINES (#2614): a per-process run runs here, so this
+    // thread is where.
+    const runWords = Scheduler.runWords('', job.id, realmId);
+    const where = 'on node ' + me.nodeName + ', in ' + ThreadActivity.label();
+    Scheduler.logRun(log, 'scheduler: per-process ' + runWords +
+                     ' started ' + where + '.', -1);
     try {
       const result = await realms.run(realm, function (): Json {
         // Routine info from the body is debug (common/job_log.ts).
@@ -3712,7 +3807,7 @@ class Scheduler {
             },
             log: log
           });
-        });
+        }, realmId);
       });
       outcome = { state: 'succeeded', errorCode: '',
                   why: Scheduler.whyOf(result),
@@ -3724,6 +3819,11 @@ class Scheduler {
       outcome = { state: 'failed', errorCode: 'STS-SCHED-0015',
                   why: String((e && e.message) || e), result: null };
     }
+    const tookMs = this.deps.now() - startedLocal;
+    Scheduler.logRun(log, 'scheduler: per-process ' + runWords + ' ' +
+                     outcome.state + ' ' + where + ': started ' +
+                     new Date(startedAt).toISOString() + ', ran ' + tookMs +
+                     ' ms.', tookMs);
     if (job.quiet) {
       const recordKey = job.id + '|' + realmId;
       const last = this.quietRecorded.get(recordKey);

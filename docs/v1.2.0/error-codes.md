@@ -53,7 +53,7 @@ is an ordinary outcome.
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 121
 * [Worker pools (`STS-WORKER`)](#sts-worker) — 58
-* [Persistence and coordination (`STS-STORE`)](#sts-store) — 130
+* [Persistence and coordination (`STS-STORE`)](#sts-store) — 131
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 36
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
@@ -441,7 +441,7 @@ Raised from: persistence/.
 | `STS-STORE-0065` | The persistence.minted-expiry-purge job could not delete the expired, orphaned or stale minted rows; a start skips them anyway, and the next run tries again. | none — logged, and the job run is recorded as failed |
 | `STS-STORE-0066` | A request changed the store and the commit of that change failed, so it was answered 503 with Retry-After instead of its success (#351); the change is still in memory and its write is retried. | RFC 9110 section 15.6.4 |
 | `STS-STORE-0067` | An LDAP operation changed the store and the commit of that change failed, so it was answered unavailable (52) instead of its result (#351); the change is still in memory and its write is retried. A value the store DROPPED is STS-STORE-0183, unwillingToPerform (53). | RFC 4511 section 4.1.9 |
-| `STS-STORE-0068` | This process's event loop was blocked past the warning threshold in the last report window; timers such as the origin renewal and the cluster heartbeat ran that late too. | none — logged |
+| `STS-STORE-0068` | This process's event loop was blocked past the warning threshold in the last report window; timers such as the origin renewal and the cluster heartbeat ran that late too. The line names the node and the thread: the front, or which request worker (#2614). | none — logged |
 | `STS-STORE-0069` | The renewal of this process's origin claim started or answered more than half the claim's lifetime late; the line names the event loop's delay, so a lost origin says why. | none — logged |
 | `STS-STORE-0070` | The liveness connection (origin renewal, heartbeat, leases) dropped or could not be opened; the next statement reconnects, and one that cannot goes through the pool. | none — logged |
 | `STS-STORE-0071` | A secret setting saved in the store (sts_appconfig or a realm's overrides) is sealed and did not open; it is ignored and the setting has its configured value until it is set again (#222). | — |
@@ -504,6 +504,7 @@ Raised from: persistence/.
 | `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
 | `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
 | `STS-STORE-0191` | A directory flush left out a change to an entry of a realm this process saw removed: the stored row does not open, because its data key went with the realm, and the removal deletes the realm's rows. Every other row of the flush is written (#2597). | none — a warning in the log; the flush commits |
+| `STS-STORE-0192` | A thread's event loop (the front process or a named request worker) was blocked past persistence.blockReportMs; the line lists the requests and scheduler job bodies that thread had in flight and the longest that finished in the window (#2614). | none — a warning in the log |
 
 ## STS-CLUSTER
 

@@ -12327,6 +12327,14 @@
     "en": "fe511fad2e40a74b",
     "text": "Wie lange eine einzelne Anweisung hinter /admin/database laufen darf, als das eigene statement_timeout von PostgreSQL auf der einen Verbindung, die diese Seite ausleiht. Jede davon ist das Lesen einer Katalogansicht; die Grenze sorgt dafür, dass das Öffnen einer Seite der Konsole niemals eine Verbindung aus einem Pool festhalten kann, aus dem dieser Dienst den Protokollverkehr beantwortet. Sie wird auf dem Server gesetzt, nicht als Zeitgeber hier, weil ein Zeitgeber das Promise aufgäbe und sowohl die Anweisung als auch die Verbindung genau dort ließe, wo sie waren."
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "Schwelle für den Bericht über eine blockierte Ereignisschleife (ms)"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "Wenn die Ereignisschleife eines Threads (des Front-Prozesses oder eines Request-Workers) in einem 10-Sekunden-Fenster länger als diese Anzahl Millisekunden blockiert war, nennt das Protokoll, was dieser Thread in Bearbeitung hatte (Methode und Pfad jeder Anfrage, ohne Query-String, und jeden Job-Rumpf des Schedulers mit seinem Realm), sowie die längsten, die im Fenster abgeschlossen wurden (STS-STORE-0192). Es ist eine Diagnose in einer Protokollzeile und entscheidet nichts. 0 schaltet die Liste ab."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Datenbankverbindungen je Prozess"
