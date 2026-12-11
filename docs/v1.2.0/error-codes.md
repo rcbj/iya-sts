@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6418** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6419** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -503,7 +503,7 @@ Raised from: persistence/.
 | `STS-STORE-0188` | A refused request had keys in a save another flush had already sent. They were left as that save will store them rather than put back, so memory, the shadow and the store agree; the request is still refused (#2483). | none — a warning in the log |
 | `STS-STORE-0189` | A guarded directory write did not hold: a door compared an entry's attributes before writing it (a seen token, a password hash upgraded only while the verified hash is stored, Kerberos keys written only while their password is), and another request worker or node had changed a compared attribute since this process last read the store. The stored values stand, in this process too, and the door refuses or drops its write (#2503). | none — an info line in the log; a door that refuses answers its own code |
 | `STS-STORE-0190` | A guarded directory write was refused at once because 10,000 are already waiting for the store to decide them, which only a store that has stopped committing allows (#2503). | none — a warning in the log; the door refuses |
-| `STS-STORE-0191` | A directory flush left out a change to an entry of a realm this process saw removed: the stored row does not open, because its data key went with the realm, and the removal deletes the realm's rows. Every other row of the flush is written (#2597). | none — a warning in the log; the flush commits |
+| `STS-STORE-0191` | A directory flush left out a change to an entry of a realm this process saw removed, or that the store already lists as removed (no registry row, and a tombstone) before this process heard: the stored row does not open, because its data key went with the realm, and the removal deletes the realm's rows. Every other row of the flush is written (#2597, #2621). | none — a warning in the log; the flush commits |
 | `STS-STORE-0192` | A thread's event loop (the front process or a named request worker) was blocked past persistence.blockReportMs; the line lists the requests and scheduler job bodies that thread had in flight and the longest that finished in the window (#2614). | none — a warning in the log |
 
 ## STS-CLUSTER
