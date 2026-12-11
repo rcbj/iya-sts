@@ -24,7 +24,8 @@
 //      supersedes it) and names that authority's CRL and responder. The
 //      private key is handed back ONCE and this module keeps no copy.
 //   2. PACKAGE — a password-protected PKCS#12 and a PEM key and chain, through
-//      `common/crypto_impl/key_material.js`'s `exportKeyPair()`, which is the
+//      `common/crypto_impl/key_material.js`'s `exportKeyPair()` (asked
+//      through `crypto.exportCertificateKeyPair()` since #2647), which is the
 //      exporter `/admin/keys` and the Certificate Workbench
 //      already use. One exporter, so a `.p12` from here imports exactly as one
 //      from those pages does.
@@ -86,7 +87,9 @@
 // ===========================================================================
 
 // This service's one cryptographic module (#453): the register slot's random
-// part, the memo's digest and the leaf's parse. `helpers.js` loads it first.
+// part, the memo's digest and the leaf's parse, and since #2647 the key
+// algorithms, the key pair and its keystore export (`key_material.js`'s) and
+// the X.509 engine's name attributes. `helpers.js` loads it first.
 const crypto = require('./crypto');
 const { log } = require('./helpers');
 const config = require('./config');
@@ -96,8 +99,6 @@ const cacheRegistry = require('./cache_registry');
 const pki = require('./pki');
 // THE HOLDER'S NAME, DEFINED ONCE (#1827): `common/subject_urn.ts`.
 const SubjectUrn = require('./subject_urn');
-const x509 = require('./crypto_impl/x509');
-const keyMaterial = require('./crypto_impl/key_material');
 // CAEP credential-change when this file changes a person's credential
 // (#145), through `ssf/account_signals.ts` — required LAZILY, when an event
 // is due. This file is loaded from `app.js`'s own chain, before the
@@ -314,7 +315,7 @@ function keyAlgorithmsFor(realmId, purpose) {
   // (#2601), which no RSA floor touches.
   const own = PURPOSES[purposeOf(purpose) || 'tls-client'].keyAlgs;
   const out = own.filter(function (id) {
-    const desc = keyMaterial.keyAlg(id);
+    const desc = crypto.certificateKeyAlgorithm(id);
     return !desc || desc.kind !== 'rsa' ||
            Number(desc.bits || 0) >= floor.bits;
   });
@@ -336,7 +337,7 @@ function defaultKeyAlgFor(realmId, purpose) {
   log.debug("Entering defaultKeyAlgFor().");
   const admitted = keyAlgorithmsFor(realmId, purpose);
   const rsa = admitted.filter(function (id) {
-    return (keyMaterial.keyAlg(id) || {}).kind === 'rsa';
+    return (crypto.certificateKeyAlgorithm(id) || {}).kind === 'rsa';
   });
   const out = admitted.indexOf(DEFAULT_KEY_ALG) >= 0 ? DEFAULT_KEY_ALG
     : (rsa[0] || admitted[0] || DEFAULT_KEY_ALG);
@@ -356,7 +357,7 @@ function defaultKeyAlgFor(realmId, purpose) {
  */
 function keyAlgFloorProblem(realmId, purpose, keyAlgId) {
   log.debug("Entering keyAlgFloorProblem(). " + keyAlgId);
-  const desc = keyMaterial.keyAlg(String(keyAlgId || ''));
+  const desc = crypto.certificateKeyAlgorithm(String(keyAlgId || ''));
   if (!desc || desc.kind !== 'rsa') {
     log.debug("Leaving keyAlgFloorProblem(). Not RSA.");
     return '';
@@ -1704,7 +1705,7 @@ function labelProblem(label) {
 function directoryDnNames() {
   log.debug('Entering directoryDnNames().');
   const out = {};
-  Object.keys(x509.DN_ATTRS).forEach(function (name) {
+  Object.keys(crypto.X509_DN_ATTRS).forEach(function (name) {
     out[name.toLowerCase()] = name;
   });
   // LDAP's long names, where they are not the short name above. A TABLE OF
@@ -1941,8 +1942,8 @@ function subjectProblemOf(username, subject) {
     const one = subject[i] || {};
     const name = String(one.name || '');
     const value = one.value == null ? '' : String(one.value);
-    if (!x509.DN_ATTRS[name] || value === '' || value.indexOf('\n') >= 0 ||
-        value.indexOf('\r') >= 0) {
+    if (!crypto.X509_DN_ATTRS[name] || value === '' ||
+        value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
       log.debug('Leaving subjectProblemOf(). Attribute.');
       return 'A TLS client certificate\'s subject uses only the attribute ' +
              'types this service encodes, each with a value.';
@@ -2061,7 +2062,7 @@ async function issueHeld(realmId, spec, lock) {
   // FLOOR IS REFUSED (#2595, `keyAlgFloorProblem()` above): the console's
   // and the portal's default asked for RSA-2048 whatever the realm required.
   const keyAlgId = String(s.keyAlg || defaultKeyAlgFor(scope, purposeId));
-  const keyDesc = keyMaterial.keyAlg(keyAlgId);
+  const keyDesc = crypto.certificateKeyAlgorithm(keyAlgId);
   if (!keyDesc || purpose.keyAlgs.indexOf(keyAlgId) < 0) {
     log.debug("Leaving issueHeld(). Key algorithm refused.");
     return errorCodes.mark({ ok: false,
@@ -2205,7 +2206,7 @@ async function issueHeld(realmId, spec, lock) {
   // expired stays: its record is what lets this person's page say it was
   // revoked.
 
-  const pair = await keyMaterial.generateKeyPair(keyAlgId);
+  const pair = await crypto.generateCertificateKeyPair(keyAlgId);
   // A SERVICE ACCOUNT'S LEAF SAYS SO (#1827): `urn:sts:sa:<name>`, decided
   // now from the entry; anybody else's is the kind's own prefix.
   const holderUri = holderUrn(scope, kind, username);
@@ -2433,13 +2434,13 @@ async function bundle(issued, password) {
   const stem = fileStem(issued);
   const certs = [issued.certificatePem].concat(issued.chainPem || []);
   const friendly = String(issued.username) + ' (' + issued.label + ')';
-  const p12 = await keyMaterial.exportKeyPair({
+  const p12 = await crypto.exportCertificateKeyPair({
     format: 'pkcs12', password: String(password),
     privatePem: issued.privateKeyPem, publicPem: issued.publicKeyPem,
     desc: issued.keyDesc, certs: certs, baseName: stem,
     friendlyName: friendly
   });
-  const pem = await keyMaterial.exportKeyPair({
+  const pem = await crypto.exportCertificateKeyPair({
     format: 'pem', password: String(password),
     privatePem: issued.privateKeyPem, publicPem: issued.publicKeyPem,
     desc: issued.keyDesc, certs: [], baseName: stem + '-key'

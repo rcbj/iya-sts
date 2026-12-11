@@ -1821,12 +1821,18 @@ same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are
 the vendored `xmldsig.js`'s three tables, the Kerberos encryption types are read
 back through the codec's own `etypeName()` (those modules are VENDORED and
 cannot be edited to export a list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
-and so on for eleven modules.
+and so on for eleven modules. **An ENGINE's table is read through
+`common/crypto.js` since #2647** (rcbj: "Everything passes through the crypto
+module"): `stsCrypto.PQ_JOSE_ALGS` and `PQ_JOSE_COMPOSITES` are `pq_jose.js`'s
+arrays, `kerberosEtypeName()` and `kerberosEtypeSupported()` the codec's
+functions, `certificateKeyAlgorithmIds()`, `keystoreFormats()` and
+`exportCertificateKeyPair()` `key_material.js`'s — the same objects and calls,
+behind the door `tests/crypto_centralised.js` holds every feature module to.
 
 **`crypto_metadata.ts` is required at 20a, after `tls/tls_server`, and that is
 the constraint that decides the line.** It reads an algorithm table out of
-eleven modules — `common/crypto`, `pq_jose`, the vendored `xmldsig`,
-`krb5_crypto`, `webauthn`, `oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
+eleven modules — `common/crypto` (and through it, since #2647, `pq_jose`
+and `krb5_crypto`), the vendored `xmldsig`, `webauthn`, `oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
 `scim_auth` and `tls_server` — and requiring one it has not yet loaded would
 have REGISTERED ITS ROUTES THERE (rule 1). Since #50's R1 that is still true of
 `tls_server`, which is JavaScript, and no longer of `oauth2` or `webauthn`'s

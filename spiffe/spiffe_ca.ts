@@ -12,8 +12,9 @@
 //
 // It is a LIBRARY (rule 3): it registers no route, so its position in the
 // require order does not matter, and it requires `helpers.js`, `config.js`,
-// `spiffe_id.ts` and the two vendored PKI modules — none of which requires it
-// back, so it cannot join a cycle.
+// `spiffe_id.ts` and `common/crypto.js` — through which it reaches the
+// vendored PKI modules since #2647 — none of which requires it back, so it
+// cannot join a cycle.
 //
 // ---------------------------------------------------------------------------
 // THE PKI CODE HERE IS NOT NEW, AND THAT IS THE POINT
@@ -105,7 +106,9 @@
 // a plain one, so every process in this service sees the same bundles and no
 // realm sees another's.
 import realms = require('../common/realms');
-// One signer and one verifier for the whole service since 2026-08-27.
+// One signer and one verifier for the whole service since 2026-08-27, and
+// since #2647 where an authority's or an SVID's key pair is made
+// (`generateCertificateKeyPair()`, `key_material.js`'s).
 import stsCrypto = require('../common/crypto');
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
@@ -121,8 +124,6 @@ import errorCodes = require('../common/error_codes');
 import cacheRegistry = require('../common/cache_registry');
 import spiffeId = require('./spiffe_id');
 import SpiffeModel = require('./spiffe_model');
-import keys = require('../common/crypto_impl/key_material');
-import x509 = require('../common/crypto_impl/x509');
 
 // ---------------------------------------------------------------------------
 // THE SETTINGS, READ WHERE THEY ARE USED.
@@ -177,8 +178,6 @@ interface SpiffeCaDeps {
   config: typeof config;
   errorCodes: typeof errorCodes;
   spiffeId: typeof spiffeId;
-  keys: typeof keys;
-  x509: typeof x509;
   pki: typeof pki;
   // Required when first called, as the JavaScript did, for the reason
   // given where each is called.
@@ -297,8 +296,6 @@ class SpiffeCa {
       config: config,
       errorCodes: errorCodes,
       spiffeId: spiffeId,
-      keys: keys,
-      x509: x509,
       pki: pki,
       loadKeystore: function () {
         return require('../common/keystore');
@@ -864,7 +861,7 @@ class SpiffeCa {
    */
   async makeX509Authority(keyTypeId, ttlSeconds, pathLen, trustDomain,
                           subjectTemplate) {
-    const { log, keys, x509, config, spiffeId } = this.deps;
+    const { log, stsCrypto, config, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.makeX509Authority(). keyType=' + keyTypeId +
               ' trustDomain=' + trustDomain);
     const type = this.keyTypeById(keyTypeId);
@@ -875,7 +872,7 @@ class SpiffeCa {
                       KEY_TYPES.map(function (t) { return t.id; }).join(', ') +
                       '.');
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const notBefore = new Date();
     const notAfter = new Date(notBefore.getTime() +
                               (ttlSeconds || 86400) * 1000);
@@ -940,7 +937,7 @@ class SpiffeCa {
    * @throws an Error for a key type with no JWS algorithm
    */
   async makeJwtAuthority(keyTypeId) {
-    const { log, keys } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering SpiffeCa.makeJwtAuthority(). keyType=' + keyTypeId);
     const type = this.keyTypeById(keyTypeId);
     if (!type) {
@@ -952,7 +949,7 @@ class SpiffeCa {
       throw new Error('The SPIFFE JWT authority cannot use ' + type.label +
                       ': ' + type.what);
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const jwk = this.publicJwkOf(pair.publicPem);
     const authority = {
       // A `kid` names a KEY, so it is derived from the key material — the same
@@ -1204,7 +1201,7 @@ class SpiffeCa {
    * @throws an Error when `pki.js` refuses to issue
    */
   async issueFromAuthority(realmId, authority, spec) {
-    const { log, pki, x509 } = this.deps;
+    const { log, pki } = this.deps;
     log.debug('Entering SpiffeCa.issueFromAuthority(). source=' +
               authority.source);
     if (authority.source === 'pki') {
@@ -1904,7 +1901,7 @@ class SpiffeCa {
    *   cannot issue
    */
   async mintX509Svid(id, options) {
-    const { log, spiffeId, keys } = this.deps;
+    const { log, spiffeId, stsCrypto } = this.deps;
     log.debug('Entering SpiffeCa.mintX509Svid(). id=' + id);
     const opts = options || {};
     // THE REALM'S material and not the ambient realm's: every caller here may
@@ -1938,7 +1935,7 @@ class SpiffeCa {
                       KEY_TYPES.map(function (t) { return t.id; }).join(', ') +
                       ' (spiffe.x509KeyType).');
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const issued = await this.issueLeaf(parsed.id, pair.publicPem, opts);
     const privateKeyDer = this.pemToDer(pair.privatePem);
     log.debug('Leaving SpiffeCa.mintX509Svid(). serial=' + issued.serialHex);
@@ -2279,7 +2276,7 @@ class SpiffeCa {
    * @throws an Error when the realm has no X.509 authority
    */
   async downstreamCa(options) {
-    const { log, keys, spiffeId } = this.deps;
+    const { log, stsCrypto, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.downstreamCa().');
     const opts = options || {};
     const realmId = this.realmIdOf(opts.realm);
@@ -2291,7 +2288,8 @@ class SpiffeCa {
                       (realmId || 'default') + '" realm.');
     }
     const fallbackType = this.keyTypeById(authority.keyType) || KEY_TYPES[0];
-    const pair = await keys.generateKeyPair(opts.keyType || fallbackType.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(
+      opts.keyType || fallbackType.id);
     const settings = this.realmSettings(realmId);
     const ttl = Number(opts.ttl) > 0 ? Number(opts.ttl) : settings.caTtl;
     const notBefore = new Date();

@@ -39,16 +39,18 @@
 //                              this service — dpop.js had a second one once and
 //                              that is how DPoP came to accept a different set
 //                              from everything else for no reason anybody chose.
-//   post-quantum and composite `pqJose.PQ_ALGS` / `pqJose.COMPOSITES`
+//   post-quantum and composite `stsCrypto.PQ_JOSE_ALGS` /
+//                              `PQ_JOSE_COMPOSITES` (#2647: `pq_jose.js`'s)
 //   JWE                        `stsCrypto.JWE_ALGS`, `JWE_DECRYPT_ALGS`,
 //                              `JWE_ENCS`
 //   XML signature / digest /   `xmldsig.SIG_METHODS`, `DIGEST_METHODS`,
 //   canonicalization           `C14N_METHODS` — the VENDORED module, which is
 //                              the other end of most of these exchanges
 //   XML encryption             `stsCrypto.BLOCK_CIPHERS`, `KEY_TRANSPORTS`
-//   Kerberos encryption types  `krb5crypto.ETYPES`, and the decode-only names
-//                              read back through `etypeName()` rather than
-//                              copied — see `kerberosEtypes()`
+//   Kerberos encryption types  `stsCrypto.kerberosEtypeName()` and
+//                              `kerberosEtypeSupported()` (#2647:
+//                              `krb5_crypto.js`'s), each name read back
+//                              rather than copied — see `kerberosEtypes()`
 //   SPIFFE authority keys      `spiffeCa.KEY_TYPES`
 //   WebAuthn                   `webauthn.COSE_ALGS` / `COSE_CURVES`
 //   DPoP                       `dpop.SIGNING_ALGS`, which is a FILTER over the
@@ -114,8 +116,11 @@
 // of them is already loaded, so every require below is a cache hit that
 // registers nothing and moves nothing:
 //
-//   common/crypto, common/pq_jose, the vendored xmldsig and bbs2023   leaves
-//   kerberos/krb5_crypto                loaded at 15 by krb5_kdc
+//   common/crypto, the vendored xmldsig and bbs2023   leaves; since #2647
+//                                       it is also how this page reads
+//                                       pq_jose's, key_material's and
+//                                       krb5_crypto's tables, which it no
+//                                       longer requires itself
 //   authn/webauthn                      loaded at 8 by authn.js
 //   oauth-oidc/{oauth2,dpop,client_auth,mtls}   loaded at 9
 //   spiffe/spiffe_ca                    loaded at 18, by admin-core/ under
@@ -169,8 +174,9 @@
 //     instance is installed. A process without the root builds a default
 //     instance at load, as loading this module always did.
 //   * **THE FOUR REQUIRES THAT CAME AFTER `module.exports`** — node's
-//     `crypto`, the vendored `key_material.js`, `common/pki` (twice, under two
-//     names) and `common/keystore` — are in the import block now. They are
+//     `crypto`, the vendored `key_material.js` (`common/crypto.js`'s doors
+//     since #2647), `common/pki` (twice, under two names) and
+//     `common/keystore` — are in the import block now. They are
 //     leaves that register nothing and are already loaded by 18a, so reading
 //     them before the routes rather than after changes nothing.
 //   * **THE SLOT STATE** — the list `setProtocolFamilies()` was given — stays
@@ -214,8 +220,6 @@ import adminViews = require('../admin-core/admin_views');
 import stsCrypto = require('../common/crypto');
 // The BBS suite, through crypto.js's lazy door (#1368).
 const bbs2023: Bbs2023 = stsCrypto.bbs;
-import pqJose = require('../common/pq_jose');
-import krb5crypto = require('../kerberos/krb5_crypto');
 import spiffeCa = require('../spiffe/spiffe_ca');
 import webauthn = require('../authn/webauthn');
 // The ceremony's OPTIONS, for the row below. A LIBRARY (rule 3): it registers
@@ -273,11 +277,11 @@ import ssfAuth = require('../ssf/ssf_auth');
 
 // THE KEY PAIRS' OWN REQUIRES, which sat below `module.exports` in the
 // JavaScript — see the TypeScript header above for why they are here now.
-// The debugger's own keystore code, vendored. Named `keystore` here because
-// `keyMaterial()` below is this file's REPORT on the keys and this is the
-// thing that EXPORTS them — two different jobs that would otherwise share a
-// name three hundred lines apart.
-import keystore = require('../common/crypto_impl/key_material.js');
+// The keystore export (`key_material.js`'s, the debugger's own keystore code)
+// is `stsCrypto.exportCertificateKeyPair()` and `keystoreFormats()` since
+// #2647, as are the post-quantum JOSE tables (`PQ_JOSE_ALGS`,
+// `PQ_JOSE_COMPOSITES`) and Kerberos's encryption type tables: this page
+// reads every engine's table through `common/crypto.js`, never the engine.
 // THE CERTIFICATE AUTHORITY'S OWN REPORT. A LIBRARY (rule 3) requiring
 // `config`, `crypto`, `keystore`, `realms` and the two vendored PKI modules —
 // it registers no route, so this require can move nothing and close nothing.
@@ -967,9 +971,7 @@ interface CryptoMetadataDeps {
   stsCrypto: typeof stsCrypto;
   // `stsCrypto.xmldsig`, the vendored module re-exported.
   xmldsig: typeof stsCrypto.xmldsig;
-  pqJose: typeof pqJose;
   bbs2023: typeof bbs2023;
-  krb5crypto: typeof krb5crypto;
   spiffeCa: typeof spiffeCa;
   webauthn: typeof webauthn;
   webauthnPolicy: typeof webauthnPolicy;
@@ -990,7 +992,6 @@ interface CryptoMetadataDeps {
   scimAuth: typeof scimAuth;
   ssfEvents: typeof ssfEvents;
   ssfAuth: typeof ssfAuth;
-  keystore: typeof keystore;
   pki: typeof pki;
   stsKeystore: typeof stsKeystore;
   stsPki: typeof stsPki;
@@ -1000,7 +1001,6 @@ interface CryptoMetadataDeps {
   loadGnapTokens: () => any;
   loadAcmeJws: () => any;
   loadEstCodec: () => any;
-  loadEstKeyMaterial: () => any;
   loadScepCms: () => any;
   loadFederation: () => any;
 }
@@ -1197,9 +1197,7 @@ class CryptoMetadata {
       adminViews: adminViews,
       stsCrypto: stsCrypto,
       xmldsig: stsCrypto.xmldsig,
-      pqJose: pqJose,
       bbs2023: bbs2023,
-      krb5crypto: krb5crypto,
       spiffeCa: spiffeCa,
       webauthn: webauthn,
       webauthnPolicy: webauthnPolicy,
@@ -1220,7 +1218,6 @@ class CryptoMetadata {
       scimAuth: scimAuth,
       ssfEvents: ssfEvents,
       ssfAuth: ssfAuth,
-      keystore: keystore,
       pki: pki,
       stsKeystore: stsKeystore,
       stsPki: stsPki,
@@ -1238,9 +1235,6 @@ class CryptoMetadata {
       },
       loadEstCodec: function () {
         return require('../est/est_codec');
-      },
-      loadEstKeyMaterial: function () {
-        return require('../common/crypto_impl/key_material');
       },
       loadScepCms: function () {
         return require('../scep/scep_cms');
@@ -1352,8 +1346,8 @@ class CryptoMetadata {
             totp, backupCodes, dpop, clientAuth, mtls, oauth2, introspectionJwt,
             applicationRegistry, tlsServer, xmldsig, scimAuth, ssfEvents,
             ssfAuth, pki, loadRevocationStatus, loadGnapKeys,
-            loadGnapTokens, loadAcmeJws, loadEstCodec, loadEstKeyMaterial,
-            loadScepCms, loadFederation } = this.deps;
+            loadGnapTokens, loadAcmeJws, loadEstCodec, loadScepCms,
+            loadFederation } = this.deps;
     const self = this;
     log.debug("Entering CryptoMetadata.buildFamilies().");
     log.debug("Leaving CryptoMetadata.buildFamilies().");
@@ -3242,14 +3236,14 @@ class CryptoMetadata {
         algorithms: function () {
           log.debug("Entering algorithms().");
           const codec = loadEstCodec();
-          const keys = loadEstKeyMaterial();
           log.debug("Leaving algorithms().");
           return [
             ['CSR signature algorithms advertised by /csrattrs',
              codec.SIGNATURE_ALGORITHMS.map(function (one) {
                return one.name;
              })],
-            ['Server-generated key algorithms', keys.keyAlgIds()],
+            ['Server-generated key algorithms',
+             stsCrypto.certificateKeyAlgorithmIds()],
             ['Private key container', ['PKCS#8 (RFC 5958), base64']],
             ['Certificate container', ['CMS SignedData, certs-only (RFC 5652)']],
             // #1955 P2: what a YubiKey signs its PIV attestations with, per
@@ -3555,7 +3549,7 @@ class CryptoMetadata {
    * @returns the key material section of the report
    */
   keyMaterial() {
-    const { log, stsKeysFor, config, realms, pqJose, bbs2023, spiffeCa,
+    const { log, stsKeysFor, config, realms, stsCrypto, bbs2023, spiffeCa,
             tlsServer } = this.deps;
     const self = this;
     log.debug("Entering CryptoMetadata.keyMaterial().");
@@ -3585,7 +3579,7 @@ class CryptoMetadata {
                                      : one.alg) };
       }),
       postQuantum: {
-        algorithms: pqJose.PQ_ALGS.slice(0),
+        algorithms: stsCrypto.PQ_JOSE_ALGS.slice(0),
         generated: Array.isArray(keys.pqKeys),
         keys: (keys.pqKeys || []).map(function (one) {
           return { alg: one.alg, kty: 'AKP', kid: one.publicJwk.kid,
@@ -3701,16 +3695,16 @@ class CryptoMetadata {
    * @returns `performed`, `decodeOnly` and the default etype preference
    */
   kerberosEtypes() {
-    const { log, krb5crypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CryptoMetadata.kerberosEtypes().");
     const performed = [];
     const decodeOnly = [];
     for (let id = 1; id <= 26; id++) {
-      const name = krb5crypto.etypeName(id);
+      const name = stsCrypto.kerberosEtypeName(id);
       if (name === 'etype-' + id) {
         continue;
       }
-      (krb5crypto.isSupportedEtype(id) ? performed : decodeOnly)
+      (stsCrypto.kerberosEtypeSupported(id) ? performed : decodeOnly)
         .push({ id: id, name: name });
     }
     log.debug("Leaving CryptoMetadata.kerberosEtypes(). " + performed.length +
@@ -3718,7 +3712,7 @@ class CryptoMetadata {
     return {
       performed: performed,
       decodeOnly: decodeOnly,
-      preference: (krb5crypto.DEFAULT_ETYPE_PREFERENCE || []).slice(0)
+      preference: (stsCrypto.KERBEROS_DEFAULT_ETYPE_PREFERENCE || []).slice(0)
     };
   }
 
@@ -3854,10 +3848,10 @@ class CryptoMetadata {
    * @returns the signatures section of the report
    */
   signatures() {
-    const { log, stsCrypto, pqJose, bbs2023, webauthn, dpop, xmldsig,
+    const { log, stsCrypto, bbs2023, webauthn, dpop, xmldsig,
             scimAuth } = this.deps;
     log.debug("Entering CryptoMetadata.signatures().");
-    const composites = Object.keys(pqJose.COMPOSITES || {});
+    const composites = Object.keys(stsCrypto.PQ_JOSE_COMPOSITES || {});
     const verifiedXml = stsCrypto.xmlSignatureAlgorithms().verified.map(
       function (row) {
         return row.uri;
@@ -4178,10 +4172,10 @@ class CryptoMetadata {
    * @returns the post-quantum section of the report
    */
   postQuantum() {
-    const { log, stsCrypto, pqJose } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CryptoMetadata.postQuantum().");
-    const composites = Object.keys(pqJose.COMPOSITES || {});
-    const pure = pqJose.PQ_ALGS.filter(function (alg) {
+    const composites = Object.keys(stsCrypto.PQ_JOSE_COMPOSITES || {});
+    const pure = stsCrypto.PQ_JOSE_ALGS.filter(function (alg) {
       return composites.indexOf(alg) < 0;
     });
     const out = {
@@ -4191,7 +4185,7 @@ class CryptoMetadata {
           return a.indexOf('SLH-DSA') === 0;
         }),
         composite: composites.map(function (alg) {
-          const spec = pqJose.COMPOSITES[alg];
+          const spec = stsCrypto.PQ_JOSE_COMPOSITES[alg];
           return { alg: alg, mlDsa: spec.ml, traditional: spec.trad,
                    prehash: spec.ph, domainSeparator: spec.label };
         }),
@@ -4389,7 +4383,8 @@ class CryptoMetadata {
   // stronger requirement than any other read on this console — because this is
   // the one page where reading IS taking.
   //
-  // **THE EXPORT IS `common/crypto_impl/key_material.js`'s, NOT A SECOND ONE.**
+  // **THE EXPORT IS `common/crypto_impl/key_material.js`'s, NOT A SECOND ONE**,
+  // asked through `stsCrypto.exportCertificateKeyPair()` since #2647.
   // That is the debugger's own keystore code, vendored here, and it already
   // does the four formats with a password: PEM, DER, JWK and PKCS#12. Writing a
   // second exporter beside it would be the thing this repository argues against
@@ -4449,7 +4444,7 @@ class CryptoMetadata {
    * @returns one row per key
    */
   keyInventory() {
-    const { log, stsKeysFor, realms, pqJose, tlsServer,
+    const { log, stsKeysFor, realms, stsCrypto, tlsServer,
             pqcSupport } = this.deps;
     const self = this;
     log.debug("Entering CryptoMetadata.keyInventory().");
@@ -4516,7 +4511,7 @@ class CryptoMetadata {
     // asked for a post-quantum signature, is a screen somebody learns not to
     // open. `/oauth2/jwks` is what brings them into being.
     const pq = Array.isArray(keys.pqKeys) ? keys.pqKeys : [];
-    pqJose.PQ_ALGS.forEach(function (alg) {
+    stsCrypto.PQ_JOSE_ALGS.forEach(function (alg) {
       const made = pq.filter(function (k) { return k.alg === alg; })[0];
       rows.push({
         id: 'sts-pq-' + alg.toLowerCase(),
@@ -4707,7 +4702,7 @@ class CryptoMetadata {
    * `errors`
    */
   async exportKey(id, format, password) {
-    const { log, stsKeysFor, realms, keystore, stsPki } = this.deps;
+    const { log, stsKeysFor, realms, stsCrypto, stsPki } = this.deps;
     const self = this;
     log.debug("Entering CryptoMetadata.exportKey(). id=" + id + ", format=" +
               format);
@@ -4806,7 +4801,7 @@ class CryptoMetadata {
         ' in this realm.'] });
     }
     try {
-      const result = await keystore.exportKeyPair({
+      const result = await stsCrypto.exportCertificateKeyPair({
         format: format,
         privatePem: pems.privatePem,
         publicPem: pems.publicPem,
@@ -4945,7 +4940,7 @@ class CryptoMetadata {
    * @returns the keys view
    */
   keysJson(base) {
-    const { log, realms, keystore, stsKeystore, admin } = this.deps;
+    const { log, realms, stsCrypto, stsKeystore, admin } = this.deps;
     const self = this;
     log.debug("Entering CryptoMetadata.keysJson().");
     const rows = self.keyInventory();
@@ -4976,7 +4971,7 @@ class CryptoMetadata {
         realmsHeld: store.realmsHeld,
         plaintextHeld: store.plaintextHeld
       },
-      formats: keystore.keystoreFormats(),
+      formats: stsCrypto.keystoreFormats(),
       // Which sentence the page's warning carries where the keys are not
       // persisted (#543 round 2): "protecting nothing" is development's.
       verifiesCredentials: mode.verifiesCredentials(),

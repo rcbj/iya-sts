@@ -23231,6 +23231,8 @@ function presentedAnchorProblem(cert, purpose) {
 // bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P1: the small consumers' door (crypto_impl/door_keys.js's header).
+const doorKeys = require('./crypto_impl/door_keys');
 
 /**
  * Opens a PKCS#11 token: loads the module once per path and thread, finds
@@ -25977,6 +25979,42 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * @namespace
  */
 module.exports = {
+  // #2647 P1: the small consumers. What feature modules took from the
+  // engines themselves until then — certificate key pairs, X.509 and
+  // post-quantum tables, post-quantum JOSE keys, Kerberos's etype tables,
+  // RDF canonicalization and a pkijs SignedData's verify — each the same
+  // engine call (`crypto_impl/door_keys.js`).
+  certificateKeyAlgorithmIds: doorKeys.certificateKeyAlgorithmIds,
+  certificateKeyAlgorithm: doorKeys.certificateKeyAlgorithm,
+  generateCertificateKeyPair: doorKeys.generateCertificateKeyPair,
+  describePublicKeyPem: doorKeys.describePublicKeyPem,
+  exportCertificateKeyPair: doorKeys.exportCertificateKeyPair,
+  keystoreFormats: doorKeys.keystoreFormats,
+  X509_DN_ATTRS: doorKeys.X509_DN_ATTRS,
+  X509_EKU_OIDS: doorKeys.X509_EKU_OIDS,
+  distinguishedNameText: doorKeys.distinguishedNameText,
+  certificateProfile: doorKeys.certificateProfile,
+  x509SignatureAlgorithmForOid: doorKeys.x509SignatureAlgorithmForOid,
+  describeCertificateFields: doorKeys.describeCertificateFields,
+  extensionValueText: doorKeys.extensionValueText,
+  keyUsagePermits: doorKeys.keyUsagePermits,
+  pqcAlgorithm: doorKeys.pqcAlgorithm,
+  pqcAlgorithmForOid: doorKeys.pqcAlgorithmForOid,
+  pqcAlgorithmLabel: doorKeys.pqcAlgorithmLabel,
+  PQ_JOSE_ALGS: doorKeys.PQ_JOSE_ALGS,
+  PQ_JOSE_COMPOSITES: doorKeys.PQ_JOSE_COMPOSITES,
+  isPqJoseAlg: doorKeys.isPqJoseAlg,
+  generatePqJoseKey: doorKeys.generatePqJoseKey,
+  generatePqJoseKeyAsync: doorKeys.generatePqJoseKeyAsync,
+  akpPublicJwk: doorKeys.akpPublicJwk,
+  kerberosEtypeName: doorKeys.kerberosEtypeName,
+  kerberosEtypeSupported: doorKeys.kerberosEtypeSupported,
+  KERBEROS_DEFAULT_ETYPE_PREFERENCE: doorKeys.KERBEROS_DEFAULT_ETYPE_PREFERENCE,
+  jsonldCanonize: doorKeys.jsonldCanonize,
+  jsonldToRdf: doorKeys.jsonldToRdf,
+  jsonldExpand: doorKeys.jsonldExpand,
+  jsonldCompact: doorKeys.jsonldCompact,
+  verifySignedDataObject: doorKeys.verifySignedDataObject,
   // --- section 19: OpenPGP and S/MIME (#1955 P6) ---
   OPENPGP_SIGNING_ALGORITHMS: OPENPGP_SIGNING_ALGORITHMS,
   OPENPGP_ENCRYPTION_ALGORITHMS: OPENPGP_ENCRYPTION_ALGORITHMS,

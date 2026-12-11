@@ -43,7 +43,8 @@
 // reaches the directory through `setDirectory()`, which `ldap/ldap_server.js`
 // fills — a require in that direction would drag every `/ldap` route to the
 // front of the router. Beyond `common/`'s leaves (helpers, config, audit,
-// error_codes, keystore, mode, realms and the two vendored PKI modules) it
+// error_codes, keystore, mode, realms, and crypto.js, through which it reads
+// the two vendored PKI modules since #2647) it
 // requires `common/pki.js`, `common/credentials.ts`,
 // `common/applications.js`, `admin-ui/admin_rbac.ts`, `oauth-oidc/mtls.js`
 // and `cluster/cluster_claims.js` / `cluster_capabilities.js`, all
@@ -90,7 +91,6 @@ import stsCrypto = require('./crypto');
 import credentials = require('./credentials');
 import enrollmentProfiles = require('./enrollment_profiles');
 import errorCodes = require('./error_codes');
-import keyMaterial = require('./crypto_impl/key_material');
 import keystore = require('./keystore');
 import mode = require('./mode');
 import CertificateTrust = require('./certificate_trust');
@@ -99,7 +99,6 @@ import SubjectUrn = require('./subject_urn');
 import pki = require('./pki');
 import realms = require('./realms');
 import holderLock = require('./holder_lock');
-import x509 = require('./crypto_impl/x509');
 import adminRbac = require('../admin-ui/admin_rbac');
 import mtls = require('../oauth-oidc/mtls');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2): the atomic
@@ -361,12 +360,10 @@ interface CertEnrollmentDeps {
   config: typeof config;
   credentials: typeof credentials;
   errorCodes: typeof errorCodes;
-  keyMaterial: typeof keyMaterial;
   keystore: typeof keystore;
   mode: typeof mode;
   pki: typeof pki;
   realms: typeof realms;
-  x509: typeof x509;
   adminRbac: typeof adminRbac;
   mtls: typeof mtls;
   claims: typeof claims;
@@ -483,12 +480,10 @@ class CertEnrollment {
       config: config,
       credentials: credentials,
       errorCodes: errorCodes,
-      keyMaterial: keyMaterial,
       keystore: keystore,
       mode: mode,
       pki: pki,
       realms: realms,
-      x509: x509,
       adminRbac: adminRbac,
       mtls: mtls,
       claims: claims,
@@ -1318,7 +1313,7 @@ class CertEnrollment {
    * @returns a promise of `ok` and the principal, or a refusal
    */
   async authenticatePresentedCertificate(pem, via?, options?) {
-    const { stsCrypto, log, pki, realms, x509 } = this.deps;
+    const { stsCrypto, log, pki, realms } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.authenticatePresentedCertificate().");
     const opts = options || {};
@@ -1345,7 +1340,7 @@ class CertEnrollment {
     }
     const ekus = (cert && cert.keyUsage) || [];
     if (opts.clientAuth !== false &&
-        ekus.indexOf(x509.EKU_OIDS.clientAuth) < 0) {
+        ekus.indexOf(stsCrypto.X509_EKU_OIDS.clientAuth) < 0) {
       log.debug("Leaving CertEnrollment.authenticatePresentedCertificate(). " +
                 "No clientAuth.");
       return self.refuse('STS-ENROLL-0019', 401, 'The client certificate ' +
@@ -1901,7 +1896,7 @@ class CertEnrollment {
    *   kind, and the subject and names requested; or a refusal
    */
   async parseCsr(bytes, options?) {
-    const { asn1js, pkijs, log, keyMaterial } = this.deps;
+    const { asn1js, pkijs, log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.parseCsr().");
     const opts = options || {};
@@ -1930,7 +1925,7 @@ class CertEnrollment {
     try {
       spkiPem = self.derToPem(
         csr.subjectPublicKeyInfo.toSchema().toBER(false), 'PUBLIC KEY');
-      desc = await keyMaterial.describePublicPem(spkiPem);
+      desc = await stsCrypto.describePublicKeyPem(spkiPem);
     } catch (e) {
       log.debug("Caught in CertEnrollment.parseCsr(): " +
                 ((e && e.message) || e));
@@ -2139,10 +2134,10 @@ class CertEnrollment {
    *
    * @param profile - the profile id
    * @param keyAlg - the algorithm asked for, or the family's default
-   * @returns an algorithm id `keyMaterial` generates
+   * @returns an algorithm id `generateCertificateKeyPair()` generates
    */
   admittedKeyAlg(profile, keyAlg) {
-    const { log, keyMaterial } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CertEnrollment.admittedKeyAlg(). " + keyAlg);
     const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
     const floor = this.rsaFloorFor(profile);
@@ -2150,7 +2145,7 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.admittedKeyAlg(). As asked.");
       return String(keyAlg);
     }
-    const larger = (keyMaterial.keyAlgIds() || [])
+    const larger = (stsCrypto.certificateKeyAlgorithmIds() || [])
       .map(function (id) {
         return /^rsa-(\d+)$/.exec(String(id));
       })
@@ -3670,21 +3665,22 @@ class CertEnrollment {
    *   refusal
    */
   async issueWithServerKey(spec?) {
-    const { log, keyMaterial } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.issueWithServerKey().");
     const asked = spec || {};
     const keyAlg = String(asked.keyAlg || 'ec-p256');
-    if ((keyMaterial.keyAlgIds() || []).indexOf(keyAlg) < 0) {
+    if ((stsCrypto.certificateKeyAlgorithmIds() || []).indexOf(keyAlg) < 0) {
       log.debug("Leaving CertEnrollment.issueWithServerKey(). Unknown " +
                 "algorithm.");
       return self.refuse('STS-ENROLL-0035', 400, '"' + keyAlg + '" is not a ' +
                          'key algorithm this service generates. They are ' +
-                         keyMaterial.keyAlgIds().join(', ') + '.');
+                         stsCrypto.certificateKeyAlgorithmIds().join(', ') +
+                         '.');
     }
     let pair = null;
     try {
-      pair = await keyMaterial.generateKeyPair(keyAlg);
+      pair = await stsCrypto.generateCertificateKeyPair(keyAlg);
     } catch (e) {
       log.debug("Caught in CertEnrollment.issueWithServerKey(): " +
                 ((e && e.message) || e));
