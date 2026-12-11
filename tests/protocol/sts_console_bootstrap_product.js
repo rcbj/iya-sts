@@ -388,7 +388,10 @@ async function makeCertificate(commonName) {
   log.debug("Entering makeCertificate(). " + commonName);
   const forge = require("node-forge");
   const list = await require("./test_crl_host.js").reserve("ca");
-  const caKeys = forge.pki.rsa.generateKeyPair(2048);
+  // 3072 BITS, NOT 2048 (#2602): product holds a stored certificate to
+  // keys.peerRsaMinBits (3072), and add-certificate refuses a smaller key
+  // with STS-ADMIN-1102 before the sign-in is ever tried.
+  const caKeys = forge.pki.rsa.generateKeyPair(3072);
   const ca = forge.pki.createCertificate();
   ca.publicKey = caKeys.publicKey;
   ca.serialNumber = "0a" + require("crypto").randomBytes(7).toString("hex");
@@ -404,7 +407,7 @@ async function makeCertificate(commonName) {
   ca.setIssuer(caName);
   ca.setExtensions([{ name: "basicConstraints", cA: true }]);
   ca.sign(caKeys.privateKey, forge.md.sha256.create());
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forge.pki.rsa.generateKeyPair(3072);
   const leaf = forge.pki.createCertificate();
   leaf.publicKey = leafKeys.publicKey;
   leaf.serialNumber = "0b" + require("crypto").randomBytes(7).toString("hex");

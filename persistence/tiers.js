@@ -307,6 +307,11 @@ const GLOBAL_MINTED = {
   // `saml.xmlRsaGrandfatheredPeople` (the review of #2408, B3).
   'saml.xmlRsaGrandfathered': 'a realm\'s RSA keys registered before ' +
     'the XML signature floor',
+  // When a realm's grace for Kerberos keys derived below krb5.s2kIterations
+  // began (#2618): one row, an instant, nobody's data; every cell must
+  // refuse those keys from the same day (`kerberos/krb5_s2k_grace.js`).
+  'krb5.s2kGraceStart': 'when a realm\'s grace for old-count Kerberos ' +
+    'keys began',
   // What the daily audit of a realm's pinned certificates last found (#1360):
   // the certificates are configuration every cell relies on alike.
   'pki.pins.lastAudit': 'what a realm\'s pinned certificate audit last ' +

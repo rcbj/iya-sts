@@ -303,7 +303,7 @@ function equalConstantTime(a, b) {
 // on purpose: the index arithmetic below is not obvious, and a version
 // rewritten to read better is a version whose disagreement with the RFC's
 // published vectors nobody can localise. Those vectors are in
-// tests/krb5_crypto.js.
+// tests/kerberos_rfc_vectors.js.
 //
 // No logging inside: it is called for every key derivation.
 // ---------------------------------------------------------------------------

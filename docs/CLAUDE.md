@@ -175,7 +175,11 @@ instead (a code is recorded on the audit row and in the log, and is never sent
 to a client), and a hand-kept copy of several hundred rows beside the table
 they come from is the second copy that is wrong within a week. The page is
 committed, so it still reads in the repository and on the site with no build
-step here; what the generator replaces is the typing, not the file.
+step here; what the generator replaces is the typing, not the file. **It
+carries no count of codes** (#2638): a count is a line every pull request that
+adds a code changes, so any two such pull requests conflicted in it, and the
+merge queue dropped one each time the other landed. The counts are on
+`/admin/error-codes`.
 
 **AND `openapi/` IS THE SECOND (rcbj, 2026-11-06).** Each published API's OpenAPI
 document as pages to read, written by `tests/tools/regenerate-openapi-pages.sh`

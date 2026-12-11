@@ -633,7 +633,7 @@ function settleAnchors(url, pems, failed) {
 // (`[{ kind: 'email', value }]`).
 async function issue(spec) {
   log.debug("Entering issue().");
-  const pair = spec.pair || await keys.generateKeyPair('rsa-2048');
+  const pair = spec.pair || await keys.generateKeyPair('rsa-3072');
   const expired = Number(spec.expiredSince) > 0;
   const now = expired
     ? new Date(Date.now() - Number(spec.expiredSince) - 24 * 3600 * 1000)
@@ -715,10 +715,13 @@ async function issue(spec) {
 async function mint(opts) {
   log.debug("Entering mint().");
   const options = opts || {};
-  // rsa-2048 unless a caller names another algorithm. Product holds a new
-  // peer certificate to 3072, and a test that presents this leaf there
-  // passes keyAlg 'rsa-3072'. Every other caller keeps the old size.
-  const alg = options.keyAlg || 'rsa-2048';
+  // rsa-3072 unless a caller names another algorithm (#2602). It was
+  // rsa-2048, with a caller that presented the leaf to product passing
+  // 'rsa-3072'; since #2602 add-certificate refuses to STORE a leaf under
+  // keys.peerRsaMinBits (3072 in product, STS-ADMIN-1102), and
+  // `storeOnEntry()` is how most callers make a leaf somebody, so the
+  // product size is the default and every caller meets the floor.
+  const alg = options.keyAlg || 'rsa-3072';
   const host = options.crlBase === undefined
     ? require('../protocol/test_crl_host.js') : null;
   const rootList = host ? await host.reserve('root')
@@ -768,7 +771,7 @@ async function mint(opts) {
   }
   log.debug("Leaving mint().");
   return {
-    root: root, issuing: issuing, leaf: leaf,
+    root: root, issuing: issuing, leaf: leaf, keyAlg: alg,
     issuingList: issuingList ? issuingList.url : '',
     // WHAT A TLS CLIENT NEEDS, spelt the way node's `cert`/`key` options take
     // it: the leaf followed by the intermediate, because node sends every
@@ -793,11 +796,14 @@ async function reissue(minted, o) {
   const leaf = await issue({
     subject: opts.subject || minted.leaf.subject,
     years: 1, san: opts.san, expiredSince: opts.expiredSince,
-    pair: opts.sameKey ? minted.leaf.pair : undefined,
+    // A NEW KEY IS THE SIZE `mint()` MADE (#2602): rsa-2048 here put a
+    // reissued leaf under product's floor whatever the chain was minted at.
+    pair: opts.sameKey ? minted.leaf.pair
+      : await keys.generateKeyPair(minted.keyAlg || 'rsa-3072'),
     crl: minted.issuingList || '',
     issuer: { certificatePem: minted.issuing.pem,
               privateKeyPem: minted.issuing.privateKeyPem,
-              keyAlg: 'rsa-2048' }
+              keyAlg: minted.keyAlg || 'rsa-3072' }
   });
   log.debug("Leaving reissue().");
   return Object.assign({}, minted, { leaf: leaf,

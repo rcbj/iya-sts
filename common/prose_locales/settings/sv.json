@@ -2059,6 +2059,14 @@
     "en": "cdcefa182210697e",
     "text": "Om en partners RSA-nyckel på minst 2048 bitar som redan var registrerad när 1.2.0 körde första gången i denna realm (en JWK på en applikation, ett certifikat på en partner eller en person) fortsätter att verifiera under keys.peerRsaMinBits. Tills realmens register är gjort godtas varje sådan nyckel. Standardvärdet följer saml.xmlSignatureRsaHonourGrandfathered, som styrde detta innan det fick ett eget namn."
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "Håll ett lagrat certifikat till RSA-golven"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "Om lagring av ett externt certifikat på en person eller ett program (add-certificate, i konsolen eller via /admin-api) avvisar ett certifikat vars RSA-nyckel ligger under keys.peerRsaMinBits eller saml.xmlSignatureMinRsaBits, de golv det möter vid en certifikatinloggning och i en signerad WS-Trust-begäran. På som standard, så att ett certifikat vars varje användning skulle avvisas inte lagras. Av lagras det som tidigare, och varje användning avvisar det fortfarande. Ett redan lagrat certifikat bedöms aldrig om."
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA-signering"
@@ -8667,6 +8675,14 @@
     "en": "497e1cff316db4ba",
     "text": "Under S4U2Self och S4U2Proxy (klassisk eller resursbaserad), vems roller KDC:n jämför med den roll som en tjänsts post kräver (appRequiredRole). user (standardvärdet): personen som biljetten är till för — användaren som namnges i PA-FOR-USER, eller bevisbiljettens klient — tillfrågad i den här sfären med sitt fullständiga namn, och med sina filtrerade SID:er, när hen kom över ett förtroende. service: tjänsten som frågar, TGT:ns klient, vilket är vad KDC:n kontrollerade innan den här inställningen fanns. Ett avslag är KDC_ERR_POLICY i båda fallen. En vanlig TGS-begäran har ett enda subjekt och påverkas inte. Specifikationerna lämnar detta öppet: [MS-SFU] avgör bara om tjänsten får delegera."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Tillåt förtroendenycklar härledda från lösenord"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Om ett Kerberos-förtroende som läggs till eller roteras här får ta sin nyckel från ett delat lösenord. Av i produktion, så att ett förtroende får en genererad nyckel; slå på det för en partner som bara kan ta emot ett lösenord. Ett förtroende som redan har en lösenordshärledd nyckel fortsätter att fungera."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Kräv SID-filtrering på förtroenden"
@@ -8810,6 +8826,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "Antalet PBKDF2-iterationer som en persons nya Kerberos-nycklar härleds med, för krypteringstyperna i RFC 8009 (aes128-cts-hmac-sha256-128 och aes256-cts-hmac-sha384-192). 0 är RFC 8009:s egna 32768, standard i utvecklingsläget; produktionsläget har 600000 som standard. KDC:n annonserar ett annat antal än standard i PA-ETYPE-INFO2:s s2kparams oavsett vad krb5.s2kparams säger, så att en klient härleder samma nyckel. Nycklar som redan lagrats behåller det antal de skapades med och härleds på nytt, i nästa version, nästa gång personens lösenord sätts eller verifieras här. Krypteringstyperna i RFC 3962 behåller sina 4096: klienterna de behålls för använder den standarden oavsett vad s2kparams säger."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Dagar innan en Kerberos-nyckel med gammalt iterationsantal nekas"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Endast produktionsläge. Efter så många dagar från första starten av version 1.2.0 i en sfär nekar KDC:n en Kerberos-inloggning som skulle använda en persons AES-SHA2-nyckel härledd med färre PBKDF2-iterationer än krb5.s2kIterations kräver; en verifierad inloggning på webben härleder den på nytt. 0 nekar från den starten."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

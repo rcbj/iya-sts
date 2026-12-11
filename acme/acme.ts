@@ -560,7 +560,8 @@ class Acme {
     if (/^STS-ENROLL-005[0-6]$/.test(code)) {
       type = 'rejectedIdentifier';
       status = 400;
-    } else if (code === 'STS-ENROLL-0031' || code === 'STS-ENROLL-0032') {
+    } else if (code === 'STS-ENROLL-0031' || code === 'STS-ENROLL-0032' ||
+               code === 'STS-ENROLL-0099') {
       type = 'badPublicKey';
       status = 400;
     } else if (/^STS-ENROLL-003\d$/.test(code)) {

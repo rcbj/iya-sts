@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Ein Vertrauensdatensatz mit quarantined off vermittelt niemanden und nimmt nichts an (STS-KRB-0229 nennt den Grund), solange krb5.requireSidFilteringInProduct eingeschaltet ist, was der Standard ist. Das Ausschalten dieser Einstellung am Bereich bedeutet, dass der Betreiber die SIDs des Partners akzeptiert."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "Der Kerberos-Schlüssel einer Person, der mit weniger Iterationen abgeleitet wurde, als krb5.s2kIterations verlangt, wird nach einer Schonfrist abgelehnt"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Jeder gespeicherte Schlüssel wird verwendet, gleich mit welcher Iterationszahl er erzeugt wurde."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Ab krb5.s2kIterationsGraceDays (standardmäßig 90) nach dem ersten Start von 1.2.0 im Bereich wird ein AS-REQ, der mit einem solchen AES-SHA2-Schlüssel beantwortet würde, mit KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, abgelehnt, und die Person wird aufgefordert, sich einmal im Web anzumelden, wodurch der Schlüssel neu abgeleitet wird. Die AES-SHA1-Schlüssel, die krb5.allowSha1Enctypes behält, bleiben bei 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Eine Person, die einen zweiten Faktor besitzt oder besitzen muss, erhält kein Kerberos-Ticket allein über ein Passwort"
@@ -790,6 +802,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "Nur AES-GCM wird angeboten oder akzeptiert, und es wird verwendet, wo ein Client kein enc nennt, sofern crypto.allowCbcJwe nicht on ist."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "Kryptografie läuft auf validierten Implementierungen"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "Die HPKE-KDFs TurboSHAKE128 und TurboSHAKE256, die in JavaScript laufen, weil OpenSSL keine hat, dürfen verwendet werden. Kein JWE-alg, den dieser Dienst anbietet, nennt sie."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "Sie werden abgelehnt, bevor ein Geheimnis sie erreicht (STS-KEYS-0281). Jede HPKE-KDF, die ein JWE-alg hier nennt, ist HKDF oder SHAKE256 auf OpenSSL, daher ändert sich sonst nichts."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

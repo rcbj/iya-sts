@@ -18,6 +18,7 @@
   "yes": "oo",
   "no": "hindi",
   "notCurrentTitle": "Hindi ang password sa entry ang pinagmulan ng mga key na ito, kaya tinatanggihan sila ng KDC. Gagawa ng mga bago ang susunod na na-verify na pag-sign in.",
+  "outdatedCountTitle": "Tugma ang mga key sa password pero ginawa ang mga ito nang may mas kaunting PBKDF2 iteration kaysa sa krb5.s2kIterations; tinatanggihan ang mga ito ng KDC sa product mode kapag lumipas na ang grace period ng realm. Gagawa ng mga bago ang susunod na na-verify na pag-sign in ng tao sa web.",
   "clearKeys": "I-clear ang mga key",
   "clearPersonTitle": "Inaalis ang mga Kerberos key ng taong ito, kasama ang mga naunang bersyon. Tatanggihan ang susunod niyang AS-REQ nang may \"sign in once\"; gagawa ng mga bagong key sa susunod na kvno ang susunod niyang na-verify na pag-sign in.",
   "dropPersonTitle": "Ihihinto na ngayon ang pagtanggap ng mga ticket na naka-seal sa ilalim ng kvno {list} — ang mga key ng taong ito bago ang huli niyang pagpapalit ng password. Hindi gagalawin ang kasalukuyang mga key niya, kaya hindi rin ang pag-sign in niya.",
