@@ -17,7 +17,16 @@ changed waits for that one before it is answered. If that one fails, the
 second is put back too and answered `503 Service Unavailable` with
 `Retry-After` (LDAP `unavailable`, `KDC_ERR_SVC_UNAVAILABLE`), and the log
 says why (`STS-STORE-0194`, `STS-STORE-0195`, `STS-STORE-0196`). A retry
-starts from the state before both.
+starts from the state before both. Two operations that wait on each other
+cannot both finish; the one that began later is put back and answered the
+same way, so the one that arrived first can complete.
+
+A client should expect this at the token endpoint: when one authorization
+code (or other one-time value) is presented twice at the same moment, the
+second presentation is answered `invalid_grant` as before, or `503
+temporarily_unavailable` with `Retry-After` if it arrived while the first
+was still in flight. A retry gets `invalid_grant` once the first redemption
+has succeeded; either way a code is redeemed at most once.
 
 Two new settings: `persistence.atomicUnits` (on; off restores the earlier
 behaviour, for one release) and `persistence.unitDependencyWaitMs` (5000).
