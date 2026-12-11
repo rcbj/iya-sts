@@ -2566,8 +2566,8 @@ const CODES = [
     summary: 'An operation was rolled back because its write would have ' +
       'closed a cycle of write dependencies with another running ' +
       'operation (each had changed a key the other then changed); the ' +
-      'later writer is the one rolled back, so neither waits for ever ' +
-      '(#1590).',
+      'operation begun later is the one rolled back, so neither waits ' +
+      'for ever and the first to arrive is never starved (#1590).',
     spec: 'RFC 9110 section 15.6.4 (503 with Retry-After); LDAP ' +
       'unavailable (52); KDC_ERR_SVC_UNAVAILABLE' },
   { code: 'STS-STORE-0196',

@@ -1670,11 +1670,14 @@ node is the store's business, as before.
   rolled back, every unit that wrote on top of it is rolled back IN THE
   SAME NON-YIELDING PASS, dependants first, and answered 503 with
   `Retry-After` (STS-STORE-0194); past the wait, 503 too (STS-STORE-0196).
-* **A WRITE THAT WOULD CLOSE A CYCLE DOOMS THE LATER WRITER** (wound-wait
-  by write order; STS-STORE-0195). Its abort SPARES the units on the
-  cycle, which wrote on top of it: their frames take its before-image, so
-  they commit with the value they wrote and, if they later fail, go back
-  to the value before both.
+* **A WRITE THAT WOULD CLOSE A CYCLE DOOMS THE OPERATION ON IT BEGUN LAST**
+  (wound-wait by age; STS-STORE-0195), whichever write closed it. CI's
+  `authorization_code_once` showed why not by write order: of two
+  presentations of one code, the first to arrive wrote the "redeemed"
+  marker after the second had written "presented", and was the one rolled
+  back, so nobody redeemed it. Its abort SPARES the others on the cycle:
+  their frames take its before-image, so they commit with the value they
+  wrote and, if they later fail, go back to the value before both.
 * **WRITER 0 (a job, a sweep, a write after the end) ON AN OPEN UNIT'S KEY
   PINS IT**: the unit's abort leaves the job's value, counts it, and puts
   the rest back (STS-STORE-0197, not 0188: the key was not in a save in

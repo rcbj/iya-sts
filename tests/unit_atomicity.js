@@ -15,8 +15,9 @@
 //          is held after;
 //      A2  a unit that writes a key another open unit owns depends on it,
 //          and its commit waits until that one has committed;
-//      A3  a write that would close a cycle dooms the later writer (503),
-//          which is rolled back; the other commits;
+//      A3  a write that would close a cycle dooms the operation begun
+//          last (503), which is rolled back, whichever write closed it;
+//          the other commits;
 //      A4  a unit rolled back takes every unit that wrote on top of it with
 //          it, in one pass: the shared key and the dependant's own key go
 //          back, and the dependant's wait answers its doom;
@@ -160,7 +161,7 @@ async function theUnits(t) {
   scope.end(b2, 'commit');
   t.check(s.store.get('k2') === 'B', 'A2. the second\'s value stands');
 
-  // A3. A cycle: the later writer is doomed.
+  // A3. A cycle closed by the unit begun last: that unit is doomed.
   s.store.set('c1', 'orig1');
   s.store.set('c2', 'orig2');
   const a3 = scope.begin('A3 first', null);
@@ -191,6 +192,37 @@ async function theUnits(t) {
   const a3End = scope.end(a3, 'commit');
   t.check(a3End.state === 'committed',
           'A3. the other unit commits', JSON.stringify(a3End));
+
+  // A3b. The same cycle closed by the unit begun FIRST (two presentations
+  // of one authorization code): the one begun last is still the one
+  // doomed, and the first one's write stands.
+  s.store.set('e1', 'orig1');
+  s.store.set('e2', 'orig2');
+  const first = scope.begin('A3b first', null);
+  const later = scope.begin('A3b later', null);
+  scope.run(first, function () {
+    s.put('e1', 'first');
+  });
+  scope.run(later, function () {
+    s.put('e1', 'later on first');
+    s.put('e2', 'later');
+  });
+  scope.run(first, function () {
+    s.put('e2', 'first on later');
+  });
+  const laterDoom = scope.refusal(later);
+  t.check(!!laterDoom && laterDoom.code === 'STS-STORE-0195' &&
+          !scope.refusal(first) && !scope.waiting(first),
+          'A3b. the first unit closing the cycle dooms the one begun last, ' +
+          'and does not wait for it', JSON.stringify(laterDoom));
+  const laterEnd = scope.end(later, 'commit');
+  t.check(laterEnd.state === 'rolledBack' &&
+          s.store.get('e1') === 'first' &&
+          s.store.get('e2') === 'first on later',
+          'A3b. the later unit is rolled back and the first one\'s writes ' +
+          'stand', JSON.stringify([s.store.get('e1'), s.store.get('e2')]));
+  t.check(scope.end(first, 'commit').state === 'committed',
+          'A3b. the first unit commits');
 
   // A4. A cascade: rolling back the first takes the second with it.
   s.store.set('d1', 'orig');
@@ -396,8 +428,8 @@ async function theUnits(t) {
   t.check(inside === null,
           'A12. with persistence.atomicUnits off, unit() opens nothing',
           String(inside));
-  const mine = [a1, b1, a2, b2, a3, b3, a4, b4, a5, a7, b7, outer, a9, b9,
-                a10, a11, b11];
+  const mine = [a1, b1, a2, b2, a3, b3, first, later, a4, b4, a5, a7, b7,
+                outer, a9, b9, a10, a11, b11];
   t.check(mine.every(function (u) {
     return u.state !== 'open';
   }), 'every unit of A has ended', JSON.stringify(mine.map(function (u) {

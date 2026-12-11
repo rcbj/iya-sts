@@ -100,8 +100,9 @@
 //   has (`ready()`, bounded by `persistence.unitDependencyWaitMs`); if that
 //   one aborts, every unit that depends on it, directly or not, is rolled
 //   back in the same pass and answered 503 with Retry-After; a write that
-//   would close a cycle dooms the later writer at once (wound-wait by write
-//   order, so nothing deadlocks in memory). Reads are not tracked: a unit
+//   would close a cycle dooms the operation on it begun last, at once
+//   (wound-wait by age, so nothing deadlocks in memory and the first to
+//   arrive is never starved). Reads are not tracked: a unit
 //   may read another's uncommitted state, which is the accepted residual.
 // * **Writer 0 on an open unit's key** steals it, as before (#2483), and
 //   that key is PINNED: an abort of the unit leaves the job's value, puts
@@ -378,7 +379,7 @@ function stealOrForget(key) {
 //
 // The writer DEPENDS on the owner (rcbj's Q3). A savepoint and the unit it
 // belongs to are one operation and never depend on each other. A write
-// that would close a cycle dooms the writer, the later of the two, so the
+// that would close a cycle dooms the operation on it begun last, so the
 // graph stays acyclic and no unit ever waits on one waiting on it.
 function noteDependency(rec, key) {
   const prev = owners.get(key);
@@ -395,19 +396,39 @@ function noteDependency(rec, key) {
   }
   const path = new Set();
   if (reaches(other, mine, path)) {
-    // The units on the cycle already wrote on top of this one; they are
-    // the ones that survive it. Its abort spares them rather than taking
-    // them with it, and their frames keep the image from before this
-    // unit's write (rcbj's Q3: the read was dirty, and that is accepted).
-    path.delete(mine.id);
-    if (!mine.spared) {
-      mine.spared = new Set();
+    // WOUND-WAIT BY AGE: the operation on the cycle begun LAST is rolled
+    // back, whichever write closed it, so the one that arrived first is
+    // never starved by later ones (two presentations of one authorization
+    // code: the first to arrive redeems it). The others on the cycle wrote
+    // on top of it or under it and survive: its abort spares them rather
+    // than taking them with it, and their frames keep the image from
+    // before its write (rcbj's Q3: the read was dirty, and that is
+    // accepted).
+    path.add(mine.id);
+    let youngest = mine.id;
+    path.forEach(function (id) {
+      if (id > youngest) {
+        youngest = id;
+      }
+    });
+    const victim = live.get(youngest) || mine;
+    path.delete(victim.id);
+    if (!victim.spared) {
+      victim.spared = new Set();
     }
     path.forEach(function (id) {
-      mine.spared.add(id);
+      victim.spared.add(id);
     });
-    doom(rec, 'cycle');
-    return;
+    if (victim === mine) {
+      doom(rec, 'cycle');
+      return;
+    }
+    doom(victim, 'cycle');
+    if (topOf(other) === victim) {
+      // No edge into the operation rolled back: this write stands on its
+      // own, and the abort gives its frame that operation's image.
+      return;
+    }
   }
   rec.deps.add(prev);
   other.dependants.add(rec.id);
