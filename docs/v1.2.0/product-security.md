@@ -496,7 +496,7 @@ session cookie) needs Admin Read to read and Admin Write to write.
   (RFC 8009) and the TPM credential step use the only ciphers their
   specifications define.
 * **Validated implementations.** Product mode refuses the HPKE key
-  derivation functions TurboSHAKE128 and TurboSHAKE256 (`STS-KEYS-0277`),
+  derivation functions TurboSHAKE128 and TurboSHAKE256 (`STS-KEYS-0281`),
   which run in JavaScript because OpenSSL has none. No JWE algorithm this
   service offers uses them. See
   [Cryptographic inventory](crypto-inventory.md#what-is-still-computed-in-javascript).

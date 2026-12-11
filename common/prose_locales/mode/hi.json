@@ -801,7 +801,7 @@
   },
   "mode.requirements.unvalidated-implementations.product": {
     "en": "8d7d5fca39e746f7",
-    "text": "किसी भी रहस्य के उन तक पहुँचने से पहले इन्हें अस्वीकार कर दिया जाता है (STS-KEYS-0277)। यहाँ कोई JWE alg जिस भी HPKE KDF का नाम लेता है, वह OpenSSL पर HKDF या SHAKE256 है, इसलिए और कुछ नहीं बदलता।"
+    "text": "किसी भी रहस्य के उन तक पहुँचने से पहले इन्हें अस्वीकार कर दिया जाता है (STS-KEYS-0281)। यहाँ कोई JWE alg जिस भी HPKE KDF का नाम लेता है, वह OpenSSL पर HKDF या SHAKE256 है, इसलिए और कुछ नहीं बदलता।"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

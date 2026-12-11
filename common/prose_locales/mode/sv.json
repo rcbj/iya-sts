@@ -801,7 +801,7 @@
   },
   "mode.requirements.unvalidated-implementations.product": {
     "en": "8d7d5fca39e746f7",
-    "text": "De avvisas innan någon hemlighet når dem (STS-KEYS-0277). Varje HPKE-KDF som en JWE-alg här nämner är HKDF eller SHAKE256 på OpenSSL, så inget annat ändras."
+    "text": "De avvisas innan någon hemlighet når dem (STS-KEYS-0281). Varje HPKE-KDF som en JWE-alg här nämner är HKDF eller SHAKE256 på OpenSSL, så inget annat ändras."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

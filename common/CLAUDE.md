@@ -1004,7 +1004,7 @@ introspection. OID4VCI's response checks it directly.
   (REQUIREMENTS `unvalidated-implementations`). `HPKE_KDFS` marks 0x0012 and
   0x0013 `unvalidated`, and `hpkeKeySchedule()` — the one door sender and
   receiver both pass — refuses them in product before any secret reaches
-  the KDF (`STS-KEYS-0277`; `hpkeKdfUsable()`, exported as
+  the KDF (`STS-KEYS-0281`; `hpkeKdfUsable()`, exported as
   `hpke.kdfUsable`). There was nothing to refuse at configuration time: no
   JWE alg in section 4a's table names a TurboSHAKE KDF, and no setting, key
   or peer names a KDF id, so only hpke-pq-05's vectors reach it. **A suite

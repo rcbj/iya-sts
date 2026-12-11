@@ -39,7 +39,7 @@ Each HPKE suite comes in two forms:
 HKDF-SHA256, HKDF-SHA512 or SHAKE256. draft-ietf-hpke-pq also defines
 TurboSHAKE128 and TurboSHAKE256 (KDF ids `0x0012` and `0x0013`), which
 OpenSSL 3.5 does not provide. No `alg` on this page uses them, and in product
-mode iya-sts refuses them before any secret reaches them (`STS-KEYS-0277`).
+mode iya-sts refuses them before any secret reaches them (`STS-KEYS-0281`).
 Development mode keeps them so that the draft's test vectors can be checked.
 
 Which draft revisions were implemented, and why:

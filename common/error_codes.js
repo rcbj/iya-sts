@@ -4632,7 +4632,7 @@ const CODES = [
       'names it (#2584).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
-  { code: 'STS-KEYS-0277',
+  { code: 'STS-KEYS-0281',
     summary: 'An HPKE context was refused in product mode because its suite ' +
       'names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), ' +
       'which run in JavaScript on no industry-validated implementation ' +

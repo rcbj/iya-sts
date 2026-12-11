@@ -6013,7 +6013,7 @@ function verifyJwsAsync(token, key, opts) {
 // HKDF, SHA3-256 and SHAKE are node's OpenSSL. KMAC256 is node's OpenSSL
 // through `crypto.createMac('kmac256')` (#2459). TurboSHAKE stays
 // `@noble/hashes`: OpenSSL 3.5 has none, and node's Web Crypto sponge is
-// not an EVP_MD. It is development only since #2617 (STS-KEYS-0277; the
+// not an EVP_MD. It is development only since #2617 (STS-KEYS-0281; the
 // KDF table below).
 //
 // **SYNCHRONOUS, AND THAT WAS MEASURED** (#82's note). A whole JWE —
@@ -6316,7 +6316,7 @@ function montgomeryDh(group, sk, pk) {
 // other row here is node's OpenSSL. `hpkeKeySchedule()`, the one door every
 // HPKE context passes through, sender and receiver alike, refuses an
 // `unvalidated` KDF unless `mode.usesUnvalidatedImplementations()`
-// (STS-KEYS-0277). No JWE alg this service offers names one — HPKE-0 to
+// (STS-KEYS-0281). No JWE alg this service offers names one — HPKE-0 to
 // HPKE-16 fix their KDF to HKDF or SHAKE256 (section 4a's table) and no
 // setting, key or peer names a KDF id — so what reaches them is
 // draft-ietf-hpke-pq-05's vectors through the exported `hpke` primitives;
@@ -6877,7 +6877,7 @@ function hpkeKeySchedule(suite, mode, sharedSecret, info, psk, pskId) {
     // Before any secret reaches the KDF, on the sending and the receiving
     // side alike (#2617).
     log.debug('Leaving hpkeKeySchedule(). Unvalidated KDF in product.');
-    throw new Error(errorCodes.tag('STS-KEYS-0277') + 'HPKE KDF ' +
+    throw new Error(errorCodes.tag('STS-KEYS-0281') + 'HPKE KDF ' +
                     kdf.name + ' (0x' + Number(suite.kdf).toString(16) +
                     ') runs on no validated implementation, and product ' +
                     'mode does not use it');

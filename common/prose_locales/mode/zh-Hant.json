@@ -801,7 +801,7 @@
   },
   "mode.requirements.unvalidated-implementations.product": {
     "en": "8d7d5fca39e746f7",
-    "text": "在任何機密到達它們之前即被拒絕（STS-KEYS-0277）。此處 JWE alg 所指定的每個 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不變。"
+    "text": "在任何機密到達它們之前即被拒絕（STS-KEYS-0281）。此處 JWE alg 所指定的每個 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不變。"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

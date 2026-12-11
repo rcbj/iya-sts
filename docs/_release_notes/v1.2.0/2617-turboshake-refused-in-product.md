@@ -6,7 +6,7 @@ issue: 2617
 
 In product mode, iya-sts now refuses the HPKE key derivation functions
 TurboSHAKE128 and TurboSHAKE256 (KDF ids `0x0012` and `0x0013`) before any
-secret reaches them (`STS-KEYS-0277`). They run in JavaScript because OpenSSL
+secret reaches them (`STS-KEYS-0281`). They run in JavaScript because OpenSSL
 3.5 has no TurboSHAKE, and ASVS 5.0.0 11.2.1 asks for cryptography on
 industry-validated implementations. Development mode keeps them, so
 draft-ietf-hpke-pq's test vectors can still be checked.

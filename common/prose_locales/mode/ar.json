@@ -801,7 +801,7 @@
   },
   "mode.requirements.unvalidated-implementations.product": {
     "en": "8d7d5fca39e746f7",
-    "text": "تُرفضان قبل أن يصل إليهما أي سر (STS-KEYS-0277). كل دالة اشتقاق مفاتيح HPKE تسمّيها خوارزمية alg لـ JWE هنا هي HKDF أو SHAKE256 على OpenSSL، لذا لا يتغير شيء آخر."
+    "text": "تُرفضان قبل أن يصل إليهما أي سر (STS-KEYS-0281). كل دالة اشتقاق مفاتيح HPKE تسمّيها خوارزمية alg لـ JWE هنا هي HKDF أو SHAKE256 على OpenSSL، لذا لا يتغير شيء آخر."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

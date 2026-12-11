@@ -801,7 +801,7 @@
   },
   "mode.requirements.unvalidated-implementations.product": {
     "en": "8d7d5fca39e746f7",
-    "text": "Se rechazan antes de que ningún secreto las alcance (STS-KEYS-0277). Toda KDF de HPKE que nombra aquí un alg de JWE es HKDF o SHAKE256 sobre OpenSSL, así que nada más cambia."
+    "text": "Se rechazan antes de que ningún secreto las alcance (STS-KEYS-0281). Toda KDF de HPKE que nombra aquí un alg de JWE es HKDF o SHAKE256 sobre OpenSSL, así que nada más cambia."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",

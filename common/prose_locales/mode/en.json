@@ -199,7 +199,7 @@
   "mode.requirements.jwe-cbc.product": "Only AES-GCM is offered or accepted, and it is used where a client names no enc, unless crypto.allowCbcJwe is on.",
   "mode.requirements.unvalidated-implementations.what": "Cryptography runs on validated implementations",
   "mode.requirements.unvalidated-implementations.development": "The HPKE KDFs TurboSHAKE128 and TurboSHAKE256, which run in JavaScript because OpenSSL has none, may be used. No JWE alg this service offers names them.",
-  "mode.requirements.unvalidated-implementations.product": "They are refused before any secret reaches them (STS-KEYS-0277). Every HPKE KDF a JWE alg here names is HKDF or SHAKE256 on OpenSSL, so nothing else changes.",
+  "mode.requirements.unvalidated-implementations.product": "They are refused before any secret reaches them (STS-KEYS-0281). Every HPKE KDF a JWE alg here names is HKDF or SHAKE256 on OpenSSL, so nothing else changes.",
   "mode.requirements.smime-authenticated-encryption.what": "S/MIME mail is authenticated encryption",
   "mode.requirements.smime-authenticated-encryption.development": "Mail encrypted to an S/MIME certificate is an AuthEnvelopedData under AES-256-GCM, unless mail.smimeContentEncryption is aes256-cbc, which sends an EnvelopedData under AES-256-CBC with no integrity protection. Nothing is reported either way.",
   "mode.requirements.smime-authenticated-encryption.product": "The same, and while mail.smimeContentEncryption is aes256-cbc this row reports ASVS 5.0.0 11.3.3 as not met.",

@@ -1596,7 +1596,7 @@ const IN_JAVASCRIPT = [
     where: ['common/crypto.js#xofDerive'],
     input: 'secret', standing: 'unreached',
     why: 'development only: product refuses KDFs 0x0012 and 0x0013 before ' +
-      'any secret reaches them (STS-KEYS-0277, ' +
+      'any secret reaches them (STS-KEYS-0281, ' +
       'mode.usesUnvalidatedImplementations(), ASVS 5.0.0 11.2.1), and no ' +
       'JWE alg this service offers names them (HPKE-0 to 16 use HKDF or ' +
       'SHAKE256), so only draft-ietf-hpke-pq\'s vectors reach them. ' +

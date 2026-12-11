@@ -906,7 +906,7 @@ function allowsCbcJwe() {
 // TurboSHAKE. They are not broken — which is why this is not
 // `usesBrokenAlgorithms()` — but nothing validated computes them, so product
 // does not use them (`common/crypto.js`'s `hpkeKeySchedule()`,
-// STS-KEYS-0277). No setting turns them on: no JWE alg this service offers
+// STS-KEYS-0281). No setting turns them on: no JWE alg this service offers
 // names them, and an opt-in would be a door for nothing.
 /**
  * Tells whether an operation may run on an unvalidated implementation.
@@ -4068,7 +4068,7 @@ const REQUIREMENTS = [
                  'in JavaScript because OpenSSL has none, may be used. No ' +
                  'JWE alg this service offers names them.',
     product: 'They are refused before any secret reaches them ' +
-             '(STS-KEYS-0277). Every HPKE KDF a JWE alg here names is ' +
+             '(STS-KEYS-0281). Every HPKE KDF a JWE alg here names is ' +
              'HKDF or SHAKE256 on OpenSSL, so nothing else changes.',
     where: 'common/crypto.js' },
   // #2124 (ASVS 5.0.0 11.3.3). The same in both modes; what product adds is

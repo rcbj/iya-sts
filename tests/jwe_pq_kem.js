@@ -41,7 +41,7 @@
 //      pair's determinism, and the cost that decided the worker pool
 //      question. TurboSHAKE stays `@noble/hashes`.
 //   G. TurboSHAKE in product (#2617): both sides of its key schedule refused
-//      (STS-KEYS-0277), SHAKE256 and every offered JWE alg unaffected.
+//      (STS-KEYS-0281), SHAKE256 and every offered JWE alg unaffected.
 //
 // The A-C corpora are fetched when the tests image is built
 // (tests/tools/fetch-vectors.sh, into tests/vectors/hpke/); STS_HPKE_DIR
@@ -647,7 +647,7 @@ function kdfAndSettings(t) {
 // G. TURBOSHAKE IS DEVELOPMENT MODE'S (#2617, ASVS 5.0.0 11.2.1). The HPKE
 // KDFs 0x0012 and 0x0013 run in @noble/hashes, on no validated
 // implementation: development seals and opens with them, product refuses
-// both the sending and the receiving key schedule (STS-KEYS-0277), and
+// both the sending and the receiving key schedule (STS-KEYS-0281), and
 // every JWE alg this service offers still works there, none naming them.
 // ---------------------------------------------------------------------------
 function turboShakeInProduct(t) {
@@ -675,10 +675,10 @@ function turboShakeInProduct(t) {
               ' is not usable');
       refuses(t, function () {
         h.setupSender(suite, kp.pk, {});
-      }, /STS-KEYS-0277/, 'product: a sender over ' + name);
+      }, /STS-KEYS-0281/, 'product: a sender over ' + name);
       refuses(t, function () {
         h.setupReceiver(suite, sealed[i], kp.sk, { info: Buffer.from('g') });
-      }, /STS-KEYS-0277/, 'product: a receiver over ' + name);
+      }, /STS-KEYS-0281/, 'product: a receiver over ' + name);
     });
     const shake = { kem: 0x0020, kdf: 0x0011, aead: 0x0001 };
     const s = h.setupSender(shake, kp.pk, {});
