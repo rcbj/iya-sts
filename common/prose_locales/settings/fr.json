@@ -12335,6 +12335,14 @@
     "en": "fe511fad2e40a74b",
     "text": "La durée maximale d’exécution de chaque requête derrière /admin/database, sous la forme du statement_timeout propre à PostgreSQL sur l’unique connexion qu’emprunte cette page. Chacune d’elles est une lecture d’une vue du catalogue ; la limite existe pour que l’ouverture d’une page de la console ne puisse jamais immobiliser une connexion d’un pool dont ce service se sert pour répondre au trafic protocolaire. Elle est définie sur le serveur plutôt que sous forme de minuterie ici, car une minuterie abandonnerait la promesse et laisserait la requête comme la connexion exactement où elles étaient."
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "Seuil du rapport de boucle d’événements bloquée (ms)"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "Lorsque la boucle d’événements d’un thread (le processus frontal ou un worker de requêtes) a été bloquée plus longtemps que ce nombre de millisecondes dans une fenêtre de 10 secondes, le journal indique ce que ce thread avait en cours (la méthode et le chemin de chaque requête, sans sa chaîne de requête, et chaque corps de tâche du planificateur avec son domaine) et les plus longs terminés dans la fenêtre (STS-STORE-0192). C’est un diagnostic sur une ligne de journal et il ne décide de rien. 0 désactive la liste."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Connexions à la base par processus"

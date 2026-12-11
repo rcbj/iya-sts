@@ -2123,7 +2123,8 @@ const CODES = [
   { code: 'STS-STORE-0068',
     summary: 'This process\'s event loop was blocked past the warning ' +
       'threshold in the last report window; timers such as the origin ' +
-      'renewal and the cluster heartbeat ran that late too.',
+      'renewal and the cluster heartbeat ran that late too. The line names ' +
+      'the node and the thread: the front, or which request worker (#2614).',
     spec: 'none — logged' },
   { code: 'STS-STORE-0069',
     summary: 'The renewal of this process\'s origin claim started or ' +
@@ -2539,6 +2540,12 @@ const CODES = [
       'data key went with the realm, and the removal deletes the realm\'s ' +
       'rows. Every other row of the flush is written (#2597).',
     spec: 'none — a warning in the log; the flush commits' },
+  { code: 'STS-STORE-0192',
+    summary: 'A thread\'s event loop (the front process or a named request ' +
+      'worker) was blocked past persistence.blockReportMs; the line lists ' +
+      'the requests and scheduler job bodies that thread had in flight and ' +
+      'the longest that finished in the window (#2614).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

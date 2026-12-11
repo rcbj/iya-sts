@@ -12335,6 +12335,14 @@
     "en": "fe511fad2e40a74b",
     "text": "Cuánto puede ejecutarse cualquier sentencia detrás de /admin/database, como el propio statement_timeout de PostgreSQL en la única conexión que toma prestada esa página. Cada una de ellas es una lectura de una vista del catálogo; el límite existe para que abrir una página de la consola nunca pueda inmovilizar una conexión de un pool con el que este servicio responde al tráfico de protocolo. Se fija en el servidor y no como un temporizador aquí, porque un temporizador abandonaría la promesa y dejaría tanto la sentencia como la conexión exactamente donde estaban."
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "Umbral del informe de bucle de eventos bloqueado (ms)"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "Cuando el bucle de eventos de un hilo (el proceso frontal o un worker de solicitudes) estuvo bloqueado más de este número de milisegundos en una ventana de 10 segundos, el registro indica lo que ese hilo tenía en curso (el método y la ruta de cada solicitud, sin su cadena de consulta, y cada cuerpo de tarea del planificador con su dominio) y las más largas que terminaron en la ventana (STS-STORE-0192). Es un diagnóstico en una línea de registro y no decide nada. 0 desactiva la lista."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Conexiones a la base de datos por proceso"
