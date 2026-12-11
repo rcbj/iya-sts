@@ -1325,8 +1325,10 @@ async function compositeCaKeyPair(keyAlgId, jose, held, label) {
            'HSM, ' + held.uri + ', as two token keys (ML-DSA and P-384): ' +
            'sensitive, not extractable, sign only.');
   log.debug("Leaving compositeCaKeyPair().");
+  // Through crypto.js (#2647 rule 4): the composite's own key object answers
+  // RFC 10073's SubjectPublicKeyInfo PEM for any `format: 'pem'`.
   return { privatePem: made.privateKey.ref,
-           publicPem: made.publicKey.export({ format: 'pem' }) };
+           publicPem: stsCrypto.exportSpkiPem(made.publicKey) };
 }
 
 // The CKA_LABEL a CA key is made under, so an operator listing the token
