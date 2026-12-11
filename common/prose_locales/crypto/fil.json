@@ -216,8 +216,8 @@
     "text": "XML Encryption — mga SAML assertion, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP key transport o ECDH-ES key agreement. Walang KEM at walang post-quantum key transport na dine-define ang XML Encryption 1.1, at walang W3C o IETF document na nagdagdag nito — ang sagot ng CMS, ang KEMRecipientInfo ng RFC 9629, ay walang katapat sa XML. Ito ay puwang sa specification stack, hindi isang setting na naiwang naka-off."
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP key transport o ECDH-ES key agreement, at ML-KEM key encapsulation na may content key na hinango sa HKDF para sa tatanggap na ang certificate ay may hawak na ML-KEM key (#2601) — ang encryption certificate ng isang SAML service provider, isang tatanggap ng WS-Trust response, ang WS-Trust decryption key ng isang application. Walang KEM na tinutukoy ang XML Encryption 1.1: ang mga ML-KEM method ay mula sa draft-eastlake-rfc9231bis-xmlsec-uris, isang INDIBIDWAL na draft."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "ITO ANG KALAHATING PINAKAMAAGANG MAHALAGA: sinusuri ang isang signature kapag ipinakita ito, kaya ang signature algorithm na babagsak sa 2035 ay problema sa 2035, samantalang ang ciphertext na nakuha ngayon ay puwedeng itago at buksan pagdating ng makina. Ang JWE dito ay may post-quantum at PQ/T hybrid na key establishment — ML-KEM, at HPKE sa ibabaw ng ML-KEM o ng isang hybrid (ang X-Wing ay HPKE-10) — at inuuna ng TLS ang mga hybrid group. Nakalista sa ibaba kasama ang dahilan ang nananatiling classical, at bawat isa sa mga JWE algorithm na ito ay mula sa isang Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "Kailangan ng XML Encryption ng specification bago ito magkaroon ng implementation. Magiging standard ang mga JWE algorithm kapag naging standard ang mga draft nito; hanggang doon, ang administrator ang nagpapasya kung maglalathala ang isang realm ng key para sa mga ito, at ang client ang nagpapasya sa pamamagitan ng pag-register ng isa."
+    "en": "2e910ae86a243be3",
+    "text": "Magiging pamantayan ang mga algorithm ng XML Encryption at JWE kapag naging pamantayan ang kanilang mga draft; hanggang doon, sumasali ang isang partido sa pamamagitan ng paghawak ng ML-KEM certificate (XML), at pinapayagan ng isang administrator ang isang realm na mag-publish ng JWE key at sumasali ang isang client sa pamamagitan ng pagrehistro ng isa."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "Lalagyan ng certificate"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Mga PIV attestation signature na vine-verify"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "Bawat certificate na ini-issue nito, gamit ang SCEP Issuing CA key ng realm na ito sa pamamagitan ng issueEnrolled() ng common/pki.js; at bawat CertRep, gamit ang RA key — CMS SignedData sa ibabaw ng DER-sorted na signed attributes, sha256WithRSAEncryption (SHA-384/512 kapag ginamit ng request ang mga iyon)."
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32, walang padding, gaya ng inaasahan ng otpauth Key Uri Format."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "Mga PIV attestation signature na vine-verify"
   }
 }

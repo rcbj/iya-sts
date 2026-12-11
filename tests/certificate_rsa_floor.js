@@ -176,7 +176,8 @@ async function run(t) {
     t.check(offered.every(function (id) {
       return !/^rsa-/.test(id);
     }) && offered.length > 0,
-            'F4. and the picker offers only the EC keys', offered.join(','));
+            'F4. and the picker offers no RSA key (EC, and ML-DSA since ' +
+            '#2601)', offered.join(','));
   });
 
   await withSettings({ 'keys.peerRsaMinBits': 2048,

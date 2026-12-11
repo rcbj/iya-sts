@@ -511,7 +511,16 @@ three key transports to an RSA key (`rsa-oaep-mgf1p`; `rsa-oaep`, XML Encryption
 1.1's RSA-OAEP with SHA-256 and MGF1-SHA-256, which this service's own
 federation relationships publish and require (#168); and `rsa-1_5`). A recipient
 whose certificate is EC is encrypted to by ECDH-ES key agreement whatever the
-setting says. CBC is unauthenticated and
+setting says, and one whose certificate is **ML-KEM** (ML-KEM-512, -768 or
+-1024, from its metadata's `use="encryption"` key or
+`samlEncryptionCertificate`) by ML-KEM key encapsulation with an HKDF-derived
+key (#2601) — the identifiers and the form are in
+[Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem).
+An ML-KEM certificate is only ever an encryption certificate; an unqualified
+metadata key that is neither RSA nor ML-KEM is a signing key and is not
+encrypted to. An assertion signed with ML-DSA (`saml.signatureAlgorithm`
+`ml-dsa-65` under `keys.signerModel` `hybrid-groups`) and encrypted to an
+ML-KEM key is post-quantum end to end. CBC is unauthenticated and
 `rsa-1_5` is Bleichenbacher-broken; both are offered because deployed service
 providers require them, and **both are development mode's only**. A product
 realm encrypts with AES-GCM and refuses to set a CBC cipher, here or on an

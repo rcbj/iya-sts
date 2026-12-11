@@ -3839,6 +3839,18 @@ const ENCRYPTION_LEAF = Symbol('encryption-leaf');
  * The key algorithms `issueEncryptionKeyPair()` issues.
  */
 const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256'];
+// ML-KEM (FIPS 203) FOR AN APPLICATION'S WS-TRUST DECRYPTION KEY (#2601),
+// and for nothing else: XML Encryption decapsulates it (`crypto.js`, *ML-KEM
+// AS AN XML ENCRYPTION KEY ENCAPSULATION*), and a federation relationship's
+// key is published in metadata and a JWKS that announce RSA or EC. Its
+// keyUsage is keyEncipherment alone (RFC 9935 section 5), which the
+// `key-encipherment` profile below writes for anything that is not EC.
+/**
+ * The key algorithms an application's WS-Trust decryption key is issued
+ * with: `ENCRYPTION_KEY_ALGS` and ML-KEM's three parameter sets.
+ */
+const APPLICATION_ENCRYPTION_KEY_ALGS = ENCRYPTION_KEY_ALGS.concat(
+  ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024']);
 
 /**
  * Generates and certifies a key pair this service decrypts with (a
@@ -3857,12 +3869,14 @@ async function issueEncryptionKeyPair(realmId, opts) {
   log.debug('Entering issueEncryptionKeyPair().');
   const options = opts || {};
   const keyAlg = String(options.keyAlg || 'rsa-3072');
-  if (ENCRYPTION_KEY_ALGS.indexOf(keyAlg) < 0) {
+  const allowed = options.encryptionHolder === 'application'
+    ? APPLICATION_ENCRYPTION_KEY_ALGS : ENCRYPTION_KEY_ALGS;
+  if (allowed.indexOf(keyAlg) < 0) {
     log.debug('Leaving issueEncryptionKeyPair(). Unknown key type.');
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlg + '" is not a key type this service ' +
                       'issues an encryption key pair of. It issues ' +
-                      ENCRYPTION_KEY_ALGS.join(' and ') + '.'] },
+                      allowed.join(', ') + '.'] },
                            'STS-PKI-0192');
   }
   const out = await issueSigningKeyPair(realmId, Object.assign({}, options,
@@ -18614,6 +18628,7 @@ module.exports = {
   FEDERATION_CLIENT_KEY_ALGS: FEDERATION_CLIENT_KEY_ALGS,
   issueFederationClientKeyPair: issueFederationClientKeyPair,
   ENCRYPTION_KEY_ALGS: ENCRYPTION_KEY_ALGS,
+  APPLICATION_ENCRYPTION_KEY_ALGS: APPLICATION_ENCRYPTION_KEY_ALGS,
   registerCertificate: registerCertificate,
   verifyLeaf: verifyLeaf,
   // The signer certificate's chain, validated wherever an RFC 7523 or RFC 7522

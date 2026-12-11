@@ -752,9 +752,11 @@ nothing — the scheduler job `federation.encryption-key-retire` removes it.
 `fedEncryptionKeyType` `x-wing` (key management `HPKE-10-KE`, the ML-KEM-768
 and X25519 hybrid) or `ml-kem-768` (`ML-KEM-768`). Both come from
 Internet-Drafts few partners implement yet. Such a key has no X.509
-certificate, so the partner reads it from `/federation/jwks/{id}`. XML
-Encryption defines no post-quantum key transport, so a SAML 2.0 or
-WS-Federation relationship is refused them.
+certificate, so the partner reads it from `/federation/jwks/{id}`. A SAML
+2.0 or WS-Federation relationship is refused them: XML Encryption names its
+recipient by certificate, and this service's ML-KEM XML Encryption (#2601)
+needs an X.509 certificate holding the ML-KEM key, which these key types do
+not have.
 
 ### Not implemented
 

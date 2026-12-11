@@ -3051,8 +3051,9 @@ class AdminActions {
         return cert.state === 'valid';
       }).length,
       max: tlsClientCertificates.maxPerHolder(kind, purpose),
-      // Only the sizes the realm's floors admit for this purpose (#2595):
-      // the picker offers nothing the issue would refuse.
+      // Only the sizes the realm's floors admit for this purpose (#2595),
+      // ML-DSA included (#2601): the picker offers nothing the issue
+      // would refuse.
       keyAlgorithms: tlsClientCertificates.keyAlgorithmsFor(undefined,
                                                             purpose),
       defaultKeyAlg: tlsClientCertificates.defaultKeyAlgFor(undefined,

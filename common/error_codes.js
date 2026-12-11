@@ -2123,7 +2123,8 @@ const CODES = [
   { code: 'STS-STORE-0068',
     summary: 'This process\'s event loop was blocked past the warning ' +
       'threshold in the last report window; timers such as the origin ' +
-      'renewal and the cluster heartbeat ran that late too.',
+      'renewal and the cluster heartbeat ran that late too. The line names ' +
+      'the node and the thread: the front, or which request worker (#2614).',
     spec: 'none — logged' },
   { code: 'STS-STORE-0069',
     summary: 'The renewal of this process\'s origin claim started or ' +
@@ -2539,6 +2540,12 @@ const CODES = [
       'data key went with the realm, and the removal deletes the realm\'s ' +
       'rows. Every other row of the flush is written (#2597).',
     spec: 'none — a warning in the log; the flush commits' },
+  { code: 'STS-STORE-0192',
+    summary: 'A thread\'s event loop (the front process or a named request ' +
+      'worker) was blocked past persistence.blockReportMs; the line lists ' +
+      'the requests and scheduler job bodies that thread had in flight and ' +
+      'the longest that finished in the window (#2614).',
+    spec: 'none — a warning in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -4632,6 +4639,29 @@ const CODES = [
       'names it (#2584).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
+  { code: 'STS-KEYS-0277',
+    summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
+      'refused because its CipherValue is not the length its parameter set ' +
+      'makes (768, 1088 or 1568 octets), before any decapsulation (#2601).',
+    spec: 'FIPS 203; draft-eastlake-rfc9231bis-xmlsec-uris section 3.6.9; ' +
+      'the caller\'s own refusal (a SAML or WS-Trust decryption failure)' },
+  { code: 'STS-KEYS-0278',
+    summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
+      'refused because its EncryptionMethod states no usable derivation: no ' +
+      'HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, ' +
+      'or a KeyLength that is not the content cipher\'s key (#2601).',
+    spec: 'RFC 5869; XML Encryption 1.1 section 5.4; the caller\'s own ' +
+      'refusal' },
+  { code: 'STS-KEYS-0279',
+    summary: 'An XML Encryption EncryptedKey encapsulated with one ML-KEM ' +
+      'parameter set was refused because the recipient\'s private key is ' +
+      'of another type, before any decapsulation (#2601).',
+    spec: 'FIPS 203; the caller\'s own refusal' },
+  { code: 'STS-KEYS-0280',
+    summary: 'An XML Encryption EncryptedKey encapsulated with ML-KEM was ' +
+      'refused because its HKDF derives with HMAC-SHA-1, which is used only ' +
+      'while crypto.allowLegacyHashes is on (#2601).',
+    spec: 'ASVS 5.0.0 11.4.1; the caller\'s own refusal' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -5449,8 +5479,9 @@ const CODES = [
       'console or /admin-api reply' },
   { code: 'STS-PKI-0169',
     summary: 'A TLS client certificate was asked for with a key algorithm a ' +
-      'browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), or ' +
-      'with a name that is not a short label.',
+      'browser does not present (RSA 2048/3072, ECDSA P-256/P-384 only), a ' +
+      'message-signing certificate with one outside those and ML-DSA ' +
+      '44/65/87 (#2601), or either with a name that is not a short label.',
     spec: 'the caller\'s refusal: /portal/signing-key HTTP 400 page' },
   { code: 'STS-PKI-0170',
     summary: 'A person already holds pki.personTlsClientCertificateMax ' +
@@ -5537,7 +5568,9 @@ const CODES = [
       '{ ok: false, errors }' },
   { code: 'STS-PKI-0192',
     summary: 'An encryption key pair was asked for in a key type this ' +
-      'service does not issue one of (rsa-3072 and ec-p256, #168).',
+      'service does not issue one of (rsa-3072 and ec-p256, #168; and ' +
+      'ml-kem-512/768/1024 for an application\'s WS-Trust decryption key, ' +
+      '#2601).',
     spec: 'the caller\'s refusal' },
   { code: 'STS-PKI-0193',
     summary: 'A certificate a merged certificate authority published from ' +
@@ -13577,7 +13610,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-SAML-0053',
     summary: 'Fetched service provider metadata carries a certificate this ' +
-      'service cannot use (unreadable, or not an RSA key).',
+      'service cannot use (unreadable, or neither an RSA nor an ML-KEM ' +
+      'key).',
     spec: '' },
   { code: 'STS-SAML-0054',
     summary: 'The application entry refused the metadata and encryption ' +
@@ -30978,8 +31012,9 @@ const CODES = [
   { code: 'STS-ADMIN-0945',
     summary: 'A WS-Trust decryption key pair could not be issued to an ' +
       'application from the realm\'s certificate authority: the realm has ' +
-      'none yet, the key type is not rsa-3072 or ec-p256, or the issue ' +
-      'failed. Nothing was written (#1668).',
+      'none yet, the key type is not rsa-3072, ec-p256, ml-kem-512, ' +
+      'ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. Nothing was ' +
+      'written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-ADMIN-0946',
@@ -30998,7 +31033,8 @@ const CODES = [
   { code: 'STS-ADMIN-0948',
     summary: 'An uploaded WS-Trust decryption key pair was refused for its ' +
       'key type: XML Encryption here unwraps a content key with RSA of at ' +
-      'least 2048 bits or EC on P-256, P-384 or P-521 and nothing else. ' +
+      'least 2048 bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 ' +
+      'or -1024 (#2601), and nothing else. ' +
       'Nothing was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },

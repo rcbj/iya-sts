@@ -244,6 +244,9 @@ const cacheRegistry = require('../common/cache_registry');
 // it requires config, the capability table and the error codes, and nothing
 // that requires this module back. See cluster/cluster.js.
 const cluster = require('../cluster/cluster');
+// A LEAF (#2614): which thread this is, and what it had in flight, for the
+// event-loop delay report below.
+const threadActivity = require('../common/thread_activity');
 // A LEAF with no requires: the three-way merge of one directory entry, which
 // the postgres driver applies inside its transaction and this module applies
 // again to a local write that raced a flush or a replicated row (#46 sec. 3).
@@ -5301,6 +5304,17 @@ let originConfirmedAt = 0;
 // diagnostic threshold on a log line, far below every lease and claim
 // lifetime here (the smallest is the origin's 30 s), and nothing decides on
 // it.
+//
+// AND IT SAYS WHICH THREAD, AND WHAT THAT THREAD WAS RUNNING (#2614,
+// 2026-12-10). Every thread logged as pid 1, `sts-persistence`, so a CI
+// run's 35 reports could not say whether the front or which request worker
+// was blocked. STS-STORE-0068 now names the node and the thread
+// (`common/thread_activity.ts`'s `label()`), and a block longer than
+// `persistence.blockReportMs` (5 s) is followed by STS-STORE-0192: the
+// requests and job bodies that thread had in flight, and the longest that
+// finished in the window — after the fact, because a blocked loop runs
+// nothing (the module's header argues it). Every window resets the
+// register's longest, so they line up with the histogram's window.
 // ---------------------------------------------------------------------------
 const LAG_JOB = 'persistence.event-loop-lag';
 const LAG_REPORT_MS = 10 * 1000;
@@ -5390,12 +5404,31 @@ function reportLag() {
       log.debug("Caught in reportLag(): " + ((e && e.message) || e));
     }
   }
+  // The window's activities, read and reset every run so the longest that
+  // finished belong to the same 10 s the histogram does. The job's own run
+  // is left out: it is always in flight here.
+  const activity = threadActivity.report(LAG_JOB, true);
+  // Read where used (#2614); 0 is legal and turns the report off.
+  const blockReportMs = Number(config.value('persistence.blockReportMs'));
+  const where = activity.thread + ' on node ' +
+    String(cluster.nodeName() || '?');
   if (sample.maxMs > LAG_WARN_MS) {
     log.warn(errorCodes.tag('STS-STORE-0068') + 'persistence: this ' +
-             'process\'s event loop was blocked for up to ' + sample.maxMs +
-             ' ms in the last ' + (LAG_REPORT_MS / 1000) + ' s (p99 ' +
-             sample.p99Ms + ' ms). Timers — the origin-claim renewal, the ' +
-             'cluster heartbeat — ran that late too.');
+             'process\'s event loop (' + where + ') was blocked for up to ' +
+             sample.maxMs + ' ms in the last ' + (LAG_REPORT_MS / 1000) +
+             ' s (p99 ' + sample.p99Ms + ' ms). Timers — the origin-claim ' +
+             'renewal, the cluster heartbeat — ran that late too.');
+  }
+  if (blockReportMs > 0 && sample.maxMs > blockReportMs) {
+    log.warn(errorCodes.tag('STS-STORE-0192') + 'persistence: while the ' +
+             'event loop of ' + where + ' was blocked for up to ' +
+             sample.maxMs + ' ms, it had ' +
+             threadActivity.describe(activity) +
+             ' A time counts waiting as well as blocking. An activity that ' +
+             'held the loop is at least ' + sample.maxMs + ' ms long; if ' +
+             'none is, the block was outside every request and job body (a ' +
+             'listener, a timer, a replicated change applied, garbage ' +
+             'collection).');
   }
   log.debug("Leaving reportLag().");
   return sample;
