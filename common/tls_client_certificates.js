@@ -130,6 +130,17 @@ const KEY_ALGS = ['rsa-2048', 'rsa-3072', 'ec-p256', 'ec-p384'];
  * The key algorithm used when none is asked for.
  */
 const DEFAULT_KEY_ALG = 'rsa-2048';
+// A MESSAGE-SIGNING CERTIFICATE IS NO BROWSER'S (#2601), so the reason above
+// does not bind it: what signs it is a WS-Security client, and the
+// post-quantum signatures XML Signature names (ML-DSA, under
+// draft-eastlake-rfc9231bis-xmlsec-uris) are what WS-Trust verifies a
+// request with. RSA 2048 stays the default.
+/**
+ * The key algorithms a message-signing certificate is issued with: the
+ * TLS client ones and ML-DSA's three parameter sets.
+ */
+const MESSAGE_SIGNING_KEY_ALGS = KEY_ALGS.concat(
+  ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87']);
 
 // The two RFC 5280 reasons a person can honestly give about their own
 // certificate. `cessationOfOperation` is "I stopped using it"; `keyCompromise`
@@ -201,6 +212,7 @@ const PURPOSES = {
   'tls-client': {
     useCase: 'tls-client', noun: 'TLS client certificate',
     profile: 'tls-client', clientAuth: true, stem: 'tls-client',
+    keyAlgs: KEY_ALGS,
     settings: { person: 'pki.personTlsClientCertificateMax',
                 application: 'pki.applicationTlsClientCertificateMax' },
     capCodes: { person: 'STS-PKI-0170', application: 'STS-PKI-0180' },
@@ -209,6 +221,7 @@ const PURPOSES = {
   'message-signing': {
     useCase: MESSAGE_SIGNING_USE_CASE, noun: 'message-signing certificate',
     profile: 'digital-signature', clientAuth: false, stem: 'message-signing',
+    keyAlgs: MESSAGE_SIGNING_KEY_ALGS,
     settings: { person: 'pki.messageSigningCertificateMax',
                 application: 'pki.messageSigningCertificateMax' },
     capCodes: { person: 'STS-PKI-0220', application: 'STS-PKI-0220' },
@@ -286,7 +299,8 @@ function rsaFloorFor(realmId, purpose) {
 
 /**
  * The key algorithms a leaf of one purpose may be issued with in a realm:
- * `KEY_ALGS` less every RSA size under the floor its use is held to. What
+ * the purpose's `keyAlgs` less every RSA size under the floor its use is
+ * held to (`MESSAGE_SIGNING_KEY_ALGS` adds ML-DSA, #2601). What
  * the console's and the portal's pickers offer.
  *
  * @param realmId - the realm; the ambient realm when absent
@@ -296,7 +310,10 @@ function rsaFloorFor(realmId, purpose) {
 function keyAlgorithmsFor(realmId, purpose) {
   log.debug("Entering keyAlgorithmsFor().");
   const floor = rsaFloorFor(realmId, purpose);
-  const out = KEY_ALGS.filter(function (id) {
+  // The purpose's own list: a message-signing leaf may be ML-DSA too
+  // (#2601), which no RSA floor touches.
+  const own = PURPOSES[purposeOf(purpose) || 'tls-client'].keyAlgs;
+  const out = own.filter(function (id) {
     const desc = keyMaterial.keyAlg(id);
     return !desc || desc.kind !== 'rsa' ||
            Number(desc.bits || 0) >= floor.bits;
@@ -2045,12 +2062,12 @@ async function issueHeld(realmId, spec, lock) {
   // and the portal's default asked for RSA-2048 whatever the realm required.
   const keyAlgId = String(s.keyAlg || defaultKeyAlgFor(scope, purposeId));
   const keyDesc = keyMaterial.keyAlg(keyAlgId);
-  if (!keyDesc || KEY_ALGS.indexOf(keyAlgId) < 0) {
+  if (!keyDesc || purpose.keyAlgs.indexOf(keyAlgId) < 0) {
     log.debug("Leaving issueHeld(). Key algorithm refused.");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a ' +
                       purpose.noun + ' is issued with here. It may be ' +
-                      KEY_ALGS.join(', ') + '.'] }, 'STS-PKI-0169');
+                      purpose.keyAlgs.join(', ') + '.'] }, 'STS-PKI-0169');
   }
   const floorProblem = keyAlgFloorProblem(scope, purposeId, keyAlgId);
   if (floorProblem) {
@@ -3879,6 +3896,7 @@ module.exports = {
   APPLICATION_URN: APPLICATION_URN,
   holderUrn: holderUrn,
   KEY_ALGS: KEY_ALGS,
+  MESSAGE_SIGNING_KEY_ALGS: MESSAGE_SIGNING_KEY_ALGS,
   DEFAULT_KEY_ALG: DEFAULT_KEY_ALG,
   rsaFloorFor: rsaFloorFor,
   keyAlgorithmsFor: keyAlgorithmsFor,

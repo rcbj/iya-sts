@@ -216,8 +216,8 @@
     "text": "XML Encryption——SAML 斷言、WS-Federation、WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP 金鑰傳輸或 ECDH-ES 金鑰協議。XML Encryption 1.1 未定義任何 KEM，也沒有後量子金鑰傳輸，而且沒有任何 W3C 或 IETF 文件補上——CMS 的解答 RFC 9629 的 KEMRecipientInfo 在 XML 中沒有對應項。這是規格體系的缺口，而不是一個沒開啟的設定。"
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP 金鑰傳輸或 ECDH-ES 金鑰協商，以及針對憑證持有 ML-KEM 金鑰的接收方使用 ML-KEM 金鑰封裝並以 HKDF 衍生內容金鑰（#2601）—— SAML 服務提供者的加密憑證、WS-Trust 回應接收方、應用程式的 WS-Trust 解密金鑰。XML Encryption 1.1 未定義任何 KEM：ML-KEM 方法來自 draft-eastlake-rfc9231bis-xmlsec-uris，這是一份個人（INDIVIDUAL）草案。"
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -236,8 +236,8 @@
     "text": "這是最快變得重要的一半：簽章在出示時檢查，因此在 2035 年被攻破的簽章演算法是 2035 年的問題，但今天擷取的密文可以被保存起來，等那台機器出現時再打開。此處的 JWE 具備後量子與 PQ/T 混合金鑰建立——ML-KEM，以及建立在 ML-KEM 或混合方案之上的 HPKE（X-Wing 即 HPKE-10）——而 TLS 將混合群組排在最前。仍維持傳統演算法的部分列於下方並附上原因，而這些 JWE 演算法全都來自 Internet-Draft。"
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption 必須先有規格才能有實作。JWE 演算法會在其草案成為標準時成為標準；在那之前，由管理員選擇讓領域為其發布金鑰，用戶端則以註冊方式選擇加入。"
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption 與 JWE 演算法將在其草案成為標準時成為標準；在此之前，一方藉由持有 ML-KEM 憑證（XML）選擇使用，管理員允許某個領域發布 JWE 金鑰，用戶端藉由註冊一把金鑰選擇使用。"
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -1759,6 +1759,10 @@
     "en": "e81949dda7a6dd17",
     "text": "憑證容器"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "已驗證的 PIV 證明簽章"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "它核發的每一張憑證，以此領域的 SCEP 簽發 CA 金鑰透過 common/pki.js 的 issueEnrolled() 簽署；以及每個 CertRep，以 RA 金鑰簽署——CMS SignedData，涵蓋依 DER 排序的已簽署屬性，sha256WithRSAEncryption（請求使用 SHA-384/512 時則採用之）。"
@@ -2030,9 +2034,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32，不加填補，符合 otpauth Key Uri Format 的預期。"
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "已驗證的 PIV 證明簽章"
   }
 }
