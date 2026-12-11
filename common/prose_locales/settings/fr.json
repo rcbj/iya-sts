@@ -8776,8 +8776,8 @@
     "text": "Algorithme de la clé KDC pour PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
+    "en": "3be524cf28c2dfc9",
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité. Les deux composites hybrides, mldsa87-ecdsa-p384-sha512 et mldsa65-ecdsa-p384-sha512, signent selon la RFC 10082, et seulement tant que keys.postQuantumSigning est activé : lorsqu’il est désactivé, le KDC refuse de signer une réponse (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

@@ -1855,6 +1855,32 @@ would not be. The same answer is the `pqc` member of each row of
 `GET /admin-api/keys`, and of the application and person key-pair rows of
 `GET /admin-api/pki`.
 
+### A composite key in a CMS signature (RFC 10082)
+
+A **PQC+** key of ML-DSA-87-ES384 (`mldsa87-ecdsa-p384-sha512`) or
+ML-DSA-65-ES384 (`mldsa65-ecdsa-p384-sha512`) can sign a CMS SignedData
+under RFC 10082 ([#2636](https://github.com/rcbj/iya-sts/issues/2636)). The
+signature algorithm is the key's own OID (`1.3.6.1.5.5.7.6.49` or
+`1.3.6.1.5.5.7.6.46`) with no parameters, the digest algorithm is SHA-512 with
+none, and the signed attributes are the content type, the message digest and
+a CMSAlgorithmProtection (RFC 6211) naming both algorithms. Both halves must
+verify; a SignedData with another digest, parameters on either algorithm, or
+a CMSAlgorithmProtection naming anything else is refused. ML-DSA-65-ES256
+(`1.3.6.1.5.5.7.6.45`) is verified too, which is how the RFC's own example
+is checked.
+
+Two places use it, and both only while `keys.postQuantumSigning` is on:
+
+| Where | Signs | Verifies | Turned on by |
+|---|---|---|---|
+| Kerberos PKINIT | the KDC's reply | a client's AuthPack | `krb5.pkinitKdcKeyAlgorithm` set to a composite id (off by default) for signing; verifying needs nothing more |
+| Passkey attestation evidence | — | an RFC 3161 timestamp token from the configured TSA | `webauthn.attestationEvidenceTsaUrl` and its anchors |
+
+SCEP and EST do not use it: a SCEP reply is encrypted to the requester's
+RSA key and signed with this service's RSA key, and EST answers no signed
+CMS. A composite key is still refused for a certificate authority, so the
+certificates above a composite signer are classical.
+
 ## Looking inside a certificate
 
 Every certificate on this page — the Root, each Intermediate and Issuing CA,

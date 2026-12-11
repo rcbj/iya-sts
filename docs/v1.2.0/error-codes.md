@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6419** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6420** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -70,7 +70,7 @@ is an ordinary outcome.
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 232
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 268
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
@@ -3639,6 +3639,7 @@ Raised from: kerberos/.
 | `STS-KRB-0265` | A person's Kerberos keys were derived again (a password set, or a verified sign-in at a raised krb5.s2kIterations) and the new key version supersedes the one in a keytab they exported (#59). kinit -k with that keytab is refused from now on; the person (or an administrator) exports a new one. Recorded on the audit row and logged once, when it happens. | none (an audit row; the derivation succeeded) |
 | `STS-KRB-0266` | The one-time backfill of exported person keytabs from the audit log (the krb5.keytab-export-backfill job) could not be made in a realm: the audit rows or a person's key information could not be read or written. Until it is made, a person whose keys are below the wanted count is warned that a keytab they may have exported will stop working. | none (the job fails and runs again) |
 | `STS-KRB-0267` | A PA-OTP-REQUEST's otp-value cannot be a one-time code: not six to ten digits, nor a YubiKey OTP. Refused before the PIN is derived, so a malformed request costs no PBKDF2 (#2488). | RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24) |
+| `STS-KRB-0268` | A PKINIT AuthPack was signed with an RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while keys.postQuantumSigning is off in the realm, which refuses every composite signature in both directions (#2636). | RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082 |
 
 ## STS-LDAP
 

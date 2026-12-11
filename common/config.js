@@ -17211,7 +17211,8 @@ const SETTINGS = [
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
     enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                 'mldsa87-ecdsa-p384-sha512', 'mldsa65-ecdsa-p384-sha512'],
     dflt: 'ec-p384', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
@@ -17221,7 +17222,11 @@ const SETTINGS = [
                  'on an install upgraded from 1.1), a classical key ' +
                  'because no shipping PKINIT ' +
                  'client verifies an ML-DSA signature yet, and an ML-KEM ' +
-                 'exchange under that default is confidentiality only.' },
+                 'exchange under that default is confidentiality only. ' +
+                 'The two hybrid composites, mldsa87-ecdsa-p384-sha512 and ' +
+                 'mldsa65-ecdsa-p384-sha512, sign under RFC 10082, and ' +
+                 'only while keys.postQuantumSigning is on: with it off the ' +
+                 'KDC refuses to sign a reply (STS-KRB-0197).' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',

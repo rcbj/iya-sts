@@ -8902,9 +8902,14 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
  * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
  * for a realm whose clients verify RFC 9882; no shipping client does yet,
  * and an ML-KEM exchange under the default key is confidentiality only.
+ * The two hybrid composites (#2636) are offered for a realm whose clients
+ * verify RFC 10082: a composite leaf is never loaded into OpenSSL, so the
+ * listener-chain refusal (STS-PKI-0272) does not reach it.
  */
 const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                      'mldsa87-ecdsa-p384-sha512',
+                      'mldsa65-ecdsa-p384-sha512'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */

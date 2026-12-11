@@ -17450,6 +17450,12 @@ const CODES = [
       'not six to ten digits, nor a YubiKey OTP. Refused before the PIN ' +
       'is derived, so a malformed request costs no PBKDF2 (#2488).',
     spec: 'RFC 6560 section 3.4: KDC_ERR_PREAUTH_FAILED (24)' },
+  { code: 'STS-KRB-0268',
+    summary: 'A PKINIT AuthPack was signed with an RFC 10082 composite ' +
+      '(ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while ' +
+      'keys.postQuantumSigning is off in the realm, which refuses every ' +
+      'composite signature in both directions (#2636).',
+    spec: 'RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',

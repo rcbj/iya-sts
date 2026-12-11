@@ -510,8 +510,18 @@ const ROWS = [
     cose: PROVISIONAL_COSE['ML-DSA-87-ES384'],
     pki: 'mldsa87-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.49',
+    // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
+    // OID, parameters absent; Table 1 fixes its digest (#2636).
+    cms: '1.3.6.1.5.5.7.6.49',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
+      cms: {
+        key: 'composite',
+        digest: 'sha512',
+        label: 'id-MLDSA87-ECDSA-P384-SHA512',
+        alg: 'ML-DSA-87-ES384',
+        pki: 'mldsa87-ecdsa-p384-sha512'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -530,8 +540,18 @@ const ROWS = [
     cose: PROVISIONAL_COSE['ML-DSA-65-ES384'],
     pki: 'mldsa65-ecdsa-p384-sha512',
     oid: '1.3.6.1.5.5.7.6.46',
+    // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
+    // OID, parameters absent; Table 1 fixes its digest (#2636).
+    cms: '1.3.6.1.5.5.7.6.46',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
+      cms: {
+        key: 'composite',
+        digest: 'sha512',
+        label: 'id-MLDSA65-ECDSA-P384-SHA512',
+        alg: 'ML-DSA-65-ES384',
+        pki: 'mldsa65-ecdsa-p384-sha512'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -562,8 +582,18 @@ const ROWS = [
     jose: 'ML-DSA-65-ES256',
     pki: 'mldsa65-ecdsa-p256-sha512',
     oid: '1.3.6.1.5.5.7.6.45',
+    // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
+    // OID, parameters absent; Table 1 fixes its digest (#2636).
+    cms: '1.3.6.1.5.5.7.6.45',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
     engine: {
+      cms: {
+        key: 'composite',
+        digest: 'sha512',
+        label: 'id-MLDSA65-ECDSA-P256-SHA512',
+        alg: 'ML-DSA-65-ES256',
+        pki: 'mldsa65-ecdsa-p256-sha512'
+      },
       jose: {
         family: 'pq',
         hash: null,
@@ -1596,7 +1626,11 @@ const RECORDED = {
         '1.2.840.113549.1.1.12', '1.2.840.113549.1.1.13', '1.2.840.10045.4.3.2',
         '1.2.840.10045.4.3.3', '1.2.840.10045.4.3.4',
         '2.16.840.1.101.3.4.3.19', '2.16.840.1.101.3.4.3.18',
-        '2.16.840.1.101.3.4.3.17'],
+        '2.16.840.1.101.3.4.3.17',
+        // RFC 10082's composites last (#2636): ML-DSA-87-ES384,
+        // ML-DSA-65-ES384, and ML-DSA-65-ES256, the one the RFC's own
+        // Appendix B example is signed with.
+        '1.3.6.1.5.5.7.6.49', '1.3.6.1.5.5.7.6.46', '1.3.6.1.5.5.7.6.45'],
   dkim: ['rsa-sha256', 'ed25519-sha256'],
   tls: ['mldsa65', 'mldsa87', 'mldsa44', 'ecdsa_secp256r1_sha256',
         'ecdsa_secp384r1_sha384', 'ecdsa_secp521r1_sha512', 'ed25519', 'ed448',
@@ -2042,7 +2076,13 @@ function httpSignatureAlgorithms() {
   return table;
 }
 
-/** @returns the CMS signature OIDs PKINIT verifies, to their engine rows */
+/**
+ * The CMS signature OIDs PKINIT verifies, to their engine rows. A composite's
+ * row (`key: 'composite'`, #2636) names the one digest RFC 10082 Table 1
+ * allows, its JOSE name for `pq_jose.js` and its X.509 id for `pqc_x509.js`.
+ *
+ * @returns OID to engine row
+ */
 function cmsSignatures() {
   log.debug("Entering cmsSignatures().");
   const table = {};
