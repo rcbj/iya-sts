@@ -15903,6 +15903,13 @@ const CODES = [
       'port, a wildcard other than * alone and a malformed CIDR are ' +
       'refused.',
     spec: '400; nothing is written' },
+  { code: 'STS-FED-0258',
+    summary: 'A FAPI 1.0 Advanced relationship is about to present a TLS ' +
+      'client certificate whose row says it was issued for another realm ' +
+      'or another relationship, so the row was copied onto this one. The ' +
+      'line names the certificate, where it was issued and the frames ' +
+      'that asked; it is presented anyway (#2615).',
+    spec: 'none — a warning' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18460,6 +18467,14 @@ const CODES = [
       'claims_locales_supported) may stay stale until the next change it ' +
       'hears of. The entry itself was applied (#2596).',
     spec: 'none — logged' },
+  { code: 'STS-LDAP-0305',
+    summary: 'A federation relationship\'s fedClientCertificate (its FAPI ' +
+      '1.0 Advanced TLS client certificate) was replaced or removed by a ' +
+      'directory write that is not federation.writeClientCertificate(), ' +
+      'its one writer. The line names both certificates and the frames ' +
+      'that wrote; the write stands. Evidence for #2615, where a ' +
+      'relationship presented a certificate no logged issuance made.',
+    spec: 'none — a warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +

@@ -68,10 +68,10 @@ is an ordinary outcome.
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
-* [Federation (`STS-FED`)](#sts-fed) — 232
+* [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 190
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
@@ -3288,6 +3288,7 @@ Raised from: federation/.
 | `STS-FED-0255` | A back-channel request to a federation partner (a token, UserInfo, JWKS or discovery address a relationship names) was not made under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | HTTP 502 or 500 page for the federated sign-in it was part of |
 | `STS-FED-0256` *(retired)* | A switch, added and removed before 1.2.0 was released, that refused internal addresses in product was on; it was a warning. security.outboundAllowedHosts names the internal addresses this service may dial (#2587). | — |
 | `STS-FED-0257` | A write of security.outboundAllowedHosts was refused because an entry is none of the things the list names: a host name, a domain with a leading dot, an IP address, a CIDR, a group (private, loopback, link-local, reserved) or * (#2587). A URL, a port, a wildcard other than * alone and a malformed CIDR are refused. | 400; nothing is written |
+| `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
 
 ## STS-OIDFED
 
@@ -3838,6 +3839,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
 | `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
+| `STS-LDAP-0305` | A federation relationship's fedClientCertificate (its FAPI 1.0 Advanced TLS client certificate) was replaced or removed by a directory write that is not federation.writeClientCertificate(), its one writer. The line names both certificates and the frames that wrote; the write stands. Evidence for #2615, where a relationship presented a certificate no logged issuance made. | none — a warning |
 
 ## STS-ATTR
 
