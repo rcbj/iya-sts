@@ -4925,6 +4925,68 @@ function leaveIfRefused(stored) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// A FEDERATION RELATIONSHIP'S CLIENT CERTIFICATE CHANGED BY ANOTHER WRITER
+// (#2615). `fedClientCertificate` has one writer,
+// `federation.writeClientCertificate()`, which says so in `opts`. The FAPI
+// client plan `fapi1adv-mtls-cl` saw the attribute replaced, seconds after
+// it was issued, by a certificate no logged issuance had made, and the
+// writer was not found by reading. So an OVERWRITE of an entry under
+// `ou=federations` that changes the attribute and is not that writer's is
+// named here, with both certificates and the frames that called: a stale
+// copy of the entry written back, an LDAP add over it, or something not yet
+// imagined. A create (a restore, an import) is not an overwrite and is
+// silent; so is another process's write applied by `applyEntry()`, which
+// does not come through putEntry(). It decides nothing — the write stands.
+//
+// Called on every putEntry(): no Entering/Leaving pair, which would double
+// the lines of every directory write. The two values are compared first,
+// which costs two property reads on an entry that holds neither.
+// ---------------------------------------------------------------------------
+function noteFederationCertificateOverwrite(dn, previous, stored, opts) {
+  if (!previous || (opts && opts.clientCertificateWrite)) {
+    return;
+  }
+  const before = String(((previous.attributes || {}).fedclientcertificate ||
+                         [])[0] || '');
+  const after = String(((stored.attributes || {}).fedclientcertificate ||
+                        [])[0] || '');
+  if (before === after || !isUnder(String(dn), federationsDn())) {
+    return;
+  }
+  const describe = function (raw) {
+    log.debug('Entering describe().');
+    if (!raw) {
+      log.debug('Leaving describe(). None.');
+      return 'none';
+    }
+    try {
+      const row = JSON.parse(raw);
+      const at = (row && row.issuedIn) || {};
+      log.debug('Leaving describe().');
+      return 'serial ' + String(row.serialHex || '?') + ', x5t#S256 ' +
+        String(row.x5tS256 || '?') + ', notBefore ' +
+        String(row.notBefore || '?') + ', issued in "' +
+        String(at.realm === undefined ? '?' : (at.realm || 'default')) +
+        '" for ' + String(at.relationship || '?') + ' by ' +
+        String(at.caller || '?');
+    } catch (e) {
+      log.debug('Caught in describe(): ' + ((e && e.message) || e));
+      // Not JSON: said as such, and the line is still worth having.
+      return 'a value that is not JSON (' + raw.length + ' characters)';
+    }
+  };
+  const frames = String(new Error('caller').stack || '').split('\n')
+    .slice(2, 10).map(function (line) {
+      return line.trim().replace(/^at /, '');
+    }).join(' < ');
+  log.warn(errorCodes.tag('STS-LDAP-0305') + 'ldap: ' + dn + '\'s ' +
+           'fedClientCertificate was ' + (after ? 'replaced' : 'removed') +
+           ' by a write that is not federation.writeClientCertificate(), ' +
+           'its one writer. It held ' + describe(before) + '; it holds ' +
+           describe(after) + '. Written from ' + frames + '.');
+}
+
 // Put an entry in the store. `attributes` is a plain object whose values may be
 // a string or an array; the operational attributes are added here so that every
 // entry has them however it was created.
@@ -5050,6 +5112,7 @@ function putEntry(dn, attributes, options) {
   } else if (!previous && opts.provisionedBy) {
     stored.attributes[PROVISIONED_BY] = [String(opts.provisionedBy)];
   }
+  noteFederationCertificateOverwrite(dn, previous, stored, opts);
   entries.set(normalizeDn(dn), stored);
   // A counter sighting of an entry that already existed (#878). A create is
   // never one: the next request reads the new entry.
@@ -25753,8 +25816,13 @@ function allFederations() {
 // moment ago and changed, so merging would make it impossible ever to REMOVE a
 // value — and the value somebody most wants to be able to remove from one of
 // these entries is a signing certificate that should no longer be trusted.
-function writeFederation(id, attributes) {
+//
+// `options.clientCertificateWrite` marks the write of the one writer of
+// `fedClientCertificate`, `federation.writeClientCertificate()` (#2615);
+// putEntry() names any other write that changes that attribute.
+function writeFederation(id, attributes, options) {
   log.debug('Entering writeFederation(). id=' + id);
+  const writeOptions = options || {};
   const existing = federationEntry(id);
   const dn = existing ? existing.dn : federationDn(id);
   if (!existing && federationCount() >= maxFederations()) {
@@ -25776,7 +25844,9 @@ function writeFederation(id, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
-                                    'federation' });
+                                    'federation',
+                            clientCertificateWrite:
+                              !!writeOptions.clientCertificateWrite });
   stored.createdAt = created;
   stored.attributes.createtimestamp = [created];
   stored.attributes.modifytimestamp = [generalizedTime()];

@@ -659,6 +659,7 @@ var config = {
     encryptionKeyOverlapDays: 30,              // A replaced request decryption key still decrypts for (days)
     offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
     postQuantumSigning: true,                  // Post-quantum signing
+    storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
     eddsaSigning: false,                       // EdDSA signing
     signingAlgorithms: "",                     // Signing algorithms this realm uses
     pqcOnly: false,                            // Sign post-quantum only

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6424** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6428** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -59,7 +59,7 @@ is an ordinary outcome.
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 246
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 316
-* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
+* [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 59
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
@@ -68,10 +68,10 @@ is an ordinary outcome.
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 124
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 87
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
-* [Federation (`STS-FED`)](#sts-fed) — 232
+* [Federation (`STS-FED`)](#sts-fed) — 233
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 190
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
@@ -97,7 +97,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 137
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 327
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 328
 * [Management API (`STS-API`)](#sts-api) — 98
 * [User portal (`STS-PORTAL`)](#sts-portal) — 127
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 29
@@ -1337,6 +1337,7 @@ Raised from: common/cert_enrollment.ts, common/enrollment_monitor.ts.
 | `STS-ENROLL-0096` | EST refused an application an authentication method or /serverkeygen that its own estBasicAuthentication, estCertificateAuthentication or estServerKeyGeneration turns off. | RFC 7030 HTTP 403 |
 | `STS-ENROLL-0097` | An enrollment request, or the certificate presented to re-enroll, names a person as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. | ACME rejectedIdentifier, EST HTTP 403, SCEP badRequest |
 | `STS-ENROLL-0098` | An ACME External Account Binding key was not made because the entry already keeps 50 EAB keys, bound and unused together (ASVS 5.0.0 5.2.4, #2373). A bound key is kept for the account it describes, so binding each and making another grew the entry without bound. Delete one first. | HTTP 429 on the portal, the console or /admin-api |
+| `STS-ENROLL-0099` | A certificate request over ACME, EST or SCEP carries an RSA key under the floor the realm holds a certificate of that profile to wherever it is used: keys.peerRsaMinBits, which every enrolled certificate meets when it is presented back to the realm (#2602). | ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg |
 
 ## STS-ACME
 
@@ -3292,6 +3293,7 @@ Raised from: federation/.
 | `STS-FED-0255` | A back-channel request to a federation partner (a token, UserInfo, JWKS or discovery address a relationship names) was not made under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). | HTTP 502 or 500 page for the federated sign-in it was part of |
 | `STS-FED-0256` *(retired)* | A switch, added and removed before 1.2.0 was released, that refused internal addresses in product was on; it was a warning. security.outboundAllowedHosts names the internal addresses this service may dial (#2587). | — |
 | `STS-FED-0257` | A write of security.outboundAllowedHosts was refused because an entry is none of the things the list names: a host name, a domain with a leading dot, an IP address, a CIDR, a group (private, loopback, link-local, reserved) or * (#2587). A URL, a port, a wildcard other than * alone and a malformed CIDR are refused. | 400; nothing is written |
+| `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
 
 ## STS-OIDFED
 
@@ -3842,6 +3844,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
 | `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
+| `STS-LDAP-0305` | A federation relationship's fedClientCertificate (its FAPI 1.0 Advanced TLS client certificate) was replaced or removed by a directory write that is not federation.writeClientCertificate(), its one writer. The line names both certificates and the frames that wrote; the write stands. Evidence for #2615, where a relationship presented a certificate no logged issuance made. | none — a warning |
 
 ## STS-ATTR
 
@@ -6572,6 +6575,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0999` | A person's previous Kerberos key versions were not dropped: another request worker or node changed their keys (a derivation, a drop) after this one read them, and the store decided the write against the stored keys (#2503). Nothing was dropped; the keys the other process wrote stand. Look at them again and retry. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1102` | Storing a certificate on a person's or an application's entry was refused: its RSA key is under keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the floors a stored certificate meets at a certificate sign-in and on a signed WS-Trust request, and keys.storedCertificateRsaFloor is on (#2602). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

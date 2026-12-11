@@ -6648,6 +6648,12 @@ const CODES = [
       'describes, so binding each and making another grew the entry ' +
       'without bound. Delete one first.',
     spec: 'HTTP 429 on the portal, the console or /admin-api' },
+  { code: 'STS-ENROLL-0099',
+    summary: 'A certificate request over ACME, EST or SCEP carries an RSA ' +
+      'key under the floor the realm holds a certificate of that profile ' +
+      'to wherever it is used: keys.peerRsaMinBits, which every enrolled ' +
+      'certificate meets when it is presented back to the realm (#2602).',
+    spec: 'ACME badPublicKey, EST HTTP 400, SCEP failInfo badAlg' },
   { code: 'STS-ACME-0001',
     summary: 'ACME is turned off in this realm (acme.enabled is false).',
     spec: 'HTTP 503, ACME serverInternal problem' },
@@ -15932,6 +15938,13 @@ const CODES = [
       'port, a wildcard other than * alone and a malformed CIDR are ' +
       'refused.',
     spec: '400; nothing is written' },
+  { code: 'STS-FED-0258',
+    summary: 'A FAPI 1.0 Advanced relationship is about to present a TLS ' +
+      'client certificate whose row says it was issued for another realm ' +
+      'or another relationship, so the row was copied onto this one. The ' +
+      'line names the certificate, where it was issued and the frames ' +
+      'that asked; it is presented anyway (#2615).',
+    spec: 'none — a warning' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18489,6 +18502,14 @@ const CODES = [
       'claims_locales_supported) may stay stale until the next change it ' +
       'hears of. The entry itself was applied (#2596).',
     spec: 'none — logged' },
+  { code: 'STS-LDAP-0305',
+    summary: 'A federation relationship\'s fedClientCertificate (its FAPI ' +
+      '1.0 Advanced TLS client certificate) was replaced or removed by a ' +
+      'directory write that is not federation.writeClientCertificate(), ' +
+      'its one writer. The line names both certificates and the frames ' +
+      'that wrote; the write stands. Evidence for #2615, where a ' +
+      'relationship presented a certificate no logged issuance made.',
+    spec: 'none — a warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -31228,6 +31249,13 @@ const CODES = [
     summary: 'A localized-claims write was refused by the directory: the ' +
       'person is not in this realm, the directory slot is empty, or the ' +
       'write did not land (#1328).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1102',
+    summary: 'Storing a certificate on a person\'s or an application\'s ' +
+      'entry was refused: its RSA key is under keys.peerRsaMinBits or ' +
+      'saml.xmlSignatureMinRsaBits, the floors a stored certificate meets ' +
+      'at a certificate sign-in and on a signed WS-Trust request, and ' +
+      'keys.storedCertificateRsaFloor is on (#2602).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

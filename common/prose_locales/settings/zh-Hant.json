@@ -2051,6 +2051,14 @@
     "en": "cdcefa182210697e",
     "text": "在此領域中 1.2.0 首次執行時已註冊的、至少 2048 位元的對方 RSA 金鑰（應用程式上的 JWK、合作方或人員上的憑證）是否在 keys.peerRsaMinBits 下繼續通過驗證。在領域的記錄產生之前，所有此類金鑰都會被接受。預設值跟隨 saml.xmlSignatureRsaHonourGrandfathered，在此設定有自己的名稱之前由它控制。"
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "對儲存的憑證執行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人員或應用程式上儲存外部憑證（add-certificate，透過主控台或 /admin-api）時，是否拒絕 RSA 金鑰低於 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的憑證，這兩個下限是該憑證在憑證登入及已簽署的 WS-Trust 請求中會遇到的。預設開啟，因此不會儲存每次使用都會被拒絕的憑證。關閉時照舊儲存，每次使用仍會拒絕它。已儲存的憑證永遠不會被重新判定。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 簽章"

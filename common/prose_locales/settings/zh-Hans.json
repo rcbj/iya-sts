@@ -2051,6 +2051,14 @@
     "en": "cdcefa182210697e",
     "text": "在此领域中 1.2.0 首次运行时已注册的、至少 2048 位的对方 RSA 密钥（应用上的 JWK、合作方或人员上的证书）是否在 keys.peerRsaMinBits 下继续通过验证。在领域的记录生成之前，所有此类密钥都会被接受。默认值跟随 saml.xmlSignatureRsaHonourGrandfathered，在此设置有自己的名称之前由它控制。"
   },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "对存储的证书执行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 签名"
