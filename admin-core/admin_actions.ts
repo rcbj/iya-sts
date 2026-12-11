@@ -3051,8 +3051,12 @@ class AdminActions {
         return cert.state === 'valid';
       }).length,
       max: tlsClientCertificates.maxPerHolder(kind, purpose),
-      keyAlgorithms: tlsClientCertificates.KEY_ALGS.slice(),
-      defaultKeyAlg: tlsClientCertificates.DEFAULT_KEY_ALG,
+      // Only the sizes the realm's floors admit for this purpose (#2595):
+      // the picker offers nothing the issue would refuse.
+      keyAlgorithms: tlsClientCertificates.keyAlgorithmsFor(undefined,
+                                                            purpose),
+      defaultKeyAlg: tlsClientCertificates.defaultKeyAlgFor(undefined,
+                                                            purpose),
       revocationReasons: tlsClientCertificates.REVOCATION_REASONS.slice(),
       passwordMin: tlsClientCertificates.PKCS12_PASSWORD_MIN
     };
@@ -3115,8 +3119,11 @@ class AdminActions {
         return cert.state === 'valid';
       }).length,
       max: tlsClientCertificates.maxPerHolder('person', purpose),
-      keyAlgorithms: tlsClientCertificates.KEY_ALGS.slice(),
-      defaultKeyAlg: tlsClientCertificates.DEFAULT_KEY_ALG,
+      // What this realm's floor admits (#2595).
+      keyAlgorithms: tlsClientCertificates.keyAlgorithmsFor(undefined,
+                                                            purpose),
+      defaultKeyAlg: tlsClientCertificates.defaultKeyAlgFor(undefined,
+                                                            purpose),
       revocationReasons: tlsClientCertificates.REVOCATION_REASONS.slice(),
       passwordMin: tlsClientCertificates.PKCS12_PASSWORD_MIN,
       caAvailable: !!planned,

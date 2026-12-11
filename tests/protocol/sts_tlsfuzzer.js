@@ -160,7 +160,7 @@ async function clientCertificates() {
                { identifier: APP, protocols: ["oauth2"],
                  fields: { oauthClientId: APP } }, "created an application");
   const certificates = {
-    rsa: await realmCertificate(dir, "rsa", "rsa-2048"),
+    rsa: await realmCertificate(dir, "rsa", "rsa-3072"),
     ec: await realmCertificate(dir, "ec", "ec-p256"),
     ed25519: selfSigned(dir, "ed25519", ["-newkey", "ed25519"]),
     rsapss: selfSigned(dir, "rsapss", ["-newkey", "rsa-pss", "-pkeyopt",

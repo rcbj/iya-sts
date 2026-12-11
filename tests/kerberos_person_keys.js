@@ -983,6 +983,111 @@ async function productChild() {
   const afterClear = await asReq('kpbob', PW3);
   out.afterClearAs = { ok: afterClear.ok, code: afterClear.code,
                        eText: afterClear.eText };
+
+  // --- A CLEAR SUPERSEDES A DERIVATION THAT STARTED BEFORE IT (#2606) ---
+  // A clear does not change the password hash, which was all the superseded
+  // checks compared: a derivation in flight, or queued, when the clear
+  // landed wrote its keys after it.
+  const derivedRows = function (name) {
+    return audit.list().filter(function (row) {
+      return row.action === 'krb5.keys.derived' &&
+             String(row.target || '').indexOf(name + '@') === 0;
+    }).length;
+  };
+  const clearHooks = personKeys.currentDirectory();
+  const clearOf = function (name) {
+    const one = personKeys.clearPersonKeys(name, { actor: 'test',
+                                                   via: 'api' });
+    return { ok: one.ok, cleared: one.cleared };
+  };
+  const listed = function (name) {
+    return personKeys.listPeople().some(function (p) {
+      return p.username === name;
+    });
+  };
+  const infoOf = function (name) {
+    const raw = entryOf(name).attributes.stskrb5keyinfo || [];
+    return raw.length ? JSON.parse(String(raw[0])) : null;
+  };
+  const race = out.clearRace = {};
+  directory.createUser('kpcarol', person('kpcarol'));
+  race.firstSet = credentials.setPassword('kpcarol',
+                                          'Carol-First-Passw0rd!').ok;
+  await personKeys.idle();
+  race.firstState = personKeys.personKeys('kpcarol').state;
+  // (1) QUEUED: the clear lands in the same turn as the password set, so
+  // the derivation the set queued has not read the entry yet.
+  const rowsBeforeQueued = derivedRows('kpcarol');
+  race.queuedSet = credentials.setPassword('kpcarol',
+                                           'Carol-Second-Passw0rd!').ok;
+  race.queuedClear = clearOf('kpcarol');
+  await personKeys.idle();
+  race.queuedState = personKeys.personKeys('kpcarol').state;
+  race.queuedDerivedRows = derivedRows('kpcarol') - rowsBeforeQueued;
+  race.queuedTombstone = infoOf('kpcarol');
+  race.queuedListed = listed('kpcarol');
+  race.queuedKerberosState = personKeys.personKerberosState('kpcarol').keys;
+  // A clear that finds only the tombstone finds nothing and writes nothing.
+  race.secondClear = clearOf('kpcarol');
+  race.secondTombstone = infoOf('kpcarol');
+  // (2) THE NORMAL PATH: a verified sign-in derives again, a first key at
+  // `krb5.kvno`, carrying the generation on.
+  const verifiedCarol = await credentials.verifyAsync('kpcarol',
+    'Carol-Second-Passw0rd!', { via: 'test' });
+  race.verified = verifiedCarol.ok;
+  await personKeys.idle();
+  race.rederived = personKeys.personKeys('kpcarol');
+  race.rederived = { state: race.rederived.state,
+                     kvno: race.rederived.kvno };
+  race.rederivedInfo = infoOf('kpcarol');
+  race.rederivedListed = listed('kpcarol');
+  // (3) IN FLIGHT: the clear lands while the PBKDF2 runs, and is applied
+  // before the derivation's last read of the entry — the third
+  // `readPerson()` of the act (the observer, the derivation's start, its
+  // re-read before the write).
+  let reads = 0;
+  let inFlightClear = null;
+  personKeys.setDirectory(Object.assign({}, clearHooks, {
+    readPerson: function (name) {
+      reads += 1;
+      if (reads === 3 && name === 'kpcarol' && !inFlightClear) {
+        personKeys.setDirectory(clearHooks);
+        inFlightClear = clearOf('kpcarol');
+      }
+      return clearHooks.readPerson(name);
+    }
+  }));
+  const rowsBeforeFlight = derivedRows('kpcarol');
+  try {
+    race.flightSet = credentials.setPassword('kpcarol',
+                                             'Carol-Third-Passw0rd!').ok;
+    await personKeys.idle();
+  } finally {
+    personKeys.setDirectory(clearHooks);
+  }
+  race.flightClear = inFlightClear;
+  race.flightReads = reads;
+  race.flightState = personKeys.personKeys('kpcarol').state;
+  race.flightDerivedRows = derivedRows('kpcarol') - rowsBeforeFlight;
+  race.flightTombstone = infoOf('kpcarol');
+  // (4) KEYS ANOTHER PROCESS WROTE AFTER THE ACT, THEN CLEARED: the act saw
+  // no keys, so only the generation tells the derivation the clear came
+  // after it. The other process's write is planted as a public info.
+  const rowsBeforePlanted = derivedRows('kpcarol');
+  race.plantedSet = credentials.setPassword('kpcarol',
+                                            'Carol-Fourth-Passw0rd!').ok;
+  const tomb = infoOf('kpcarol') || {};
+  clearHooks.writePerson('kpcarol', null, JSON.stringify(
+    { kvno: 7, etypes: [18], clearGeneration: tomb.clearGeneration }));
+  race.plantedClear = clearOf('kpcarol');
+  await personKeys.idle();
+  race.plantedState = personKeys.personKeys('kpcarol').state;
+  race.plantedDerivedRows = derivedRows('kpcarol') - rowsBeforePlanted;
+  // (5) AND A CLEAR BEFORE THE ACT SUPERSEDES NOTHING: the next set derives.
+  race.afterSet = credentials.setPassword('kpcarol',
+                                          'Carol-Fifth-Passw0rd!').ok;
+  await personKeys.idle();
+  race.afterState = personKeys.personKeys('kpcarol').state;
   const auditAll = JSON.stringify(audit.list());
   out.auditHasKeytab = !!out.keytab &&
                        auditAll.indexOf(out.keytab.slice(0, 40)) >= 0;
@@ -1241,6 +1346,63 @@ function servicePrincipalsWork(t, r) {
 }
 
 // ---------------------------------------------------------------------------
+// 4a. A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606).
+// The superseded checks compared only the password hash, which a clear does
+// not change, so a derivation queued or in flight when the clear landed
+// wrote keys after it.
+// ---------------------------------------------------------------------------
+function aClearSupersedesDerivations(t, r) {
+  log.debug("Entering aClearSupersedesDerivations().");
+  t.log.info('=== a clear supersedes a derivation that started before it ' +
+             '(#2606) ===');
+  const race = r.clearRace || {};
+  t.check(race.firstSet === true && race.firstState === 'ok',
+          'a person given a password holds keys', JSON.stringify(race));
+  t.check(race.queuedSet === true && race.queuedClear &&
+          race.queuedClear.cleared === true &&
+          race.queuedState === 'none' && race.queuedDerivedRows === 0,
+          'A CLEAR IN THE SAME TURN AS A PASSWORD SET SUPERSEDES THE ' +
+          'DERIVATION THE SET QUEUED: no keys after it settles, and no ' +
+          'krb5.keys.derived row', JSON.stringify(race));
+  t.check(!!race.queuedTombstone &&
+          race.queuedTombstone.clearGeneration === 1 &&
+          race.queuedTombstone.kvno === undefined &&
+          race.queuedListed === false && race.queuedKerberosState === null,
+          'the clear leaves a tombstone (generation 1, no kvno) that no ' +
+          'page draws as keys', JSON.stringify(race));
+  t.check(race.secondClear && race.secondClear.ok === true &&
+          race.secondClear.cleared === false &&
+          JSON.stringify(race.secondTombstone) ===
+            JSON.stringify(race.queuedTombstone),
+          'a clear that finds only the tombstone finds nothing and writes ' +
+          'nothing', JSON.stringify(race));
+  t.check(race.verified === true && race.rederived &&
+          race.rederived.state === 'ok' && race.rederived.kvno === 3 &&
+          !!race.rederivedInfo && race.rederivedInfo.clearGeneration === 1 &&
+          race.rederivedListed === true,
+          'THE NORMAL PATH STILL DERIVES: a verified sign-in after the clear ' +
+          'derives a first key at krb5.kvno and carries the generation on',
+          JSON.stringify(race));
+  t.check(race.flightSet === true && race.flightReads >= 3 &&
+          race.flightClear && race.flightClear.cleared === true &&
+          race.flightState === 'none' && race.flightDerivedRows === 0 &&
+          !!race.flightTombstone &&
+          race.flightTombstone.clearGeneration === 2,
+          'A CLEAR LANDING WHILE THE PBKDF2 RUNS SUPERSEDES IT: the ' +
+          'derivation finishes and writes nothing', JSON.stringify(race));
+  t.check(race.plantedSet === true && race.plantedClear &&
+          race.plantedClear.cleared === true &&
+          race.plantedState === 'none' && race.plantedDerivedRows === 0,
+          'keys another process wrote after the act and a clear of them ' +
+          'still supersede the derivation: the generation moved',
+          JSON.stringify(race));
+  t.check(race.afterSet === true && race.afterState === 'ok',
+          'a clear BEFORE the act supersedes nothing: the next set derives',
+          JSON.stringify(race));
+  log.debug("Leaving aClearSupersedesDerivations().");
+}
+
+// ---------------------------------------------------------------------------
 // 5. PREVIOUS KEY VERSIONS (2026-09-12). A password change and a rotation keep
 // the version they replace, for tickets already issued under it — and nothing
 // else: pre-authentication, issuance and the bounds are each asserted.
@@ -1452,6 +1614,7 @@ module.exports = {
     productModeRefusesAndUpgrades(t, report);
     keysAreNeverShown(t, report);
     servicePrincipalsWork(t, report);
+    aClearSupersedesDerivations(t, report);
     previousPersonVersionsAreKept(t, report);
     previousServiceVersionsAreKept(t, report);
     log.debug("Leaving run().");

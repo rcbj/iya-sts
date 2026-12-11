@@ -413,20 +413,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # memory's bound went from 6000 to 7800 (2026-12-10): develop's run
+        # 48528832198 took about 6300 s of its compose budget, and four
+        # PR runs the same afternoon on slower runners were stopped at job
+        # 510 of 512 with nothing failed. The other modes had headroom.
         # Fuzz alone on a push to main; on a dispatch the other five, and
         # fuzz as well when the `fuzz` input asks (see the job's `if`).
         include: >-
           ${{ fromJSON(github.event_name == 'push' && '[
             {"mode":"fuzz","minutes":330,"bound":18000}
           ]' || inputs.fuzz && '[
-            {"mode":"memory","minutes":150,"bound":6000},
+            {"mode":"memory","minutes":180,"bound":7800},
             {"mode":"single-node","minutes":240,"bound":11400},
             {"mode":"mariadb","minutes":250,"bound":13200},
             {"mode":"cluster","minutes":300,"bound":16200},
             {"mode":"cells","minutes":230,"bound":12000},
             {"mode":"fuzz","minutes":330,"bound":18000}
           ]' || '[
-            {"mode":"memory","minutes":150,"bound":6000},
+            {"mode":"memory","minutes":180,"bound":7800},
             {"mode":"single-node","minutes":240,"bound":11400},
             {"mode":"mariadb","minutes":250,"bound":13200},
             {"mode":"cluster","minutes":300,"bound":16200},

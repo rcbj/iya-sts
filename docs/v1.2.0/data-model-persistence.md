@@ -77,6 +77,7 @@ Extensions: `pg_stat_statements`, `pg_trgm`.
 | [sts_report_artifacts](#stsreportartifacts) | `StsReportArtifacts` | 6 |
 | [sts_report_artifact_pieces](#stsreportartifactpieces) | `StsReportArtifactPieces` | 4 |
 | [sts_audit](#stsaudit) | `StsAudit` | 5 |
+| [sts_audit_realm_gone](#stsauditrealmgone) | `StsAuditRealmGone` | 2 |
 | [sts_schema](#stsschema) | `StsSchema` | 2 |
 
 ## sts_ldap_entries
@@ -741,6 +742,15 @@ TypeSpec model `StsAudit`.
 | `seq` | `bigint` | yes |  |
 | `at` | `bigint` | yes |  |
 | `body` | `text` | yes |  |
+
+## sts_audit_realm_gone
+
+TypeSpec model `StsAuditRealmGone`.
+
+| Column | SQL type | Required | Notes |
+|---|---|---|---|
+| `realm` | `text` | yes |  |
+| `gone_at` | `bigint` | no |  |
 
 ## sts_schema
 

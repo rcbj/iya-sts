@@ -47,6 +47,17 @@
 // (federation's index). The full address is not logged at info: it carries
 // the code. This is not a failure, so it has no error code.
 //
+// WHO ASKS (#2588 swept the tree for the rest): OAuth's redirects, form
+// post and post-logout return, SAML 2.0 and 1.1, WS-Federation, the
+// federation hand-offs and sign-out, `/launch`, GNAP's finish, the
+// OpenID4VP / SIOPv2 verifier's `form_post` completion page and UMA's
+// claims redirect. A hop a static page's script follows from a JSON
+// answer cannot be held here, because the request is a fetch: the answer
+// carries `leaving: true` when `enabled()` and `leaves()` say so, and the
+// page shows the link notice's dialog (GNAP's `/gnap-api`, and the
+// portal's connected accounts and claim sources through `/account-api`).
+// A new hop to an outside address is routed through one of the two.
+//
 // A LIBRARY (rule 3). It registers nothing. `helpers`, `config` and
 // `leaving_notice` at load; `app`, `page_locale` and `realms` inside the
 // methods that draw, so a protocol module required early does not pull

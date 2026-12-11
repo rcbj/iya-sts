@@ -1977,7 +1977,9 @@ ticket; what a reader of this directory needs:
   `sts_audit_retain(realm, keep)`, which keeps at least 1000 whatever it is
   asked because the caller is the role the table is protected from, and
   `sts_audit_purge_realm(realm)`, which deletes only a realm gone from
-  `sts_realms` or retiring, never the default one. The `audit.retain` cluster
+  `sts_realms` or retiring, and only once `sts_audit_realm_gone` says it
+  went more than thirty days ago (#2585, below), never the default one. The
+  `audit.retain` cluster
   job (service scope, ten minutes) calls the first for every live realm and
   the second for every realm the table holds and the service does not.
 * **NEITHER FUNCTION DELETES A ROW YOUNGER THAN THIRTY DAYS (#2403).** The
@@ -1990,9 +1992,10 @@ ticket; what a reader of this directory needs:
   there with binary logging on), measured on the database's clock. Realm
   removal still works: a removed realm's rows go at the job's runs as they
   pass the age. A column grant on `sts_realms` was not taken (the service
-  writes `retiring_at` itself, from the realm registry's flush) nor a
-  purge delay with a mark table (state the owner would have to add a table
-  for, and the floor already bounds what the role can reach). The cost: the
+  writes `retiring_at` itself, from the realm registry's flush); the purge
+  delay with a mark table this paragraph once declined is #2585's, below,
+  because the floor alone still let that role erase a live realm's rows
+  past thirty days at once. The cost: the
   table holds at least thirty days of events whatever `audit.maxEvents`
   says; the reader still shows only `audit.maxEvents`. An owner who wants
   another age replaces the function (both procedures on MariaDB), again
@@ -2010,6 +2013,39 @@ ticket; what a reader of this directory needs:
   carries `audit-retention-floor` as not met. MariaDB reads the clock with
   `UNIX_TIMESTAMP()` and no argument, the epoch whatever the session's
   time zone.
+* **A REALM'S ROWS GO ONLY AFTER A REMOVAL THE DATABASE RECORDED (#2585).**
+  The purge believed `sts_realms`, which this role writes, so the role
+  could mark a live realm retiring, or delete its row, and erase its log
+  past thirty days at once. Now `sts_audit_realm_gone` (realm, `gone_at`)
+  is written only by the owner's trigger on `sts_realms` (MariaDB: four
+  single-statement triggers), with the server's clock: a deletion or a
+  rename away stamps it, the first write with `retiring_at` set stamps it,
+  a later one keeps the earlier time, and a write with it NULL (a realm
+  defined again) clears it. The role may SELECT it, nothing more, and the
+  purge deletes nothing until `gone_at` is past the floor. **The table is
+  in the model marked `ownerOnly`**: both drivers' open() skip it, because
+  made by this role it would be this role's to write; a store without it
+  purges no realm, and the drift check and `auditPrivileges()` report it.
+  Two holes the floor had are closed with it: every SECURITY DEFINER audit
+  function's fixed path now ends `pg_temp` (the role keeps TEMPORARY, and
+  a temporary `sts_realms` of its own shadowed the real one inside the
+  purge), and MariaDB's procedures and triggers read `SYSDATE()`, because
+  `UNIX_TIMESTAMP()` reads the session's `timestamp`, which an account
+  holding SELECT and INSERT alone may SET (measured on 11.8). `floor` in
+  `auditPrivileges()` now also asks for all of it (PostgreSQL: the
+  table, the trigger enabled, no write on the table, `pg_temp` in each
+  function's `proconfig`, the purge naming the table; MariaDB: the
+  comments `sts-audit-clock=sysdate` and `sts-audit-realm-gone`, the table,
+  no write on it — the triggers are shown only to an account with TRIGGER
+  on `sts_realms`). What stays: a role that deletes a realm and leaves it
+  deleted for thirty days — which the service sees as a removal — then
+  purges it; a transaction held open across the thirty days stamps the
+  time its statement ran, not its commit; a realm removed before the
+  trigger existed is never purged (no backfill: 1.1.x has no `sts_audit`
+  rows to leave behind); and a cell's database (#98) is not the realm
+  registry, so its trigger never fires and a removed realm's rows stay
+  there until the owner deletes them. `tests/audit_realm_gone.js` runs it
+  against both engines.
 * **A REALM DEFINED AGAIN READS NONE OF ITS PREDECESSOR'S ROWS (#2403).**
   The floor keeps a removed realm's last thirty days, and a realm removed
   and defined again under the same id would read them. `audit.js` keeps

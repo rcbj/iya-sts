@@ -210,7 +210,9 @@ function checkTheRoutinesAgree(t, sql) {
   // driver's: they are SECURITY DEFINER, and the point is that they run as
   // the role that ran this file — a driver that made them would make them
   // as the role they protect the table from. checkTheAuditLog() holds them.
-  const OWNER_ONLY = /^CREATE OR REPLACE FUNCTION sts_audit_(retain|purge_realm|floor_age_ms)\(/;
+  // So are the trigger on `sts_realms` that records when a realm went, and
+  // its function (#2585): what it writes is beyond the driver's role.
+  const OWNER_ONLY = /^CREATE OR REPLACE (FUNCTION sts_audit_(retain|purge_realm|floor_age_ms|realm_note)\(|TRIGGER sts_realms_audit_gone )/;
   const fromScript = all.filter(function (statement) {
     return /^CREATE (OR REPLACE |CONSTRAINT )*(FUNCTION|TRIGGER)/i
       .test(statement) && !OWNER_ONLY.test(statement);
@@ -686,12 +688,14 @@ function checkTheScopeUpgrade(t) {
   const created = (code.match(/^CREATE (?:TABLE IF NOT EXISTS|INDEX IF NOT EXISTS|OR REPLACE FUNCTION) \w+/mg) || [])
     .map(function (one) { return one.split(/\s+/).pop(); });
   t.equal(created.join(','),
-          'sts_audit,sts_audit_at,sts_audit_floor_age_ms,sts_audit_retain,' +
+          'sts_audit,sts_audit_at,sts_audit_floor_age_ms,' +
+          'sts_audit_realm_gone,sts_audit_realm_note,sts_audit_retain,' +
           'sts_audit_purge_realm,sts_transactions,sts_transactions_expiry,' +
           'sts_transactions_finished,sts_transactions_pending,' +
           'sts_transactions_live,sts_transactions_tombstoned',
           'upgrade-1.1.0.sql creates the audit table, its index, the age ' +
-          'floor (#2403) and its two functions, and the transaction ' +
+          'floor (#2403), the realm removal table and its trigger ' +
+          'function (#2585) and its two functions, and the transaction ' +
           'registry and its five indexes (#2482), and nothing else');
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
           /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
@@ -899,7 +903,84 @@ function checkTheAuditLog(t, sql) {
   t.check(/REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit FROM :"sts_app_role"/
             .test(upgrade),
           'and it takes the same verbs away from the application role');
+  checkTheRealmRemoval(t, sql, all, at, fn, upgrade);
   log.debug("Leaving checkTheAuditLog().");
+}
+
+// WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+// The purge used to believe `sts_realms`, which the application role writes:
+// it could mark a live realm retiring, or delete its row, and erase the
+// realm's log past thirty days at once. Now the owner's trigger on
+// `sts_realms` writes `sts_audit_realm_gone` with `clock_timestamp()`, the
+// role may only read that table, and the purge deletes nothing until it says
+// the realm went more than the floor's age ago. Every SECURITY DEFINER
+// function's fixed path names `pg_temp` last, or the role (which keeps
+// TEMPORARY) could shadow a table the purge reads. upgrade-1.1.0.sql carries
+// the same statements. `tests/audit_realm_gone.js` runs them against a real
+// server.
+function checkTheRealmRemoval(t, sql, all, at, fn, upgrade) {
+  log.debug("Entering checkTheRealmRemoval().");
+  const pathAt = function (text) {
+    return text.indexOf('SET search_path TO :"sts_schema", public, pg_temp;');
+  };
+  const firstDefiner = function (text) {
+    return text.search(/CREATE OR REPLACE FUNCTION sts_audit_\w+\([^)]*\)\s+RETURNS \w+ LANGUAGE plpgsql SECURITY DEFINER/);
+  };
+  t.check(pathAt(sql) > 0 && pathAt(sql) < firstDefiner(sql) &&
+          pathAt(upgrade) > 0 && pathAt(upgrade) < firstDefiner(upgrade),
+          'R1. pg_temp is last on the path every audit function captures, ' +
+          'in both scripts');
+  const table = 'CREATE TABLE IF NOT EXISTS sts_audit_realm_gone ( realm ' +
+    'text NOT NULL, gone_at bigint, PRIMARY KEY (realm) )';
+  const declared = (driver.SCHEMA_OBJECTS || []).filter(function (one) {
+    return one.name === 'sts_audit_realm_gone';
+  })[0];
+  t.check(all.indexOf(table) >= 0 && statementsIn(upgrade).indexOf(table) >=
+            0 && !!declared && normalize(declared.statement) === table &&
+            declared.ownerOnly === true,
+          'R2. the removal table is the model\'s, in both scripts, and the ' +
+          'driver never creates it', declared && declared.statement);
+  const note = fn(sql, 'sts_audit_realm_note');
+  t.check(/RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT/
+            .test(note) &&
+          /now_ms bigint := \(extract\(epoch FROM clock_timestamp\(\)\) \* 1000\)::bigint/
+            .test(note) &&
+          /IF TG_OP = 'DELETE' THEN INSERT INTO sts_audit_realm_gone AS g \(realm, gone_at\) VALUES \(OLD\.id, now_ms\) ON CONFLICT \(realm\) DO UPDATE SET gone_at = COALESCE\(g\.gone_at, EXCLUDED\.gone_at\)/
+            .test(note) &&
+          /OLD\.id IS DISTINCT FROM NEW\.id/.test(note) &&
+          /IF NEW\.retiring_at IS NOT NULL THEN mark := now_ms;/.test(note) &&
+          /CASE WHEN EXCLUDED\.gone_at IS NULL THEN NULL ELSE COALESCE\(g\.gone_at, EXCLUDED\.gone_at\) END/
+            .test(note),
+          'R3. the trigger function runs as its owner on the server\'s ' +
+          'clock, keeps the earliest time, and clears it for a live realm',
+          note.slice(0, 300));
+  const trigger = 'CREATE OR REPLACE TRIGGER sts_realms_audit_gone AFTER ' +
+    'INSERT OR UPDATE OR DELETE ON sts_realms FOR EACH ROW EXECUTE ' +
+    'FUNCTION sts_audit_realm_note()';
+  t.check(at(/^CREATE OR REPLACE TRIGGER sts_realms_audit_gone /) >
+            at(/^CREATE OR REPLACE FUNCTION sts_audit_realm_note\(/) &&
+          all.indexOf(trigger) >= 0 &&
+          statementsIn(upgrade).indexOf(trigger) >= 0,
+          'R4. every row written to sts_realms fires it, in both scripts');
+  const purge = fn(sql, 'sts_audit_purge_realm');
+  t.check(/IF NOT EXISTS \(SELECT 1 FROM sts_audit_realm_gone g WHERE g\.realm = p_realm AND g\.gone_at < cutoff\) THEN RETURN 0;/
+            .test(purge) && /retiring_at IS NULL/.test(purge),
+          'R5. the purge waits for a removal the database recorded more ' +
+          'than the floor\'s age ago', purge.slice(0, 400));
+  t.equal(fn(upgrade, 'sts_audit_realm_note'), note,
+          'R6. upgrade-1.1.0.sql\'s trigger function is schema.sql\'s');
+  const grantAll = at(/^GRANT SELECT, INSERT, UPDATE, DELETE\s+ON ALL TABLES/);
+  const revoke = at(/^REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit_realm_gone FROM :"sts_app_role"$/);
+  t.check(grantAll >= 0 && revoke > grantAll &&
+          at(/^REVOKE ALL ON FUNCTION sts_audit_realm_note\(\) FROM PUBLIC$/)
+            > 0 &&
+          /REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit_realm_gone FROM :"sts_app_role"/
+            .test(upgrade) &&
+          /GRANT SELECT ON sts_audit_realm_gone TO :"sts_app_role"/
+            .test(upgrade),
+          'R7. the application role may only read the removal table, in ' +
+          'both scripts, after the table-wide grant');
+  log.debug("Leaving checkTheRealmRemoval().");
 }
 
 // Schema 23 (2026-10-20, `/portal/delegate`): the uid trigram index, a GIN

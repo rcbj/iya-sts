@@ -30,7 +30,7 @@ The SSH user certificate authority has its own settings too: `pki.sshUserCaAlgor
 
 ## How a list behaves
 
-**Empty means today.** An empty list leaves every algorithm the surface otherwise has, in the order it uses now, and each use case keeps its own default. The one exception is ES256K in product mode: secp256k1 is not an approved curve, so product mode signs with it only where `keys.signingAlgorithms` names it, and accepts it only where that list or `keys.acceptedSigningAlgorithms` does, and an XML signature on that curve follows the same rule.
+**Empty means today.** An empty list leaves every algorithm the surface otherwise has, in the order it uses now, and each use case keeps its own default. There are two exceptions, both in product mode. The first is ES256K: secp256k1 is not an approved curve, so product mode signs with it only where `keys.signingAlgorithms` names it, and accepts it only where that list or `keys.acceptedSigningAlgorithms` does, and an XML signature on that curve follows the same rule. The other is a weak XML algorithm in product mode: RIPEMD-160, as a SignatureMethod or a DigestMethod, is refused (`STS-KEYS-0275`) unless `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms` names it. Naming it accepts it, still recorded as weak, and the service logs a warning once (`STS-KEYS-0276`). SHA-1 is not admitted by a list: product refuses it whatever the lists say.
 
 **A configured signing list is a preference.** Its first usable algorithm becomes the default, and discovery publishes the list in that order.
 

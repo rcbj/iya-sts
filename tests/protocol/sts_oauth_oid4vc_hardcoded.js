@@ -40,7 +40,10 @@
 //      at all three (with the challenge), a live token of this realm let
 //      past the token check, an anonymous wallet redeeming with no
 //      client_id, and a token this realm revoked refused at all three and
-//      recorded STS-VC-0086; development lets both through;
+//      recorded STS-VC-0086; development lets both through; and (#2583) a
+//      token whose scope does not carry a configuration's scope refused
+//      that configuration unknown_credential_configuration, STS-VC-0188,
+//      while the offer's own token reaches the request;
 //   7. did:web FOLLOWS THE REALM: the default realm's DID is the Host form,
 //      a realm's carries `:realm:<id>`, resolves at `<realm>/did.json`, and
 //      `/did.json` is not served;
@@ -357,9 +360,11 @@ async function issuerTokens(dev, prod, user) {
   });
   r = await issuerCall(dev, "/oid4vci/credential", foreignJwt(dev),
                        IDENTITY);
-  K.check("6b. development: a foreign JWT still reaches the request",
-          function () {
+  K.check("6b. development: a foreign JWT still reaches the request, its " +
+          "missing credential scope not refused (#2583)", function () {
     assert.notStrictEqual(r.status, 401, K.shown(r));
+    assert.notStrictEqual((r.json || {}).error,
+                          "unknown_credential_configuration", K.shown(r));
   });
   for (const where of ENDPOINTS) {
     r = await issuerCall(prod, where, "made-up-token", IDENTITY);
@@ -393,11 +398,50 @@ async function issuerTokens(dev, prod, user) {
     assert.strictEqual(anon.status, 200, K.shown(anon));
     assert.ok(anon.json.access_token);
   });
-  r = await issuerCall(prod, "/oid4vci/credential", live, IDENTITY);
-  K.check("6g. product: a token this realm issued reaches the request " +
-          "(refused for the missing proof — the control)", function () {
+  // WHICH CONFIGURATION THE TOKEN AUTHORIZES (#2583, ASVS 5.0.0 10.3.2).
+  // The anonymous wallet's token carries the offer's scope
+  // (`identity_credential`, #2169), so it reaches the request and is refused
+  // only for the missing proof — the control. hc-client declares
+  // `openid profile email` and no credential scope, so in product the scope
+  // policy takes the offer's off its token, and that token authorizes no
+  // configuration at all; nor does the anonymous one authorize a
+  // configuration the offer was not for.
+  const unauthorizedBefore = await K.codeCount(prod, "STS-VC-0188");
+  r = await issuerCall(prod, "/oid4vci/credential", anon.json.access_token,
+                       IDENTITY);
+  K.check("6g. product: a token this realm issued for the offer reaches the " +
+          "request (refused for the missing proof — the control)",
+          function () {
     assert.strictEqual(r.status, 400, K.shown(r));
     assert.notStrictEqual(r.json.error, "invalid_token");
+    assert.notStrictEqual(r.json.error, "unknown_credential_configuration",
+                          K.shown(r));
+  });
+  r = await issuerCall(prod, "/oid4vci/credential", anon.json.access_token,
+                       { credential_configuration_id:
+                           "IdentityCredentialMdoc" });
+  K.check("6g-ii. product: the same token is refused a configuration the " +
+          "offer was not for, unknown_credential_configuration", function () {
+    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.json.error, "unknown_credential_configuration",
+                       K.shown(r));
+    assert.ok(/not authorized by this access token/.test(
+      String(r.json.error_description)), K.shown(r));
+  });
+  r = await issuerCall(prod, "/oid4vci/credential", live, IDENTITY);
+  K.check("6g-iii. product: a token whose scope carries no credential " +
+          "scope is refused the configuration, " +
+          "unknown_credential_configuration", function () {
+    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.json.error, "unknown_credential_configuration",
+                       K.shown(r));
+  });
+  const unauthorizedAfter = await K.codeAfter(prod, "STS-VC-0188",
+                                              unauthorizedBefore + 1);
+  K.check("6g-iv. product: both refusals are recorded under STS-VC-0188",
+          function () {
+    assert.ok(unauthorizedAfter - unauthorizedBefore >= 2,
+              String(unauthorizedAfter - unauthorizedBefore));
   });
   for (const where of ENDPOINTS.slice(1)) {
     r = await issuerCall(prod, where, live, {});
