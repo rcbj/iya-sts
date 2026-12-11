@@ -18364,6 +18364,12 @@ const CODES = [
     summary: 'A person LDIF import was refused because the file is larger ' +
       'than 1 MiB, more than any one person\'s record (#2403).',
     spec: 'action result with the reason (HTTP 400)' },
+  { code: 'STS-LDAP-0230',
+    summary: 'The audit row for the end of a bound LDAP connection (an ' +
+      'Unbind, or the connection closing without one) could not be ' +
+      'written. The connection has ended either way; the row is missing ' +
+      'from the audit log (#2603).',
+    spec: 'none — the connection is already closed; logged only' },
   // Language-tagged claims (#1328). Numbered clear of the next free code,
   // because other branches take that in parallel.
   { code: 'STS-LDAP-0300',

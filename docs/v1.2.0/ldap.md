@@ -381,7 +381,8 @@ A bind sets the authorization state of a **connection** (RFC 4511 section 4.2),
 so the connection is the session. A [global sign-out](signing-out.md) at
 `/logout` closes every connection, on 389 and 636, bound as that person
 (`logout.ldapDisconnect`). There is no Notice of Disconnection. The socket is
-closed.
+closed. Each connection closed is a `directory.disconnect` row with the reason
+`sign-out` ([Every operation is audited](#every-operation-is-audited)).
 
 ## Development and product mode
 
@@ -745,6 +746,20 @@ bind's row says it was verified.
 * **A delete records how many memberships it left dangling.** Referential
   integrity is not enforced, so this is the only record of *when* a dangling
   member arrived; `/admin/groups` can show the state but not the moment.
+* **The end of a bound connection is a row too** (#2603). A bind makes the
+  connection that person's session, and its end is recorded once:
+  `directory.unbind` when the client sent an Unbind, and
+  `directory.disconnect` when the connection closed without one, with
+  `detail.reason` saying how — `client-closed`, `sign-out` (this service
+  closed it, as [signing out](#signing-out-closes-the-connection) does),
+  `message-too-large` (the message size guard, refused and coded
+  `STS-LDAP-0227`) or `error`. The row
+  names the identity bound when the connection ended (after a re-bind, the
+  second one) as its actor, and carries the bind mechanism (`simple`,
+  `simple (app password)` or `SASL EXTERNAL`), LDAP or LDAPS and the port, the
+  client's address, and how long the connection was bound. A connection that
+  was never bound as anybody, or whose last bind was anonymous, ends without
+  a row: it was nobody's session.
 
 ## How an attribute name is spelt
 

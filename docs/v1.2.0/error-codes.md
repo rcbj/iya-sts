@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 230
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 188
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 189
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
@@ -3824,6 +3824,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 | `STS-LDAP-0228` | A certificate was not stored: the entry already holds ldap.maxCertificatesPerEntry values of userCertificate (either RFC 4522 spelling). The entry is unchanged. | Console and /admin-api: HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0229` | A person LDIF import was refused because the file is larger than 1 MiB, more than any one person's record (#2403). | action result with the reason (HTTP 400) |
+| `STS-LDAP-0230` | The audit row for the end of a bound LDAP connection (an Unbind, or the connection closing without one) could not be written. The connection has ended either way; the row is missing from the audit log (#2603). | none — the connection is already closed; logged only |
 | `STS-LDAP-0300` | A person's stsLocalizedClaims could not be read (it is not JSON, or not an object, or a cell is not a language of one of the eight claims). Issuance treats the unreadable document as absent and skips a bad cell; the value is not logged (#1328). | none — logged |
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
