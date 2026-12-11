@@ -805,7 +805,7 @@ async function ensurePki(token) {
     const made = await call('POST', '/v1/pki/root/generate/internal',
                             { common_name: 'iya-sts secret store CA',
                               ttl: '87600h', key_type: 'rsa',
-                              key_bits: 2048 }, token);
+                              key_bits: 3072 }, token);
     if (made.status !== 200 || !made.body || !made.body.data) {
       refuse(made, 'the store\'s certificate authority could not be built');
     }
@@ -817,13 +817,18 @@ async function ensurePki(token) {
   }
   fs.mkdirSync(SEED_DIR, { recursive: true });
   fs.writeFileSync(caFile, caPem, { mode: 0o644 });
+  // RSA-3072 for the CA and the role (#2597, rcbj 2026-12-10): every key
+  // this stack mints for its secret store and databases meets the strictest
+  // default floor, `keys.peerRsaMinBits` in product. The role is written on
+  // every seed, so a store seeded by an earlier release issues 3072-bit
+  // client certificates from its next seed on; its CA, made once, is kept.
   // client_flag and NOT server_flag: this role issues CLIENT certificates.
   // One that could also be a server certificate would be a credential usable
   // to impersonate a listener, minted by a role whose name says otherwise.
   const role = await call('POST', '/v1/pki/roles/sts-client',
                           { allow_any_name: true, client_flag: true,
                             server_flag: false, key_type: 'rsa',
-                            key_bits: 2048, max_ttl: '8760h',
+                            key_bits: 3072, max_ttl: '8760h',
                             ttl: '8760h' }, token);
   if (role.status !== 204 && role.status !== 200) {
     refuse(role, 'the client certificate role could not be written');

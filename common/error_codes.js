@@ -6396,6 +6396,13 @@ const CODES = [
       'keys.peerRsaMinBits (an RFC 7523 key), and ' +
       'saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543).',
     spec: 'HTTP 400 with an errors array' },
+  { code: 'STS-PKI-0329',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because its RSA key is under a floor this realm holds every use of ' +
+      'it to: keys.peerRsaMinBits (a certificate presented as a peer\'s), ' +
+      'and saml.xmlSignatureMinRsaBits as well for a message-signing ' +
+      'certificate, whose WS-Security signature is XML (#2595).',
+    spec: 'HTTP 400 with an errors array' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -18402,6 +18409,13 @@ const CODES = [
       'caller was shown (its seen token did not match). Nothing was ' +
       'written (#2484).',
     spec: 'HTTP 409 JSON on POST /account-api/directory-attribute' },
+  { code: 'STS-LDAP-0304',
+    summary: 'A directory entry another process changed was applied here, ' +
+      'and claim_locales.ts could not be told, so this process\'s list ' +
+      'of stored claim language tags (discovery\'s ' +
+      'claims_locales_supported) may stay stale until the next change it ' +
+      'hears of. The entry itself was applied (#2596).',
+    spec: 'none — logged' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -21321,6 +21335,15 @@ const CODES = [
       'could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
+  { code: 'STS-VC-0188',
+    summary: 'A Credential Request named a credential_configuration_id ' +
+      'the access token does not authorize: the token\'s scope does not ' +
+      'carry the configuration\'s scope, and its authorization_details ' +
+      'have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). ' +
+      'Product mode only; development issues it ' +
+      '(mode.issuesUnauthorizedCredentialConfigurations()).',
+    spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
+      '(HTTP 400)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',

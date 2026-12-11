@@ -504,11 +504,40 @@ function childMain() {
          '6j-ii. PRODUCT: an anonymous wallet redeems a pre-authorized code ' +
          'with no client_id',
          anon.status + ' ' + anon.text.slice(0, 160));
-    r = await issuerCall('/oid4vci/credential', realToken, IDENTITY);
-    note(r.status === 400 && r.json && r.json.error !== 'invalid_token',
-         '6k. PRODUCT: a token this realm issued reaches the request (refused ' +
-         'for the missing proof — the control)',
+    // The anonymous wallet's token keeps the offer's credential scope
+    // (#2169); hc-client declares none, so product's scope policy takes it
+    // off the named wallet's, and that token authorizes no configuration
+    // (#2583, ASVS 5.0.0 10.3.2).
+    const anonToken = anon.json && anon.json.access_token;
+    r = await issuerCall('/oid4vci/credential', anonToken, IDENTITY);
+    note(r.status === 400 && r.json && r.json.error !== 'invalid_token' &&
+         r.json.error !== 'unknown_credential_configuration',
+         '6k. PRODUCT: a token this realm issued for the offer reaches the ' +
+         'request (refused for the missing proof — the control)',
          r.status + ' ' + r.text.slice(0, 160));
+    r = await issuerCall('/oid4vci/credential', anonToken,
+                         { credential_configuration_id:
+                             'IdentityCredentialMdoc' });
+    note(r.status === 400 && r.json &&
+         r.json.error === 'unknown_credential_configuration',
+         '6k-iii. PRODUCT: the same token is refused a configuration the ' +
+         'offer was not for (#2583)',
+         r.status + ' ' + r.text.slice(0, 160));
+    r = await issuerCall('/oid4vci/credential', realToken, IDENTITY);
+    note(r.status === 400 && r.json &&
+         r.json.error === 'unknown_credential_configuration',
+         '6k-iv. PRODUCT: a token whose scope carries no credential scope ' +
+         'is refused the configuration (#2583)',
+         r.status + ' ' + r.text.slice(0, 160));
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+    const unauthorizedRows = require(ROOT + '/common/audit').list()
+      .filter(function (event) {
+        return event.target === '/oid4vci/credential' &&
+               event.errorCode === 'STS-VC-0188';
+      });
+    note(unauthorizedRows.length >= 2,
+         '6k-v. PRODUCT: both refusals are recorded under STS-VC-0188',
+         String(unauthorizedRows.length));
     // THE OTHER TWO ENDPOINTS TAKE THE SAME TOKEN (#409), the control for
     // 6l-ii: before the revocation the token gets past the token check there
     // (whatever the request then answers, it is not invalid_token).

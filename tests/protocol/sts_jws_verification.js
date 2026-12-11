@@ -436,6 +436,13 @@ async function everyAdvertisedProofAlgorithmWorks() {
   // authorization code with PKCE. It was an open RFC 7591 registration and
   // the password grant as "alice" — three things a product-mode service
   // refuses — and none of them is what this section is about.
+  //
+  // ITS SCOPE IS THE CONFIGURATION'S (#2583): a product-mode issuer issues a
+  // configuration only to a token that authorizes it, and `openid` alone
+  // authorizes none. The client declares it, because product holds every
+  // scope to the client's declaration.
+  var configScope = String(configs[configId].scope || "");
+  assert.ok(configScope, "configuration " + configId + " names no scope.");
   var base = registry.baseOf(stsBase);
   var client = { client_id: "jws-proof-client",
                  client_secret: "jws-proof-" +
@@ -449,13 +456,14 @@ async function everyAdvertisedProofAlgorithmWorks() {
     protocols: ["oauth2", "oidc", "oid4vci"],
     fields: { oauthClientId: client.client_id, oauthRedirectUri: [redirect],
               oauthTokenEndpointAuthMethod: "client_secret_post",
-              oauthClientSecret: client.client_secret },
+              oauthClientSecret: client.client_secret,
+              oauthAllowedScope: ["openid", configScope] },
     why: "the client this section's proofs are made for"
   });
   await registry.ensurePerson(base, person, password);
   var granted = await registry.authorizationCode(base, {
     clientId: client.client_id, redirectUri: redirect, username: person,
-    password: password, scope: "openid" });
+    password: password, scope: "openid " + configScope });
   var tokenResponse = await (await stsFetch(stsBase + "/oauth2/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

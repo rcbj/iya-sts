@@ -977,6 +977,29 @@ function keyAlgorithms() {
   return out;
 }
 
+/**
+ * The key algorithms a signing key pair of one purpose may be issued with
+ * in a realm (#2595): `keyAlgorithms()` less every RSA size under a floor
+ * `signingKeyFloorProblem()` holds that purpose to, so the console's
+ * pickers offer nothing `issueSigningKeyPair()` would refuse. A CA build
+ * still offers every algorithm (`keyAlgorithms()`): a CA signs
+ * certificates, which no peer floor governs.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purposeId - `jwt` (the default) or `saml`
+ * @returns `keyAlgorithms()`'s rows that the realm admits
+ */
+function signingKeyAlgorithms(realmId, purposeId) {
+  log.debug('Entering signingKeyAlgorithms().');
+  const purpose = String(purposeId || 'jwt');
+  const out = keyAlgorithms().filter(function (one) {
+    const desc = keyMaterial.keyAlg(one.id);
+    return !desc || !signingKeyFloorProblem(realmId, purpose, desc);
+  });
+  log.debug('Leaving signingKeyAlgorithms(). ' + out.length + ' admitted.');
+  return out;
+}
+
 // The signature algorithms a key of this kind can produce. Handed the KEY
 // algorithm id, because that is what a form has — offering ECDSA against an RSA
 // key produces a Web Crypto error naming neither.
@@ -4016,14 +4039,16 @@ function signingKeyFloorProblem(realmId, purposeId, keyDesc) {
   }
   const bits = Number(keyDesc.bits || 0);
   const ask = function () {
-    // The verifier holds a key to these floors only where broken algorithms
-    // are not used (crypto.js's rsaKeyProblem()), so issuing does the same.
-    if (mode.usesBrokenAlgorithms()) {
-      return '';
-    }
+    // The JOSE verifier holds a key to keys.peerRsaMinBits only where broken
+    // algorithms are not used (crypto.js's rsaKeyProblem()), so issuing does
+    // the same. The XML floor is held in every mode (`xmlRsaFloorVerdict()`
+    // reads no mode, and 0 is development's default), so it is asked in
+    // every mode too (#2595): an operator who raises it in development is
+    // refused at the verifier, and so at the issue.
     /** @type {{ name: string, bits: number }[]} */
-    const floors = [{ name: 'keys.peerRsaMinBits',
-                      bits: Number(config.value('keys.peerRsaMinBits')) || 0 }];
+    const floors = mode.usesBrokenAlgorithms() ? [] :
+      [{ name: 'keys.peerRsaMinBits',
+         bits: Number(config.value('keys.peerRsaMinBits')) || 0 }];
     if (purposeId === 'saml') {
       floors.push({ name: 'saml.xmlSignatureMinRsaBits',
         bits: Number(config.value('saml.xmlSignatureMinRsaBits')) || 0 });
@@ -18573,6 +18598,7 @@ module.exports = {
   DEFAULT_KEY_ALG: DEFAULT_KEY_ALG,
   DEFAULT_SIG_ALG: DEFAULT_SIG_ALG,
   keyAlgorithms: keyAlgorithms,
+  signingKeyAlgorithms: signingKeyAlgorithms,
   signatureAlgorithms: signatureAlgorithms,
   alternativeKeyAlgs: alternativeKeyAlgs,
   // Whether an alternative key's signatures fit the process listener's

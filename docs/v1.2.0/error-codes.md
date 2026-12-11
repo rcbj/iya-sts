@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **6412** of them, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **6415** of them, in **60** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 93
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 246
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 315
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 316
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 58
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -71,14 +71,14 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 230
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 267
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 187
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 188
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 16
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 19
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 36
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 158
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 102
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 175
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 145
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 58
 * [Mail (`STS-MAIL`)](#sts-mail) — 51
@@ -1262,6 +1262,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled: its host is not in security.outboundAllowedHosts, or, in product mode, it is a literal public IP address, a cloud metadata address, or, when security.blockPrivateAddresses is on, it resolves to a loopback, private, link-local or reserved address and is not named in pki.revocationInternalHosts (#2403). Its status is one this service could not establish, which hard-fail refuses. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
 | `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
 | `STS-PKI-0328` | A signing key pair was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (an RFC 7523 key), and saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543). | HTTP 400 with an errors array |
+| `STS-PKI-0329` | A TLS client or message-signing certificate was not issued because its RSA key is under a floor this realm holds every use of it to: keys.peerRsaMinBits (a certificate presented as a peer's), and saml.xmlSignatureMinRsaBits as well for a message-signing certificate, whose WS-Security signature is XML (#2595). | HTTP 400 with an errors array |
 
 ## STS-ENROLL
 
@@ -3830,6 +3831,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0301` | A localized-claims write named a person this realm's directory does not hold. Nothing was written (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0302` | Localized claims were asked for before the directory slot was filled, or setDirectory() was given nothing. Discovery publishes the configured offer only, and a write is refused (#1328). | none — logged; the door answers HTTP 400 {ok:false, errors} |
 | `STS-LDAP-0303` | A replace of every value of a person's attribute was refused because the attribute no longer held the values the caller was shown (its seen token did not match). Nothing was written (#2484). | HTTP 409 JSON on POST /account-api/directory-attribute |
+| `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
 
 ## STS-ATTR
 
@@ -4483,6 +4485,7 @@ Raised from: oid4vc/.
 | `STS-VC-0185` | A bbs-2023 derived proof was refused because its presentation header is not this request's nonce: a bare derived proof must carry the nonce, and one inside a Verifiable Presentation may carry the nonce or nothing (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0186` | A bbs-2023 derived proof did not verify (W3C Data Integrity BBS Cryptosuites v1.0, section 3.3.5): the reveal document, the issuer key, the label map, the indexes or the presentation header is not what it was derived for, or the proof is malformed (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0187` | An mso_mdoc credential could not be built (#1862): the holder key the proof named is not P-256, or the document signer could not sign the Mobile Security Object. | OpenID4VCI section 8.3: the credential endpoint answers server_error |
+| `STS-VC-0188` | A Credential Request named a credential_configuration_id the access token does not authorize: the token's scope does not carry the configuration's scope, and its authorization_details have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). Product mode only; development issues it (mode.issuesUnauthorizedCredentialConfigurations()). | OpenID4VCI section 8.3.1.2: unknown_credential_configuration (HTTP 400) |
 
 ## STS-SSF
 

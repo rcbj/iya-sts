@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Ein Token, das sich nicht mit dem Signierschlüssel dieses Bereichs prüfen lässt oder das dieser Bereich widerrufen hat, wird mit invalid_token abgelehnt (HTTP 401), bevor etwas ausgestellt wird."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Der Credential-Endpunkt stellt nur eine Konfiguration aus, die das Zugriffstoken autorisiert"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Eine credential_configuration_id, die dieser Aussteller anbietet, wird auf jedes Zugriffstoken ausgestellt, weil ein Token eines anderen Autorisierungsservers ungeprüft gelesen wird und sein Scope die Scopes jenes Servers nennt."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Der Scope des Tokens muss den Scope der Konfiguration enthalten, oder seine authorization_details einen openid_credential-Eintrag für diese credential_configuration_id; andernfalls wird die Anfrage mit unknown_credential_configuration abgelehnt (HTTP 400, STS-VC-0188) und nichts ausgestellt (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Ein empfangenes Security Event Token, dessen Signatur sich nicht prüfen lässt, wird abgelehnt"

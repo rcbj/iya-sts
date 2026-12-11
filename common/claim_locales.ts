@@ -41,6 +41,17 @@
 // array is a finished scan. The entry observer marks it dirty. The scan
 // uses eachHolderOfAny, which is already a walk barrier.
 //
+// THE ENTRY OBSERVER HEARS ONLY THIS PROCESS'S WRITES. A request worker or
+// another node that applies a change pulled from the store calls no
+// noteAccountChange(), so until #2596 a worker that had answered discovery
+// once kept its first scan for good: CI's mariadb mode stored "fr" and
+// "ja-Kana-JP" through one worker and read ["en-US"] through another. The
+// directory's persistence hooks now call appliedElsewhere() for every entry
+// they apply, and the scan keeps the DN keys of the entries it read, so the
+// set is marked dirty when the applied entry holds the attribute now or was
+// one of the holders the scan found (an attribute removed elsewhere, on an
+// entry this process does not hold). Any other entry leaves the set alone.
+//
 // The directory is a slot (rule 3e). Empty, discovery publishes the offer
 // only and does not cache that miss, and a write is refused. oauth2
 // requires this module lazily. It is kept off oid4vc/vc_claims.ts's
@@ -72,12 +83,19 @@ const MAX_DOCUMENT = 64 * 1024;
 
 const STORED_KEY = 'tags';
 
-// One process-local set of stored tags per realm. Not persisted: discovery
-// rebuilds it. null is dirty; an empty array is a scan that found nothing.
+// The DN keys of the entries the last scan found holding the attribute (a
+// Set), in the same per-realm map. null is unknown (a directory that named
+// no key), which makes every change applied from elsewhere mark the set
+// dirty.
+const HOLDERS_KEY = 'holders';
+
+// One process-local set of stored tags per realm, and its holders. Not
+// persisted: discovery rebuilds it. null is dirty; an empty array is a scan
+// that found nothing.
 interface TagCache {
   has(key: string): boolean;
-  get(key: string): string[] | null | undefined;
-  set(key: string, value: string[] | null): void;
+  get(key: string): string[] | Set<string> | null | undefined;
+  set(key: string, value: string[] | Set<string> | null): void;
   realmMap?(id: string): TagCache;
 }
 
@@ -88,7 +106,7 @@ type Doc = Record<string, Record<string, unknown>>;
 interface Directory {
   read(key: string): string | null;
   write(key: string, json: string | null): boolean;
-  eachRaw(fn: (raw: string) => void): void;
+  eachRaw(fn: (raw: string, key?: string) => void): void;
 }
 
 interface Cell {
@@ -303,15 +321,45 @@ function tagsIn(doc: Doc, into: string[]): void {
   log.debug("Leaving tagsIn().");
 }
 
+function cacheOf(realmId: string): TagCache {
+  log.debug("Entering cacheOf().");
+  const id = String(realmId || '');
+  log.debug("Leaving cacheOf().");
+  return id && typeof storedTags.realmMap === 'function' ?
+    storedTags.realmMap(id) : storedTags;
+}
+
 function markDirty(realmId: string): void {
   log.debug("Entering markDirty().");
-  const id = String(realmId || '');
-  if (id && typeof storedTags.realmMap === 'function') {
-    storedTags.realmMap(id).set(STORED_KEY, null);
-  } else {
-    storedTags.set(STORED_KEY, null);
-  }
+  cacheOf(realmId).set(STORED_KEY, null);
   log.debug("Leaving markDirty().");
+}
+
+// The tags stored in the ambient realm, and the DN keys of the entries
+// they were read from: null when the directory named no key for one.
+function scanWithHolders():
+    { tags: string[]; holders: Set<string> | null } {
+  log.debug("Entering scanWithHolders().");
+  const tags: string[] = [];
+  const holders = new Set<string>();
+  let unknown = false;
+  if (!directory) {
+    log.debug("Leaving scanWithHolders(). No directory.");
+    return { tags: tags, holders: holders };
+  }
+  directory.eachRaw(function (raw, key) {
+    if (key) {
+      holders.add(String(key));
+    } else {
+      unknown = true;
+    }
+    const doc = parseStored(String(raw || ''));
+    if (doc) {
+      tagsIn(doc, tags);
+    }
+  });
+  log.debug("Leaving scanWithHolders(). " + tags.length);
+  return { tags: tags, holders: unknown ? null : holders };
 }
 
 function applyCell(doc: Doc, cell: Cell): string {
@@ -457,15 +505,18 @@ class ClaimLocales {
       log.debug("Leaving ClaimLocales.supported(). No directory.");
       return offer;
     }
-    let found: string[] | null | undefined;
-    if (!storedTags.has(STORED_KEY)) {
-      found = undefined;
-    } else {
-      found = storedTags.get(STORED_KEY);
+    let found: string[] | null = null;
+    const held = storedTags.get(STORED_KEY);
+    if (Array.isArray(held)) {
+      found = held;
     }
     if (found == null) {
       try {
-        found = ClaimLocales.scan();
+        const scanned = scanWithHolders();
+        found = scanned.tags;
+        // The scan is synchronous, so nothing applied from elsewhere can
+        // land between it and these two sets.
+        storedTags.set(HOLDERS_KEY, scanned.holders);
         storedTags.set(STORED_KEY, found);
       } catch (e) {
         log.debug("Caught in ClaimLocales.supported(): " +
@@ -493,19 +544,9 @@ class ClaimLocales {
    */
   static scan(): string[] {
     log.debug("Entering ClaimLocales.scan().");
-    const out: string[] = [];
-    if (!directory) {
-      log.debug("Leaving ClaimLocales.scan(). No directory.");
-      return out;
-    }
-    directory.eachRaw(function (raw) {
-      const doc = parseStored(String(raw || ''));
-      if (doc) {
-        tagsIn(doc, out);
-      }
-    });
-    log.debug("Leaving ClaimLocales.scan(). " + out.length);
-    return out;
+    const tags = scanWithHolders().tags;
+    log.debug("Leaving ClaimLocales.scan(). " + tags.length);
+    return tags;
   }
 
   /**
@@ -731,6 +772,49 @@ class ClaimLocales {
       String(realmId);
     markDirty(id);
     log.debug("Leaving ClaimLocales.invalidate().");
+  }
+
+  /**
+   * An entry changed by ANOTHER process was applied here (the directory's
+   * persistence hooks: a change-log pull, a windowed key forgotten, a
+   * restore). The entry observer never hears those, so this is what keeps
+   * a request worker's or another node's stored set right. Marks the
+   * realm's set dirty when the entry holds the attribute now, or held it
+   * before as far as this process knew, or was among the holders the last
+   * scan found; otherwise leaves it.
+   *
+   * @param realmId - the entry's realm
+   * @param key - the entry's DN key, as the directory keys it
+   * @param holds - whether the entry holds stsLocalizedClaims, before or
+   *   after, as far as this process can see
+   */
+  static appliedElsewhere(realmId: string, key: string,
+                          holds: boolean): void {
+    log.debug("Entering ClaimLocales.appliedElsewhere().");
+    const cache = cacheOf(String(realmId || ''));
+    if (!Array.isArray(cache.get(STORED_KEY))) {
+      log.debug("Leaving ClaimLocales.appliedElsewhere(). Not scanned.");
+      return;
+    }
+    const holders = cache.get(HOLDERS_KEY);
+    if (holds || !(holders instanceof Set) ||
+        holders.has(String(key || ''))) {
+      markDirty(String(realmId || ''));
+      log.debug("Leaving ClaimLocales.appliedElsewhere(). Dirty.");
+      return;
+    }
+    log.debug("Leaving ClaimLocales.appliedElsewhere(). Not a holder.");
+  }
+
+  /**
+   * The whole realm was replaced from elsewhere: its set is dirty.
+   *
+   * @param realmId - the realm
+   */
+  static realmReplaced(realmId: string): void {
+    log.debug("Entering ClaimLocales.realmReplaced().");
+    markDirty(String(realmId || ''));
+    log.debug("Leaving ClaimLocales.realmReplaced().");
   }
 
   /**
