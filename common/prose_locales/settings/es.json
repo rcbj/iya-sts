@@ -2096,8 +2096,8 @@
     "text": "Algoritmos COSE de firma"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Con un algoritmo híbrido (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) solo se firma donde esta lista lo nombra y `keys.postQuantumSigning` está activado, y solo lo hacen los emisores `vc+cose` híbridos de la VC API: mdoc y los CWT de listas de estado nunca usan uno. Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",

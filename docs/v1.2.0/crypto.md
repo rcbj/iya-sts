@@ -58,6 +58,25 @@ The SSH user certificate authority has its own settings too: `pki.sshUserCaAlgor
 
 `keys.pqcOnly` cannot be on while `keys.postQuantumSigning` is off.
 
+## Hybrid COSE signatures
+
+A realm can sign a COSE_Sign1 with a hybrid of ML-DSA and ECDSA P-384: `ML-DSA-87-ES384` or `ML-DSA-65-ES384`. A signature verifies only when both halves do. They follow [draft-ietf-jose-pq-composite-sigs-07](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/07/), whose COSE identifiers IANA has not yet assigned. The identifiers are provisional, and a later draft may change them.
+
+**Nothing signs with a hybrid until you choose one.** To turn one on:
+
+1. Keep `keys.postQuantumSigning` on. While it is off, a hybrid COSE signature is refused (`STS-KEYS-0281`), whatever the list says.
+2. Name the hybrid in `cose.algorithms`, for example `ML-DSA-87-ES384,ES256`. An empty list never signs with a hybrid, and a list that leaves it out refuses it (`STS-KEYS-0186`).
+3. If `cose.acceptedAlgorithms` is set, include the hybrid there too, or the write is refused (`STS-KEYS-0190`).
+
+Today the hybrids sign `vc+cose` credentials and presentations from the [VC API](vc-api.md#issuing)'s `cose-ml-dsa-87-es384` and `cose-ml-dsa-65-es384` issuers. Each signs with a key of the VC API's own, named by its `did:jwk`. The key is derived from the VC API's P-384 key, so it is the same in every worker and node and never rotates. A `vc+cose` credential signed with a hybrid verifies on the same realm while `keys.postQuantumSigning` is on.
+
+Two COSE uses never sign with a hybrid:
+
+- **mdoc**, because ISO/IEC 18013-5 fixes its algorithm list.
+- **Status-list CWTs**, the Token Status List of credentials and of access tokens, which keep their own algorithms.
+
+Passkeys have their own hybrid settings: see [Hybrid (composite) passkeys](passkeys.md#hybrid-composite-passkeys).
+
 ## What is published
 
 Discovery, the authorization server document, the JWK Set, OpenID4VCI metadata and the Entity Configuration all follow these settings. A signing list narrows what the realm says it signs with and which keys it publishes. An accept list narrows what it says it accepts.

@@ -4664,6 +4664,12 @@ const CODES = [
       'refused because its HKDF derives with HMAC-SHA-1, which is used only ' +
       'while crypto.allowLegacyHashes is on (#2601).',
     spec: 'ASVS 5.0.0 11.4.1; the caller\'s own refusal' },
+  { code: 'STS-KEYS-0281',
+    summary: 'A COSE_Sign1 was asked for in a hybrid ML-DSA + ECDSA ' +
+      'algorithm while keys.postQuantumSigning is off, and was not made ' +
+      '(#2635).',
+    spec: 'none — a caller names an algorithm the realm does not sign with ' +
+      'while post-quantum signing is off' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

@@ -14415,6 +14415,17 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 // `verifyCoseSignature()`.
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
+//
+// THE HYBRIDS SIGN HERE TOO (#2635): ML-DSA-87-ES384 and ML-DSA-65-ES384,
+// under draft-ietf-jose-pq-composite-sigs-07's provisional identifiers, are
+// family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js` (always in
+// software: no PKCS#11 mechanism signs a composite) and the signature is the
+// draft's — the ML-DSA signature, then a DER Ecdsa-Sig-Value, which is not
+// the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
+// question is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0281). The status-list codec and
+// mdoc never name one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -14502,7 +14513,7 @@ function coseSpecToSign(coseAlg) {
  *
  * @param coseAlg - the COSE algorithm identifier
  * @param key - the private key: a KeyObject, PEM or JWK, or for a post-quantum
- *   algorithm its bytes or `{ priv }`
+ *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
  * @param options - `external`, the external additional authenticated data

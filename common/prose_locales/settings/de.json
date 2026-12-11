@@ -2096,8 +2096,8 @@
     "text": "COSE-Algorithmen, mit denen signiert wird"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) wird nur signiert, wo diese Liste ihn nennt und `keys.postQuantumSigning` eingeschaltet ist, und nur von den hybriden `vc+cose`-Ausstellern der VC API: mdoc und die Statuslisten-CWTs verwenden nie einen. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
