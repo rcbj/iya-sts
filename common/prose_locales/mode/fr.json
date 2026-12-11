@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Un enregistrement de confiance sans quarantined ne réfère personne et n’accepte rien (STS-KRB-0229 dit pourquoi) tant que krb5.requireSidFilteringInProduct est activé, ce qui est la valeur par défaut. Désactiver ce paramètre sur le domaine, c’est l’opérateur qui accepte les SID du partenaire."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "La clé Kerberos d'une personne dérivée avec moins d'itérations que krb5.s2kIterations ne le demande est refusée après un délai de grâce"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Chaque clé enregistrée est utilisée, quel que soit le nombre d'itérations avec lequel elle a été créée."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "À partir de krb5.s2kIterationsGraceDays (90 par défaut) après le premier lancement de 1.2.0 dans le domaine, un AS-REQ auquel on répondrait avec une telle clé AES-SHA2 est refusé KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, et la personne est invitée à se connecter une fois sur le web, ce qui dérive la clé de nouveau. Les clés AES-SHA1 que krb5.allowSha1Enctypes conserve restent à 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Une personne qui détient ou doit détenir un second facteur n’obtient aucun ticket Kerberos sur son seul mot de passe"

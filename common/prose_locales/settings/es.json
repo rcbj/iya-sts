@@ -8667,6 +8667,14 @@
     "en": "497e1cff316db4ba",
     "text": "Bajo S4U2Self y S4U2Proxy (clásica o basada en recursos), de quién son los roles que el KDC compara con el rol que exige la entrada de un servicio (appRequiredRole). user (el valor predeterminado): la persona para quien es el ticket — el usuario nombrado en PA-FOR-USER, o el cliente del ticket de evidencia — consultada en este dominio por su nombre completo, y por sus SID filtrados, cuando llegó a través de una confianza. service: el servicio que pide, el cliente del TGT, que es lo que el KDC comprobaba antes de que existiera este ajuste. Un rechazo es KDC_ERR_POLICY en ambos casos. Una solicitud TGS ordinaria tiene un solo sujeto y no se ve afectada. Las especificaciones dejan esto abierto: [MS-SFU] solo decide si el servicio puede delegar."
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "Permitir claves de confianza derivadas de contraseña"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "Si una confianza Kerberos añadida o rotada aquí puede tomar su clave de una contraseña compartida. Desactivado en producción, por lo que una confianza recibe una clave generada; actívelo para un socio que solo admite una contraseña. Una confianza que ya tiene una clave derivada de contraseña sigue funcionando."
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "Exigir filtrado de SID en las confianzas"
@@ -8810,6 +8818,14 @@
   "krb5.s2kIterations|description": {
     "en": "da33ef28fdcb09d9",
     "text": "El número de iteraciones PBKDF2 con el que se derivan las nuevas claves Kerberos de una persona, para los tipos de cifrado de la RFC 8009 (aes128-cts-hmac-sha256-128 y aes256-cts-hmac-sha384-192). 0 es el propio 32768 de la RFC 8009, el valor por defecto en desarrollo; el modo producto usa 600000 por defecto. El KDC anuncia un número distinto del predeterminado en los s2kparams de PA-ETYPE-INFO2 diga lo que diga krb5.s2kparams, para que el cliente derive la misma clave. Las claves ya almacenadas conservan el número con el que se crearon y se derivan de nuevo, en la versión siguiente, la próxima vez que la contraseña de la persona se establezca o se verifique aquí. Los tipos de cifrado de la RFC 3962 conservan sus 4096: los clientes para los que se mantienen aplican ese valor por defecto digan lo que digan los s2kparams."
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "Días antes de rechazar una clave Kerberos con el recuento antiguo"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "Solo en modo producción. Pasados estos días desde el primer inicio de la versión 1.2.0 en un dominio, el KDC rechaza un inicio de sesión Kerberos que usaría la clave AES-SHA2 de una persona derivada con menos iteraciones PBKDF2 de las que pide krb5.s2kIterations; un inicio de sesión verificado en la web la deriva de nuevo. 0 rechaza desde ese inicio."
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",

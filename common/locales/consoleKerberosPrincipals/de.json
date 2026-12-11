@@ -18,6 +18,7 @@
   "yes": "ja",
   "no": "nein",
   "notCurrentTitle": "Das Passwort des Eintrags ist nicht das, aus dem diese Schlüssel abgeleitet wurden, daher lehnt das KDC sie ab. Die nächste verifizierte Anmeldung leitet neue ab.",
+  "outdatedCountTitle": "Die Schlüssel passen zum Passwort, wurden aber mit weniger PBKDF2-Iterationen abgeleitet, als krb5.s2kIterations verlangt; ein KDC im Produktmodus lehnt sie ab, sobald die Schonfrist des Realms abgelaufen ist. Die nächste verifizierte Anmeldung der Person im Web leitet neue ab.",
   "clearKeys": "Schlüssel entfernen",
   "clearPersonTitle": "Entfernt die Kerberos-Schlüssel dieser Person, vorherige Versionen eingeschlossen. Deren nächste AS-REQ wird mit „einmal anmelden“ abgelehnt; deren nächste verifizierte Anmeldung leitet neue Schlüssel bei der nächsten kvno ab.",
   "dropPersonTitle": "Akzeptiert Tickets, die unter kvno {list} versiegelt wurden — die Schlüssel dieser Person vor der letzten Passwortänderung — ab sofort nicht mehr. Deren aktuelle Schlüssel und damit deren Anmeldung bleiben unberührt.",

@@ -36563,7 +36563,8 @@ op `getKerberosPrincipals`(@js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `p
       `derivedAt`?: string;
       `derivedOn`?: string;
       `sealed`?: boolean;
-      `current`?: boolean
+      `current`?: boolean;
+      `iterationsCurrent`?: boolean
     })[];
     `peopleTotal`?: integer;
     `peoplePaging`?: `WithPagePagesPerPage2`;

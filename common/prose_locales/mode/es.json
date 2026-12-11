@@ -311,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Un registro de confianza con quarantined desactivado no refiere a nadie y no acepta nada (STS-KRB-0229 dice por qué) mientras krb5.requireSidFilteringInProduct esté activado, que es el valor predeterminado. Desactivar ese ajuste en el dominio es el operador aceptando los SID del socio."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "La clave Kerberos de una persona derivada con menos iteraciones de las que pide krb5.s2kIterations se rechaza tras un periodo de gracia"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Se usa cada clave almacenada, sea cual sea el recuento con que se creó."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Desde krb5.s2kIterationsGraceDays (90 por defecto) después de que el dominio ejecutara 1.2.0 por primera vez, un AS-REQ que se respondería con esa clave AES-SHA2 se rechaza con KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, y se indica a la persona que inicie sesión una vez en la web, lo que deriva la clave de nuevo. Las claves AES-SHA1 que conserva krb5.allowSha1Enctypes siguen en 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Una persona que tiene o debe tener un segundo factor no obtiene un ticket Kerberos solo con una contraseña"

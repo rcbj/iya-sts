@@ -235,6 +235,8 @@ interface PrincipalDatabase {
     personDisabled?(name: string): boolean;
     personSecondFactor?(name: string): Json;
     decideSignIn?(name: string, detail: Json): Promise<Json>;
+    outdatedKeyRefusal?(name: string, etype: number,
+                        had: number | null): Json;
     fast?: Krb5Fast;
     pkinit?: Krb5Pkinit;
   }): unknown;
@@ -294,6 +296,9 @@ interface Krb5PersonKeysDeps {
   // raised iteration count. `cluster/cluster.js` loads before this module,
   // but nothing here needs it in a process with no cluster.
   cluster: () => Json;
+  // LAZILY (#2618): when the realm's grace for old-count keys began
+  // (`krb5_s2k_grace.js`), which requires this module lazily in turn.
+  s2kGrace: () => Json;
 }
 
 // The first release whose KDC reads a stored `iterations` and advertises
@@ -352,6 +357,16 @@ const KRBTGT_CREATE_CLAIM_MS = 60000;
 // said, so an acceptor asking on every request reports it ONCE per process.
 // Both bounded by the realms.
 const acceptorInFlight: Map<string, Promise<Json>> = new Map();
+
+// THE PEOPLE SEEN USING AN OLD-COUNT KEY INSIDE THE GRACE (#2618), by realm
+// and name, on the UTC day `graceSeenDay`: a person is logged at
+// most once a day per process, not on every AS-REQ (the rule against
+// per-event logs). Emptied when the day changes and bounded by
+// GRACE_SEEN_MAX, past which it is emptied too and the day starts over.
+// Read and written with no await between.
+const graceSeen: Set<string> = new Set();
+let graceSeenDay = '';
+const GRACE_SEEN_MAX = 10000;
 const acceptorFailureSaid: Set<string> = new Set();
 
 // What `info.generated` says on the application entry of a key this service
@@ -449,6 +464,9 @@ class Krb5PersonKeys {
       },
       cluster: function (): Json {
         return require('../cluster/cluster');
+      },
+      s2kGrace: function (): Json {
+        return require('./krb5_s2k_grace');
       }
     };
   }
@@ -1015,6 +1033,162 @@ class Krb5PersonKeys {
     });
     log.debug("Leaving Krb5PersonKeys.iterationsCurrent(). " + current);
     return current;
+  }
+
+  // -------------------------------------------------------------------------
+  // A KEY BELOW THE COUNT, REFUSED AFTER THE GRACE (#2618, rcbj's decision 1;
+  // ASVS 5.0.0 11.4.2 and 11.4.4). A person's RFC 8009 key made before 1.2.0
+  // is at 32,768 iterations, and only a password in hand here derives it
+  // again — which a person who signs in only with Kerberos never brings. So
+  // in product (`mode.refusesOutdatedKerberosKeys()`), once the realm's grace
+  // has passed (`krb5_s2k_grace.js`: krb5.s2kIterationsGraceDays from the
+  // instant the realm first ran this release), the KDC refuses an AS-REQ
+  // that would be answered with such a key, KDC_ERR_KEY_EXPIRED (23) under
+  // STS-KRB-0268, and the e-text tells the person to sign in on the web
+  // once. That sign-in verifies the password, the observer above derives the
+  // keys again at the wanted count (`derive()`: a record whose counts are not
+  // current is not "already current"), and the next AS-REQ is answered.
+  //
+  // **WHAT IS NOT REFUSED**: an RFC 3962 key (17, 18), which keeps its 4,096
+  // under krb5.allowSha1Enctypes by design (the clients it is kept for apply
+  // RFC 3962's default whatever s2kparams says); a key ABOVE the wanted count,
+  // or held at the raised count while the cluster gate is closed
+  // (`countIsCurrent()`), since a sign-in could not raise it either; a
+  // service principal's and the krbtgt's keys, which are random and derived
+  // from no password; PKINIT, whose reply key is agreed by Diffie-Hellman;
+  // and anything before the grace has begun — a store where the instant is
+  // not durable never begins it. A development KDC refuses none.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a person's key of this enctype, derived with `had`
+   * iterations, is below the count a new key would get: an RFC 8009 key
+   * whose count is lower than wanted and not held current by the cluster
+   * gate. Never an RFC 3962 key, which keeps its 4096.
+   *
+   * @param had - the count the key was derived with; null for the
+   *   enctype's default (a record from before counts were stored)
+   * @param etype - the enctype
+   * @returns true when it is below
+   */
+  belowCount(had: number | null, etype: number): boolean {
+    const { log, kcrypto } = this.deps;
+    log.debug('Entering Krb5PersonKeys.belowCount(). etype=' + etype);
+    const profile = kcrypto.etypeById(etype) as Json;
+    if (!profile || profile.rfc !== 'RFC 8009') {
+      log.debug('Leaving Krb5PersonKeys.belowCount(). Not RFC 8009.');
+      return false;
+    }
+    const count = had == null ? Number(profile.defaultIterations)
+      : Number(had);
+    const wanted = this.wantedIterations(etype);
+    const below = wanted != null && count < wanted &&
+      !this.countIsCurrent(count, etype);
+    log.debug('Leaving Krb5PersonKeys.belowCount(). ' + below);
+    return below;
+  }
+
+  /**
+   * Says whether a person's public key information names any RFC 8009 key
+   * below the count a new key would get (`belowCount()`); what the console
+   * and the grace job's daily count read. Nothing is opened.
+   *
+   * @param info - the public key information, as stored or parsed
+   * @returns true when a key is below
+   */
+  infoBelowCount(info: unknown): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoBelowCount().');
+    const parsed: Json = typeof info === 'string' ? this.parseInfo(info)
+      : info;
+    if (!parsed || typeof parsed !== 'object' || parsed.kvno == null ||
+        this.infoIsTombstone(parsed)) {
+      log.debug('Leaving Krb5PersonKeys.infoBelowCount(). No keys.');
+      return false;
+    }
+    const self = this;
+    const recorded = parsed.iterations || {};
+    const below = (parsed.etypes || []).some(function (etype: unknown) {
+      const held = recorded[String(etype)];
+      return self.belowCount(held == null ? null : Number(held),
+                             Number(etype));
+    });
+    log.debug('Leaving Krb5PersonKeys.infoBelowCount(). ' + below);
+    return below;
+  }
+
+  /**
+   * The KDC's question before it answers an AS-REQ with a person's
+   * long-term key: null to answer, or `{ errorCode, eText }` when the key
+   * of the enctype the reply uses is below the count and the realm's grace
+   * has passed. Inside the grace the person is logged, at most once a day.
+   *
+   * @param name - the username
+   * @param etype - the enctype the reply would be encrypted in
+   * @param had - the count that key was derived with, or null for the
+   *   enctype's default
+   * @returns the refusal, or null
+   */
+  outdatedKeyRefusal(name: string, etype: number,
+                     had: number | null): Json {
+    const { log, mode } = this.deps;
+    log.debug('Entering Krb5PersonKeys.outdatedKeyRefusal(). name=' + name +
+              ' etype=' + etype);
+    if (!mode.refusesOutdatedKerberosKeys() || !this.productKdc() ||
+        !this.belowCount(had, etype)) {
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Current, or ' +
+                'not asked.');
+      return null;
+    }
+    let grace: Json = null;
+    try {
+      grace = this.deps.s2kGrace().state();
+    } catch (e) {
+      // No record can be read, so no grace has visibly begun: answered as
+      // before this change rather than refuse on a question not asked.
+      log.error(this.deps.errorCodes.tag('STS-KRB-0269') + 'krb5-keys: ' +
+                'the grace for old-count Kerberos keys could not be read (' +
+                ((e && e.message) || e) + '); ' + name + '\'s key is used.');
+      grace = null;
+    }
+    if (!grace || !grace.startedAt) {
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). The grace has ' +
+                'not begun.');
+      return null;
+    }
+    if (!grace.passed) {
+      this.noteInGrace(name, grace);
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Inside the ' +
+                'grace.');
+      return null;
+    }
+    log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Refused.');
+    // ASCII only, as every e-text is (KerberosString is a GeneralString).
+    return { errorCode: 'STS-KRB-0268',
+             eText: 'your Kerberos key was made with fewer PBKDF2 ' +
+                    'iterations than this realm requires since ' +
+                    String(grace.endsAt).slice(0, 10) + '. Sign in once ' +
+                    'on the web with your password, which makes a new ' +
+                    'key, then run kinit again' };
+  }
+
+  // A person seen using an old-count key inside the grace: logged once a day
+  // per process (see `graceSeen`).
+  private noteInGrace(name: string, grace: Json): void {
+    const { log, realms } = this.deps;
+    log.debug('Entering Krb5PersonKeys.noteInGrace().');
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== graceSeenDay || graceSeen.size >= GRACE_SEEN_MAX) {
+      graceSeen.clear();
+      graceSeenDay = day;
+    }
+    const key = realms.currentId() + '|' + name;
+    if (!graceSeen.has(key)) {
+      graceSeen.add(key);
+      log.info('krb5-keys: ' + name + ' signed in to Kerberos with a key ' +
+               'derived below krb5.s2kIterations; it is refused from ' +
+               grace.endsAt + ' unless they sign in on the web before then.');
+    }
+    log.debug('Leaving Krb5PersonKeys.noteInGrace().');
   }
 
   // -------------------------------------------------------------------------
@@ -4437,7 +4611,10 @@ class Krb5PersonKeys {
         // public stamp, which is a hint for this page and nothing more — the
         // KDC judges the stamp inside the seal.
         current: !!one.passwordHash &&
-                 info.stamp === self.stampOf(one.passwordHash)
+                 info.stamp === self.stampOf(one.passwordHash),
+        // #2618: false when a key is below krb5.s2kIterations, which a
+        // product KDC refuses once the realm's grace has passed.
+        iterationsCurrent: !self.infoBelowCount(info)
       };
     });
     log.debug('Leaving Krb5PersonKeys.describePeople(). ' + rows.length +
@@ -4608,6 +4785,9 @@ class Krb5PersonKeys {
                                   this.personSecondFactor.bind(this),
                                 // #499: the AS-REQ's risk, at the door.
                                 decideSignIn: this.decideSignIn.bind(this),
+                                // #2618: an old-count key after the grace.
+                                outdatedKeyRefusal:
+                                  this.outdatedKeyRefusal.bind(this),
                                 fast: this.deps.fast,
                                 pkinit: this.deps.pkinit });
     } else {
@@ -4675,6 +4855,9 @@ export = {
   stampOf: slot.forward('stampOf'),
   deriveKey: slot.forward('deriveKey'),
   wantedIterations: slot.forward('wantedIterations'),
+  belowCount: slot.forward('belowCount'),
+  infoBelowCount: slot.forward('infoBelowCount'),
+  outdatedKeyRefusal: slot.forward('outdatedKeyRefusal'),
   personKeys: slot.forward('personKeys'),
   personDisabled: slot.forward('personDisabled'),
   personSecondFactor: slot.forward('personSecondFactor'),

@@ -2415,6 +2415,25 @@ function issuesTicketsOnPasswordAlone() {
   return !isProduct();
 }
 
+// Is a person's Kerberos key derived below the iteration count a new one
+// gets refused at the AS once the realm's grace has passed (#2618, rcbj's
+// decision 1; ASVS 5.0.0 11.4.2)? Product says yes, after
+// krb5.s2kIterationsGraceDays from the realm's first start of 1.2.0
+// (`kerberos/krb5_s2k_grace.js`). Development never refuses one: its keys
+// are made at RFC 8009's own count, and a client there is exercised against
+// whatever it holds.
+/**
+ * Tells whether the KDC refuses a person's key derived below the count a
+ * new key would get, once the realm's grace has passed.
+ *
+ * @returns true in product mode
+ */
+function refusesOutdatedKerberosKeys() {
+  log.debug("Entering refusesOutdatedKerberosKeys().");
+  log.debug("Leaving refusesOutdatedKerberosKeys().");
+  return isProduct();
+}
+
 // Must a Kerberos trust FILTER SIDS to be used at all (#430, rcbj's decision
 // 4)? Product says yes: a trust record with `quarantined` off would let the
 // partner assert any SID it likes in a PAC this realm re-signs, and
@@ -3554,6 +3573,19 @@ const REQUIREMENTS = [
              'default. Turning that setting off on the realm is the ' +
              'operator accepting the partner\'s SIDs.',
     where: 'kerberos/krb5_trusts.ts, kerberos/krb5_kdc.js' },
+  { id: 'kerberos-key-iterations',
+    what: 'A person\'s Kerberos key derived with fewer iterations than ' +
+          'krb5.s2kIterations asks is refused after a grace period',
+    development: 'Every stored key is used, whatever count it was made ' +
+                 'with.',
+    product: 'From krb5.s2kIterationsGraceDays (90 by default) after the ' +
+             'realm first ran 1.2.0, an AS-REQ answered with such an ' +
+             'AES-SHA2 key is refused KDC_ERR_KEY_EXPIRED (23), ' +
+             'STS-KRB-0268, and the person is told to sign in on the web ' +
+             'once, which derives the key again. The AES-SHA1 keys ' +
+             'krb5.allowSha1Enctypes keeps stay at 4096.',
+    where: 'kerberos/krb5_person_keys.ts, kerberos/krb5_s2k_grace.js, ' +
+           'kerberos/krb5_kdc.js' },
   { id: 'kerberos-second-factor',
     what: 'A person who holds or must hold a second factor gets no Kerberos ' +
           'ticket on a password alone',
@@ -5761,6 +5793,7 @@ module.exports = {
     acceptsPasswordAloneFromSecondFactorAccounts,
   issuesTicketsOnPasswordAlone: issuesTicketsOnPasswordAlone,
   requiresSidFilteringOnTrusts: requiresSidFilteringOnTrusts,
+  refusesOutdatedKerberosKeys: refusesOutdatedKerberosKeys,
   recoversWeakerThanPasskeys: recoversWeakerThanPasskeys,
   matchesFederatedNames: matchesFederatedNames,
   defaultsFederatedAutocreate: defaultsFederatedAutocreate,
