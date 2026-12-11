@@ -53,6 +53,7 @@
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 const { log } = helpers;
 
 // The OIDs this file writes, in one table so the csrattrs response and the
@@ -75,13 +76,15 @@ const OIDS = {
 // The signature algorithms a client may sign its request with, as csrattrs
 // names them (RFC 7030 section 4.5.2: "the OID of a signature algorithm"). The
 // list is what `parseCsr()` VERIFIES and a sensible client picks from — the
-// classical three, Ed25519 and ML-DSA's three parameter sets — not every
-// algorithm the vendored encoder knows, because a long list tells a client
-// nothing about which to prefer.
+// classical three, Ed25519, ML-DSA's three parameter sets and, since #2634,
+// the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 under their RFC 10073 OIDs
+// (read from the registry, which `x509.verifyBytes()` verifies through) — not
+// every algorithm the vendored encoder knows, because a long list tells a
+// client nothing about which to prefer.
 /**
  * The signature algorithms the CSR attributes response offers a client to sign
- * its request with: ECDSA with SHA-256 and SHA-384, RSA with SHA-256, Ed25519
- * and ML-DSA's three parameter sets.
+ * its request with: ECDSA with SHA-256 and SHA-384, RSA with SHA-256, Ed25519,
+ * ML-DSA's three parameter sets and the two hybrids.
  */
 const SIGNATURE_ALGORITHMS = [
   { oid: '1.2.840.10045.4.3.2', name: 'ecdsa-with-SHA256' },
@@ -91,7 +94,11 @@ const SIGNATURE_ALGORITHMS = [
   { oid: '2.16.840.1.101.3.4.3.17', name: 'ML-DSA-44' },
   { oid: '2.16.840.1.101.3.4.3.18', name: 'ML-DSA-65' },
   { oid: '2.16.840.1.101.3.4.3.19', name: 'ML-DSA-87' }
-];
+].concat(algorithmRegistry.hybridNames().map(function (name) {
+  // Named as the ML-DSA rows are, by the algorithm rather than the OID's
+  // ASN.1 identifier; only the OID goes on the wire (`csrAttributesFor()`).
+  return { oid: String(algorithmRegistry.byId(name).oid), name: name };
+}));
 
 // What `EstCodec` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build

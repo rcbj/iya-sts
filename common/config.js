@@ -10776,7 +10776,8 @@ const SETTINGS = [
     label: 'Policy export signing algorithm',
     env: 'STS_PKI_POLICY_EXPORT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA',
-                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
+                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+      .concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a policy export from Directory → ' +
                  'Policies is signed with (#1713). Each export is signed ' +
@@ -10785,7 +10786,9 @@ const SETTINGS = [
                  'carries that certificate and its whole chain in the x5c. ' +
                  'ES384 by default since #2529 (RS256 kept on an upgraded ' +
                  'install): the algorithm of the realm\'s own JOSE ' +
-                 'signing key. An RSA key is 3072 bits. A change applies ' +
+                 'signing key. An RSA key is 3072 bits; ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids, certified under RFC 10073. ' +
+                 'A change applies ' +
                  'to the next export; an export already made keeps the ' +
                  'algorithm it was signed with.' },
   // The signer truststore's file layer (#1360): a PEM bundle read at start
@@ -15723,7 +15726,7 @@ const SETTINGS = [
     label: 'Federation Entity Key algorithm',
     env: 'STS_OIDFED_SIGNING_ALG', type: 'enum',
     enumValues: ['ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
+                 'ML-DSA-87'].concat(algorithmRegistry.hybridNames()),
     dflt: 'ES384', runtime: true,
     description: 'The algorithm of the key each realm signs its federation ' +
                  'statements with (OpenID Federation 1.1 section 3.1.1), ' +
@@ -15735,7 +15738,10 @@ const SETTINGS = [
                  'a federation whose members verify nothing else; the ' +
                  'ML-DSA keys are post-' +
                  'quantum, and a federation whose members verify them is ' +
-                 'one that can choose them.' },
+                 'one that can choose them. ML-DSA-87-ES384 and ' +
+                 'ML-DSA-65-ES384 are hybrids ' +
+                 '(draft-ietf-jose-pq-composite-sigs): a statement verifies ' +
+                 'only when its ML-DSA and its ECDSA P-384 halves both do.' },
 
   { key: 'oidfed.keyRotationDays', group: 'OpenID Federation',
     label: 'Federation Entity Key lifetime (days)',

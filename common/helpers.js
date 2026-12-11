@@ -77,6 +77,8 @@ const signaturePolicy = require('./signature_policy');
 // service starts.
 const keystore = require('./keystore');
 const pqJose = require('./pq_jose');
+// A leaf (bunyan only): the hybrid names the federation key list carries.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
 // TRUST REALMS. Two things in this file are per realm and both are here rather
 // than in twenty modules for the same reason: this is where every one of them
@@ -6841,15 +6843,20 @@ async function mintStandbyKey(unitRow, role, realmId) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 are
+// offered since #2634: `pq_jose.js` makes and signs them as it does ML-DSA,
+// and a Federation Entity Key published as an AKP JWK names its one alg, so
+// a member that verifies only ML-DSA refuses the statement rather than
+// misreading it.
 // ---------------------------------------------------------------------------
 /**
- * The algorithms an OpenID Federation Entity Key is made for: the curve and
- * ML-DSA ones, never RSA.
+ * The algorithms an OpenID Federation Entity Key is made for: the curve,
+ * ML-DSA and hybrid ones, never RSA.
  */
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
-                                           'ML-DSA-87']);
+                                           'ML-DSA-87']
+  .concat(algorithmRegistry.hybridNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638

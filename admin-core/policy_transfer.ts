@@ -123,7 +123,8 @@ const PURPOSE = 'policy-signer';
 const SLOT = 'policy-export';
 // The algorithms an export may be signed with, and how each key is made: the
 // rows of `pki.policyExportAlgorithm`. RSA through node's generator at 3072
-// bits; the curves and ML-DSA through `helpers.makeFederationKey()`, the
+// bits; the curves, ML-DSA and the hybrids through
+// `helpers.makeFederationKey()`, the
 // recipe a signing unit's next key is made by.
 const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
                                             maker: string }>> =
@@ -136,7 +137,14 @@ const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
     EdDSA: { keyAlg: 'ed25519', maker: 'unit' },
     'ML-DSA-44': { keyAlg: 'ml-dsa-44', maker: 'unit' },
     'ML-DSA-65': { keyAlg: 'ml-dsa-65', maker: 'unit' },
-    'ML-DSA-87': { keyAlg: 'ml-dsa-87', maker: 'unit' }
+    'ML-DSA-87': { keyAlg: 'ml-dsa-87', maker: 'unit' },
+    // The hybrids (#2634): `makeFederationKey()` makes them and
+    // `pki.pqSubjectPublicKeyPem()` writes RFC 10073's SPKI; the key
+    // algorithm is the registry's PKI spelling.
+    'ML-DSA-87-ES384': { keyAlg: 'mldsa87-ecdsa-p384-sha512',
+                         maker: 'unit' },
+    'ML-DSA-65-ES384': { keyAlg: 'mldsa65-ecdsa-p384-sha512',
+                         maker: 'unit' }
   });
 // A document is a few policies; anything larger is not one.
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;

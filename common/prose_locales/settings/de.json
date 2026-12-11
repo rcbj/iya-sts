@@ -5088,8 +5088,8 @@
     "text": "Signaturalgorithmus für den Richtlinienexport"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
+    "en": "c19f91872748a75f",
+    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride, zertifiziert nach RFC 10073. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7864,8 +7864,8 @@
     "text": "Algorithmus des Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen."
+    "en": "a631df6c3b2603d7",
+    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride (draft-ietf-jose-pq-composite-sigs): Ein Statement wird nur bestätigt, wenn seine ML-DSA- und seine ECDSA-P-384-Hälfte beide gültig sind."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
