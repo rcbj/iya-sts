@@ -3547,7 +3547,9 @@ A person's Kerberos long-term keys, derived from their password by
 every enctype's key) and `stsKrb5KeyInfo` (the public half). A service principal's
 random keys are the same pair under `ou=applications`, `krb5ServiceKeys` and
 `krb5ServiceKeyInfo`, which are rows in `applications.js`'s schema.
-`kerberos/CLAUDE.md` argues the design; three things are this file's.
+`kerberos/CLAUDE.md` argues the design; three things are this file's. (Since #2606 a
+cleared person keeps a TOMBSTONE `stsKrb5KeyInfo` and no `stsKrb5Keys`, so
+`personKeyInfos()` answers `hasKeys` for the register to leave it off its list.)
 
 * **THE SLOT FOLLOWS THE AMBIENT REALM SINCE 2026-09-15**, where all six functions
   were wrapped in `inDefaultRealm()` before it. The reason for the pin — *the KDC's

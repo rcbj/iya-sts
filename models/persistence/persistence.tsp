@@ -1313,6 +1313,25 @@ model StsAudit {
   body: string;
 }
 
+// WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+// One row per realm `sts_realms` has held, written only by the owner's
+// trigger on that table (`sts_audit_realm_note()`) with the server's clock:
+// `gone_at` is when the realm was deleted, renamed away or first marked
+// retiring, and NULL while it is live. `sts_audit_purge_realm()` deletes a
+// realm's audit rows only once this says it went more than thirty days
+// ago, so a removal the application role makes is one it cannot backdate.
+// That role may read the table and nothing more (the schema script revokes
+// the rest), and the driver never creates it (`ownerOnly`): made by that
+// role, it would be that role's to write. A store without it purges no
+// realm, and `/admin/mode` says so.
+@table(#{name: "sts_audit_realm_gone", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 2, text: "PRIMARY KEY (realm)"}], driver: #{order: 95, ownerOnly: true}})
+model StsAuditRealmGone {
+  @column(#{sql: "text", clauses: "NOT NULL", required: true, primaryKey: true})
+  realm: string;
+  @column(#{sql: "bigint"})
+  gone_at?: int64;
+}
+
 // THE TRANSACTION REGISTRY (#2447). One row per identifier, keyed by the
 // SHA-256 of the identifier (`id_hash`) and of the status secret
 // (`status_hash`). Redemption moves ISSUED to REDEEMED in one conditional

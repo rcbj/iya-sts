@@ -276,6 +276,21 @@ and `.pem` file in it is read.
 
 Turning it off is honoured in development mode only: a product deployment with `false` still stored verifies, and writing `false` there is refused. Under [paranoid PKI mode](pki.md#paranoid-pki-mode) the server's certificate is also held to `tls-server-outbound`, with one softer rule: a revocation status that could not be established does not stop the store being dialled, and a certificate revoked does.
 
+**The certificate's key is held to `keys.peerRsaMinBits` under paranoid PKI
+mode** (3072 bits in product), like any other server this service dials.
+The database connection has no exemption. The compose stack's generators
+(`postgres/generate-tls.sh` and `openbao/generate-tls.js`, which also makes
+the test stack's MariaDB certificate) make RSA-3072 keys since 1.2.0. A
+volume created by an earlier release keeps its 2048-bit pair, and with
+paranoid PKI mode on in product the service refuses it: the log names the
+database under `STS-PKI-0242` and the write fails with `STS-STORE-0002`. To
+regenerate, delete `server.crt` and `server.key` from the database's TLS
+directory (`/var/lib/postgresql/tls` in the `sts-db` volume) and restart the
+`postgres` container. It writes a new pair and copies the new certificate
+into `sts-db-ca`. The OpenBao listener's pair is `/openbao/file/tls` in
+`sts-bao-file`; delete it and run `openbao-tls` again. Or lower
+`keys.peerRsaMinBits` to 2048 until you do.
+
 > **Warning:** turning `persistence.databaseTlsRejectUnauthorized` off leaves
 > the database server **unauthenticated**. The connection is still encrypted,
 > but anything that can answer at the database's address can impersonate it and

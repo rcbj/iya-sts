@@ -441,7 +441,7 @@ async function faults(P, D) {
     attribute: "wstrustResponseRecipientXPath",
     value: "//wsse:Security/wsse:BinarySecurityToken" });
   const holder = openIssued(await api(D, "/users/issue-signing-certificate",
-    { user: "wf-alice", keyAlg: "rsa-2048", password: FILE_PASSWORD }));
+    { user: "wf-alice", keyAlg: "rsa-3072", password: FILE_PASSWORD }));
   const encrypted = await K.send(K.rb(D) + "/sts", { method: "POST",
     raw: signedRst(holder, BACK),
     headers: { "Content-Type": "application/soap+xml" } });
@@ -596,7 +596,7 @@ async function integrity(P, D) {
   };
   // The request half, in the product realm.
   const holder = openIssued(await api(P, "/users/issue-signing-certificate",
-    { user: "wf-alice", keyAlg: "rsa-2048", password: FILE_PASSWORD }));
+    { user: "wf-alice", keyAlg: "rsa-3072", password: FILE_PASSWORD }));
   const key8 = nodeCrypto.createPrivateKey(holder.keyPem)
     .export({ type: "pkcs8", format: "pem" });
   await set(P, "wstrustSignRequest", "true");

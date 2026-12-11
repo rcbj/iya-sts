@@ -64,8 +64,8 @@
     "text": "oauth2.breakIdTokenNonce 會在每個應攜帶 nonce 的 ID Token 中放入錯誤的 nonce，ssf.breakSetSignature 會更改每個 SET 簽章中的一個字元，ssf.legacySubClaim 會在 `sub_id` 旁加入 RFC 8417 不建議使用的 `sub` 宣告，risc.googleSubjectType 會寫入 RISC 1.0 第 3.1 節表示新服務「MUST NOT」使用的 `subject_type` 成員，而 krb5.clockOffset 會移動 KDC 的時鐘——每一項都在設定期間生效，以便測試客戶端如何處理錯誤的回應。"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 會以 SHA-1 簽署每個 XML 簽章，saml2.keyTransportAlgorithm rsa-1_5（或應用程式的 saml2KeyTransportAlgorithm）會以 RSAES-PKCS1-v1_5 包裝加密斷言的金鑰，開啟 saml.allowSha1Signatures 會在本服務驗證的簽章中接受 SHA-1，pki.signatureAlgorithm sha1-rsa 或 sha1-ecdsa（或指名其中之一的建置表單）會讓核證機關以 SHA-1 簽署，以 rsa-1_5 加密給本服務的 XML 元素會被解開，而開啟 scim.digestMd5 會在 SCIM 的 HTTP Digest 中提供並接受 MD5。除非設定，否則每一項都是關閉的。"
+    "en": "6bc60b12ef7d7504",
+    "text": "saml.signatureAlgorithm rsa-sha1 會以 SHA-1 簽署每個 XML 簽章，saml2.keyTransportAlgorithm rsa-1_5（或應用程式的 saml2KeyTransportAlgorithm）會以 RSAES-PKCS1-v1_5 包裝加密斷言的金鑰，開啟 saml.allowSha1Signatures 會在本服務驗證的簽章中接受 SHA-1，pki.signatureAlgorithm sha1-rsa 或 sha1-ecdsa（或指名其中之一的建置表單）會讓核證機關以 SHA-1 簽署，以 rsa-1_5 加密給本服務的 XML 元素會被解開，而開啟 scim.digestMd5 會在 SCIM 的 HTTP Digest 中提供並接受 MD5。除非設定，否則每一項都是關閉的。使用 RIPEMD-160 的 XML 簽章或 DigestMethod 會被接受，並記錄為弱演算法。"
   },
   "mode.requirements.jose-key-sizes.development": {
     "en": "ef2804b46316aeed",

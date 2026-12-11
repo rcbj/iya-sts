@@ -4612,6 +4612,20 @@ const CODES = [
       'path, before the signature (#2479).',
     spec: 'RFC 7518 section 3.3; the caller\'s own refusal (invalid_client, ' +
       'invalid_request_object, a refused sign-in)' },
+  { code: 'STS-KEYS-0275',
+    summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
+      'SignatureMethod or DigestMethod in RIPEMD-160) was refused in product ' +
+      'mode before any cryptography, because the surface\'s accept list ' +
+      '(saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) ' +
+      'does not name it. Development mode accepts it (#2584).',
+    spec: 'the caller\'s refusal, as for a method it does not verify' },
+  { code: 'STS-KEYS-0276',
+    summary: 'A warning, said once per process and algorithm: product mode ' +
+      'accepted an XML signature in a weak algorithm (RIPEMD-160) because ' +
+      'saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms ' +
+      'names it (#2584).',
+    spec: 'none — the signature is accepted; the operator should remove ' +
+      'the weak algorithm from the list' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6355,6 +6369,13 @@ const CODES = [
       'under a floor this realm holds every use of it to: ' +
       'keys.peerRsaMinBits (an RFC 7523 key), and ' +
       'saml.xmlSignatureMinRsaBits as well for an RFC 7522 key (#2543).',
+    spec: 'HTTP 400 with an errors array' },
+  { code: 'STS-PKI-0329',
+    summary: 'A TLS client or message-signing certificate was not issued ' +
+      'because its RSA key is under a floor this realm holds every use of ' +
+      'it to: keys.peerRsaMinBits (a certificate presented as a peer\'s), ' +
+      'and saml.xmlSignatureMinRsaBits as well for a message-signing ' +
+      'certificate, whose WS-Security signature is XML (#2595).',
     spec: 'HTTP 400 with an errors array' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
@@ -18367,6 +18388,13 @@ const CODES = [
       'caller was shown (its seen token did not match). Nothing was ' +
       'written (#2484).',
     spec: 'HTTP 409 JSON on POST /account-api/directory-attribute' },
+  { code: 'STS-LDAP-0304',
+    summary: 'A directory entry another process changed was applied here, ' +
+      'and claim_locales.ts could not be told, so this process\'s list ' +
+      'of stored claim language tags (discovery\'s ' +
+      'claims_locales_supported) may stay stale until the next change it ' +
+      'hears of. The entry itself was applied (#2596).',
+    spec: 'none — logged' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -21286,6 +21314,15 @@ const CODES = [
       'could not sign the Mobile Security Object.',
     spec: 'OpenID4VCI section 8.3: the credential endpoint answers ' +
       'server_error' },
+  { code: 'STS-VC-0188',
+    summary: 'A Credential Request named a credential_configuration_id ' +
+      'the access token does not authorize: the token\'s scope does not ' +
+      'carry the configuration\'s scope, and its authorization_details ' +
+      'have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). ' +
+      'Product mode only; development issues it ' +
+      '(mode.issuesUnauthorizedCredentialConfigurations()).',
+    spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
+      '(HTTP 400)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -33950,10 +33987,13 @@ const CODES = [
     summary: 'An audit-export file could not be rotated: no destination ' +
       'name could be claimed with an exclusive create.' },
   { code: 'STS-AUDIT-0024',
-    summary: 'The two functions rows leave sts_audit through have no ' +
-      'thirty-day floor, so this service\'s database role could remove ' +
-      'recent audit rows: the store ran an earlier copy of ' +
-      'upgrade-1.1.0.sql (#2403). /admin/mode reports the append-only ' +
+    summary: 'The two functions rows leave sts_audit through lack a ' +
+      'protection this release gives them — the thirty-day floor (#2403), ' +
+      'or the realm purge waiting on a removal time the database records ' +
+      'itself, read on the server\'s clock and past a temporary table of ' +
+      'the caller\'s (#2585) — so this service\'s database role could ' +
+      'remove audit rows: the store ran an earlier copy of ' +
+      'upgrade-1.1.0.sql. /admin/mode reports the append-only ' +
       'requirement as not met; run the upgrade script again as the table ' +
       'owner. The service runs.' },
   { code: 'STS-AUDIT-0025',
