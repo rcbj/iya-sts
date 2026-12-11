@@ -791,6 +791,18 @@
     "en": "b8bdc8b82bb08a9e",
     "text": "Seul AES-GCM est proposé ou accepté, et il est utilisé lorsqu’un client ne nomme pas d’enc, sauf si crypto.allowCbcJwe est activé."
   },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "La cryptographie s'exécute sur des implémentations validées"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "Les KDF HPKE TurboSHAKE128 et TurboSHAKE256, qui s'exécutent en JavaScript parce qu'OpenSSL n'en a pas, peuvent être utilisées. Aucun alg JWE proposé par ce service ne les nomme."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "Elles sont refusées avant qu'un secret ne les atteigne (STS-KEYS-0281). Chaque KDF HPKE qu'un alg JWE nomme ici est HKDF ou SHAKE256 sur OpenSSL, donc rien d'autre ne change."
+  },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
     "text": "Le courriel S/MIME utilise un chiffrement authentifié"

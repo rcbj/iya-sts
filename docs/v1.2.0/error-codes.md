@@ -940,6 +940,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0278` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its EncryptionMethod states no usable derivation: no HKDF KeyDerivationMethod, a PRF other than HMAC-SHA-1/256/384/512, or a KeyLength that is not the content cipher's key (#2601). | RFC 5869; XML Encryption 1.1 section 5.4; the caller's own refusal |
 | `STS-KEYS-0279` | An XML Encryption EncryptedKey encapsulated with one ML-KEM parameter set was refused because the recipient's private key is of another type, before any decapsulation (#2601). | FIPS 203; the caller's own refusal |
 | `STS-KEYS-0280` | An XML Encryption EncryptedKey encapsulated with ML-KEM was refused because its HKDF derives with HMAC-SHA-1, which is used only while crypto.allowLegacyHashes is on (#2601). | ASVS 5.0.0 11.4.1; the caller's own refusal |
+| `STS-KEYS-0281` | An HPKE context was refused in product mode because its suite names the KDF TurboSHAKE128 (0x0012) or TurboSHAKE256 (0x0013), which run in JavaScript on no industry-validated implementation (OpenSSL 3.5 has no TurboSHAKE; ASVS 5.0.0 11.2.1). Refused before any secret reached the KDF. No JWE alg this service offers names either; development mode uses them (#2617). | the caller's refusal, as for a JWE it cannot encrypt or decrypt |
 
 ## STS-PKI
 

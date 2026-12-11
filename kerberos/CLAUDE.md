@@ -30,6 +30,17 @@ key in it), `krb5_kdc.js` (AS and TGS, plus `/KdcProxy`; `/krb5/principals` unti
 `krb5_service.js` (the acceptor; its TCP socket and `/krb5/service` until
 #595).
 
+**THE AES ENCTYPES ARE A COMPOSITION OVER OPENSSL, HELD TO THE RFCs'
+VECTORS (#2617, ASVS 5.0.0 11.2.1).** `krb5_crypto.js` runs every AES block,
+HMAC and PBKDF2 of enctypes 17 to 20 through Web Crypto, which is OpenSSL in
+node; what it writes itself is the arrangement MIT krb5 also writes over its
+AES — CBC ciphertext stealing, `krb5_primitives.js`'s n-fold (of public
+constants only) and string-to-key. That is why the crypto inventory has no
+row for them and does for etype 23. `tests/kerberos_rfc_vectors.js` holds the
+composition to RFC 3962 Appendix B (CTS both ways, string-to-key for 17 and
+18) and RFC 3961 Appendix A.1 (n-fold); a change to any of the three that
+moves a byte fails there, which is the point — do not "fix" a vector.
+
 **`krb5_spnego.js` is the eighth**, and is called out separately only because
 it sits beside `spnego.js` and the two are easy to confuse: `krb5_spnego.js` is
 the RFC 4178 codec, `spnego.js` the sign-in's page shell. None of the eight is
