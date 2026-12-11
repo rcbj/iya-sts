@@ -98,7 +98,8 @@ const ENTRIES = {
     family: 'encryption, key transport, key agreement',
     algorithms: ['AES-128/192/256-GCM', 'AES-128/192/256-CBC', 'RSA-OAEP',
                  'RSA-OAEP-MGF1P', 'RSA PKCS#1 v1.5 (development only)',
-                 'ECDH-ES (P-256/384/521)', 'ConcatKDF', 'AES key wrap'],
+                 'ECDH-ES (P-256/384/521)', 'ConcatKDF', 'AES key wrap',
+                 'ML-KEM-512/768/1024 (#2601)', 'HKDF'],
     purpose: 'XML Encryption 1.1: encrypted SAML assertions, NameIDs and ' +
       'logout messages, a partner\'s encrypted assertion'
   },
@@ -363,10 +364,14 @@ const SITES = {
     ['digests-and-keyed-identifiers', { createHash: 1 }],
   'common/crypto.js#decoyPasswordHash':
     ['password-hashing', { randomBytes: 1 }],
+  'common/crypto.js#decryptElement':
+    ['xml-encryption', { decapsulate: 1 }],
   'common/crypto.js#decryptJweCompactAsync':
     ['jose-encryption', { createPublicKey: 1 }],
   'common/crypto.js#decryptWithDek':
     ['data-encryption', { createDecipheriv: 1 }],
+  'common/crypto.js#decryptionKeyPairProblem':
+    ['xml-encryption', { createPublicKey: 1 }],
   // ASVS 11.7.2: a data key, and the key a DEK is wrapped under, held as a
   // KeyObject from the moment it exists.
   'common/crypto.js#dekKeyObject':
@@ -391,7 +396,7 @@ const SITES = {
   'common/crypto.js#encryptElement':
     ['xml-encryption', {
       X509Certificate: 1, createCipheriv: 1, diffieHellman: 1,
-      generateKeyPairSync: 1, publicEncrypt: 2
+      encapsulate: 1, generateKeyPairSync: 1, publicEncrypt: 2
     }],
   'common/crypto.js#encryptJweCompact': ['jose-encryption', { randomBytes: 2 }],
   'common/crypto.js#encryptJweCompactAsync':
@@ -621,9 +626,13 @@ const SITES = {
   'common/crypto.js#wsSecuritySignatureValue':
     ['xml-signature', { createHash: 1, sign: 4 }],
   'common/crypto.js#wssCertificateHandles':
-    ['xml-signature', { createHash: 1 }],
+    ['xml-signature', { X509Certificate: 1, createHash: 1 }],
+  'common/crypto.js#wssKemKeyHandle': ['xml-encryption', { createHash: 1 }],
+  'common/crypto.js#wssKeyValueHandle':
+    ['xml-encryption', { createHash: 1, createPublicKey: 1 }],
   'common/crypto.js#wssThumbprintSha1': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#xmlConcatKdf': ['xml-encryption', { createHash: 2 }],
+  'common/crypto.js#xmlKemContentKey': ['xml-encryption', { hkdfSync: 1 }],
   'common/crypto.js#xmlRsaThumbprint': ['xml-signature', { createHash: 1 }],
   'common/crypto.js#yubiotpAes':
     ['one-time-passwords', { createCipheriv: 1, createDecipheriv: 1 }],

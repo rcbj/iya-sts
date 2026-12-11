@@ -2481,22 +2481,35 @@ function prepareWsSecurityMessageSignature(xml, opts) {
     throw errorCodes.mark(new Error(unsignable.message), unsignable.code);
   }
   const method = XML_SIGNATURE_METHODS[sigAlg];
-  if (!method || ['rsa', 'rsa-pss', 'ecdsa', 'eddsa']
-    .indexOf(String(method.family)) < 0) {
+  // A POST-QUANTUM SIGNATURE (#2601): ML-DSA and SLH-DSA, whose keys carry
+  // an X.509 certificate as the classical ones do, signed over SignedInfo's
+  // octets as signXml() signs them, and each paired with the digest the
+  // engine pairs it with (ML-DSA-44 SHA-256, -65 SHA-384, -87 SHA-512).
+  // HSS/LMS is stateful and is never signed with here.
+  const pq = xmldsig.SIG_METHODS[sigAlg] &&
+    xmldsig.SIG_METHODS[sigAlg].postQuantum &&
+    !xmldsig.SIG_METHODS[sigAlg].stateful
+    ? xmldsig.SIG_METHODS[sigAlg] : null;
+  if (!pq && (!method || ['rsa', 'rsa-pss', 'ecdsa', 'eddsa']
+    .indexOf(String(method.family)) < 0)) {
     log.debug("Leaving prepareWsSecurityMessageSignature(). The method.");
     // error-code: none — the caller records its own (STS-WSTRUST-0086).
     throw new Error('a WS-Security message is signed with RSA, RSA-PSS, ' +
-                    'ECDSA or EdDSA, whose keys carry an X.509 ' +
-                    'certificate to reference; ' +
+                    'ECDSA, EdDSA, ML-DSA or SLH-DSA, whose keys carry an ' +
+                    'X.509 certificate to reference; ' +
                     ((method && method.label) || sigAlg) + ' is not one');
   }
-  const digestUri = WSS_DIGEST_URIS[String(method.hash || 'sha256')];
+  const pqDigest = pq && pq.digestUri
+    ? XML_DIGEST_METHODS[String(pq.digestUri)] : null;
+  const nodeHash = pq ? String((pqDigest && pqDigest.hash) || 'sha256')
+                      : String(method.hash || 'sha256');
+  const digestUri = pq && pqDigest ? String(pq.digestUri)
+                                   : WSS_DIGEST_URIS[nodeHash];
   if (!digestUri) {
     log.debug("Leaving prepareWsSecurityMessageSignature(). The digest.");
     // error-code: none — the caller records its own (STS-WSTRUST-0086).
-    throw new Error('no DigestMethod for ' + String(method.hash));
+    throw new Error('no DigestMethod for ' + nodeHash);
   }
-  const nodeHash = String(method.hash || 'sha256');
   const doc = new xmldom.DOMParser().parseFromString(String(xml),
                                                        'text/xml');
   const envelope = doc.documentElement;
@@ -2575,6 +2588,7 @@ function prepareWsSecurityMessageSignature(xml, opts) {
             " reference(s).");
   return {
     method: method,
+    pqAlg: pq ? String(pq.alg) : '',
     octets: octets,
     finish: function (value) {
       const valueEl = directChildByLocal(sigNode, 'SignatureValue');
@@ -2624,7 +2638,11 @@ function signWsSecurityMessage(xml, opts) {
   const prepared = prepareWsSecurityMessageSignature(xml, options);
   const keyRef = options.privateKey || options.privateKeyPem;
   let value;
-  if (isHsmKey(keyRef)) {
+  if (prepared.pqAlg) {
+    // The raw private key `STS.xmlSigner` holds for a post-quantum signer,
+    // or its reference in the HSM.
+    value = pqSignBytes(prepared.pqAlg, keyRef, prepared.octets);
+  } else if (isHsmKey(keyRef)) {
     value = hsmKeyOf(keyRef).signSync(hsmXmlAlg(prepared.method),
                                       prepared.octets);
   } else {
@@ -2654,8 +2672,10 @@ async function signWsSecurityMessageOffLoop(xml, opts) {
     return signWsSecurityMessage(xml, options);
   }
   const prepared = prepareWsSecurityMessageSignature(xml, options);
-  const value = await hsmKeyOf(keyRef).sign(hsmXmlAlg(prepared.method),
-                                            prepared.octets);
+  const hsmKey = hsmKeyOf(keyRef);
+  const value = await hsmKey.sign(prepared.pqAlg
+    ? hsmSigningAlg(hsmKey, prepared.pqAlg) : hsmXmlAlg(prepared.method),
+                                  prepared.octets);
   log.debug("Leaving signWsSecurityMessageOffLoop(). In the HSM.");
   return prepared.finish(value);
 }
@@ -2986,9 +3006,10 @@ const MGF1_URIS = {
 // service writes AlgorithmID as the key-wrap URI and the two party infos
 // empty, and reads whatever a sender wrote.
 //
-// **NO POST-QUANTUM KEY ENCAPSULATION.** Neither W3C nor OASIS has defined an
-// ML-KEM method for XML Encryption, so confidentiality here stays classical
-// against a harvest-now-decrypt-later adversary; see federation/CLAUDE.md.
+// **POST-QUANTUM KEY ENCAPSULATION IS THE SECTION AFTER THIS ONE** (#2601):
+// ML-KEM, under the identifiers of an individual Internet-Draft, chosen only
+// for a recipient whose key is ML-KEM. Neither W3C nor OASIS has a
+// Recommendation for it, so an RSA or EC recipient stays classical.
 // ---------------------------------------------------------------------------
 /** XML Encryption 1.1's ECDH-ES key agreement. */
 const KEY_AGREEMENTS = {
@@ -3012,6 +3033,152 @@ const XML_EC_CURVES = {
 const XML_EC_OIDS = { 'P-256': 'urn:oid:1.2.840.10045.3.1.7',
                       'P-384': 'urn:oid:1.3.132.0.34',
                       'P-521': 'urn:oid:1.3.132.0.35' };
+
+// ---------------------------------------------------------------------------
+// ML-KEM (FIPS 203) AS AN XML ENCRYPTION KEY ENCAPSULATION (#2601).
+//
+// draft-eastlake-rfc9231bis-xmlsec-uris section 3.6.9 names ML-KEM-512, -768
+// and -1024 as the EncryptionMethod of an EncryptedKey, in the draft's own
+// namespace `http://www.w3.org/2026/08/xmldsig-more#` — the namespace its
+// ML-DSA SignatureMethods are in, and like them AN INDIVIDUAL DRAFT, NOT A
+// RECOMMENDATION. The identifiers and the derivation are the vendored
+// engine's (`xmldsig.js`, *THE POST-QUANTUM KEY ENCAPSULATION METHODS*),
+// whose copy in the debugger writes the same bytes, so ONE table holds the
+// URIs (`xmldsig.KEM_METHODS`) and both projects speak one wire format:
+//
+//   <xenc:EncryptedKey>
+//     <xenc:EncryptionMethod Algorithm="…2026/08/xmldsig-more#ml-kem-768">
+//       <xenc11:KeyDerivationMethod
+//           Algorithm="http://www.w3.org/2021/04/xmldsig-more#hkdf">
+//         <dsig-more:HKDFParams> PRF, Salt?, Info, KeyLength </…>
+//       </xenc11:KeyDerivationMethod>
+//     </xenc:EncryptionMethod>
+//     <ds:KeyInfo> the recipient </ds:KeyInfo>
+//     <xenc:CipherData><xenc:CipherValue> the KEM ciphertext </…>
+//   </xenc:EncryptedKey>
+//
+// **A KEM IS NOT KEY TRANSPORT.** The CipherValue is an encapsulation, and
+// the content key is DERIVED from its shared secret with the HKDF (RFC 5869)
+// the document states — written here as PRF HMAC-SHA-256, no salt, Info
+// `<kem uri>|<cipher uri>` and KeyLength the cipher's key in octets, the
+// engine's defaults — rather than chosen and wrapped. A recipient reads every
+// parameter out of the document and agrees with nothing by default. A
+// HMAC-SHA-1 PRF is refused unless `crypto.allowLegacyHashes` is on, as OAEP
+// over SHA-1 is (STS-KEYS-0196).
+//
+// **CHOSEN BY THE RECIPIENT'S KEY, AS ECDH-ES IS**: a recipient certificate
+// holding an ML-KEM key is encapsulated to whatever
+// `saml2.keyTransportAlgorithm` or `wstrustKeyTransportAlgorithm` says,
+// because no other key management reaches it; an RSA or EC recipient is
+// exactly what it was. Node's OpenSSL encapsulates and decapsulates
+// (`crypto.encapsulate()` / `crypto.decapsulate()`, node 24 on OpenSSL 3.5,
+// the primitives `pq_native.js` rests on).
+//
+// **A WRONG KEY DOES NOT FAIL AT DECAPSULATION**: ML-KEM rejects implicitly
+// (FIPS 203), so the wrong private key yields a well-formed, different
+// secret, and the AES-GCM tag is what refuses it (STS-KEYS-0022). A
+// ciphertext of the wrong length for its parameter set is refused before,
+// by name (STS-KEYS-0277).
+// ---------------------------------------------------------------------------
+/** The ML-KEM EncryptedKey methods, by node's key type. */
+const XML_KEMS = {};
+['ml-kem-512', 'ml-kem-768', 'ml-kem-1024'].forEach(function (name) {
+  const uri = xmldsig.XMLDSIG_MORE_2026 + name;
+  const engine = xmldsig.kemMethod(uri);
+  XML_KEMS[name] = { name: name, uri: uri, ctBytes: engine.ctBytes,
+                     label: engine.label };
+});
+// The PRFs an HKDFParams may name, by URI, and node's digest for each.
+const XML_HKDF_PRFS = {
+  'http://www.w3.org/2000/09/xmldsig#hmac-sha1': 'sha1',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha256': 'sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha384': 'sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha512': 'sha512'
+};
+
+/**
+ * Returns the ML-KEM method an EncryptedKey's EncryptionMethod URI names.
+ *
+ * @param uri - the EncryptionMethod URI
+ * @returns `{ name, uri, ctBytes, label }`, or null for any other method
+ */
+function xmlKemByUri(uri) {
+  log.debug("Entering xmlKemByUri().");
+  const name = Object.keys(XML_KEMS).filter(function (key) {
+    return XML_KEMS[key].uri === uri;
+  })[0];
+  log.debug("Leaving xmlKemByUri(). " + (name || 'Not a KEM.'));
+  return name ? XML_KEMS[name] : null;
+}
+
+/**
+ * Derives the content key from a KEM shared secret with the HKDF an
+ * HKDFParams states.
+ *
+ * @param sharedSecret - the KEM's shared secret
+ * @param params - `{ prf, salt, info, length }`: the PRF URI, the salt and
+ *   info as binary strings (the engine's form), the key length in octets
+ * @returns the content key
+ */
+function xmlKemContentKey(sharedSecret, params) {
+  log.debug("Entering xmlKemContentKey(). " + params.length + " octets.");
+  const hash = XML_HKDF_PRFS[String(params.prf || '')];
+  // An absent salt is RFC 5869 section 2.2's HashLen zeros, which an empty
+  // HMAC key is too: HMAC pads either to the same zero block.
+  const out = Buffer.from(nodeCrypto.hkdfSync(hash, Buffer.from(sharedSecret),
+    Buffer.from(String(params.salt || ''), 'binary'),
+    Buffer.from(String(params.info || ''), 'binary'), params.length));
+  log.debug("Leaving xmlKemContentKey().");
+  return out;
+}
+
+/**
+ * Reads and checks the HKDF an ML-KEM EncryptedKey's EncryptionMethod
+ * states.
+ *
+ * @param keyMethod - the EncryptedKey's EncryptionMethod element
+ * @param cipher - the block cipher the content key is for
+ * @returns `{ ok: true, params }`, or a refusal (STS-KEYS-0278, 0278)
+ */
+function xmlKemParams(keyMethod, cipher) {
+  log.debug("Entering xmlKemParams().");
+  let params;
+  try {
+    params = xmldsig.readHkdfParams(keyMethod);
+  } catch (e) {
+    log.debug("Caught in xmlKemParams(): " + ((e && e.message) || e));
+    log.debug("Leaving xmlKemParams(). No HKDF.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the key is encapsulated with ML-KEM and its ' +
+                  'EncryptionMethod states no HKDF KeyDerivationMethod, so ' +
+                  'there is no way to know how its shared secret became the ' +
+                  'content key' }, 'STS-KEYS-0278');
+  }
+  const hash = XML_HKDF_PRFS[String(params.prf || '')];
+  if (!hash) {
+    log.debug("Leaving xmlKemParams(). Unknown PRF.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF names ' + (params.prf || '(no PRF)') +
+                  ' as its PRF, and this service derives with HMAC-SHA-256, ' +
+                  'HMAC-SHA-384 or HMAC-SHA-512' }, 'STS-KEYS-0278');
+  }
+  if (params.length !== cipher.keyBytes) {
+    log.debug("Leaving xmlKemParams(). The key length.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF derives ' + params.length + ' octets and ' +
+                  cipher.name + ' takes a ' + cipher.keyBytes + '-octet key' },
+                           'STS-KEYS-0278');
+  }
+  if (hash === 'sha1' && !mode.allowsLegacyHashes()) {
+    log.debug("Leaving xmlKemParams(). HMAC-SHA-1.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF derives with HMAC-SHA-1, which this realm does ' +
+                  'not use unless crypto.allowLegacyHashes is on' },
+                           'STS-KEYS-0280');
+  }
+  log.debug("Leaving xmlKemParams().");
+  return { ok: true, params: params };
+}
 
 function keyWrapByUri(uri) {
   log.debug("Entering keyWrapByUri().");
@@ -3191,9 +3358,27 @@ function encryptElement(xml, certPem, opts) {
   // provider turned into an assertion sent IN CLEAR (STS-SAML-0012).
   const recipient = new nodeCrypto.X509Certificate(certPem).publicKey;
   const ec = recipient.asymmetricKeyType === 'ec';
-  // Node's generator in forge's binary-string shape: forge.random was a
-  // second DRBG, and fifty times slower (#65, section 13).
-  const key = randomBytes(cipher.keyBytes).toString('binary');
+  // AN ML-KEM RECIPIENT (#2601) is encapsulated to, and the content key is
+  // DERIVED from the shared secret rather than drawn — see *ML-KEM (FIPS
+  // 203) AS AN XML ENCRYPTION KEY ENCAPSULATION*, above. So it is worked out
+  // here, before the content is sealed under it.
+  const kem = XML_KEMS[String(recipient.asymmetricKeyType || '')] || null;
+  let kemParams = null;
+  let kemCiphertext = null;
+  let key;
+  if (kem) {
+    const encapsulated = /** @type {any} */ (nodeCrypto).encapsulate(recipient);
+    kemCiphertext = Buffer.from(encapsulated.ciphertext);
+    kemParams = { prf: xmldsig.HMAC_SHA256_URI, salt: '',
+                  info: kem.uri + '|' + cipher.uri,
+                  length: cipher.keyBytes };
+    key = xmlKemContentKey(encapsulated.sharedKey, kemParams)
+      .toString('binary');
+  } else {
+    // Node's generator in forge's binary-string shape: forge.random was a
+    // second DRBG, and fifty times slower (#65, section 13).
+    key = randomBytes(cipher.keyBytes).toString('binary');
+  }
   const iv = randomBytes(cipher.ivBytes).toString('binary');
   // NODE'S CIPHER (#1615, ASVS 5.0.0 11.2.1), where it was forge's
   // JavaScript AES: the IV, the ciphertext and, for GCM, the tag, the octets
@@ -3224,7 +3409,21 @@ function encryptElement(xml, certPem, opts) {
 
   let encryptedKey = '';
   let how = '';
-  if (ec) {
+  if (kem) {
+    // The engine's (and the debugger's) form, with the recipient named by
+    // its certificate as every other branch here names it.
+    encryptedKey =
+      '<xenc:EncryptedKey>' +
+        '<xenc:EncryptionMethod Algorithm="' + kem.uri + '">' +
+          xmldsig.hkdfParamsXml(kemParams) +
+        '</xenc:EncryptionMethod>' +
+        '<ds:KeyInfo>' + recipientInfo + '</ds:KeyInfo>' +
+        '<xenc:CipherData><xenc:CipherValue>' +
+          kemCiphertext.toString('base64') +
+        '</xenc:CipherValue></xenc:CipherData>' +
+      '</xenc:EncryptedKey>';
+    how = 'key encapsulated with ' + kem.name + ', derived with HKDF';
+  } else if (ec) {
     // ECDH-ES: an ephemeral pair on the recipient's curve, ConcatKDF to a
     // key-encryption key, and the content key wrapped under it.
     const wrap = KEY_WRAPS[wrapName];
@@ -3336,7 +3535,7 @@ function encryptElement(xml, certPem, opts) {
            how + ')',
            encrypted);
   log.debug("Leaving encryptElement(). " + cipher.name + " / " +
-            (ec ? 'ecdh-es' : transportName) + ".");
+            (kem ? kem.name : (ec ? 'ecdh-es' : transportName)) + ".");
   return encrypted;
 }
 
@@ -3437,8 +3636,9 @@ function parsesAsFragment(xml, namespaces) {
 
 // ---------------------------------------------------------------------------
 // THE CALLER'S ALLOW-LIST (#168). `opts.allowedCiphers` names the block
-// ciphers, `opts.allowedKeyManagement` the key transports and agreements
-// (`rsa-oaep`, `rsa-oaep-mgf1p`, `rsa-1_5`, `ecdh-es`) and
+// ciphers, `opts.allowedKeyManagement` the key transports, agreements and
+// encapsulations (`rsa-oaep`, `rsa-oaep-mgf1p`, `rsa-1_5`, `ecdh-es`,
+// `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`) and
 // `opts.allowedOaepDigests` the digests an `rsa-oaep` may name — a federation
 // relationship accepts exactly what it published. Each is asked BEFORE any key
 // operation, so a refusal says nothing about the ciphertext; the answer
@@ -3801,18 +4001,21 @@ function decryptElement(xml, privateKeyPem, opts) {
   const keyUri = keyMethod ? keyMethod.getAttribute('Algorithm') : '';
   const transport = keyEl ? transportByUri(keyUri) : null;
   const wrap = keyEl && !transport ? keyWrapByUri(keyUri) : null;
+  // An ML-KEM encapsulation (#2601): neither a transport nor a wrap.
+  const kem = keyEl && !transport && !wrap ? xmlKemByUri(keyUri) : null;
   const keyInfoOfKey = keyEl ? childByLocal(keyEl, 'KeyInfo') : null;
   const agreement = directAgreement ||
     (wrap && keyInfoOfKey ? childByLocal(keyInfoOfKey, 'AgreementMethod') :
      null);
-  if (keyEl && !transport && !(wrap && agreement)) {
+  if (keyEl && !transport && !kem && !(wrap && agreement)) {
     log.debug("Leaving decryptElement(). Unknown key transport.");
     return errorCodes.mark({ ok: false, why: 'the key is wrapped with ' +
              (keyUri || '(no algorithm stated)') +
              ', and this service unwraps only ' +
              Object.keys(KEY_TRANSPORTS).join(', ') + ', or ' +
              Object.keys(KEY_WRAPS).join(', ') + ' under an ECDH-ES ' +
-             'agreement' },
+             'agreement, or decapsulates ' +
+             Object.keys(XML_KEMS).join(', ') },
                            'STS-KEYS-0019');
   }
   if (agreement &&
@@ -3831,7 +4034,8 @@ function decryptElement(xml, privateKeyPem, opts) {
     return errorCodes.mark({ ok: false, refused: true, algorithm: 'ecdh-es',
                              why: agreementWhy }, 'STS-KEYS-0090');
   }
-  const managementName = transport ? transport.name : 'ecdh-es';
+  const managementName = transport ? transport.name
+    : (kem ? kem.name : 'ecdh-es');
   const managementRefused = refusedAlgorithm(options, 'allowedKeyManagement',
                                              managementName,
                                              'key management');
@@ -3910,6 +4114,20 @@ function decryptElement(xml, privateKeyPem, opts) {
     }
     oaepHash = digest;
   }
+  // AN ML-KEM ENCAPSULATION'S DERIVATION (#2601), read whole out of the
+  // document and checked before any key operation: the HKDF and its PRF, a
+  // key length that is the cipher's, and no SHA-1 PRF unless legacy hashes
+  // are allowed. See *ML-KEM (FIPS 203) AS AN XML ENCRYPTION KEY
+  // ENCAPSULATION*.
+  let kemParams = null;
+  if (kem) {
+    const read = xmlKemParams(keyMethod, cipher);
+    if (!read.ok) {
+      log.debug("Leaving decryptElement(). The KEM's derivation.");
+      return read;
+    }
+    kemParams = read.params;
+  }
   // The data's CipherValue: the EncryptedData's own CipherData, never one
   // inside a key.
   const dataCipherData = childByLocal(data, 'CipherData');
@@ -3951,6 +4169,26 @@ function decryptElement(xml, privateKeyPem, opts) {
                                wrap ? wrap.bytes : cipher.keyBytes);
       key = wrap ? aesKeyUnwrap(agreed, wrappedBytes).toString('binary')
                  : agreed.toString('binary');
+    } else if (kem) {
+      const privateKey = privateKeyObject(privateKeyPem);
+      if (privateKey.asymmetricKeyType !== kem.name) {
+        log.debug("Leaving decryptElement(). A KEM to another key type.");
+        return errorCodes.mark({ ok: false, why: 'the key is encapsulated ' +
+                 'with ' + kem.name + ' and this recipient\'s key is ' +
+                 (privateKey.asymmetricKeyType || 'of no known type') },
+                               'STS-KEYS-0279');
+      }
+      if (wrappedBytes.length !== kem.ctBytes) {
+        log.debug("Leaving decryptElement(). The KEM ciphertext's length.");
+        return errorCodes.mark({ ok: false, why: 'an ' + kem.name +
+                 ' ciphertext is ' + kem.ctBytes + ' octets and this one ' +
+                 'is ' + wrappedBytes.length }, 'STS-KEYS-0277');
+      }
+      // Implicit rejection: a wrong key derives a wrong content key, and
+      // the AES-GCM tag below is what says so.
+      const secret = /** @type {any} */ (nodeCrypto).decapsulate(privateKey,
+                                                                 wrappedBytes);
+      key = xmlKemContentKey(secret, kemParams).toString('binary');
     } else if (transport.node) {
       key = rsaPrivateDecrypt(privateKeyPem, {
         padding: nodeCrypto.constants.RSA_PKCS1_OAEP_PADDING,
@@ -4040,8 +4278,9 @@ function decryptElement(xml, privateKeyPem, opts) {
     }
     artifact(options, 'SAML 2.0 encrypted element',
              'after decryption (' + cipher.name + ', key ' +
-             (agreement ? 'agreed with ecdh-es' : 'unwrapped with ' +
-              transport.name) + ')', plain);
+             (agreement ? 'agreed with ecdh-es'
+               : (kem ? 'decapsulated with ' + kem.name
+                      : 'unwrapped with ' + transport.name)) + ')', plain);
     log.debug("Leaving decryptElement(). " + plain.length + " characters.");
     return { ok: true, xml: plain, algorithm: cipher.name,
              keyTransport: managementName, keyWrap: wrap ? wrap.name : '',
@@ -10065,8 +10304,10 @@ function wssIssuerName(name) {
 /**
  * Returns the handles an EncryptedKey's KeyInfo may name a recipient
  * certificate by: `sha1:<hex>` (its `#ThumbprintSHA1`, and the certificate
- * itself), `ski:<hex>` where it has a Subject Key Identifier, and
- * `is:<serialHex>:<issuer>`. Never throws.
+ * itself), `ski:<hex>` where it has a Subject Key Identifier,
+ * `is:<serialHex>:<issuer>`, and for an ML-KEM key `pk:<hex>`, the SHA-256
+ * of its encapsulation key, which a `dsig11:DEREncodedKeyValue` names it by
+ * (#2601). Never throws.
  *
  * @param certificate - PEM, or base64 DER
  * @returns the handles; empty for anything that is not a certificate
@@ -10088,6 +10329,11 @@ function wssCertificateHandles(certificate) {
     if (named.serial) {
       out.push(wssIssuerSerialHandle(named.issuer, named.serial));
     }
+    const kemKey = wssKemKeyHandle(new nodeCrypto.X509Certificate(
+      Buffer.from(parsed.raw)).publicKey);
+    if (kemKey) {
+      out.push(kemKey);
+    }
   } catch (e) {
     log.debug("Caught in wssCertificateHandles(): " +
               ((e && e.message) || e));
@@ -10097,6 +10343,55 @@ function wssCertificateHandles(certificate) {
   }
   log.debug("Leaving wssCertificateHandles(). " + out.length + ".");
   return out;
+}
+
+// AN ML-KEM RECIPIENT NAMED BY ITS KEY (#2601). The vendored engine, and the
+// debugger with it, writes the recipient of an ML-KEM EncryptedKey as a
+// `dsig11:DEREncodedKeyValue` holding the raw FIPS 203 encapsulation key;
+// XML Signature 1.1 section 4.5.4 says the value is a SubjectPublicKeyInfo.
+// Both are read, and both come to one handle: the SHA-256 of the raw key.
+/**
+ * Returns the `pk:` handle of an ML-KEM public key, or '' for any other.
+ *
+ * @param publicKey - node's KeyObject
+ * @returns `pk:<hex>`, or ''
+ */
+function wssKemKeyHandle(publicKey) {
+  log.debug("Entering wssKemKeyHandle().");
+  if (!publicKey || !XML_KEMS[String(publicKey.asymmetricKeyType || '')]) {
+    log.debug("Leaving wssKemKeyHandle(). Not ML-KEM.");
+    return '';
+  }
+  const raw = /** @type {any} */ (publicKey).export({ format: 'raw-public' });
+  log.debug("Leaving wssKemKeyHandle().");
+  return 'pk:' + nodeCrypto.createHash('sha256').update(raw).digest('hex');
+}
+
+/**
+ * Returns the handle a `dsig11:DEREncodedKeyValue` names a recipient by:
+ * its value read as a SubjectPublicKeyInfo, or as a raw ML-KEM encapsulation
+ * key of one of the three sizes. Never throws.
+ *
+ * @param base64 - the element's text
+ * @returns `pk:<hex>`, or '' for a key that is not ML-KEM
+ */
+function wssKeyValueHandle(base64) {
+  log.debug("Entering wssKeyValueHandle().");
+  const bytes = Buffer.from(String(base64 || '').replace(/\s+/g, ''),
+                            'base64');
+  try {
+    const out = wssKemKeyHandle(nodeCrypto.createPublicKey({
+      key: bytes, format: 'der', type: 'spki' }));
+    log.debug("Leaving wssKeyValueHandle(). A SubjectPublicKeyInfo.");
+    return out;
+  } catch (e) {
+    log.debug("Caught in wssKeyValueHandle(): " + ((e && e.message) || e));
+    // Not a SubjectPublicKeyInfo: a raw key, the engine's form.
+  }
+  const sized = [800, 1184, 1568].indexOf(bytes.length) >= 0;
+  log.debug("Leaving wssKeyValueHandle(). " + (sized ? 'Raw.' : 'Neither.'));
+  return sized ? 'pk:' + nodeCrypto.createHash('sha256').update(bytes)
+    .digest('hex') : '';
 }
 
 /**
@@ -10119,7 +10414,8 @@ function wssIssuerSerialHandle(issuer, serialHex) {
  * Checks that a certificate and a private key are one key pair this service
  * can decrypt an XML Encryption key with: one PEM certificate, an
  * unencrypted PEM private key that is its private half, RSA of at least 2048
- * bits or EC on P-256, P-384 or P-521, a keyUsage that permits it, and a
+ * bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 or -1024 (#2601),
+ * a keyUsage that permits it, and a
  * validity that has not ended. Never throws.
  *
  * @param certificatePem - the certificate
@@ -10180,15 +10476,25 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
   } else if (type === 'ec' &&
              DECRYPTION_KEY_CURVES[String(details.namedCurve || '')]) {
     detail = 'EC ' + DECRYPTION_KEY_CURVES[String(details.namedCurve)];
+  } else if (XML_KEMS[type]) {
+    // ML-KEM (#2601): a key encapsulation, chosen by the recipient's key.
+    detail = XML_KEMS[type].label;
   } else {
     return refuse('algorithm', 'the key is ' + (type || 'of no known type') +
       (details.namedCurve ? ' on ' + details.namedCurve : '') + ', and ' +
       'XML Encryption here unwraps a content key only with RSA (key ' +
-      'transport) or EC on P-256, P-384 or P-521 (ECDH-ES)');
+      'transport), EC on P-256, P-384 or P-521 (ECDH-ES) or ML-KEM-512, ' +
+      '-768 or -1024 (key encapsulation)');
   }
   let matches = false;
   try {
-    matches = cert.checkPrivateKey(key);
+    // An ML-KEM pair is compared by its public half: whether OpenSSL's
+    // X509_check_private_key knows the type is not this check's business.
+    matches = XML_KEMS[type]
+      ? nodeCrypto.createPublicKey(key).export({ format: 'der',
+          type: 'spki' }).equals(cert.publicKey.export({ format: 'der',
+          type: 'spki' }))
+      : cert.checkPrivateKey(key);
   } catch (e) {
     log.debug("Caught in decryptionKeyPairProblem(): " +
               ((e && e.message) || e));
@@ -10207,11 +10513,13 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
     return refuse('certificate', 'the certificate does not parse as ' +
       'X.509');
   }
-  const needed = type === 'rsa' ? 'keyEncipherment' : 'keyAgreement';
+  // ML-KEM's is keyEncipherment, and only that (RFC 9935 section 5).
+  const needed = type === 'ec' ? 'keyAgreement' : 'keyEncipherment';
   if (Array.isArray(facts.keyUsage) && facts.keyUsage.indexOf(needed) < 0) {
     return refuse('usage', 'the certificate\'s keyUsage (' +
       facts.keyUsage.join(', ') + ') does not include ' + needed + ', ' +
-      'which a key ' + (type === 'rsa' ? 'transporting' : 'agreeing') +
+      'which a key ' + (type === 'ec' ? 'agreeing'
+        : (type === 'rsa' ? 'transporting' : 'encapsulating')) +
       ' a content key needs');
   }
   if (!(facts.notAfter > Date.now())) {
@@ -26076,6 +26384,7 @@ module.exports = {
   wssThumbprintSha1: wssThumbprintSha1,
   wssIssuerName: wssIssuerName,
   wssCertificateHandles: wssCertificateHandles,
+  wssKeyValueHandle: wssKeyValueHandle,
   wssIssuerSerialHandle: wssIssuerSerialHandle,
   decryptionKeyPairProblem: decryptionKeyPairProblem,
   tlsClientKeyPairProblem: tlsClientKeyPairProblem,
