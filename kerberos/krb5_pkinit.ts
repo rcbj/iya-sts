@@ -1184,7 +1184,7 @@ class Krb5Pkinit {
         // (#2636): KDC_ERR_INVALID_SIG, under a code of its own so the log
         // says it was the switch and not the signature.
         log.debug('Leaving Krb5Pkinit.checkRequest(). Composite, off.');
-        return this.refuse(codec.ERROR.INVALID_SIG, 'STS-KRB-0268',
+        return this.refuse(codec.ERROR.INVALID_SIG, 'STS-KRB-0271',
                            verified.why);
       }
       if (!verified.ok) {

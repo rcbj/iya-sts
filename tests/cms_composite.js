@@ -648,7 +648,7 @@ function pkinit(t) {
   }
   t.check(off && !off.ok && off.reason === 'disabled',
           'E5. with the switch off PKINIT answers `disabled`, which the ' +
-          'KDC records as STS-KRB-0268', JSON.stringify(off));
+          'KDC records as STS-KRB-0271', JSON.stringify(off));
   log.debug("Leaving pkinit().");
 }
 
