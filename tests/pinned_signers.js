@@ -17,7 +17,8 @@
 //      STS-PKI-0206 (#245) — which no test held until now.
 //   B. VALIDATION. The key must be the slot's (STS-PKI-0207): an EC key on
 //      another curve, an RSA key under 2048 bits and an ML-DSA key of another
-//      parameter set are refused; a composite slot is not pinnable
+//      parameter set are refused, and so is the other hybrid's key in a hybrid
+//      slot; a composite slot other than the two hybrids is not pinnable
 //      (STS-PKI-0208); an operator's chain must link (STS-PKI-0209) and their
 //      certificate be valid now (STS-PKI-0210).
 //   C. PUBLISHED AHEAD OF USE. A pin in its lead is in the JWKS and signs
@@ -27,7 +28,9 @@
 //      through verifyOwnJws(), and `keys.kidFormat` applies to it; the pin is
 //      audited and announced with signing-key-rotated.
 //   E. POST-QUANTUM. Pinned ML-DSA-65 signs ML-DSA-65 tokens that verify
-//      against its AKP JWK.
+//      against its AKP JWK; a pinned ML-DSA-87-ES384 hybrid (#2634), from its
+//      RFC 10073 PKCS#8, signs ML-DSA-87-ES384 tokens that verify against its
+//      AKP JWK, both halves.
 //   F. XML. Pinned RS256 with the operator's certificate and chain: a SAML
 //      assertion is signed by it, the metadata publishes its certificate, and
 //      the operator's chain is not re-certified by a renewal.
@@ -223,6 +226,13 @@ function childMain() {
     note(!composite.ok && codeOf(composite) === 'STS-PKI-0208',
          'B5. a composite slot is not pinnable: STS-PKI-0208',
          JSON.stringify(composite));
+    const hy65 = await pqcX509.generateKeyPair('mldsa65-ecdsa-p384-sha512');
+    const wrongHybrid = await pki.pinKeyPair(ON, 'jose', 'ML-DSA-87-ES384',
+      { privateKeyPem: pqcX509.privatePem('mldsa65-ecdsa-p384-sha512',
+                                          hy65.priv) });
+    note(!wrongHybrid.ok && codeOf(wrongHybrid) === 'STS-PKI-0207',
+         'B6. an ML-DSA-65-ES384 key in the ML-DSA-87-ES384 slot is ' +
+         'STS-PKI-0207', JSON.stringify(wrongHybrid));
 
     // An operator's own CA, and certificates from it.
     const caKey = nodeCrypto.generateKeyPairSync('rsa',
@@ -451,6 +461,33 @@ function childMain() {
                        Buffer.from(parts[2], 'base64url')),
          'E2. an ML-DSA-65 token is signed by it and verifies against its ' +
          'AKP JWK');
+    const hy87 = await pqcX509.generateKeyPair('mldsa87-ecdsa-p384-sha512');
+    const hyPin = await pki.pinKeyPair(ON, 'jose', 'ML-DSA-87-ES384',
+      { privateKeyPem: pqcX509.privatePem('mldsa87-ecdsa-p384-sha512',
+                                          hy87.priv) },
+      { leadMs: 0 });
+    note(hyPin.ok, 'E3. an ML-DSA-87-ES384 hybrid key is pinned into its ' +
+         'slot from its RFC 10073 PKCS#8',
+         JSON.stringify(hyPin.errors || hyPin.signer));
+    const hyToken = await inRealm(ON, function () {
+      return helpers.signJwtAsAsync({ sub: 'hy' }, 'ML-DSA-87-ES384', null,
+                                    {});
+    });
+    const hyEntry = (await jwksOf(ON)).filter(function (k) {
+      return k.kid === (hyPin.signer && hyPin.signer.kid);
+    })[0];
+    const hyParts = String(hyToken).split('.');
+    note(headerOf(hyToken).kid === (hyPin.signer && hyPin.signer.kid) &&
+         hyEntry && hyEntry.kty === 'AKP' &&
+         hyEntry.alg === 'ML-DSA-87-ES384' &&
+         Buffer.from(hyEntry.pub, 'base64url')
+           .equals(Buffer.from(hy87.pub)) &&
+         pqJose.verify('ML-DSA-87-ES384',
+                       Buffer.from(hyEntry.pub, 'base64url'),
+                       Buffer.from(hyParts[0] + '.' + hyParts[1], 'ascii'),
+                       Buffer.from(hyParts[2], 'base64url')),
+         'E4. an ML-DSA-87-ES384 token is signed by the pinned hybrid and ' +
+         'verifies against its AKP JWK, whose pub is the key\'s own');
 
     // --- F. xml, with the operator's certificate and chain --------------------
     const xmlPin = await rotation.pinSigningKey(ON, 'xml', 'RS256',
@@ -740,6 +777,7 @@ function childMain() {
     note(!opens(xmlLeaf) && opens(generatedXmlCert),
          'X8. past its grace the unpinned key no longer decrypts');
     pki.unpinKeyPair(ON, 'jose', 'ML-DSA-65');
+    pki.unpinKeyPair(ON, 'jose', 'ML-DSA-87-ES384');
     const offNow = realms.setOverride(ON, 'pki.pinnedSigners', false);
     note(offNow.ok,
          'H7. with nothing live or pending pinned, it can be turned off',

@@ -5096,8 +5096,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "c19f91872748a75f",
+    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider, certifierade enligt RFC 10073. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
+    "en": "a631df6c3b2603d7",
+    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider (draft-ietf-jose-pq-composite-sigs): ett uttalande verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

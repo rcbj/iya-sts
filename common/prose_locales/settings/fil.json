@@ -5096,8 +5096,8 @@
     "text": "Algoritmo sa paglagda ng mga export ng patakaran"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
+    "en": "c19f91872748a75f",
+    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid, na sinesertipika ayon sa RFC 10073. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algorithm ng Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila."
+    "en": "a631df6c3b2603d7",
+    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid (draft-ietf-jose-pq-composite-sigs): ang isang statement ay nave-verify lamang kapag parehong nave-verify ang ML-DSA at ECDSA P-384 na kalahati nito."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

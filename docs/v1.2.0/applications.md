@@ -885,7 +885,9 @@ families and this service advertises a W3C DID for it:
   *Decentralized Identifier (DID)* configuration tab:
   * `didPublicKeyJwk`: the public keys, each a JsonWebKey2020 method named
     `<did>#<kid>` under `authentication` and `assertionMethod`. A value with a
-    private member is refused.
+    private member is refused. A post-quantum key is an AKP JWK (RFC 9964)
+    naming ML-DSA-44, ML-DSA-65 or ML-DSA-87, or one of the hybrids
+    ML-DSA-87-ES384 and ML-DSA-65-ES384.
   * `didService`: `<type>|<https URL>`, each a `service` entry.
   * `didAlsoKnownAs`: absolute URIs.
 * **Generate a key pair** on that tab (ES256, ES384 or EdDSA), or call

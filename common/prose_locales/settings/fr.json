@@ -5096,8 +5096,8 @@
     "text": "Algorithme de signature des exports de politiques"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "L’algorithme JWS avec lequel un export de politiques depuis Directory → Policies est signé (#1713). Chaque export est signé par une clé neuve de cet algorithme, certifiée par la Policy Export Signing CA de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l’algorithme de la clé de signature JOSE propre au domaine. Une clé RSA fait 3072 bits. Un changement s’applique à l’export suivant ; un export déjà fait garde l’algorithme avec lequel il a été signé."
+    "en": "c19f91872748a75f",
+    "text": "L’algorithme JWS avec lequel un export de politiques depuis Directory → Policies est signé (#1713). Chaque export est signé par une clé neuve de cet algorithme, certifiée par la Policy Export Signing CA de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l’algorithme de la clé de signature JOSE propre au domaine. Une clé RSA fait 3072 bits. ML-DSA-87-ES384 et ML-DSA-65-ES384 sont des hybrides, certifiés selon la RFC 10073. Un changement s’applique à l’export suivant ; un export déjà fait garde l’algorithme avec lequel il a été signé."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algorithme de la Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "L’algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l’écart des clés de signature des protocoles. Une modification prend effet à la prochaine clé créée ; une rotation manuelle l’applique immédiatement. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que vérifient toutes les implémentations de fédération : choisissez-le donc pour une fédération dont les membres ne vérifient rien d’autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir."
+    "en": "a631df6c3b2603d7",
+    "text": "L’algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l’écart des clés de signature des protocoles. Une modification prend effet à la prochaine clé créée ; une rotation manuelle l’applique immédiatement. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que vérifient toutes les implémentations de fédération : choisissez-le donc pour une fédération dont les membres ne vérifient rien d’autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir. ML-DSA-87-ES384 et ML-DSA-65-ES384 sont des hybrides (draft-ietf-jose-pq-composite-sigs) : une déclaration n’est vérifiée que si ses moitiés ML-DSA et ECDSA P-384 le sont toutes deux."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

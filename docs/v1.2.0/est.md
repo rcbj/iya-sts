@@ -290,7 +290,9 @@ private key once.
 ## What `csrattrs` says
 
 A DER `SEQUENCE OF AttrOrOID`: the signature algorithms a request may be signed
-with (ECDSA with SHA-256 and SHA-384, RSA with SHA-256, Ed25519, ML-DSA-44/65/87),
+with (ECDSA with SHA-256 and SHA-384, RSA with SHA-256, Ed25519, ML-DSA-44/65/87,
+and the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 under their
+[RFC 10073](https://www.rfc-editor.org/rfc/rfc10073) OIDs),
 the `extensionRequest` attribute, the profile's extended key usages, and — for
 the server, email and smartcard profiles — a hint naming the subjectAltName kind
 it needs (`dNSName`, `iPAddress`, `rfc822Name`, or the UPN otherName).

@@ -1955,6 +1955,29 @@ function provisionalCoseIds() {
   return out;
 }
 
+// THE HYBRIDS THIS SERVICE CARRIES BEYOND JOSE AND X.509 (#2632). Every
+// composite row signs JWS and X.509 already; these two are the ones rcbj chose
+// on 2026-12-11 to carry to every other surface a post-quantum signature
+// reaches — passkeys (#2630), the OpenID Federation and DID key lists, pinned
+// signers, policy exports, EST, COSE signing (#2635), CMS (#2636) and the
+// hardware security module (#2637). A list that names the pure ML-DSA sets
+// reads these from here rather than spelling them, and
+// `tests/hybrid_surfaces.js` holds every surface to them or to a stated
+// exemption. They are the PROVISIONAL_COSE rows because those two were chosen
+// for the same reason: the P-384 halves, at CNSA 1.0's strength.
+/**
+ * The hybrid (composite ML-DSA) algorithms carried to every post-quantum
+ * signature surface, by JOSE name (#2632).
+ *
+ * @returns the names, strongest first
+ */
+function hybridNames() {
+  log.debug("Entering hybridNames().");
+  const names = Object.keys(PROVISIONAL_COSE);
+  log.debug("Leaving hybridNames().");
+  return names;
+}
+
 /** @returns the COSE identifiers of the broken algorithms */
 function insecureCoseIds() {
   log.debug("Entering insecureCoseIds().");
@@ -2115,6 +2138,7 @@ module.exports = {
   coseNames: coseNames,
   insecureCoseIds: insecureCoseIds,
   provisionalCoseIds: provisionalCoseIds,
+  hybridNames: hybridNames,
   coseIds: coseIds,
   coseIdsByName: coseIdsByName,
   xmlSignatureMethods: xmlSignatureMethods,
