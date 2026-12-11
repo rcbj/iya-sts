@@ -55,8 +55,8 @@
 // recorded no issuer (STS-OAUTH-0542) or a hand-written unusable address
 // (STS-OAUTH-0544) — internal planning state no door produces (class (d));
 // the Logout Token's claims asked of `claimsFor()` (asserted on the token
-// received instead); product mode's refusal of a private address when
-// security.blockPrivateAddresses is on (STS-OAUTH-0534, already
+// received instead); product mode's refusal of a private address
+// security.outboundAllowedHosts does not admit (STS-OAUTH-0534, already
 // `sts_backchannel_logout.js` section 2); a
 // registration the register refused answered 201 (a stubbed register,
 // class (d)).

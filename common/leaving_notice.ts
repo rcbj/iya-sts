@@ -22,7 +22,7 @@
 //     `security.outboundAllowedHosts`: the hosts every outbound request a
 //     partner, client or caller can influence is held to
 //     (`federation/federation_http.ts`'s `vetHost()`, and
-//     `common/revocation_status.js`'s `hostAllowed()` for the addresses a
+//     `common/revocation_status.js`'s `hostRefusal()` for the addresses a
 //     certificate names). rcbj's direction on this ticket was to use that
 //     gate's notion of a trusted destination rather than invent a second
 //     allowlist, so there is no second list: the realm either lets the
@@ -60,19 +60,29 @@ class LeavingNotice {
   static readonly SWITCH = 'security.leavingNoticeTrustsOutboundHosts';
   static readonly GATE_LIST = 'security.outboundAllowedHosts';
 
+  // THE LIST'S ADDRESS ENTRIES ARE LEFT OUT (#2587): a group word
+  // (`private`, `loopback`, ...) and a CIDR say which internal addresses
+  // this service may DIAL, and name no host a person's link could go to.
+  // Kept, the word `private` would trust a site whose host is literally
+  // `private`. The group words are the outbound module's, required lazily:
+  // it requires `helpers`, which modules loaded before this one reach.
   /**
-   * The entries of the outbound gate's list, as `vetHost()` reads them:
-   * comma separated, trimmed, lower case.
+   * The host entries of the outbound gate's list, as `vetHost()` reads them:
+   * comma separated, trimmed, lower case, without its group words and CIDRs.
    *
    * @returns the entries
    */
   static outboundAllowedHosts(): string[] {
     log.debug("Entering LeavingNotice.outboundAllowedHosts().");
+    const groups: string[] = require('../federation/federation_http')
+      .ADDRESS_GROUPS;
     const out = ([] as string[]).concat(
       config.value(LeavingNotice.GATE_LIST) || [])
       .join(',').split(',').map(function (one: string): string {
         return one.trim().toLowerCase();
-      }).filter(Boolean);
+      }).filter(function (one: string): boolean {
+        return !!one && one.indexOf('/') < 0 && groups.indexOf(one) < 0;
+      });
     log.debug("Leaving LeavingNotice.outboundAllowedHosts(). " + out.length);
     return out;
   }

@@ -230,11 +230,14 @@ async function library(t) {
           '1c3. the header is typ logout+jwt, RS256 (no alg registered), ' +
           'with the kid of the realm key', JSON.stringify(header));
 
-  // --- d. private addresses blocked: refused before a socket opens --------
+  // --- d. an internal address the list does not admit: refused before a
+  // socket opens. The stand-in mode is product for internal addresses, and
+  // the list admits private and not loopback (#2587).
   const productHttp = new fedHttp.FederationHttp(Object.assign(
     fedHttp.FederationHttp.defaultDeps(),
     { mode: { dialsInternalAddresses: function () { return false; } } }));
   config.setOverride('federation.outboundAllowHttp', true);
+  config.setOverride('security.outboundAllowedHosts', 'private');
   try {
     const http = require('http');
     let hits = 0;
@@ -295,6 +298,7 @@ async function library(t) {
     }
   } finally {
     config.clearOverride('federation.outboundAllowHttp');
+    config.clearOverride('security.outboundAllowedHosts');
   }
   log.debug("Leaving library().");
 }

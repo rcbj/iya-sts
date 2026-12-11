@@ -26,9 +26,10 @@
 //      global logout (`POST /admin-api/logout/global`) sends another, with a
 //      new `sid`.
 //   2. THE PRODUCT REALM: the same registration, the same sign-in and the
-//      same sign-out — and NO token reaches the peer, because
-//      `security.blockPrivateAddresses` is on and the peer is on a private
-//      network. The default would dial it. What is asserted is that
+//      same sign-out — and NO token reaches the peer, because the realm's
+//      `security.outboundAllowedHosts` names the peer and admits no
+//      internal address (#2587), and the peer is on a private network. The
+//      default `private,loopback` would dial it. What is asserted is that
 //      refusal: the `logout.backchannel` audit row carrying STS-OAUTH-0534,
 //      and nothing recorded at the peer.
 //
@@ -372,12 +373,16 @@ async function development() {
 
 async function product() {
   log.debug("Entering product().");
-  log.info("=== 2. " + PROD + ": product with private addresses blocked " +
-           "does not dial one ===");
-  await setting(PROD, "security.blockPrivateAddresses", true);
+  log.info("=== 2. " + PROD + ": product with a list admitting no " +
+           "internal address does not dial one ===");
   const tenantId = testPeer.tenantId("bcl-p");
   const view = await testPeer.tenant(tenantId, realmBase(PROD), base,
                                      { bcl: { clientId: APP } });
+  // The peer named, so the refusal is for its address and not its name.
+  const peerHost = new URL(view.bcl.endpoint).hostname;
+  await setting(PROD, "security.outboundAllowedHosts",
+                require("net").isIP(peerHost) ? "unlisted.invalid" :
+                  peerHost);
   await setUpRealm(PROD, view);
   const session = await signIn(PROD);
   const since = await testPeer.mark(tenantId);

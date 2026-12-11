@@ -340,7 +340,7 @@ A client's keys come from its registered JWKS, from key pairs this service's
 certificate authority issued it, or from an `x5c` chain to this realm's Root.
 **A registered `jwks_uri` is fetched** when a key is needed, under the
 outbound policy (https, no redirects, a size cap; in product a private address
-is dialled and pinned unless `security.blockPrivateAddresses` is on, and a
+is dialled and pinned when `security.outboundAllowedHosts` admits it, and a
 literal public IP or cloud metadata address is refused). The key set is cached for `oauth2.clientJwksCacheS` and fetched
 again for an unknown `kid` at most every `oauth2.clientJwksRefetchS`. An
 administrator may also give a client keys in a

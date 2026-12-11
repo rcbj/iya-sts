@@ -344,8 +344,8 @@
     "text": "从 URL 获取的文档，当其 `resource` 与其来源的 well-known URL 不匹配（第 3.3 节）或不是 https 时，会附带警告导入，并且该 URL 可以解析到环回地址或私有地址。"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "03c04a39709e8349",
-    "text": "两者都会被拒绝。专用、环回、链路本地或保留地址会被连接，并且连接固定到已检查的地址，除非开启 security.blockPrivateAddresses。字面公共 IP 地址不会被连接。云元数据地址不会被连接。格式错误的文档在两种模式下都会被拒绝。"
+    "en": "521e1874a6929cd3",
+    "text": "两者都会被拒绝。专用、环回、链路本地或保留地址只有在 security.outboundAllowedHosts 允许时才会被连接，并且连接固定到已检查的地址；该列表默认允许专用地址和环回地址。字面公共 IP 地址不会被连接。云元数据地址不会被连接。格式错误的文档在两种模式下都会被拒绝。"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -380,8 +380,8 @@
     "text": "GNAP 推送完成、SSF 推送投递、联合的反向通道以及 XACML PEP 提醒会遵从各自的 …SkipTlsVerification 设置（关闭验证，每次请求都发出警告）和 …AllowHttp 设置（以纯 http 访问任何主机）。SPIRE 的 spiffe.k8sSkipKubeletVerification 也会被遵从。"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "488b08bda1dd4507",
-    "text": "每个 …SkipTlsVerification 设置以及 spiffe.k8sSkipKubeletVerification 都会被忽略——连同其代码记录一次日志——并且通过 /admin 和 /admin-api 写入时会被拒绝（STS-CORE-0103）；私有 CA 通过该协议族的 …CaFile 在开启验证的情况下访问。无论 …AllowHttp 如何设置，SSF、联合和 XACML 都拒绝纯 http；GNAP 推送完成只允许对环回地址使用纯 http（RFC 9635 第 2.5.2.1 节）。该环回推送会被投递，除非开启 security.blockPrivateAddresses，此时出站地址规则会拒绝它（#1614）。"
+    "en": "628d4a412b5ae28d",
+    "text": "每个 …SkipTlsVerification 设置以及 spiffe.k8sSkipKubeletVerification 都会被忽略——连同其代码记录一次日志——并且通过 /admin 和 /admin-api 写入时会被拒绝（STS-CORE-0103）；私有 CA 通过该协议族的 …CaFile 在开启验证的情况下访问。无论 …AllowHttp 如何设置，SSF、联合和 XACML 都拒绝纯 http；GNAP 推送完成只允许对环回地址使用纯 http（RFC 9635 第 2.5.2.1 节）。当 security.outboundAllowedHosts 允许环回地址时（默认即允许），该环回推送会被投递，否则会被出站地址规则拒绝（#1614，#2587）。"
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",

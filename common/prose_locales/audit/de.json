@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "Eine Nachricht wurde in die Warteschlange gestellt, gesendet, abgefangen, als Dead Letter abgelegt oder abgelehnt (eine Ratenobergrenze, ein Opt-out, keine Adresse), und die eigenen Vorgänge des Mail-Kanals: ein erneuter Versuch, eine Testnachricht, eine gespeicherte Vorlage. Eine Zeile nennt den Empfänger und die Kategorie, niemals den Inhalt."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Transaktionen"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "Eine Transaktion wurde erzeugt, eingelöst, abgeschlossen, widerrufen, stillgelegt oder abgelehnt. Die Zeile nennt den Hash der Kennung und, sobald eine existiert, die Einlösekennung. Sie trägt weder die Kennung noch den Status-Griff."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "Anmeldedaten wurden akzeptiert"
@@ -790,6 +798,14 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "Ein Bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "Eine gebundene Verbindung wurde mit einem Unbind beendet"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "Eine gebundene Verbindung wurde ohne Unbind geschlossen"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -1767,6 +1783,10 @@
     "en": "7f9ec638380e53d7",
     "text": "Das Keytab einer Person wurde aus einem vorliegenden Passwort erzeugt"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Die exportierte Keytab einer Person wurde durch neue Schlüssel ersetzt"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "Eine Dead-Letter-Zustellung eines Back-Channel Logout Token wurde erneut versucht"
@@ -2626,18 +2646,6 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Die Reverse-Proxy-Konfiguration eines Clusters entfernter PEPs wurde entfernt"
-  },
-  "audit.actions.krb5.keytab.superseded.label": {
-    "en": "7d64509014cf6157",
-    "text": "Die exportierte Keytab einer Person wurde durch neue Schlüssel ersetzt"
-  },
-  "audit.categories.transaction.label": {
-    "en": "3e5136fd4b11c0dd",
-    "text": "Transaktionen"
-  },
-  "audit.categories.transaction.what": {
-    "en": "b7c5c9e0cf71b636",
-    "text": "Eine Transaktion wurde erzeugt, eingelöst, abgeschlossen, widerrufen, stillgelegt oder abgelehnt. Die Zeile nennt den Hash der Kennung und, sobald eine existiert, die Einlösekennung. Sie trägt weder die Kennung noch den Status-Griff."
   },
   "audit.actions.transaction.created.label": {
     "en": "a6d346814f0a2379",

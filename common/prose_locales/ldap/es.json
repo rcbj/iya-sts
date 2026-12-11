@@ -544,8 +544,8 @@
     "text": "TRUE si este cliente exige `iss` y `sid` en la notificación anterior — el frontchannel_logout_session_required de Front-Channel Logout 1.0 sección 2. Importa porque una RP con varias sesiones en un navegador no puede saber cuál terminó sin el sid, y RFC 7591 sección 2 hace que un booleano omitido sea FALSE y no desconocido — así que un valor ausente aquí significa que el cliente no lo pidió, que es un hecho distinto de que el cliente no se haya registrado."
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "219ecdd46107eeac",
-    "text": "DÓNDE ENVÍA ESTE SERVICIO CON POST UN LOGOUT TOKEN CUANDO EL USUARIO CIERRA SESIÓN — el backchannel_logout_uri de OpenID Connect Back-Channel Logout 1.0 sección 2.2. Cada cierre de una sesión en la que se emitió a este cliente una respuesta de autorización envía uno, de servidor a servidor, después de que el cierre de sesión haya respondido, bajo la política saliente (https con el certificado verificado; una dirección privada marcada y fijada en modo producto salvo que security.blockPrivateAddresses esté activo, y una IP pública literal o una dirección de metadatos de nube rechazada). De VALOR ÚNICO, como el URI de canal frontal: la especificación define uno por cliente. https sin fragmento; http solo para un cliente confidencial y solo donde la política saliente envía por http (federation.outboundAllowHttp, modo de desarrollo; sección 2.2, #123)."
+    "en": "55bd9f6c08cda10e",
+    "text": "DÓNDE ENVÍA ESTE SERVICIO CON POST UN LOGOUT TOKEN CUANDO EL USUARIO CIERRA SESIÓN — el backchannel_logout_uri de OpenID Connect Back-Channel Logout 1.0 sección 2.2. Cada cierre de una sesión en la que se emitió a este cliente una respuesta de autorización envía uno, de servidor a servidor, después de que el cierre de sesión haya respondido, bajo la política saliente (https con el certificado verificado; una dirección privada marcada y fijada en modo producto cuando security.outboundAllowedHosts la admite, y una IP pública literal o una dirección de metadatos de nube rechazada). De VALOR ÚNICO, como el URI de canal frontal: la especificación define uno por cliente. https sin fragmento; http solo para un cliente confidencial y solo donde la política saliente envía por http (federation.outboundAllowHttp, modo de desarrollo; sección 2.2, #123)."
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -676,8 +676,8 @@
     "text": "LAS CLAVES PÚBLICAS DEL CLIENTE, como documento JWKS — contra lo que se verifica private_key_jwt (`jwks` de RFC 7591). Es la credencial asimétrica que RFC 9700 sección 2.5 RECOMIENDA, y es el único atributo de credencial de aquí que NO es un secreto: es material de clave pública, sin valor para quien lo lea, que es justamente la razón de preferirlo a un secreto compartido."
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "7f17368fa96a03d9",
-    "text": "`jwks_uri` de RFC 7591, https. SE OBTIENE desde #120, cuando se necesita una clave, bajo la política saliente de federation/federation_http.ts (https, sin redirección, un límite de tamaño, una dirección privada marcada y fijada en modo producto salvo que security.blockPrivateAddresses esté activo, y una IP pública literal o una dirección de metadatos de nube rechazada), se almacena en caché durante oauth2.clientJwksCacheS y se vuelve a obtener para un kid desconocido como máximo cada oauth2.clientJwksRefetchS. Nunca junto a `oauthJwks`: RFC 7591 sección 2 permite uno u otro."
+    "en": "bf273a59e1b648b2",
+    "text": "`jwks_uri` de RFC 7591, https. SE OBTIENE desde #120, cuando se necesita una clave, bajo la política saliente de federation/federation_http.ts (https, sin redirección, un límite de tamaño, una dirección privada marcada y fijada en modo producto cuando security.outboundAllowedHosts la admite, y una IP pública literal o una dirección de metadatos de nube rechazada), se almacena en caché durante oauth2.clientJwksCacheS y se vuelve a obtener para un kid desconocido como máximo cada oauth2.clientJwksRefetchS. Nunca junto a `oauthJwks`: RFC 7591 sección 2 permite uno u otro."
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",

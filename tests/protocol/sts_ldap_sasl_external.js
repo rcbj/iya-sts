@@ -233,8 +233,13 @@ function connection(socket) {
   socket.on("error", function (e) {
     fail("error: " + ((e && e.message) || e));
   });
+  let closedResolve = null;
+  const whenClosed = new Promise(function (resolve) {
+    closedResolve = resolve;
+  });
   socket.on("close", function () {
     fail("closed");
+    closedResolve();
   });
   let next = 1;
   log.debug("Leaving connection().");
@@ -258,6 +263,15 @@ function connection(socket) {
         timer.unref();
         socket.write(build(id));
       });
+    },
+    // RFC 4511 section 4.3 (#2603): no answer, and the server closes the
+    // connection; resolved when it has.
+    unbind: function () {
+      log.debug("Entering unbind().");
+      const id = next++;
+      socket.write(Buffer.from([0x30, 0x05, 0x02, 0x01, id, 0x42, 0x00]));
+      log.debug("Leaving unbind().");
+      return whenClosed;
     },
     end: function () {
       log.debug("Entering end().");
@@ -608,6 +622,32 @@ async function optional(dns, issued) {
   got.conn.end();
   check("with her own DN as the bind name", function () {
     assert.strictEqual(got.answer.status, 0, brief(got.answer));
+  });
+  // AND ITS END IS AUDITED (#2603): an Unbind on a connection SASL EXTERNAL
+  // bound is a `directory.unbind` row in the realm's log naming her and the
+  // mechanism.
+  got = await bindOnce(issued.alice, "EXTERNAL");
+  await got.conn.unbind();
+  let ends = [];
+  for (let i = 0; i < 25 && !ends.length; i += 1) {
+    const r = await call("GET", api(REALM) +
+                         "/audit?per=50&action=directory.unbind");
+    assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+    ends = ((r.json && r.json.events) || []).filter(function (row) {
+      return String(row.target || "").toLowerCase() ===
+             dns.alice.toLowerCase() &&
+             (row.detail || {}).mechanism === "SASL EXTERNAL";
+    });
+    if (!ends.length) {
+      await sleep(150);
+    }
+  }
+  check("an Unbind after the bind is a directory.unbind row naming her " +
+        "and SASL EXTERNAL", function () {
+    assert.ok(got.answer.status === 0 && ends.length >= 1 &&
+              ends[0].protocol === "LDAPS" &&
+              (ends[0].detail || {}).reason === "unbind",
+              brief(got.answer) + " " + JSON.stringify(ends.slice(0, 2)));
   });
 
   log.info("=== A2. refusals ===");
