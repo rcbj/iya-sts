@@ -376,24 +376,24 @@
     "text": "Hôtes que ce service peut contacter"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "Chaque appel sortant de ce service consulte cette liste. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes : un nom de domaine n’est contacté que lorsqu’il y figure. Une adresse IP publique n’est contactée que lorsqu’elle y figure, elle-même ou un CIDR qui la contient (203.0.113.0/24). En mode produit, une adresse privée, de bouclage, link-local ou réservée, écrite telle quelle ou résolue à partir d’un nom, n’est contactée que lorsque la liste l’admet : par son groupe (`private`, `loopback`, `link-local`, `reserved`), par un CIDR ou par l’adresse elle-même. `*` autorise tout nom d’hôte et toute adresse interne, et est la valeur par défaut en développement ; il ne nomme pas d’adresse IP publique. Le produit a pour valeur par défaut `private,loopback` ; une liste écrite pour le produit doit donc garder ces deux mots pour continuer à contacter ces adresses. Le développement contacte une adresse interne, qu’elle figure ou non dans la liste. Les hôtes de `devices.androidStatusUrl`, `risk.mdsUrl` et `risk.breachApiUrl` restent joignables lorsqu’ils n’y figurent pas. Une adresse de métadonnées cloud n’est jamais contactée en mode produit. Le SDK d’un fournisseur cloud atteint les domaines de service propres à ce fournisseur sans entrée. Une entrée mal formée est refusée. Ne sont pas régis : la base de données et le magasin de secrets à partir desquels ce service démarre, les clients gRPC de Google Cloud, les fournisseurs d’identifiants cloud, les métadonnées de sa propre tâche et ses cellules pairs."
+    "en": "3d75dd9ab0f479a1",
+    "text": "Chaque appel sortant de ce service consulte cette liste. Un nom exact, ou un point initial pour tout un domaine, comme .example.com, nomme les hôtes : un nom de domaine n’est contacté que lorsqu’il y figure. Une adresse IP publique n’est contactée que lorsqu’elle y figure, elle-même ou un CIDR qui la contient (203.0.113.0/24). En mode produit, une adresse privée, de bouclage, link-local ou réservée, écrite telle quelle ou résolue à partir d’un nom, n’est contactée que lorsque la liste l’admet : par son groupe (`private`, `loopback`, `link-local`, `reserved`), par un CIDR ou par l’adresse elle-même. `*` autorise tout nom d’hôte et toute adresse interne, et est la valeur par défaut en développement ; il ne nomme pas d’adresse IP publique. Le produit a pour valeur par défaut `private,loopback,android.googleapis.com,api.pwnedpasswords.com,mds3.fidoalliance.org` : les adresses privées et de bouclage, et les hôtes d’où sont récupérés la liste d’état des attestations Android, l’API de plages Pwned Passwords et le BLOB de métadonnées FIDO. Une liste écrite pour le produit la remplace ; gardez-y donc les entrées dont il a encore besoin. Le développement contacte une adresse interne, qu’elle figure ou non dans la liste. Une adresse de métadonnées cloud n’est jamais contactée en mode produit. Le SDK d’un fournisseur cloud atteint les domaines de service propres à ce fournisseur sans entrée. Une entrée mal formée est refusée. Ne sont pas régis : la base de données et le magasin de secrets à partir desquels ce service démarre, les clients gRPC de Google Cloud, les fournisseurs d’identifiants cloud, les métadonnées de sa propre tâche et ses cellules pairs."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "Lire une liste d'hôtes vide comme n'importe quel hôte"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "fbed7e88b98bb513",
-    "text": "Activé, `security.outboundAllowedHosts` est lue comme la version 1.1.x la lisait, et un avertissement le signale une fois : une liste qui ne nomme aucun nom d’hôte, aucun domaine ni aucune adresse IP publique est lue comme `*`, n’importe quel nom d’hôte, et une liste qui nomme des hôtes mais aucune adresse interne admet toute adresse interne. Les scripts de mise à niveau de 1.1.x l’activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme les deux est utilisée telle qu’elle est écrite dans tous les cas. Désactivé, la valeur par défaut, la liste est lue telle qu’elle est écrite. Désactivez-le, ou nommez les hôtes et les adresses internes, pour resserrer une installation mise à niveau."
+    "en": "6247b279d2f8fc35",
+    "text": "Activé, `security.outboundAllowedHosts` est lue comme la version 1.1.x la lisait, et un avertissement le signale une fois : une liste qui ne nomme aucun nom d’hôte, aucun domaine ni aucune adresse IP publique est lue comme `*`, n’importe quel nom d’hôte, et une liste qui nomme des hôtes mais aucune adresse interne admet toute adresse interne. Les trois hôtes que la valeur par défaut du produit nomme pour les téléchargements de risque ne comptent pas comme des hôtes nommés. Les scripts de mise à niveau de 1.1.x l’activent ; une nouvelle installation le laisse désactivé. Une liste qui nomme les deux est utilisée telle qu’elle est écrite dans tous les cas. Désactivé, la valeur par défaut, la liste est lue telle qu’elle est écrite. Désactivez-le, ou nommez les hôtes et les adresses internes, pour resserrer une installation mise à niveau."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Ignorer l’avis de sortie pour les hôtes que ce service peut contacter"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "028bb16ce14ef0be",
-    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul nomme chaque hôte, donc l’activer alors que la liste est un astérisque seul fait confiance à chaque site extérieur. Cet astérisque est la valeur par défaut en développement ; en produit, la liste vaut par défaut `private,loopback`, qui ne nomme aucun hôte. Désactivé, par défaut, tout site extérieur demande d’abord."
+    "en": "a0240cc5616434d9",
+    "text": "Un lien du portail, de la page d’accueil, de l’application de rapports ou de la console qui mène à un site extérieur à ce service indique d’abord où il mène, avec Continuer et Annuler. Activé, un lien vers un hôte nommé dans Hôtes que ce service peut contacter s’ouvre sans l’avis, et cette liste est écrite dans ces pages pour que le navigateur la lise. Un astérisque seul nomme chaque hôte, donc l’activer alors que la liste est un astérisque seul fait confiance à chaque site extérieur. Cet astérisque est la valeur par défaut en développement ; en produit, la liste vaut par défaut `private,loopback` et les trois hôtes qu’utilisent les téléchargements de risque. Désactivé, par défaut, tout site extérieur demande d’abord."
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3936,8 +3936,8 @@
     "text": "Adresse de la liste d’état des attestations Android"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée lorsque `security.outboundAllowedHosts` l’admet ; cet hôte est contacté dans les deux cas, sans redirection et avec un plafond qui lui est propre. Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
+    "en": "38576b81a4117d6f",
+    "text": "L’adresse depuis laquelle la tâche `devices.android-status-refresh` télécharge la liste d’état des attestations de clés Android de Google (#256) : par défaut, l’adresse de Google elle-même. Récupérée selon les règles sortantes appliquées à tout document publié (`federation.outbound`, https, sans redirection, avec un plafond qui lui est propre) : son hôte n’est contacté que lorsque `security.outboundAllowedHosts` le nomme, comme la valeur par défaut du produit nomme celui de Google, et une adresse privée seulement lorsque la liste l’admet. Un téléchargement refusé fait échouer la tâche (STS-RISK-0046). Vide, aucun appel n’est fait ; la liste peut toujours être téléversée dans Supervision → Risque."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -10540,8 +10540,8 @@
     "text": "API de plages Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (`federation.outbound`, TLS vérifié en mode produit). Cet hôte reste joignable lorsqu’une adresse IP publique est refusée ou que `security.outboundAllowedHosts` ne le nomme pas ou n’admet pas son adresse."
+    "en": "dbcbf76dae7f9c1a",
+    "text": "L’endroit où le préfixe de cinq caractères est envoyé ; le préfixe y est ajouté à la fin. L’adresse de l’opérateur — un miroir ou une copie interne du service — jamais celle d’un appelant. Chaque requête passe par les règles sortantes (`federation.outbound`, TLS vérifié en mode produit) : son hôte n’est contacté que lorsque `security.outboundAllowedHosts` le nomme, comme la valeur par défaut du produit nomme api.pwnedpasswords.com, et une adresse privée seulement lorsque la liste l’admet. Une requête refusée laisse le mot de passe défini sans vérification (STS-AUTHN-0224)."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10580,8 +10580,8 @@
     "text": "Adresse du BLOB de métadonnées FIDO"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https). Une adresse IP publique est refusée en mode produit, et une adresse privée est contactée lorsque `security.outboundAllowedHosts` l’admet ; cet hôte est contacté dans les deux cas, sans redirection, et importé uniquement sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
+    "en": "a98156d0b5586959",
+    "text": "L’endroit d’où la tâche `risk.mds-refresh` télécharge le BLOB FIDO MDS3 (#105) — https://mds3.fidoalliance.org/ est celui de FIDO. MDS3 section 3.2 dit qu’un serveur FIDO DOIT pouvoir le télécharger. Vide — la valeur par défaut — ne contacte personne, et le BLOB arrive par téléversement, par le répertoire des jeux de données ou par le chargeur à l’installation, comme auparavant. Récupéré par les règles sortantes appliquées à chaque document publié (`federation.outbound`, https, sans redirection) : son hôte n’est contacté que lorsque `security.outboundAllowedHosts` le nomme, comme la valeur par défaut du produit nomme celui de FIDO, et une adresse privée seulement lorsque la liste l’admet ; un téléchargement refusé fait échouer la tâche (STS-RISK-0027). Il n’est importé que sous une acceptation enregistrée des conditions de `fido-mds3` et après la vérification MDS3 complète ; un numéro de série plus ancien ou égal est un retour arrière et est refusé."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

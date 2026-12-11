@@ -376,24 +376,24 @@
     "text": "Värdar som tjänsten får ansluta till"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "Varje utgående anrop som tjänsten gör frågar listan. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdar: ett domännamn anropas bara när det står på listan. En publik IP-adress anropas bara när den, eller ett CIDR som innehåller den (203.0.113.0/24), står på listan. I produktläge anropas en privat, loopback-, länklokal eller reserverad adress, skriven eller uppslagen från ett namn, bara när listan tillåter den: genom dess grupp (`private`, `loopback`, `link-local`, `reserved`), ett CIDR eller själva adressen. `*` tillåter alla värdnamn och varje intern adress och är standardvärdet i utveckling; den namnger ingen publik IP-adress. Produkten har `private,loopback` som standard, så en lista som skrivs för produktläge bör behålla de två orden för att fortsätta anropa de adresserna. Utvecklingsläget anropar en intern adress oavsett om den står på listan eller inte. Värdarna för `devices.androidStatusUrl`, `risk.mdsUrl` och `risk.breachApiUrl` förblir anropbara när de inte står där. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. En felformad post avvisas. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
+    "en": "3d75dd9ab0f479a1",
+    "text": "Varje utgående anrop som tjänsten gör frågar listan. Ett exakt namn, eller en inledande punkt för en hel domän, till exempel .example.com, namnger värdar: ett domännamn anropas bara när det står på listan. En publik IP-adress anropas bara när den, eller ett CIDR som innehåller den (203.0.113.0/24), står på listan. I produktläge anropas en privat, loopback-, länklokal eller reserverad adress, skriven eller uppslagen från ett namn, bara när listan tillåter den: genom dess grupp (`private`, `loopback`, `link-local`, `reserved`), ett CIDR eller själva adressen. `*` tillåter alla värdnamn och varje intern adress och är standardvärdet i utveckling; den namnger ingen publik IP-adress. Produkten har `private,loopback,android.googleapis.com,api.pwnedpasswords.com,mds3.fidoalliance.org` som standard: privata adresser och loopback-adresser, och värdarna som statuslistan för Android-attestering, Pwned Passwords intervall-API och FIDO:s metadata-BLOB hämtas från. En lista som skrivs för produktläge ersätter den, så behåll de poster som fortfarande behövs. Utvecklingsläget anropar en intern adress oavsett om den står på listan eller inte. En molnmetadataadress anropas aldrig i produktläge. En molnleverantörs SDK når leverantörens egna tjänstedomäner utan att de står på listan. En felformad post avvisas. Omfattas inte: databasen och hemlighetslagret som tjänsten startar från, Google Clouds gRPC-klienter, molnets leverantörer av autentiseringsuppgifter, metadata för dess egen task och dess partnerceller."
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "Läs en tom värdlista som vilken värd som helst"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "fbed7e88b98bb513",
-    "text": "På läses `security.outboundAllowedHosts` så som version 1.1.x läste den, och en varning säger det en gång: en lista som inte namnger något värdnamn, någon domän eller någon offentlig IP-adress läses som `*`, vilket värdnamn som helst, och en lista som namnger värdar men ingen intern adress tillåter varje intern adress. Uppgraderingsskripten för 1.1.x slår på den; en ny installation lämnar den av. En lista som namnger båda används som den är skriven i båda fallen. Av, standardvärdet, läses listan som den är skriven. Slå av den, eller namnge värdarna och de interna adresserna, för att strama åt en uppgraderad installation."
+    "en": "6247b279d2f8fc35",
+    "text": "På läses `security.outboundAllowedHosts` så som version 1.1.x läste den, och en varning säger det en gång: en lista som inte namnger något värdnamn, någon domän eller någon offentlig IP-adress läses som `*`, vilket värdnamn som helst, och en lista som namnger värdar men ingen intern adress tillåter varje intern adress. De tre värdar som produktens standardvärde namnger för riskhämtningarna räknas inte som namngivna värdar. Uppgraderingsskripten för 1.1.x slår på den; en ny installation lämnar den av. En lista som namnger båda används som den är skriven i båda fallen. Av, standardvärdet, läses listan som den är skriven. Slå av den, eller namnge värdarna och de interna adresserna, för att strama åt en uppgraderad installation."
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "Hoppa över meddelandet om att lämna tjänsten för värdar som den här tjänsten får kontakta"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "028bb16ce14ef0be",
-    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk namnger varje värd, så att slå på detta medan listan är en ensam asterisk litar på varje extern webbplats. Den asterisken är standardvärdet i utveckling; i produktläge är listans standardvärde `private,loopback`, som inte namnger någon värd. Av, standard, frågar varje extern webbplats först."
+    "en": "a0240cc5616434d9",
+    "text": "En länk i portalen, på startsidan, i rapportprogrammet eller i konsolen som går till en webbplats utanför den här tjänsten visar först vart den går, med Fortsätt och Avbryt. På öppnas en länk till en värd som anges i Värdar som den här tjänsten får kontakta utan meddelandet, och listan skrivs in i sidorna så att webbläsaren kan läsa den. En ensam asterisk namnger varje värd, så att slå på detta medan listan är en ensam asterisk litar på varje extern webbplats. Den asterisken är standardvärdet i utveckling; i produktläge är listans standardvärde `private,loopback` och de tre värdar som riskhämtningarna använder. Av, standard, frågar varje extern webbplats först."
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3936,8 +3936,8 @@
     "text": "Adress till statuslistan för Android-attestering"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas när `security.outboundAllowedHosts` tillåter den; den här värden anropas i båda fallen, utan omdirigering och med en egen gräns. Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
+    "en": "38576b81a4117d6f",
+    "text": "Varifrån jobbet `devices.android-status-refresh` hämtar Googles statuslista för Android-nyckelattestering (#256): Googles egen adress som standard. Hämtas genom de utgående regler som gäller för varje publicerat dokument (`federation.outbound`, https, utan omdirigering, med en egen gräns): dess värd anropas bara när `security.outboundAllowedHosts` namnger den, som produktens standardvärde namnger Googles, och en privat adress bara när listan tillåter den. En avvisad hämtning får jobbet att misslyckas (STS-RISK-0046). Tomt anropar ingen; listan kan fortfarande laddas upp under Övervakning → Risk."
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -10540,8 +10540,8 @@
     "text": "Range-API för Pwned Passwords"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (`federation.outbound`, TLS verifierat i produktläge). Den här värden förblir anropbar när en publik IP-adress avvisas eller `security.outboundAllowedHosts` inte namnger den eller tillåter dess adress."
+    "en": "dbcbf76dae7f9c1a",
+    "text": "Dit prefixet på fem tecken skickas; prefixet läggs till i slutet. Operatörens adress — en spegel, eller en intern kopia av tjänsten — aldrig en anropares. Varje begäran går genom reglerna för utgående trafik (`federation.outbound`, TLS verifierat i produktläge): dess värd anropas bara när `security.outboundAllowedHosts` namnger den, som produktens standardvärde namnger api.pwnedpasswords.com, och en privat adress bara när listan tillåter den. En avvisad begäran sätter lösenordet okontrollerat (STS-AUTHN-0224)."
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10580,8 +10580,8 @@
     "text": "Adress för FIDO-metadata-BLOB"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https). En publik IP-adress avvisas i produktläge, och en privat adress anropas när `security.outboundAllowedHosts` tillåter den; den här värden anropas i båda fallen, utan omdirigering, och importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
+    "en": "a98156d0b5586959",
+    "text": "Varifrån jobbet `risk.mds-refresh` laddar ner FIDO MDS3 BLOB (#105) — https://mds3.fidoalliance.org/ är FIDO:s. MDS3 avsnitt 3.2 säger att en FIDO-server MÅSTE kunna ladda ner den. Tomt — standardvärdet — ansluter till ingen, och BLOB:en kommer via uppladdning, datamängdskatalogen eller laddaren vid installation som tidigare. Hämtas genom samma regler för utgående trafik som varje publicerat dokument (`federation.outbound`, https, utan omdirigering): dess värd anropas bara när `security.outboundAllowedHosts` namnger den, som produktens standardvärde namnger FIDO:s, och en privat adress bara när listan tillåter den; en avvisad hämtning får jobbet att misslyckas (STS-RISK-0027). Den importeras bara under ett registrerat godkännande av villkoren för `fido-mds3` och efter den fullständiga MDS3-verifieringen; ett äldre eller lika serienummer är en återställning och avvisas."
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

@@ -1154,6 +1154,20 @@ function strongerInProduct(product, development) {
   };
 }
 
+// THE PUBLIC HOSTS PRODUCT DIALS BY DEFAULT (#2619, ASVS 5.0.0 13.2.4,
+// 13.2.5): the hosts of `devices.androidStatusUrl`'s and
+// `risk.breachApiUrl`'s defaults, and of FIDO's MDS3 address, which
+// `risk.mdsUrl`'s description names. Until #2619 those three settings'
+// hosts were dialled whether or not `security.outboundAllowedHosts` named
+// them; now they are listed like every other host, and these entries are
+// in the product default so that a new install still fetches them and an
+// administrator SEES them on the list rather than learning of an exception
+// from a sentence. `federation/federation_http.ts` reads this too: under
+// the 1.1.x marker a list that names no host but these is read as `*`,
+// as the product default was before them.
+const OUTBOUND_DEFAULT_HOSTS = Object.freeze(['android.googleapis.com',
+  'api.pwnedpasswords.com', 'mds3.fidoalliance.org']);
+
 const SETTINGS = [
   // --- Global --------------------------------------------------------------
   { key: 'global.host', group: 'Global', label: 'HTTP bind address',
@@ -1899,18 +1913,20 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
-  // Derived: product starts at `private,loopback` and development at `*`.
-  // A literal in env/defaults.js would freeze one of those and hide the
-  // other (#2474). `*` names host names and every internal address; a
-  // public IP is an exact entry or a CIDR. Since #2587 the list names the
-  // internal destinations too (`federation/federation_http.ts`,
-  // `parseEntry()`), and the product default admits private and loopback
-  // addresses, so a new install dials them as it did before the list
-  // named them.
+  // Derived: product starts at `private,loopback` and the three public
+  // hosts above, development at `*`. A literal in env/defaults.js would
+  // freeze one of those and hide the other (#2474). `*` names host names
+  // and every internal address; a public IP is an exact entry or a CIDR.
+  // Since #2587 the list names the internal destinations too
+  // (`federation/federation_http.ts`, `parseEntry()`), and the product
+  // default admits private and loopback addresses, so a new install dials
+  // them as it did before the list named them; since #2619 it names
+  // `OUTBOUND_DEFAULT_HOSTS`, which nothing exempts any more.
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
     env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
-    dflt: strongerInProduct('private,loopback', '*'), derived: true,
+    dflt: strongerInProduct(['private', 'loopback']
+      .concat(OUTBOUND_DEFAULT_HOSTS).join(','), '*'), derived: true,
     runtime: true,
     description: 'Every outbound call this service makes asks it. An exact ' +
                  'name, or a leading dot for a whole domain such as ' +
@@ -1924,12 +1940,14 @@ const SETTINGS = [
                  'CIDR or the address itself. `*` allows any host name and ' +
                  'every internal address, and is the development default; ' +
                  'it does not name a public IP address. Product defaults to ' +
-                 '`private,loopback`, so a list written for product should ' +
-                 'keep those two words to go on dialling those addresses. ' +
+                 '`private,loopback,android.googleapis.com,' +
+                 'api.pwnedpasswords.com,mds3.fidoalliance.org`: private and ' +
+                 'loopback addresses, and the hosts the Android attestation ' +
+                 'status list, the Pwned Passwords range API and the FIDO ' +
+                 'metadata BLOB are fetched from. A list written for ' +
+                 'product replaces it, so keep the entries it still needs. ' +
                  'Development dials an internal address whether or not it ' +
-                 'is listed. The hosts of `devices.androidStatusUrl`, ' +
-                 '`risk.mdsUrl` and `risk.breachApiUrl` stay diallable when ' +
-                 'they are not. A cloud metadata address is never dialled ' +
+                 'is listed. A cloud metadata address is never dialled ' +
                  'in product mode. A cloud provider\'s SDK reaches that ' +
                  'provider\'s own service domains without an entry. A ' +
                  'malformed entry is refused. Not governed: the database ' +
@@ -1956,6 +1974,8 @@ const SETTINGS = [
                  'names no host name, domain or public IP address is read ' +
                  'as `*`, any host name, and a list that names hosts but ' +
                  'no internal address admits every internal address. The ' +
+                 'three hosts the product default names for the risk ' +
+                 'downloads do not count as naming a host. The ' +
                  '1.1.x upgrade scripts turn it on; a new install leaves ' +
                  'it off. A list that names both is used as written ' +
                  'either way. Off, the default, the list is read as ' +
@@ -1981,8 +2001,9 @@ const SETTINGS = [
                  'single asterisk names every host, so turning this on ' +
                  'while the list is a single asterisk trusts every outside ' +
                  'site. That asterisk is the development default; product ' +
-                 'defaults the list to `private,loopback`, which names no ' +
-                 'host. Off, the default, every outside site asks first.' },
+                 'defaults the list to `private,loopback` and the three ' +
+                 'hosts the risk downloads use. Off, the default, every ' +
+                 'outside site asks first.' },
 
   // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
   // link already asks (`web_leaving.ts`). A redirect a protocol requires
@@ -8792,12 +8813,13 @@ const SETTINGS = [
                  'Google\'s Android key attestation status list from (#256): ' +
                  'Google\'s own address by default. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect and a cap of its ' +
-                 'own. Empty dials nobody; the list can still be uploaded ' +
-                 'on Monitoring → Risk.' },
+                 '(`federation.outbound`, https, no redirect, a cap of its ' +
+                 'own): its host is dialled only when ' +
+                 '`security.outboundAllowedHosts` names it, as the product ' +
+                 'default names Google\'s, and a private address only when ' +
+                 'the list admits it. A refused download fails the job ' +
+                 '(STS-RISK-0046). Empty dials nobody; the list can still ' +
+                 'be uploaded on Monitoring → Risk.' },
   { key: 'devices.androidStatusRefreshS', group: 'Devices',
     label: 'Download the Android status list every (seconds)',
     env: 'STS_DEVICES_ANDROID_STATUS_REFRESH_S', type: 'int', dflt: 86400,
@@ -20094,10 +20116,12 @@ const SETTINGS = [
                  'appended to it. The operator\'s address — a mirror, or ' +
                  'an internal copy of the service — never a caller\'s. ' +
                  'Every request goes through the outbound rules ' +
-                 '(`federation.outbound`, TLS verified in product mode). ' +
-                 'This host stays diallable when a public IP address is ' +
-                 'refused or `security.outboundAllowedHosts` does not name ' +
-                 'it or admit its address.' },
+                 '(`federation.outbound`, TLS verified in product mode): ' +
+                 'its host is dialled only when ' +
+                 '`security.outboundAllowedHosts` names it, as the product ' +
+                 'default names api.pwnedpasswords.com, and a private ' +
+                 'address only when the list admits it. A refused request ' +
+                 'sets the password unscreened (STS-AUTHN-0224).' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -20141,11 +20165,12 @@ const SETTINGS = [
                  'the BLOB arrives by upload, the dataset directory or the ' +
                  'install-time loader as before. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https). A public IP address is ' +
-                 'refused in product mode, and a private address is dialled ' +
-                 'when `security.outboundAllowedHosts` admits it; this host ' +
-                 'is dialled either way, with no redirect, and imported ' +
-                 'only under a ' +
+                 '(`federation.outbound`, https, no redirect): its host is ' +
+                 'dialled only when `security.outboundAllowedHosts` names ' +
+                 'it, as the product default names FIDO\'s, and a private ' +
+                 'address only when the list admits it; a refused download ' +
+                 'fails the job (STS-RISK-0027). It is imported only under ' +
+                 'a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +
                  'full MDS3 verification; an older or equal serial is a ' +
                  'rollback and is refused.' },
@@ -28419,6 +28444,7 @@ module.exports = {
   checkWriteCode: checkWriteCode,
   modeWriteProblem: modeWriteProblem,
   REPLACED_SETTINGS: REPLACED_SETTINGS,
+  OUTBOUND_DEFAULT_HOSTS: OUTBOUND_DEFAULT_HOSTS,
   setOverride: setOverride,
   restorePersistedOverride: restorePersistedOverride,
   setDelivered: setDelivered,

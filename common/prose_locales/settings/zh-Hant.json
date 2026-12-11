@@ -376,24 +376,24 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback`，因此為產品模式撰寫的清單應保留這兩個詞，才能繼續連線這些位址。開發模式無論內部位址是否列出都會連線。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
+    "en": "3d75dd9ab0f479a1",
+    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback,android.googleapis.com,api.pwnedpasswords.com,mds3.fidoalliance.org`：私人位址與回送位址，以及取得 Android 證明狀態清單、Pwned Passwords 範圍 API 與 FIDO 中繼資料 BLOB 的主機。為產品模式撰寫的清單會取代它，因此請保留仍需要的項目。開發模式無論內部位址是否列出都會連線。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
     "text": "將空的主機清單視為任意主機"
   },
   "security.outboundEmptyMeansAny|description": {
-    "en": "fbed7e88b98bb513",
-    "text": "開啟時，`security.outboundAllowedHosts` 會依 1.1.x 版本的讀法讀取，並會發出一次警告說明這一點：未列出任何主機名稱、網域或公開 IP 位址的清單會被讀作 `*`，即任意主機名稱；列出了主機但未列出內部位址的清單則允許所有內部位址。1.1.x 的升級指令碼會開啟它；新安裝保持關閉。無論哪種情況，兩者都列出的清單都依原樣使用。關閉（預設）時，清單依原樣讀取。若要收緊已升級的安裝，請將其關閉，或列出主機與內部位址。"
+    "en": "6247b279d2f8fc35",
+    "text": "開啟時，`security.outboundAllowedHosts` 會依 1.1.x 版本的讀法讀取，並會發出一次警告說明這一點：未列出任何主機名稱、網域或公開 IP 位址的清單會被讀作 `*`，即任意主機名稱；列出了主機但未列出內部位址的清單則允許所有內部位址。產品預設值為風險下載列出的三台主機不算作列出了主機。1.1.x 的升級指令碼會開啟它；新安裝保持關閉。無論哪種情況，兩者都列出的清單都依原樣使用。關閉（預設）時，清單依原樣讀取。若要收緊已升級的安裝，請將其關閉，或列出主機與內部位址。"
   },
   "security.leavingNoticeTrustsOutboundHosts|label": {
     "en": "0edf443619ca0920",
     "text": "對本服務可連線的主機略過離開提示"
   },
   "security.leavingNoticeTrustsOutboundHosts|description": {
-    "en": "028bb16ce14ef0be",
-    "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。單個星號表示每一台主機，因此在清單為單個星號時開啟此項會信任每一個外部網站。該星號是開發模式的預設值；產品模式將該清單預設為 `private,loopback`，它不表示任何主機。關閉（預設）時，每個外部網站都會先詢問。"
+    "en": "a0240cc5616434d9",
+    "text": "入口網站、首頁、報表應用程式或主控台上指向本服務之外網站的連結，會先顯示其去向，並提供繼續與取消。開啟後，指向「本服務可連線的主機」中所列主機的連結將不顯示提示直接開啟，且該清單會寫入這些頁面供瀏覽器讀取。單個星號表示每一台主機，因此在清單為單個星號時開啟此項會信任每一個外部網站。該星號是開發模式的預設值；產品模式將該清單預設為 `private,loopback` 以及風險下載所用的三台主機。關閉（預設）時，每個外部網站都會先詢問。"
   },
   "security.protocolLeavingNotice|label": {
     "en": "9240e7245ac4c42d",
@@ -3936,8 +3936,8 @@
     "text": "Android 證明狀態清單位址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "38576b81a4117d6f",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https，不跟隨重新導向，有自己的大小上限）：只有當 `security.outboundAllowedHosts` 列出其主機時才會連線（產品模式的預設值列出了 Google 的主機），私人位址也只有在清單允許時才會連線。下載被拒絕會使該工作失敗（STS-RISK-0046）。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -10540,8 +10540,8 @@
     "text": "Pwned Passwords range API"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 位址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其位址時，此主機仍保持可連線。"
+    "en": "dbcbf76dae7f9c1a",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）：只有當 `security.outboundAllowedHosts` 列出其主機時才會連線（產品模式的預設值列出了 api.pwnedpasswords.com），私人位址也只有在清單允許時才會連線。要求被拒絕時，密碼會在未經檢查的情況下設定（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10580,8 +10580,8 @@
     "text": "FIDO 中繼資料 BLOB 位址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "a98156d0b5586959",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https，不跟隨重新導向）：只有當 `security.outboundAllowedHosts` 列出其主機時才會連線（產品模式的預設值列出了 FIDO 的主機），私人位址也只有在清單允許時才會連線；下載被拒絕會使該工作失敗（STS-RISK-0027）。只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

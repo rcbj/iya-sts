@@ -138,10 +138,10 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   A public IP address or a domain name is dialled only when
   `security.outboundAllowedHosts` names it. A `*` entry allows any host name
   and does not name a public IP address. Product defaults the list to
-  `private,loopback`, which admits private and loopback addresses and names
-  no host; development defaults it to `*`. The hosts of `devices.androidStatusUrl`,
-  `risk.mdsUrl` and `risk.breachApiUrl` stay diallable when they are not
-  listed. A cloud metadata address is not dialled in product. Development
+  `private,loopback,android.googleapis.com,api.pwnedpasswords.com,mds3.fidoalliance.org`,
+  which admits private and loopback addresses and names the three hosts this
+  service downloads its own risk data from; development defaults it to `*`.
+  No host is diallable unlisted, the risk downloads' included. A cloud metadata address is not dialled in product. Development
   dials an address the list allows and leaves the connection unpinned. See
   [Limit the hosts this service dials](communications.md#limit-the-hosts-this-service-dials).
 * **Dependencies.** Every outbound call has a timeout, and a request a person
@@ -355,8 +355,8 @@ for outbound requests open without the notice, turn on
 `security.leavingNoticeTrustsOutboundHosts`, which uses the
 `security.outboundAllowedHosts` list and writes that list into those pages.
 A `*` entry trusts every host name. That asterisk is the development
-default; product defaults the list to `private,loopback`, which names no
-host. Turn the switch on only after
+default; product defaults the list to `private,loopback` and the three
+hosts the risk downloads use. Turn the switch on only after
 the list names the hosts you mean.
 On the sign-in screen, its steps and the consent screen, the outside links
 that are the page's own ask the same way: a client's privacy policy and

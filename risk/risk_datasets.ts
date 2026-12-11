@@ -1576,7 +1576,10 @@ class RiskDatasets {
   // THE LIST, DOWNLOADED (#256), as `refreshMds()` downloads a BLOB: the
   // operator's address (`devices.androidStatusUrl`), which no request can
   // name, through `federation_http.fetchPublished()` — the outbound kill
-  // switch, https only, private addresses dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect,
+  // switch, https only, its host dialled only when
+  // `security.outboundAllowedHosts` names it (#2619; the product default
+  // names Google's) and a private address only when the list admits it,
+  // pinned in product, a cloud metadata address refused, no redirect,
   // a timeout — with a cap of its own. A list identical to the active one is
   // a duplicate version (the version is its digest) and loads nothing.
   // -------------------------------------------------------------------------
@@ -2125,7 +2128,10 @@ class RiskDatasets {
   // argument the root CLAUDE.md's "dial a URL a caller supplied" row makes
   // for `saml2.mdqBaseUrl`, and it is dialled through
   // `federation_http.fetchPublished()` — the outbound kill switch, https
-  // only, private addresses dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect, a timeout —
+  // only, its host dialled only when `security.outboundAllowedHosts` names
+  // it (#2619; the product default names FIDO's) and a private address
+  // only when the list admits it, pinned in product, a cloud metadata
+  // address refused, no redirect, a timeout —
   // with a size cap of its own, since a BLOB is megabytes.
   //
   // What arrives is believed of nothing: `importVersion()` refuses it

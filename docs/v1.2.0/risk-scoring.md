@@ -522,7 +522,11 @@ before the sign-in finishes.
 a service you do not run should not stop people changing their passwords.
 The request goes through the same outbound rules as every other:
 `federation.outbound` switches it off, and product mode verifies its TLS.
-Point `risk.breachApiUrl` at a mirror to keep the check inside your network.
+Point `risk.breachApiUrl` at a mirror to keep the check inside your network,
+and add the mirror's host to `security.outboundAllowedHosts`: the product
+default names `api.pwnedpasswords.com` only, and a host the list does not
+name is refused, which sets the password unchecked (`STS-AUTHN-0224`). See
+[The risk downloads](communications.md#the-risk-downloads).
 Development mode checks no password.
 
 ## Datasets
