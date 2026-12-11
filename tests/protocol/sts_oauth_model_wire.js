@@ -603,7 +603,12 @@ const VOLATILE_MEMBERS = ['access_token', 'refresh_token', 'device_code',
   'x5c', 'x5t', 'x5t#S256', 'iat', 'exp', 'nbf', 'auth_time',
   'client_id_issued_at', 'client_secret_expires_at', 'dpop-nonce',
   'signed_metadata', 'grant_id', 'device_secret', 'authn', 'idx', 'jkt',
-  'response', 's_hash'];
+  'response', 's_hash',
+  // An AKP key's public key (RFC 9964), by name like `x` and `n` (#2645).
+  // It was left to the generic run pattern, which wants an upper-case letter
+  // and a digit: an SLH-DSA 128s key is 32 bytes, 43 characters, and about
+  // one in 1,500 of those has no digit, so the JWKS failed now and then.
+  'pub'];
 
 const JWT = /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*$/;
 

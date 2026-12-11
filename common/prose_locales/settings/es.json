@@ -2104,8 +2104,8 @@
     "text": "Algoritmos COSE de firma"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Los algoritmos COSE con los que este dominio firma los CWT de listas de estado y las credenciales `vc+cose`, en orden. **Vacío, el valor por defecto, deja lo que cada caso de uso hace hoy.** Con un algoritmo híbrido (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) solo se firma donde esta lista lo nombra y `keys.postQuantumSigning` está activado, y solo lo hacen los emisores `vc+cose` híbridos de la VC API: mdoc y los CWT de listas de estado nunca usan uno. Las claves de acceso no se rigen aquí: consulte `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5096,8 +5096,8 @@
     "text": "Algoritmo de firma de las exportaciones de políticas"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "El algoritmo JWS con el que se firma una exportación de políticas desde Directory → Policies (#1713). Cada exportación la firma una clave nueva de este algoritmo, certificada por la Policy Export Signing CA de este dominio, y el documento lleva ese certificado y toda su cadena en el x5c. ES384 por defecto desde #2529 (RS256 se conserva en una instalación actualizada): el algoritmo de la clave de firma JOSE propia del dominio. Una clave RSA tiene 3072 bits. Un cambio se aplica a la siguiente exportación; una exportación ya hecha conserva el algoritmo con el que se firmó."
+    "en": "c19f91872748a75f",
+    "text": "El algoritmo JWS con el que se firma una exportación de políticas desde Directory → Policies (#1713). Cada exportación la firma una clave nueva de este algoritmo, certificada por la Policy Export Signing CA de este dominio, y el documento lleva ese certificado y toda su cadena en el x5c. ES384 por defecto desde #2529 (RS256 se conserva en una instalación actualizada): el algoritmo de la clave de firma JOSE propia del dominio. Una clave RSA tiene 3072 bits. ML-DSA-87-ES384 y ML-DSA-65-ES384 son híbridos, certificados según RFC 10073. Un cambio se aplica a la siguiente exportación; una exportación ya hecha conserva el algoritmo con el que se firmó."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algoritmo de la Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "El algoritmo de la clave con la que cada dominio firma sus declaraciones de federación (OpenID Federation 1.1 sección 3.1.1), separada de las claves de firma de protocolo. Un cambio surte efecto en la siguiente clave acuñada; una rotación manual lo aplica de inmediato. ES384 por defecto desde #2529 (CNSA 1.0; ES256 se conserva en una instalación actualizada desde 1.1). ES256 es el que verifica toda implementación de federación, así que configúrelo para una federación cuyos miembros no verifiquen nada más; las claves ML-DSA son poscuánticas, y una federación cuyos miembros las verifiquen es una que puede elegirlas."
+    "en": "a631df6c3b2603d7",
+    "text": "El algoritmo de la clave con la que cada dominio firma sus declaraciones de federación (OpenID Federation 1.1 sección 3.1.1), separada de las claves de firma de protocolo. Un cambio surte efecto en la siguiente clave acuñada; una rotación manual lo aplica de inmediato. ES384 por defecto desde #2529 (CNSA 1.0; ES256 se conserva en una instalación actualizada desde 1.1). ES256 es el que verifica toda implementación de federación, así que configúrelo para una federación cuyos miembros no verifiquen nada más; las claves ML-DSA son poscuánticas, y una federación cuyos miembros las verifiquen es una que puede elegirlas. ML-DSA-87-ES384 y ML-DSA-65-ES384 son híbridos (draft-ietf-jose-pq-composite-sigs): una declaración solo se verifica cuando sus mitades ML-DSA y ECDSA P-384 se verifican ambas."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8792,8 @@
     "text": "Algoritmo de clave del KDC para PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. ec-p384 por defecto desde #2529 (CNSA 1.0; ec-p256 en una instalación actualizada desde 1.1), una clave clásica porque ningún cliente PKINIT disponible verifica todavía una firma ML-DSA, y un intercambio ML-KEM con ese valor predeterminado solo protege la confidencialidad."
+    "en": "3be524cf28c2dfc9",
+    "text": "La clave con la que el KDC firma sus respuestas PKINIT, certificada por la CA emisora de KDC de Kerberos del dominio. Un cambio surte efecto la próxima vez que un proceso crea su certificado de KDC — en su próximo arranque, o un día antes de que caduque el actual. ec-p384 por defecto desde #2529 (CNSA 1.0; ec-p256 en una instalación actualizada desde 1.1), una clave clásica porque ningún cliente PKINIT disponible verifica todavía una firma ML-DSA, y un intercambio ML-KEM con ese valor predeterminado solo protege la confidencialidad. Los dos compuestos híbridos, mldsa87-ecdsa-p384-sha512 y mldsa65-ecdsa-p384-sha512, firman según RFC 10082, y solo mientras keys.postQuantumSigning esté activado: con él desactivado, el KDC se niega a firmar una respuesta (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

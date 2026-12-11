@@ -101,7 +101,9 @@
 // RFC 9882. id-pkinit-KEMKeyData is { id-pkinit 7 } (1.3.6.1.5.2.3.7).
 // kemInfo is EXPLICIT [2] KEMRepInfo. The reply key is HKDF-SHA-512 over
 // PkinitKEMSuppPubInfo, not RFC 8636's KDF. An ML-DSA KDC key signs under
-// RFC 9882; the default ec-p256 key still signs the classical bytes, and
+// RFC 9882, and a composite KDC key (ML-DSA-87-ES384 or ML-DSA-65-ES384)
+// under RFC 10082 (#2636), as an AuthPack signed with one is verified; the
+// default ec-p256 key still signs the classical bytes, and
 // an ML-KEM exchange under that key is confidentiality only. These bytes
 // move if the RFC moves an OID or a tag. No shipping client sends this
 // yet, and the PA-PK-AS-REQ hint is not sent. TCP is required for an
@@ -1174,6 +1176,14 @@ class Krb5Pkinit {
       }
       const verified = cryptoLib.pkinitVerifySignedData(signed,
                                                         certificate.leaf);
+      if (!verified.ok && verified.reason === 'disabled') {
+        // An RFC 10082 composite while keys.postQuantumSigning is off
+        // (#2636): KDC_ERR_INVALID_SIG, under a code of its own so the log
+        // says it was the switch and not the signature.
+        log.debug('Leaving Krb5Pkinit.checkRequest(). Composite, off.');
+        return this.refuse(codec.ERROR.INVALID_SIG, 'STS-KRB-0271',
+                           verified.why);
+      }
       if (!verified.ok) {
         log.debug('Leaving Krb5Pkinit.checkRequest(). The signature.');
         return verified.reason === 'digest'
@@ -1550,8 +1560,11 @@ class Krb5Pkinit {
         'editor\'s copy of draft-ietf-kitten-pkinit-pqc ' +
         '(id-pkinit-KEMKeyData 1.3.6.1.5.2.3.7, kemInfo EXPLICIT [2]), ' +
         'with HKDF-SHA-512 over PkinitKEMSuppPubInfo. An ML-DSA CMS ' +
-        'signature is used only when krb5.pkinitKdcKeyAlgorithm is an ' +
-        'ML-DSA id; the default ec-p256 key is confidentiality only. No ' +
+        'signature (RFC 9882) is used only when ' +
+        'krb5.pkinitKdcKeyAlgorithm is an ML-DSA id, and a composite one ' +
+        '(RFC 10082) only when it is a composite id and ' +
+        'keys.postQuantumSigning is on; an AuthPack signed with either is ' +
+        'verified; the default ec-p256 key is confidentiality only. No ' +
         'shipping client sends this yet. Composite KEMs are refused. The ' +
         'PA-PK-AS-REQ hint is not sent'
     };

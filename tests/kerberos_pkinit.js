@@ -985,6 +985,52 @@ async function throughTheKdc(t) {
           'cached EC key the exchanges above were signed with',
           JSON.stringify(kdcPqc.ok ? { keyAlg: kdcPqc.issued.keyAlg }
                                    : kdcPqc));
+  // RFC 10082 (#2636): the KDC's own key a hybrid composite, for the DH
+  // and the ML-KEM exchange; the reply's signerInfo is the composite's OID
+  // over SHA-512 and verifies with the KDC certificate it carries. With
+  // keys.postQuantumSigning off the KDC signs nothing (STS-KRB-0197).
+  // cms_composite.js holds the CMS itself against an independent signer.
+  const kdcSettings = require('../common/config');
+  const pkinitProvider = principals.pkinitProvider();
+  const replyCache = pkinitProvider.kdcCredentials;
+  const hybrid = {};
+  for (const keyAlg of ['mldsa87-ecdsa-p384-sha512',
+                        'mldsa65-ecdsa-p384-sha512']) {
+    kdcSettings.setOverride('krb5.pkinitKdcKeyAlgorithm', keyAlg);
+    replyCache.clear();
+    try {
+      const dhReply = await asReq(ALICE, alice, { token: first.token });
+      const kemReply = await asReq(ALICE, alice, { token: first.token,
+                                                   kem: true });
+      const held = pkinitProvider.policy().kdcCertificate;
+      hybrid[keyAlg] = { dh: dhReply.ok && dhReply.signatureOk,
+                         kem: kemReply.ok && kemReply.signatureOk,
+                         keyAlg: held && held.keyAlg };
+      if (keyAlg === 'mldsa87-ecdsa-p384-sha512') {
+        kdcSettings.setOverride('keys.postQuantumSigning', false);
+        hybrid.off = await refusalCodeOf(c, function () {
+          return asReq(ALICE, alice, { token: first.token });
+        });
+        kdcSettings.clearOverride('keys.postQuantumSigning');
+      }
+    } finally {
+      kdcSettings.clearOverride('keys.postQuantumSigning');
+      kdcSettings.clearOverride('krb5.pkinitKdcKeyAlgorithm');
+      replyCache.clear();
+    }
+  }
+  t.check(['mldsa87-ecdsa-p384-sha512', 'mldsa65-ecdsa-p384-sha512']
+            .every(function (keyAlg) {
+              return hybrid[keyAlg].dh && hybrid[keyAlg].kem &&
+                     hybrid[keyAlg].keyAlg === keyAlg;
+            }),
+          'a composite KDC key (ML-DSA-87-ES384, ML-DSA-65-ES384) signs ' +
+          'the DH and the ML-KEM reply under RFC 10082, and both verify',
+          JSON.stringify(hybrid));
+  t.check(hybrid.off && !hybrid.off.ok &&
+          hybrid.off.errorCode === 'STS-KRB-0197',
+          'with keys.postQuantumSigning off a composite KDC key signs no ' +
+          'reply (STS-KRB-0197)', JSON.stringify(hybrid.off));
   const revoked = await core.revokeEnrolled(alice.record.serialHex,
                                             'keyCompromise', 'test');
   t.check(revoked && revoked.ok !== false, 'the certificate is revoked');

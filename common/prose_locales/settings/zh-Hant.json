@@ -2104,8 +2104,8 @@
     "text": "用於簽章的 COSE 演算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
+    "en": "40c6afcedd54d024",
+    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**混合演算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`）僅在此清單列出它且 `keys.postQuantumSigning` 開啟時才用於簽署，並且僅由 VC API 的混合 `vc+cose` 簽發者使用：mdoc 與狀態清單 CWT 從不使用。通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5096,8 +5096,8 @@
     "text": "原則匯出的簽署演算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
+    "en": "c19f91872748a75f",
+    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法，依 RFC 10073 簽發憑證。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Federation Entity Key 演算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。"
+    "en": "a631df6c3b2603d7",
+    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分與 ECDSA P-384 部分都驗證通過，聲明才算驗證通過。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8792,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。兩種混合複合演算法 mldsa87-ecdsa-p384-sha512 與 mldsa65-ecdsa-p384-sha512 依 RFC 10082 簽署，且僅在 keys.postQuantumSigning 開啟時簽署：關閉時 KDC 拒絕簽署回覆（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

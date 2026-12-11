@@ -2104,8 +2104,8 @@
     "text": "Algorithmes COSE de signature"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "Les algorithmes COSE avec lesquels ce domaine signe les CWT de listes d’état et les justificatifs `vc+cose`, dans l’ordre. **Vide, la valeur par défaut, laisse ce que fait aujourd’hui chaque cas d’usage.** Les clés d’accès ne sont pas régies ici : voir `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "Les algorithmes COSE avec lesquels ce domaine signe les CWT de listes d’état et les justificatifs `vc+cose`, dans l’ordre. **Vide, la valeur par défaut, laisse ce que fait aujourd’hui chaque cas d’usage.** Un algorithme hybride (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) ne sert à signer que là où cette liste le nomme et que `keys.postQuantumSigning` est activé, et seulement par les émetteurs `vc+cose` hybrides de la VC API : mdoc et les CWT de listes d’état n’en utilisent jamais. Les clés d’accès ne sont pas régies ici : voir `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5096,8 +5096,8 @@
     "text": "Algorithme de signature des exports de politiques"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "L’algorithme JWS avec lequel un export de politiques depuis Directory → Policies est signé (#1713). Chaque export est signé par une clé neuve de cet algorithme, certifiée par la Policy Export Signing CA de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l’algorithme de la clé de signature JOSE propre au domaine. Une clé RSA fait 3072 bits. Un changement s’applique à l’export suivant ; un export déjà fait garde l’algorithme avec lequel il a été signé."
+    "en": "c19f91872748a75f",
+    "text": "L’algorithme JWS avec lequel un export de politiques depuis Directory → Policies est signé (#1713). Chaque export est signé par une clé neuve de cet algorithme, certifiée par la Policy Export Signing CA de ce domaine, et le document porte ce certificat et toute sa chaîne dans le x5c. ES384 par défaut depuis #2529 (RS256 conservé sur une installation mise à niveau) : l’algorithme de la clé de signature JOSE propre au domaine. Une clé RSA fait 3072 bits. ML-DSA-87-ES384 et ML-DSA-65-ES384 sont des hybrides, certifiés selon la RFC 10073. Un changement s’applique à l’export suivant ; un export déjà fait garde l’algorithme avec lequel il a été signé."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algorithme de la Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "L’algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l’écart des clés de signature des protocoles. Une modification prend effet à la prochaine clé créée ; une rotation manuelle l’applique immédiatement. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que vérifient toutes les implémentations de fédération : choisissez-le donc pour une fédération dont les membres ne vérifient rien d’autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir."
+    "en": "a631df6c3b2603d7",
+    "text": "L’algorithme de la clé avec laquelle chaque domaine signe ses déclarations de fédération (OpenID Federation 1.1 section 3.1.1), tenue à l’écart des clés de signature des protocoles. Une modification prend effet à la prochaine clé créée ; une rotation manuelle l’applique immédiatement. ES384 par défaut depuis #2529 (CNSA 1.0 ; ES256 conservé sur une installation mise à niveau depuis 1.1). ES256 est celui que vérifient toutes les implémentations de fédération : choisissez-le donc pour une fédération dont les membres ne vérifient rien d’autre ; les clés ML-DSA sont post-quantiques, et une fédération dont les membres les vérifient peut les choisir. ML-DSA-87-ES384 et ML-DSA-65-ES384 sont des hybrides (draft-ietf-jose-pq-composite-sigs) : une déclaration n’est vérifiée que si ses moitiés ML-DSA et ECDSA P-384 le sont toutes deux."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8792,8 @@
     "text": "Algorithme de la clé KDC pour PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité."
+    "en": "3be524cf28c2dfc9",
+    "text": "La clé avec laquelle le KDC signe ses réponses PKINIT, certifiée par l’autorité émettrice Kerberos KDC du domaine. Une modification prend effet lorsqu’un processus crée de nouveau son certificat KDC — à son prochain démarrage, ou un jour avant l’expiration du certificat courant. ec-p384 par défaut depuis #2529 (CNSA 1.0 ; ec-p256 sur une installation mise à niveau depuis 1.1), une clé classique car aucun client PKINIT distribué ne vérifie encore une signature ML-DSA, et un échange ML-KEM sous cette valeur par défaut n’assure que la confidentialité. Les deux composites hybrides, mldsa87-ecdsa-p384-sha512 et mldsa65-ecdsa-p384-sha512, signent selon la RFC 10082, et seulement tant que keys.postQuantumSigning est activé : lorsqu’il est désactivé, le KDC refuse de signer une réponse (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

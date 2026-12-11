@@ -110,6 +110,10 @@ be used in other protocols).
 - ES384, ES512 and EdDSA are also offered.
 - ML-DSA-44, ML-DSA-65 and ML-DSA-87 are post-quantum. Use them in a
   federation whose members can verify them.
+- ML-DSA-87-ES384 and ML-DSA-65-ES384 are hybrids
+  ([draft-ietf-jose-pq-composite-sigs](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/)):
+  a statement verifies only when both its ML-DSA half and its ECDSA P-384 half
+  do. Few federation implementations verify them yet.
 
 **Key id.** A key's `kid` is its RFC 7638 thumbprint.
 

@@ -2104,8 +2104,8 @@
     "text": "COSE-algoritmer för signering"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** Lösennycklar styrs inte här: se `webauthn.algorithms`."
+    "en": "40c6afcedd54d024",
+    "text": "COSE-algoritmerna den här sfären signerar CWT:er för statuslistor och `vc+cose`-autentiseringsuppgifter med, i ordning. **Tom, standardvärdet, lämnar det varje användningsfall gör i dag.** En hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) signeras det med bara där den här listan nämner den och `keys.postQuantumSigning` är på, och bara av VC API:ets hybrida `vc+cose`-utfärdare: mdoc och statuslistornas CWT:er använder aldrig någon. Lösennycklar styrs inte här: se `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -5096,8 +5096,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "c19f91872748a75f",
+    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider, certifierade enligt RFC 10073. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -7872,8 +7872,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem."
+    "en": "a631df6c3b2603d7",
+    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider (draft-ietf-jose-pq-composite-sigs): ett uttalande verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8792,8 +8792,8 @@
     "text": "KDC:ns nyckelalgoritm för PKINIT"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet."
+    "en": "3be524cf28c2dfc9",
+    "text": "Nyckeln som KDC:n signerar sina PKINIT-svar med, certifierad av sfärens Kerberos KDC Issuing CA. En ändring träder i kraft när en process nästa gång skapar sitt KDC-certifikat — vid nästa start, eller en dag innan det aktuella går ut. ec-p384 som standard sedan #2529 (CNSA 1.0; ec-p256 på en installation som uppgraderats från 1.1), en klassisk nyckel eftersom ingen utgiven PKINIT-klient verifierar en ML-DSA-signatur ännu, och ett ML-KEM-utbyte under det standardvärdet ger bara konfidentialitet. De två hybrida kompositerna, mldsa87-ecdsa-p384-sha512 och mldsa65-ecdsa-p384-sha512, signerar enligt RFC 10082, och bara medan keys.postQuantumSigning är påslaget: när det är avslaget vägrar KDC:n att signera ett svar (STS-KRB-0197)."
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",

@@ -353,6 +353,8 @@ const SITES = {
   'common/crypto.js#certificateSpkiThumbprint':
     ['certificates', { createHash: 1 }],
   'common/crypto.js#certificateThumbprint': ['certificates', { createHash: 3 }],
+  'common/crypto.js#cmsCompositeSignedData': ['cms', { createHash: 1 }],
+  'common/crypto.js#cmsCompositeVerify': ['cms', { createHash: 1 }],
   'common/crypto.js#cmsKeyTransportDecrypt': ['cms', { privateDecrypt: 2 }],
   'common/crypto.js#cmsKeyTransportEncrypt': ['cms', { publicEncrypt: 1 }],
   'common/crypto.js#concatKdf': ['jose-encryption', { createHash: 1 }],
@@ -1030,7 +1032,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a KMS key-encryption key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@aws-sdk/client-secrets-manager':
@@ -1041,7 +1043,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a Key Vault or Managed HSM key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@azure/keyvault-secrets':
@@ -1095,7 +1097,7 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why: 'wraps and unwraps data keys under a Cloud KMS key-encryption key',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   '@google-cloud/secret-manager':
@@ -1301,9 +1303,11 @@ const LIBRARIES = {
     entry: 'remote-key-services',
     why:
       'the Vault or OpenBao transit engine as key-encryption key, and ' +
-      'the KV store for secrets',
+      'the KV store for secrets: loaded and its client built by the ' +
+      'key-encryption key\'s door, which makes every Transit call; ' +
+      'secrets.js keeps the client for the KV reads and the login',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   'nodemailer': {
@@ -1338,7 +1342,7 @@ const LIBRARIES = {
     entry: 'pkcs11',
     why: 'the PKCS#11 binding a hardware security module is reached through',
     files: [
-      'common/secrets.js'
+      'common/crypto_impl/door_kek.js'
     ]
   },
   'pkijs': {
@@ -1454,9 +1458,6 @@ const OUTSIDE = {
   'common/revocation_status.js': ['tables',
     'parses OCSP responses and CRLs with pkijs; their signatures are ' +
     'checked through crypto.js'],
-  'common/secrets.js': ['outside',
-    'reaches the remote key services and the PKCS#11 binding that hold ' +
-    'the key-encryption key; the wrap is performed there'],
   'common/tls_client_certificates.js': ['outside',
     'generates a TLS client certificate\'s key pair and exports it as ' +
     'PKCS#12 through key_material.js'],
