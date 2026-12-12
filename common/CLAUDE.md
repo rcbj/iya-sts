@@ -18555,7 +18555,12 @@ response is validated against it, always.** There is no setting, in either mode.
 * **THREE SHAPES AND ONLY THREE**: closed, a map where keys are data, and
   free-form with its reason (`x-free-form` in the model, `freeForm('why')` in
   `response_model_kit.ts` for a row still built in code), the argued exception,
-  printed by that test.
+  printed by that test. **The distinct reasons are HELD (#2669)** in
+  `tests/free_form_models.json`, and the test fails when the documents carry
+  a reason the list does not, or the list one they do not: a new exception
+  is a one-line diff argued in its pull request. The list is rebuilt from the
+  TypeSpec with `node tests/tools/free_form_models.js --write`, never by hand;
+  `--check` says what differs, on a checkout, with no image build.
 * **NO MEMBER IS `required` UNLESS EVERY BRANCH SENDS IT**: the management API
   removes members after a view built them (an owner's projection, the console's
   own members).

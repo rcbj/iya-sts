@@ -40,6 +40,7 @@ const log = require('bunyan').createLogger({
 
 const ROOT = path.resolve(__dirname, '..');
 const { rowsOf } = require('./tools/openapi_inventory');
+const freeForm = require('./tools/free_form_models');
 
 function fakeApp() {
   log.debug("Entering fakeApp().");
@@ -2214,7 +2215,30 @@ function ruleOverDocuments(t) {
   });
   log.info('free-form models: ' + reasons.size + '\n  ' +
            Array.from(reasons).sort().join('\n  '));
+  // And the list is HELD (#2669): a reason the documents carry that the
+  // list does not, or one the list keeps that no document carries, fails,
+  // so a new exception is a deliberate one-line diff argued in its PR.
+  const differs = freeForm.describe(freeForm.compare(Array.from(reasons),
+                                                     freeForm.held()));
+  t.check(differs === '', differs ||
+          'the documents\' free-form models are the held list');
   log.debug("Leaving ruleOverDocuments().");
+}
+
+// The held list of free-form reasons is the TypeSpec's (#2669), checked
+// before the documents are built, so a stale list fails even where the build
+// does not run. `ruleOverDocuments()` then holds the built documents to it.
+function freeFormListHeld(t) {
+  log.debug("Entering freeFormListHeld().");
+  const differs = freeForm.describe(freeForm.compare(freeForm.fromSources(),
+                                                     freeForm.held()));
+  t.check(differs === '', differs ||
+          'models/api/*.tsp state exactly the held free-form reasons');
+  const file = JSON.parse(fs.readFileSync(path.join(__dirname,
+    'free_form_models.json'), 'utf8'));
+  t.check(file.count === file.reasons.length,
+          'the held list\'s count is its length (' + file.count + ')');
+  log.debug("Leaving freeFormListHeld().");
 }
 
 // `res.send` is the door. A JSON answer through `res.end()` would pass nothing.
@@ -2242,6 +2266,7 @@ async function run(t) {
   unionsAndExceptions(t);
   sharingKeepsWhatModelsSay(t);
   nothingAnswersRoundTheDoor(t);
+  freeFormListHeld(t);
   ruleOverDocuments(t);
   log.debug("Leaving run().");
 }
