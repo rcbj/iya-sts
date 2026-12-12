@@ -98,6 +98,21 @@ on:
         description: Also run the fuzz mode (5.5 hours; otherwise only on main)
         type: boolean
         default: false
+      # A MEASUREMENT ON THE FUZZ STACK (#1394): a name from
+      # schemathesis_kit.js's MEASURE_CHECKS (`conforming`). Non-empty runs
+      # the fuzz mode ALONE, so a measurement costs one runner rather than
+      # six; it records and never fails a cell. Empty, the default, changes
+      # nothing.
+      fuzz_measure:
+        description: Run only the fuzz mode, recording this measurement (conforming)
+        type: string
+        default: ''
+      # Exact cell keys for that run (STS_SCHEMATHESIS_SURFACES), such as
+      # `admin-api`. Empty is every cell.
+      fuzz_surfaces:
+        description: The fuzz cells to run, comma separated (empty is every cell)
+        type: string
+        default: ''
       # THE #444 JOBS (rcbj, 2026-11-15): off unless asked, each reported
       # SKIPPED; passed to the unit job and every launcher call as
       # STS_TEST_444. A push or a pull request has no inputs, so `off`.
@@ -417,10 +432,13 @@ jobs:
         # 48528832198 took about 6300 s of its compose budget, and four
         # PR runs the same afternoon on slower runners were stopped at job
         # 510 of 512 with nothing failed. The other modes had headroom.
-        # Fuzz alone on a push to main; on a dispatch the other five, and
+        # Fuzz alone on a push to main, and on a dispatch naming a
+        # `fuzz_measure` (#1394); on another dispatch the other five, and
         # fuzz as well when the `fuzz` input asks (see the job's `if`).
         include: >-
           ${{ fromJSON(github.event_name == 'push' && '[
+            {"mode":"fuzz","minutes":330,"bound":18000}
+          ]' || inputs.fuzz_measure != '' && '[
             {"mode":"fuzz","minutes":330,"bound":18000}
           ]' || inputs.fuzz && '[
             {"mode":"memory","minutes":180,"bound":7800},
@@ -481,6 +499,10 @@ jobs:
           STS_CLUSTER_MODE_TIMEOUT: ${{ matrix.bound }}
           STS_CELLS_MODE_TIMEOUT: ${{ matrix.bound }}
           STS_FUZZ_MODE_TIMEOUT: ${{ matrix.bound }}
+          # Empty unless a dispatch named them (#1394); run-tests.sh forwards
+          # each only when it is set.
+          STS_SCHEMATHESIS_MEASURE: ${{ inputs.fuzz_measure || '' }}
+          STS_SCHEMATHESIS_SURFACES: ${{ inputs.fuzz_surfaces || '' }}
         # The pulse is stopped here rather than left to the job's orphan
         # clean-up, so that the step's end is the launcher's.
         run: |
