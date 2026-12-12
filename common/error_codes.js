@@ -21480,6 +21480,14 @@ const CODES = [
       '(mode.issuesUnauthorizedCredentialConfigurations()).',
     spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
       '(HTTP 400)' },
+  { code: 'STS-VC-0189',
+    summary: 'The Token Status List was asked for as a CWT ' +
+      '(application/statuslist+cwt) in a realm whose credentials are signed ' +
+      'with an algorithm that has no COSE identifier: SLH-DSA, or one of the ' +
+      'two draft -03 composites (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). The ' +
+      'list is signed with the credentials\' key and algorithm, never another ' +
+      'one, so it is published as statuslist+jwt only (#2686).',
+    spec: 'draft-ietf-oauth-status-list section 11.3; HTTP 406' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',

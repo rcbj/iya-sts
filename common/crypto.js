@@ -14458,16 +14458,17 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
 //
-// THE HYBRIDS SIGN HERE TOO (#2635): ML-DSA-87-ES384 and ML-DSA-65-ES384,
-// under draft-ietf-jose-pq-composite-sigs-07's provisional identifiers, are
-// family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js` (always in
-// software: no PKCS#11 mechanism signs a composite) and the signature is the
-// draft's — the ML-DSA signature, then a DER Ecdsa-Sig-Value, which is not
-// the P1363 rule above and is not meant to be. `coseSpecToSign()`'s policy
-// question is what keeps them off by default: `signature_policy.ts` signs a
-// composite COSE row only where `cose.algorithms` names it, and never with
-// `keys.postQuantumSigning` off (STS-KEYS-0282). The status-list codec and
-// mdoc never name one.
+// THE HYBRIDS SIGN HERE TOO (#2635, #2686): the five composites of
+// draft-ietf-jose-pq-composite-sigs-07, under its provisional identifiers,
+// are family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js`
+// and the signature is the draft's — the ML-DSA signature, then
+// a DER Ecdsa-Sig-Value or a raw Ed25519 signature, which is not the P1363
+// rule above and is not meant to be. `coseSpecToSign()`'s policy question
+// is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, or where the
+// caller says another setting an administrator set chose it (a status-list
+// CWT, in `oid4vci.credentialSigningAlgorithm`), and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0282). mdoc never names one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -14532,7 +14533,7 @@ function refuseUnacceptableCose(coseAlg) {
 }
 
 // The row to sign with, or a refusal: a broken algorithm is never signed with.
-function coseSpecToSign(coseAlg) {
+function coseSpecToSign(coseAlg, signContext) {
   log.debug("Entering coseSpecToSign(). alg=" + coseAlg);
   const spec = coseSignatureAlg(coseAlg);
   if (!spec || spec.insecure) {
@@ -14541,7 +14542,8 @@ function coseSpecToSign(coseAlg) {
     throw new Error('COSE: this service does not sign with algorithm ' +
                     String(coseAlg) + '.');
   }
-  const cause = signaturePolicy.signCause('cose', String(coseAlg));
+  const cause = signaturePolicy.signCause('cose', String(coseAlg),
+                                         signContext || undefined);
   if (cause) {
     log.debug("Leaving coseSpecToSign(). Not signed here.");
     throw errorCodes.mark(new Error(cause.message), cause.code);
@@ -14558,12 +14560,14 @@ function coseSpecToSign(coseAlg) {
  *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
- * @param options - `external`, the external additional authenticated data
+ * @param options - `external`, the external additional authenticated data;
+ *   `signContext`, what `signature_policy.ts`'s `signCause()` is told of the
+ *   caller (`chosenBy`, the setting that chose the algorithm; #2686)
  * @returns the signature
  */
 function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
   log.debug("Entering coseSign1Sign(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   const toBeSigned = coseSigStructure(protectedBytes,
                                       options && options.external, payload);
   const signature = spec.family === 'pq'
@@ -14586,7 +14590,7 @@ function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
 async function coseSign1SignAsync(coseAlg, key, protectedBytes, payload,
                                   options) {
   log.debug("Entering coseSign1SignAsync(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   if (spec.family !== 'pq') {
     log.debug("Leaving coseSign1SignAsync(). In process.");
     return coseSign1Sign(coseAlg, key, protectedBytes, payload, options);
@@ -14776,6 +14780,17 @@ function nodePublicKeyOf(key) {
   }
 }
 
+// The registry's name for a post-quantum key `pqc_x509.js` read out of a
+// SubjectPublicKeyInfo: its id is the row's own for ML-DSA and SLH-DSA and
+// RFC 10073's PKI id for a composite (#2686). '' for neither.
+function coseNameOfPqKey(pqcId) {
+  log.debug("Entering coseNameOfPqKey(). " + pqcId);
+  const row = algorithmRegistry.bySpelling('x509', pqcId) ||
+    algorithmRegistry.byId(pqcId);
+  log.debug("Leaving coseNameOfPqKey().");
+  return row ? row.id : '';
+}
+
 // Does `signature` verify over `data` under `key` with COSE algorithm
 // `coseAlg`? SYNCHRONOUS — the WebAuthn assertion is checked inside a
 // synchronous block of `authn.ts`, and every algorithm here is microseconds
@@ -14820,7 +14835,15 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       if (spec.family === 'pq') {
         const read = key.kind === 'pq'
           ? pqcX509.decodeSpki(new Uint8Array(key.spki)) : null;
-        const ok = !!read && String(read.alg) === spec.name &&
+        // THE CERTIFICATE NAMES ITS KEY IN X.509's SPELLING (#2686): an
+        // ML-DSA key as `ML-DSA-87`, a composite as RFC 10073's PKI id
+        // (`mldsa87-ecdsa-p384-sha512`), while the COSE row is named
+        // `ML-DSA-87-ES384`. Compared as they stood, a composite
+        // attestation certificate never verified (nor an mdoc's, #2687):
+        // the registry maps the one to the other, and the key's bytes are
+        // RFC 10073's SerializePublicKey, what `pq_jose.js` reads.
+        const ok = !!read &&
+          coseNameOfPqKey(String(read.alg)) === spec.name &&
           !!pqJose.verify(spec.name, Buffer.from(read.pub), message, sig);
         log.debug("Leaving verifyCoseSignature(). " + spec.name +
                   " from a certificate " + ok);

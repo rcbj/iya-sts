@@ -4504,6 +4504,7 @@ Raised from: oid4vc/.
 | `STS-VC-0186` | A bbs-2023 derived proof did not verify (W3C Data Integrity BBS Cryptosuites v1.0, section 3.3.5): the reveal document, the issuer key, the label map, the indexes or the presentation header is not what it was derived for, or the proof is malformed (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0187` | An mso_mdoc credential could not be built (#1862): the holder key the proof named is not P-256, or the document signer could not sign the Mobile Security Object. | OpenID4VCI section 8.3: the credential endpoint answers server_error |
 | `STS-VC-0188` | A Credential Request named a credential_configuration_id the access token does not authorize: the token's scope does not carry the configuration's scope, and its authorization_details have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). Product mode only; development issues it (mode.issuesUnauthorizedCredentialConfigurations()). | OpenID4VCI section 8.3.1.2: unknown_credential_configuration (HTTP 400) |
+| `STS-VC-0189` | The Token Status List was asked for as a CWT (application/statuslist+cwt) in a realm whose credentials are signed with an algorithm that has no COSE identifier: SLH-DSA, or one of the two draft -03 composites (ML-DSA-65-Ed25519, ML-DSA-87-Ed448). The list is signed with the credentials' key and algorithm, never another one, so it is published as statuslist+jwt only (#2686). | draft-ietf-oauth-status-list section 11.3; HTTP 406 |
 
 ## STS-SSF
 

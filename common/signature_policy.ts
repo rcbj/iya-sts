@@ -81,9 +81,13 @@ interface Cause {
   message: string;
 }
 
-// What a signature is for, where that changes the answer.
+// What a signature is for, where that changes the answer. `chosenBy`
+// (#2686) names the setting an administrator chose the algorithm in, where
+// that is not the surface's own list: a status-list CWT is signed in
+// `oid4vci.credentialSigningAlgorithm`, the credentials' algorithm.
 interface SignContext {
   idToken?: boolean;
+  chosenBy?: string;
 }
 
 // The setting holding each surface's list, and its code when it refuses.
@@ -299,7 +303,15 @@ class SignaturePolicy {
                  message: 'this realm does not sign with ' + name +
                    ': keys.postQuantumSigning is off.' };
       }
-      if (!ids) {
+      // OR WHERE ANOTHER SETTING AN ADMINISTRATOR SET CHOSE IT (#2686): a
+      // status-list CWT is signed with the key and algorithm of the
+      // credentials it describes (draft-ietf-oauth-status-list section
+      // 11.3), so a realm whose `oid4vci.credentialSigningAlgorithm` is a
+      // composite has chosen it there, and asking for it again here would
+      // leave the CWT unsigned under an empty list that means "what each
+      // use case does today". A list that NAMES other algorithms still
+      // refuses it, above.
+      if (!ids && !(context && context.chosenBy)) {
         return { code: lists.signCode,
                  message: 'this realm does not sign with ' + name + ': its ' +
                    'COSE identifier is provisional, so it is signed with ' +
