@@ -120,7 +120,9 @@ each. The box in the header searches this version.
 [Configuration](configuration.md) ·
 [Configuration dump](configuration-dump.md) ·
 [Trust realms](trust-realms.md) ·
-[Listeners and hosted applications](listeners.md)
+[Listeners and hosted applications](listeners.md) ·
+[Configuring the HTTPS listeners](configure-https-listeners.md) ·
+[Video: post-quantum TLS on the HTTPS listeners](https-listeners-video.md)
 
 **Pages people read** —
 [User-facing pages](user-facing-pages.md) ·
