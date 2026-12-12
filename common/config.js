@@ -1701,6 +1701,30 @@ const SETTINGS = [
                  'ASVS 5.0.0 requirement 16.2.5 is not met, because a ' +
                  'credential reaches the log.' },
 
+  // A CREDENTIAL IN A FREE-FORM ANSWER (#2670, rcbj's decision on #1367,
+  // 2026-12-12: configurable, blocking by default). `common/response_models.ts`
+  // reads a value the published APIs relay as free-form for a member named
+  // like a credential and for a JWK's private members; this chooses whether
+  // such an answer is refused (`block`) or sent and logged (`log`). The same
+  // in both modes: a private key on an administrator's page is wrong in
+  // development too. `perProcess`: it governs this process's answers, every
+  // realm's alike, and a realm administrator may not loosen it for theirs.
+  { key: 'security.freeFormCredentials', group: 'Web security',
+    label: 'A credential in a relayed value',
+    env: 'STS_SECURITY_FREE_FORM_CREDENTIALS', type: 'enum',
+    enumValues: ['block', 'log'], dflt: 'block',
+    runtime: true, perProcess: true,
+    description: 'What the management, account, sign-in and report APIs ' +
+                 'do with an answer that relays a value whose shape is ' +
+                 'not this service\'s, such as a partner\'s metadata or a ' +
+                 'JWK Set, when that value holds a member named like a ' +
+                 'credential or a private JWK member. block, the default: ' +
+                 'the answer is not sent, the caller gets 500, and the log ' +
+                 'records STS-API-0149 with the member\'s name, never its ' +
+                 'value. log: the answer is sent and the same line is ' +
+                 'logged. Either way the request\'s audit row carries the ' +
+                 'code.' },
+
   { key: 'oauth2.allowConfidentialWithoutPkce', group: 'Web security',
     label: 'Let a confidential client omit PKCE',
     env: 'STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE', type: 'bool', dflt: false,

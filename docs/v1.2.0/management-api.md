@@ -408,6 +408,19 @@ An object whose keys are data, such as a directory entry's attribute names, is
 declared as a map with typed values. A value whose shape is not this service's to
 state is marked `x-free-form`, with the reason.
 
+A free-form value is still read for credentials. If it holds a member named
+like one (`password`, `client_secret`, `private_key`, `refresh_token`, in
+any of their spellings, holding a string that is not a mask such as
+`(withheld)`), or a private JWK member (`d`, `p`, `q`, `dp`, `dq`, `qi`,
+`oth`, AKP's `priv`, or `k` of an `oct` key) in an object that has `kty`, the
+answer is not sent, by default: the caller gets a `500` and the operator
+gets `STS-API-0149`, naming the member but never its value.
+`security.freeFormCredentials` = `log` sends such an answer and logs the
+same line. The examples of an OpenAPI document this service publishes about
+itself are not read, because they are written with its models. A
+free-form value nested more than 64 levels deep or holding
+more than 250000 members and elements is sent and logged as `STS-API-0150`.
+
 A federation act's `relationship` carries no credential and no directory entry:
 `GET /admin-api/federation?relationship=` says whether each credential is set.
 

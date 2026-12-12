@@ -31804,6 +31804,25 @@ const CODES = [
       'an adminApi.burstWindowS window, refused for the seconds left of ' +
       'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
+  { code: 'STS-API-0149',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for met its model, but a value its model leaves free-form ' +
+      '(a partner\'s document, a JWK Set, a relayed claim set) holds a ' +
+      'member named like a credential with a string in it, or a private ' +
+      'JWK member (d, p, q, dp, dq, qi, oth, priv, or k of an oct key) in ' +
+      'an object carrying kty (#2670). Under security.freeFormCredentials = ' +
+      'block, the default, it was not sent and the caller was answered ' +
+      '500; under log it was sent. The log line names the operation, the ' +
+      'status, the place and the member, never the value.',
+    spec: 'HTTP 500 (block), or the answer as it was (log)' },
+  { code: 'STS-API-0150',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for carries a free-form value nested deeper or holding ' +
+      'more members and elements than the bounds the response check ' +
+      'expects (#2670). Logged once per operation and place, and the ' +
+      'answer was sent: a bound says something unusual arrived, not that ' +
+      'it is wrong.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +

@@ -18537,7 +18537,8 @@ that threw.
 **rcbj's decision, 2026-11-05: every operation of the four published APIs
 (`/admin-api`, `/account-api`, `/authn-api`, `/report-api`) has a response model
 for every status, no model admits a member it does not declare, and every
-response is validated against it, always.** There is no setting, in either mode.
+response is validated against it, always.** There is no setting for the
+shape, in either mode (the credential check below has one).
 
 * **ONE DOOR.** Each API calls `install()` first under its prefix (the management
   API before its gate), which wraps `res.send`, so a gate's refusal meets the same
@@ -18561,6 +18562,21 @@ response is validated against it, always.** There is no setting, in either mode.
   is a one-line diff argued in its pull request. The list is rebuilt from the
   TypeSpec with `node tests/tools/free_form_models.js --write`, never by hand;
   `--check` says what differs, on a checkout, with no image build.
+* **A FREE-FORM VALUE IS STILL READ FOR CREDENTIALS (#2670, rcbj's decisions
+  on #1367, 2026-12-12)**: `x-free-form` is an ajv keyword in
+  `response_models.ts`, compiled with the model, that reads the value for a
+  member named `password`, `client_secret`, `private_key` or `refresh_token`
+  (any spelling) holding a string that is not a mask, and for a JWK's private
+  members (AKP's `priv` among them) in an object with `kty`. **Blocking by default** (`STS-API-0149`,
+  a 500), `security.freeFormCredentials` = `log` sends and logs; a value
+  beyond the depth and size bounds is logged and sent (`STS-API-0150`). A
+  place marked `x-free-form-kind: openapi` (a piece of an OpenAPI document
+  generated from `models/api/*.tsp`) leaves `example` and `examples` unread.
+  The name list, and the false positives that shaped it (bare `secret` on
+  the `application.secret-revealed` audit row, dual control's
+  `(withheld)`), are argued at `CREDENTIAL_NAMES`. **A new free-form site
+  that relays a credential on purpose is a design problem, not a reason to
+  widen the exemptions.**
 * **NO MEMBER IS `required` UNLESS EVERY BRANCH SENDS IT**: the management API
   removes members after a view built them (an owner's projection, the console's
   own members).

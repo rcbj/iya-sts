@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Mode produit uniquement. Désactivé, par défaut, le mot de passe généré pour le premier administrateur est écrit dans le fichier bootstrap-admin-password de persistence.dataDir, lisible par ce seul service, et le journal indique où. Activé, il est écrit dans le journal du service. AVERTISSEMENT : activé, l’exigence 16.2.5 d’ASVS 5.0.0 n’est pas respectée, car un identifiant atteint le journal. Le fichier d’un domaine de confiance ajoute à ce nom un trait d’union et l’identifiant du domaine. Un démarrage ultérieur supprime un fichier dès que le mot de passe qu’il contient n’ouvre plus son compte."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Un identifiant dans une valeur relayée"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Ce que font les API de gestion, de compte, de connexion et de rapports d’une réponse qui relaie une valeur dont la forme n’est pas celle de ce service, comme les métadonnées d’un partenaire ou un JWK Set, lorsque cette valeur contient un membre nommé comme un identifiant secret ou un membre privé d’une JWK. block, par défaut : la réponse n’est pas envoyée, l’appelant reçoit 500 et le journal enregistre STS-API-0149 avec le nom du membre, jamais sa valeur. log : la réponse est envoyée et la même ligne est journalisée. Dans les deux cas, la ligne d’audit de la requête porte le code."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Permettre à un client confidentiel d’omettre PKCE"

@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Sa product mode lang. Kapag naka-off, ang default, isinusulat ang password na nabuo para sa unang administrator sa file na bootstrap-admin-password sa persistence.dataDir, na ang serbisyong ito lang ang makakabasa, at sinasabi ng log kung saan. Kapag naka-on, isinusulat ito sa service log. BABALA: kapag naka-on, hindi natutugunan ang requirement 16.2.5 ng ASVS 5.0.0, dahil umaabot sa log ang credential. Nagdaragdag ang file ng isang trust realm ng gitling at ng realm id sa pangalang iyon. Ang susunod na pagsisimula ay nagbubura ng isang file kapag hindi na nabubuksan ng password na nasa loob nito ang account nito."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Isang kredensyal sa isang ipinasang value"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Ang ginagawa ng management, account, sign-in at report API sa isang sagot na nagpapasa ng value na ang hugis ay hindi sa serbisyong ito, gaya ng metadata ng isang partner o isang JWK Set, kapag ang value na iyon ay may member na pinangalanang parang kredensyal o isang pribadong member ng JWK. block, ang default: hindi ipinapadala ang sagot, tumatanggap ang tumawag ng 500, at itinatala ng log ang STS-API-0149 kasama ang pangalan ng member, hindi kailanman ang value nito. log: ipinapadala ang sagot at itinatala ang parehong linya. Sa alinmang paraan, dala ng audit row ng request ang code."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Hayaang hindi gumamit ng PKCE ang confidential client"
