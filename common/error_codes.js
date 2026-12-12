@@ -5614,9 +5614,9 @@ const CODES = [
       '{ ok: false, errors }' },
   { code: 'STS-PKI-0192',
     summary: 'An encryption key pair was asked for in a key type this ' +
-      'service does not issue one of (rsa-3072 and ec-p256, #168; and ' +
-      'ml-kem-512/768/1024 for an application\'s WS-Trust decryption key, ' +
-      '#2601).',
+      'service does not issue one of (rsa-3072 and ec-p256, #168; ec-p384, ' +
+      '#2660; and ml-kem-512/768/1024 for an application\'s WS-Trust ' +
+      'decryption key, #2601).',
     spec: 'the caller\'s refusal' },
   { code: 'STS-PKI-0193',
     summary: 'A certificate a merged certificate authority published from ' +
@@ -31101,9 +31101,9 @@ const CODES = [
   { code: 'STS-ADMIN-0945',
     summary: 'A WS-Trust decryption key pair could not be issued to an ' +
       'application from the realm\'s certificate authority: the realm has ' +
-      'none yet, the key type is not rsa-3072, ec-p256, ml-kem-512, ' +
-      'ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. Nothing was ' +
-      'written (#1668).',
+      'none yet, the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ' +
+      'ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. ' +
+      'Nothing was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-ADMIN-0946',

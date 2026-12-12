@@ -2195,9 +2195,10 @@ class CryptoMetadata {
                 'vendored table below.',
         keys: 'One encryption key pair per SAML 2.0, WS-Federation or ' +
               'OpenID Connect relationship, made when the relationship is ' +
-              'created: RSA 3072 or EC P-256 under the realm\'s ' +
-              'Intermediate, or for OpenID Connect X-Wing or ML-KEM-768, ' +
-              'which carry no certificate. Its private half is sealed under ' +
+              'created: RSA 3072, EC P-256 or EC P-384 under the ' +
+              'realm\'s Intermediate, or for OpenID Connect X-Wing or ' +
+              'ML-KEM-768, which carry no certificate. Its private half is ' +
+              'sealed under ' +
               'the key-encryption key wherever keys persist; a rotation ' +
               'keeps the one it replaced for ' +
               '`federation.encryptionKeyGraceS`, and only the current key ' +

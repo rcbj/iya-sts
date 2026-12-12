@@ -634,8 +634,8 @@ partner** and **Encryption**.
 
 | Field | Values (default first) |
 |---|---|
-| `fedEncryptionKeyType` | `rsa-3072` (the SAML 2.0 and WS-Federation default), `ec-p256` (the OpenID Connect default); for OpenID Connect only, the post-quantum `x-wing` and `ml-kem-768`, from Internet-Drafts few partners implement yet |
-| `fedKeyManagementAlgorithm` | XML: `rsa-oaep` (RSA key), `ecdh-es` (EC key). JOSE: `RSA-OAEP-256` or `RSA-OAEP` (**a warning: SHA-1**) for an RSA key; `ECDH-ES`, `ECDH-ES+A128KW` or `ECDH-ES+A256KW` for an EC key; `HPKE-10-KE` for `x-wing`, `ML-KEM-768` for `ml-kem-768`. Empty means the key type's default |
+| `fedEncryptionKeyType` | `rsa-3072` (the SAML 2.0 and WS-Federation default), `ec-p256` (the OpenID Connect default), `ec-p384` (ECDH on P-384, for a partner held to CNSA 1.0); for OpenID Connect only, the post-quantum `x-wing` and `ml-kem-768`, from Internet-Drafts few partners implement yet |
+| `fedKeyManagementAlgorithm` | XML: `rsa-oaep` (RSA key), `ecdh-es` (EC key). JOSE: `RSA-OAEP-256` or `RSA-OAEP` (**a warning: SHA-1**) for an RSA key; `ECDH-ES`, `ECDH-ES+A128KW` or `ECDH-ES+A256KW` for an EC key (P-256 or P-384); `HPKE-10-KE` for `x-wing`, `ML-KEM-768` for `ml-kem-768`. Empty means the key type's default |
 | `fedContentEncryptionAlgorithm` | XML: `aes256-gcm`, `aes128-gcm`. JOSE: `A256GCM`, `A128GCM` |
 
 AES-CBC, `rsa-1_5` and `RSA1_5` are refused in every mode, on the field and

@@ -1056,8 +1056,8 @@
     "text": "Anumang pinangangalanan ng `DigestMethod` ng partner, mula sa vendored na table sa ibaba."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
+    "en": "0bc95804de1d04eb",
+    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256/P-384 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

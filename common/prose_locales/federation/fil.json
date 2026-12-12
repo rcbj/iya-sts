@@ -464,8 +464,8 @@
     "text": "I-REQUIRE NA PIRMADO ANG SAML LogoutRequest AT LogoutResponse NG PARTNER, gaya ng sinasabi ng saml-profiles-2.0-os section 4.4.4.1 na DAPAT. NAKA-ON bilang default at PALAGING naka-on sa product mode, kung saan tinatanggihan ang pag-off nito (STS-FED-0132). Kapag off — development lang — tinatanggap ang HINDI PIRMADONG logout message, na hinahayaan ang sinumang makakapagpangalan ng partner session ng isang tao na tapusin ito: ang tanging dahilan ay isang partner na sinusubok na hindi pa makapirma. Vine-verify sa alinmang kaso ang signature na MAYROON."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "ANG URI NG KEY NA PINAG-E-ENCRYPT-AN NG PARTNER: rsa-3072 (ang default para sa SAML 2.0 at WS-Federation) o ec-p256 (ang default para sa OpenID Connect) — o, para sa OpenID Connect lang, isang post-quantum (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), isang AKP key na inilalathala sa JWKS ng relationship nang walang certificate, mula sa mga Internet-Draft na kaunti pa lang na partner ang nagpapatupad. Ang pagbabago nito ay agad na nag-iissue ng bagong key ng ganoong uri at itinatago ang luma nang federation.encryptionKeyGraceS, gaya ng sa rotation."
+    "en": "3c1a87044ac471e4",
+    "text": "ANG URI NG KEY NA PINAG-E-ENCRYPT-AN NG PARTNER: rsa-3072 (ang default para sa SAML 2.0 at WS-Federation) o ec-p256 (ang default para sa OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — o, para sa OpenID Connect lang, isang post-quantum (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), isang AKP key na inilalathala sa JWKS ng relationship nang walang certificate, mula sa mga Internet-Draft na kaunti pa lang na partner ang nagpapatupad. Ang pagbabago nito ay agad na nag-iissue ng bagong key ng ganoong uri at itinatago ang luma nang federation.encryptionKeyGraceS, gaya ng sa rotation."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

@@ -1056,8 +1056,8 @@
     "text": "Was auch immer die `DigestMethod` des Partners nennt, aus der mitgelieferten Tabelle unten."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Ein Verschlüsselungsschlüsselpaar je SAML-2.0-, WS-Federation- oder OpenID-Connect-Beziehung, erzeugt, wenn die Beziehung angelegt wird: RSA 3072 oder EC P-256 unter der Intermediate des Vertrauensbereichs, oder für OpenID Connect X-Wing oder ML-KEM-768, die kein Zertifikat tragen. Die private Hälfte wird überall dort unter dem Schlüsselverschlüsselungsschlüssel versiegelt, wo Schlüssel fortbestehen; eine Rotation behält den ersetzten für `federation.encryptionKeyGraceS`, und nur der aktuelle Schlüssel wird veröffentlicht. Was signiert wird, wird mit dem Signierschlüssel des Vertrauensbereichs signiert."
+    "en": "0bc95804de1d04eb",
+    "text": "Ein Verschlüsselungsschlüsselpaar je SAML-2.0-, WS-Federation- oder OpenID-Connect-Beziehung, erzeugt, wenn die Beziehung angelegt wird: RSA 3072 oder EC P-256/P-384 unter der Intermediate des Vertrauensbereichs, oder für OpenID Connect X-Wing oder ML-KEM-768, die kein Zertifikat tragen. Die private Hälfte wird überall dort unter dem Schlüsselverschlüsselungsschlüssel versiegelt, wo Schlüssel fortbestehen; eine Rotation behält den ersetzten für `federation.encryptionKeyGraceS`, und nur der aktuelle Schlüssel wird veröffentlicht. Was signiert wird, wird mit dem Signierschlüssel des Vertrauensbereichs signiert."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

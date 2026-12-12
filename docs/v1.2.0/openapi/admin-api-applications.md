@@ -5451,7 +5451,7 @@ Scope: `admin:write`.
 
 **Issue an application its own WS-Trust decryption key pair from this realm's CA**
 
-Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ml-kem-512, ml-kem-768 or ml-kem-1024 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).
+Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ml-kem-512, ml-kem-768 or ml-kem-1024 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).
 
 **Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.
 
@@ -5470,7 +5470,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `application` | string | yes | The application's identifier, exactly as this registry holds it. |
 | `days` | integer |  | The certificate's lifetime in days; pki.leafLifetimeDays when absent. Clamped to the Issuing CA's own expiry. |
-| `keyAlg` | one of `rsa-3072`, `ec-p256`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` |  | The key type: `rsa-3072` (the default), `ec-p256`, or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601). |
+| `keyAlg` | one of `rsa-3072`, `ec-p256`, `ec-p384`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` |  | The key type: `rsa-3072` (the default), `ec-p256`, `ec-p384` (#2660, ECDH on P-384 for CNSA), or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601). |
 
 **200**: The key pair issued, as it now stands.
 

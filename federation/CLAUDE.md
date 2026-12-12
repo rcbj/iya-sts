@@ -1873,6 +1873,15 @@ are refused in every mode, on the write (`STS-FED-0139`) and on a document
 `STS-FED-0143`. Setting a new key type issues a key of that type at once, as a
 rotation.
 
+**EC P-384 (`ec-p384`, #2660, rcbj 2026-12-12)** is a key type beside the two
+defaults, for a partner held to CNSA 1.0. A key is matched to a document by
+the model's `keyManagementForKeyType` pairing (`keyTypeFits()`), never by one
+key type per algorithm: until #2660 ECDH meant `ec-p256` by name, which would
+have left a P-384 key nothing to open. So an EC key on either curve decrypts
+an ECDH-ES document, a P-256 key replaced by a P-384 one keeps decrypting
+through its grace, and a change between the curves keeps a key management
+the new key can do (`ECDH-ES+A256KW` stays) instead of resetting it.
+
 **DECRYPTING** is `common/crypto.js`'s `decryptElement()` and
 `decryptJweCompact()` under the relationship's allow-list. The SAML path opens
 the token first (`openToken()`: one assertion or one encrypted one, never

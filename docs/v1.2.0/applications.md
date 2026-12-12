@@ -654,8 +654,9 @@ two routes, each visible to the other immediately.
   issuer, serial, validity, SHA-256 and `#ThumbprintSHA1` thumbprints and a
   **Download the certificate (PEM)** link; **Issue a key pair** from the
   realm's certificate authority (`CN=<application>-encrypt`, the
-  `key-encipherment` profile, `rsa-3072` or `ec-p256`); a box for a PEM
-  certificate and its private key with **Upload the key pair**; and
+  `key-encipherment` profile, `rsa-3072`, `ec-p256`, `ec-p384` or
+  ML-KEM); a box for a PEM certificate and its private key with **Upload
+  the key pair**; and
   **Remove the key pair**. The private key is never shown or answered.
   `credentials.wstrustDecryption` of `GET /admin-api/applications?application=`
   is the same state. [Configuring WS-Trust](configure-ws-trust.md#an-applications-own-decryption-key-pair)

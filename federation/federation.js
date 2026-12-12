@@ -1671,7 +1671,8 @@ function defaultManagementFor(family, keyType) {
     log.debug("Leaving defaultManagementFor(). A post-quantum key.");
     return MANAGEMENT_FOR_KEY[keyType][0];
   }
-  const ec = keyType === 'ec-p256';
+  // Any EC key type agrees (#2660 added ec-p384 beside ec-p256).
+  const ec = /^ec-/.test(String(keyType));
   log.debug("Leaving defaultManagementFor().");
   return family === 'jose' ? (ec ? 'ECDH-ES' : 'RSA-OAEP-256')
                            : (ec ? 'ecdh-es' : 'rsa-oaep');
@@ -2009,8 +2010,8 @@ function encryptionFieldProblem(record, field, value) {
              message: value + ' is a post-quantum key for an OpenID ' +
                       'Connect ID Token (JWE). A SAML 2.0 or WS-Federation ' +
                       'assertion is XML Encryption, which defines no ' +
-                      'post-quantum key transport; use rsa-3072 or ' +
-                      'ec-p256.' };
+                      'post-quantum key transport; use ' +
+                      LISTS.classicalKeyTypes.join(', ') + '.' };
   }
   const allowed = field === 'fedEncryptionKeyType' ? ENCRYPTION_KEY_TYPES
     : field === 'fedKeyManagementAlgorithm'
@@ -4044,10 +4045,17 @@ function update(id, change) {
   // value may be one the new key cannot do, and a relationship whose
   // algorithm and key disagree accepts nothing. The key itself is issued by
   // the action that called this — see admin-core's federationAction().
+  // One the new key CAN do is kept (#2660): ec-p256 to ec-p384 leaves an
+  // ECDH-ES+A256KW relationship on ECDH-ES+A256KW, which its partner is
+  // configured for, rather than moving it to the default under it.
   if (row.name === 'fedEncryptionKeyType' && value !== '' &&
       value !== before) {
-    record.fedKeyManagementAlgorithm =
-      defaultManagementFor(encryptionFamilyOf(record), value);
+    const kept = String(record.fedKeyManagementAlgorithm || '');
+    if (!(MANAGEMENT_FOR_KEY[value] &&
+          MANAGEMENT_FOR_KEY[value].indexOf(kept) >= 0)) {
+      record.fedKeyManagementAlgorithm =
+        defaultManagementFor(encryptionFamilyOf(record), value);
+    }
   }
   // The two sign-out switches default ON (#167), so an empty value is TRUE.
   if (row.name === 'fedAcceptSignout' ||
