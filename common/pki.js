@@ -7997,7 +7997,11 @@ function jwsAlgFor(keyDesc, sigAlgId) {
   // for, which `pubToJwk()` has already refused. A composite JOSE names
   // (#2685) gets that name: its X.509 and JOSE octets are the same key.
   if (keyDesc.kind === 'pqc') {
-    const subject = algorithmRegistry.byId(keyDesc.pqc);
+    // An ML-DSA or SLH-DSA key is described by its registry id; a composite
+    // by its X.509 spelling (`mldsa65-ecdsa-p256-sha512`), which byId()
+    // does not know (#2685).
+    const subject = algorithmRegistry.byId(keyDesc.pqc) ||
+                    algorithmRegistry.bySpelling('x509', keyDesc.pqc);
     log.debug('Leaving jwsAlgFor(). ' +
               ((subject && subject.jose) || 'None') + '.');
     return (subject && subject.jose) || null;
