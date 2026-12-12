@@ -363,7 +363,8 @@ class FapiClient {
     const which = DPOP_ALGS.indexOf(String(alg || '')) >= 0
       ? String(alg) : 'ES256';
     const pair = stsCrypto.generateSigningJwkPair(which);
-    const open = pair.publicJwk;
+    // One of two JWK shapes, AKP or EC/OKP, read by `kty` below.
+    const open: Json = pair.publicJwk;
     log.debug("Leaving FapiClient.newKey().");
     if (stsCrypto.isPqJwsAlg(which)) {
       // RFC 9964 section 3's public members and nothing else: a DPoP
