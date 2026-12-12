@@ -10,7 +10,7 @@ shaped that way. [Persistence](persistence.md) covers turning the store on, the
 compose stack and what survives a restart. This page covers only what is in
 the database.
 
-**Schema version 34**: 43 tables and 47 secondary indexes in a schema of their
+**Schema version 34**: 44 tables and 52 secondary indexes in a schema of their
 own, `sts`.
 
 ## Where the schema is written down
@@ -62,6 +62,15 @@ and answers more slowly until the owner runs the script. Connected as the
 table's owner, it builds them itself in the background with `CREATE INDEX
 CONCURRENTLY` (`STS-STORE-0173` if that fails).
 
+A release 1.1.x database is version 32. `postgres/upgrade-1.1.0.sql`, run
+as the table owner BEFORE the 1.2.0 image starts, adds `sts_audit` and the
+rest of version 33 and stores the values that keep an upgraded deployment
+behaving as it did; the 1.2.0 service refuses to start without the audit
+table, because its application role cannot create it. It refuses a store
+below version 32: run `upgrade-1.0.0.sql` first. MariaDB's counterpart is
+`mariadb/upgrade-1.1.0.sql`. The [release notes](release-notes.md) say what
+each stored value is for.
+
 | Version | What it added |
 |---|---|
 | 1 | `sts_ldap_entries`, `sts_realms`, `sts_appconfig` |
@@ -96,8 +105,8 @@ CONCURRENTLY` (`STS-STORE-0173` if that fails).
 | 30 | `sts_cluster_locks`: a row per named lock, locked `FOR UPDATE` by the portable cluster statements in place of `pg_advisory_xact_lock` (#677) |
 | 31 | `sts_ldap_entries_asked_names` rebuilt for `stsassertionkeypair` and `stssamlassertionkeypair` (#1290) |
 | 32 | the partial index `sts_sessions_started` on `(realm, started_at DESC, key) WHERE chosen`, so the console's live session pages walk newest first (#882). MariaDB has the same columns and no predicate |
-| 33 | `sts_audit`, the audit log as one sealed row per event, where the application role may only add and read rows, and the two functions old rows leave through, `sts_audit_retain` and `sts_audit_purge_realm` (#1616). `postgres/upgrade-1.1.0.sql` builds them on a 1.1 store |
-| 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328). And `sts_audit_realm_gone`, the time each realm was removed or retired as the database recorded it, with the trigger on `sts_realms` that writes it (#2585); `postgres/upgrade-1.1.0.sql` builds them too |
+| 33 | `sts_audit`, the audit log as one sealed row per event, where the application role may only add and read rows, and the two functions old rows leave through, `sts_audit_retain` and `sts_audit_purge_realm` (#1616); and `sts_transactions`, the transaction registry (#2447). `postgres/upgrade-1.1.0.sql` builds them on a 1.1 store |
+| 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328). And `sts_audit_realm_gone`, the time each realm was removed or retired as the database recorded it, with the trigger on `sts_realms` that writes it (#2585). `postgres/upgrade-1.1.0.sql` builds the table and its trigger, rebuilds the index where it lacks `stslocalizedclaims` (#2662), and records 34 |
 
 **Versions 27, 28, 31 and 34 rebuild an index on a large table.** The script drops
 `sts_ldap_entries_asked_names` and builds it again with the new list of
@@ -904,6 +913,19 @@ Primary key `(realm)`. The application role may read it and nothing more.
 The service never creates it: made by that role, it would be that role's to
 write. Without it, `sts_audit_purge_realm` removes nothing.
 
+## `sts_transactions`
+
+The transaction registry (#2447): one row per transaction identifier this
+installation issued, so a protected account operation redeems it exactly
+once. The primary key is the SHA-256 of the identifier, never the identifier,
+and `status_hash` (unique) the SHA-256 of the second secret returned at
+creation; a tombstone rewrites that column so the secret stops naming a row.
+Nothing in the row is sealed, because nothing in it is a secret. Times are
+milliseconds of the database's clock. One copy serves the whole installation,
+so that redeeming is one conditional `UPDATE`. Every column is in
+[Persistence models](data-model-persistence.md#sts_transactions), and what
+the registry is for in [Transaction replay protection](transactions.md).
+
 ## `sts_schema`
 
 This table holds one row per version applied (`version` int PK, `applied_at`
@@ -915,8 +937,8 @@ open, and `schema.sql` inserts the same number.
 ## Indexes
 
 Every table has a primary key, given with the table above; PostgreSQL builds
-a unique B-tree for each. This section lists the 44 indexes **beyond** the
-primary keys, by table. "Partial" means the index holds only the rows that
+a unique B-tree for each. This section lists the indexes **beyond** the
+primary keys, by table; `sts_audit`'s is with [its table](#sts_audit). "Partial" means the index holds only the rows that
 match its condition, which keeps it small and cheap to write.
 
 **No index is over a sealed value**: PostgreSQL cannot read one, so it could
@@ -987,6 +1009,19 @@ All nine are B-trees and partial.
 | `sts_cluster_claims_expiry` | `sts_cluster_claims` | `expires_at` | B-tree | the claims past their life, for the purge |
 | `sts_cluster_windows_expiry` | `sts_cluster_windows` | `window_ends_at` | B-tree | the rate-limit windows that have ended, for the purge |
 | `sts_cluster_budgets_expiry` | `sts_cluster_budgets` | `expires_at` | B-tree | the budgets of grants that have ended, for the purge |
+
+### `sts_transactions` (5)
+
+All five are B-trees. `status_hash` also has the unique index of its
+constraint.
+
+| Index | Over | What it answers |
+|---|---|---|
+| `sts_transactions_expiry` | `redemption`, `expires_at` | the issued transactions that have expired, for the sweep |
+| `sts_transactions_finished` | `redemption`, `finished_at` | the finished transactions, for the sweep |
+| `sts_transactions_pending` | `redemption`, `outcome`, `redeemed_at` | the redemptions still waiting for an outcome |
+| `sts_transactions_live` | `realm`, `redemption`, `outcome`, `expires_at` | a realm's live transactions, counted against its cap when one is created |
+| `sts_transactions_tombstoned` | `redemption`, `tombstoned_at` | the tombstones, newest first, to keep the newest `transactions.maxTombstones` |
 
 ### Risk scoring (10)
 

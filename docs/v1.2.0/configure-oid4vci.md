@@ -44,8 +44,8 @@ The API equivalents of the settings tab are `POST /admin-api/config/set`,
 **The live list of what this issuer offers** is its metadata,
 `/.well-known/openid-credential-issuer` (in a trust realm,
 `/.well-known/openid-credential-issuer/realm/<id>`). Read it rather than a
-copy. It names six configurations: `dc+sd-jwt`, `jwt_vc_json`, `ldp_vc`
-(with `bbs-2023`) and `mso_mdoc`. The configurations themselves are fixed
+copy. It names six configurations in four formats: `dc+sd-jwt`,
+`jwt_vc_json`, `ldp_vc` (with `bbs-2023`) and `mso_mdoc`. The configurations themselves are fixed
 and are not set anywhere. An `mso_mdoc` is `IdentityCredentialMdoc`, signed
 with COSE ES256 (`-7`) or ESP256 (`-9`).
 
@@ -68,7 +68,9 @@ with COSE ES256 (`-7`) or ESP256 (`-9`).
   an offer for somebody else.
 * **Signing keys.** Development mode makes new credential signing keys on
   every start and rotates nothing. Product mode keeps them in the store and
-  rotates them on `signing.credentialRotationIntervalDays`.
+  rotates them on a schedule: the BBS key on
+  `signing.credentialRotationIntervalDays`, the credential-signing key on
+  `keys.credentialSignerRotationIntervalDays`.
 * **A wallet client.** Product mode refuses an unregistered client, so a
   wallet that names a `client_id` must be registered. A wallet that redeems a
   pre-authorized code without naming one is the anonymous wallet
@@ -423,7 +425,7 @@ api config/set '{"key":"oid4vci.requestEncryptionRequired","value":true}'
 api config/set '{"key":"oid4vci.responseEncryptionRequired","value":true}'
 ```
 
-`oid4vci.requestEncryptionKeyBits` (2048) sets the size of the realm's
+`oid4vci.requestEncryptionKeyBits` (2048, or 3072 in product) sets the size of the realm's
 RSA-OAEP-256 key. It applies to keys made after the change.
 `oid4vci.requestEncryptionEncValues` and `…responseEncryptionEncValues`
 (`A128GCM,A256GCM`) list the content encryption algorithms offered. In the

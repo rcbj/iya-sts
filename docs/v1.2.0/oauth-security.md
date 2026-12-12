@@ -267,7 +267,7 @@ The OpenID Foundation's *FAPI 2.0 Http Signatures*, **draft of 26 June 2026**,
 profiles RFC 9421 (HTTP Message Signatures) and RFC 9530 (Digest Fields) for
 two messages: a resource request and a resource response. This service
 implements both halves at every resource server that takes an OAuth access
-token. Those are UserInfo, the RFC 9470 step-up resource, the OpenID4VCI
+token. Those are UserInfo, the OpenID4VCI
 endpoints, `/scim/v2`, the Shared Signals endpoints, Grant Management and the
 W3C VC API. The draft says nothing about how it is turned on, so
 it is a setting of its own and not a value of `oauth2.fapi`.
@@ -355,8 +355,8 @@ Every module ends with a WARNING, because this service's key set carries
 post-quantum keys the suite cannot read. The suite has no FAPI 1.0 Baseline
 plan any more. Baseline is covered by this repository's own tests only.
 
-A resource this service serves (UserInfo, `/oauth2/grants/{id}` and the
-step-up resource) returns `x-fapi-interaction-id`: the client's value when it
+A resource this service serves (UserInfo and `/oauth2/grants/{id}`)
+returns `x-fapi-interaction-id`: the client's value when it
 sent a UUID, and a new UUID when it did not (FAPI 1.0 Baseline section 6.2.1).
 
 ### FAPI-CIBA
@@ -486,12 +486,12 @@ must be that issuer. The ID Token must carry the application's own `client_id`
 in `aud`, the `nonce` it asked for and, where the document was read, that issuer
 in `iss`. A sign-in that fails one of these does not complete.
 
-### Requiring a sender constraint — five settings
+### Requiring a sender constraint — six settings
 
 Neither mode requires DPoP or mutual TLS. OAuth 2.1 section 4.3.1 lets a public
 client's refresh token be **either** sender-constrained **or** rotated, and this
 service rotates. RFC 9700 section 2.2.1 makes a sender-constrained access token
-a SHOULD. These five settings go further, and every one of them is **off by
+a SHOULD. These six settings go further, and every one of them is **off by
 default**:
 
 | Setting | Effect |
@@ -510,8 +510,8 @@ default**:
   would let whoever holds it choose the key.
 * **The access-token settings apply at the resource side only.** The token
   endpoint keeps minting Bearer tokens and the resources refuse them, so a
-  client can be driven against the refusal. They cover UserInfo, the step-up
-  resource, the OpenID4VCI endpoints, `/scim/v2`, Shared Signals,
+  client can be driven against the refusal. They cover UserInfo, the
+  OpenID4VCI endpoints, `/scim/v2`, Shared Signals,
   `/admin-api` and the debugger. They do not cover GNAP tokens, a registration
   access token, or endpoints that take a token as a parameter (introspection,
   revocation, token exchange). A token this service did not issue is held to
@@ -620,8 +620,8 @@ answer in the ID Token's `acr`.
 
 This service is permissive on purpose in development mode, and a client that
 has only ever been pointed at a permissive server has never run the code paths
-it will need in production. RFC 9700 is a list of things a real authorization
-server refuses, so it is here as a switch. With `oauth2.rfc9700` off, nothing in
+it will need in production. RFC 9700 is a list of things an authorization
+server should refuse, so it is here as a switch. With `oauth2.rfc9700` off, nothing in
 `oauth2_bcp.js` runs. With it on, the whole of section 2 is enforced, both
 discovery documents stop advertising what would now be refused, and the main
 port is an HTTPS listener, so every URL those documents publish, the issuer
@@ -795,7 +795,7 @@ verify their own tokens, and each also refuses a DPoP-bound token presented as
 `Bearer` (`STS-API-0120`, `STS-DBG-0031`) and reads `Authorization: DPoP`. That
 refusal holds in every mode whatever the settings say, because it honours a
 constraint the token already carries. Requiring a constraint where the token has
-none is the job of the [five settings](#requiring-a-sender-constraint--five-settings).
+none is the job of the [six settings](#requiring-a-sender-constraint--six-settings).
 
 ### Audience restriction and least privilege (section 2.3)
 
@@ -1179,7 +1179,7 @@ POST /tenant-alpha/oauth2/token  grant_type=client_credentials  →  unsupported
 `/admin/sts-metadata` lists the authorization servers this process has served,
 described by hand because one route (`/:as/oauth2/…`) serves all of them. The
 authorization servers of a realm sign with that realm's keys: separate issuers
-sharing keys, which a real deployment would not do. The profiles are
+that share keys. The profiles are
 configuration, kept in the persistence store (gone on restart in development
 mode, kept in product mode on postgres), not in the directory.
 
@@ -1421,7 +1421,7 @@ half, verifying `event.origin`, is a row with `enforced: no`.
 *Resource servers MUST treat access tokens as secrets and MUST NOT store them in
 plaintext.* This service keeps the tokens it issues and shows them on
 `/admin/tokens`, which is what lets the console show somebody the JWT they just
-received. The audit log redacts them. A real resource server must do the
+received. The audit log redacts them. A resource server must do the
 opposite, and the row (`tokens-are-secrets`, `enforced: no`) says not to copy
 this part.
 
@@ -1432,7 +1432,7 @@ Three requirements are the client's, so this server reports them: a **reused
 issuance, since section 2.2's sender constraint is a SHOULD and a client binds by
 sending a proof; and a client authenticating with a **shared secret**. The mode
 requires no sender constraint, because this service exists to exercise Bearer
-clients too; the [five settings](#requiring-a-sender-constraint--five-settings)
+clients too; the [six settings](#requiring-a-sender-constraint--six-settings)
 are how an operator goes further than RFC 9700, deliberately and by an act.
 
 ### What the mode does not cover

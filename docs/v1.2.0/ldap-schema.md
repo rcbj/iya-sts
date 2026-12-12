@@ -43,7 +43,15 @@ dc=example,dc=com                       domain, dcObject
 ├── ou=roles                            stsRole
 ├── ou=policies                         xacmlPolicy
 ├── ou=peps                             xacmlPep
+├── ou=pepClusters                      xacmlPepCluster             (#1760)
+├── ou=attributesources                 stsAttributeSource
+├── ou=kerberosTrusts                   stsKrb5Trust                (#430)
 ├── ou=passwordPolicies                 pwdPolicy + stsPasswordPolicy
+├── ou=authnPolicies                    stsAuthnPolicy
+├── ou=passkeyPolicies                  stsPasskeyPolicy
+├── ou=localePolicies                   stsLocalePolicy
+├── ou=postLoginPolicies                stsPostLoginPolicy
+├── ou=serviceAccountPolicies           stsServiceAccountPolicy
 ├── ou=attributePolicies                stsAttributePolicy          (#396)
 ├── ou=attributeDefinitions             stsAttributeDefinition      (#396)
 ├── ou=spiffe
@@ -69,7 +77,7 @@ are seeded, in both modes.
 | `createTimestamp`, `modifyTimestamp` | RFC 4512 | generalized time. Read-only in product mode |
 | `entryDN` | RFC 5020 | computed at search time; read-only in product mode |
 | `stsEntryUuidAlias` | this service | the losing `entryUUID` of a two-process create race, resolved to the same entry. Protected like `entryUUID` |
-| `memberOf` | computed | a person's groups, derived from `member` values, never stored |
+| `memberOf` | convention (never standardised) | stored only as a client writes it: nothing here maintains or computes it. `/admin/groups` reports an entry whose `memberOf` names a group that does not list it back, and `groups.claimFromMemberOf` decides whether such a value counts |
 
 ---
 
@@ -197,8 +205,8 @@ certificate uploaded instead), the validity, and — when it was revoked here �
 ## Groups: `ou=groups`
 
 `objectClass: top, groupOfNames`, with `cn`, `member` (DNs) and `description`.
-Referential integrity is not enforced: deleting a person leaves their DN in
-`member`. **A group grants nothing by being a group.** It grants only what a
+Deleting an entry takes its DN out of every group that lists it (#1612), and
+a member that names no entry cannot be added. **A group grants nothing by being a group.** It grants only what a
 roster or a role names it for:
 
 | Group | Grants |
@@ -552,6 +560,17 @@ included (`SECRET_ATTRIBUTES` in `ldap/ldap_server.js`):
   `gnapMacaroonKey`
 * devices: `stsDeviceSecretHash` (from #130)
 * the Federation Entity Key table: `stsOidfedKeys` (from #132)
+* service accounts and outbound credentials: `stsPreviousPassword` (a
+  service account's previous password during a rotation), `secretDestCredential`
+  (a secret destination's write credential), and an outbound SCIM client's
+  `scimClientPassword`, `scimClientOAuthClientSecret` and
+  `scimClientTlsPrivateKey`
+* more private keys and tokens: `didPrivateKeys` (an application DID's),
+  `wstrustDecryptionPrivateKey` (an application's WS-Trust decryption key),
+  `stsKrb5TrustKeys` (a Kerberos trust's inter-realm keys) and
+  `stsPseudonymVerifyToken` (a pseudonym verification link's hash)
+* `stsProfilePhoto` (the id a person's photo address is made of, and the
+  partner address it was copied from)
 
 **Some are withheld in every mode**, replaced by a placeholder in searches and
 in the directory dump: the certificate-enrollment secrets, the Kerberos keys,

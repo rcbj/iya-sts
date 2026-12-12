@@ -129,8 +129,8 @@ above the person's usual score.
 | `automated-client` | ×10 | the User-Agent belongs to an automated client |
 | `new-tls-stack` | ×2 | the connection's TLS client fingerprint (JA4) is one this person has not signed in with before |
 | `new-device` | ×2 | the browser's fingerprint is one this person has not signed in from before (only with `risk.fingerprinting` on) |
-| `account-failures` | ×3 | five or more refused passwords for this person in the last hour |
-| `network-failures` | ×3 | twenty or more refused passwords from this network in the last hour — **not counted for an address on the realm's operator allow list**, which the operator has declared trusted (#311) |
+| `account-failures` | ×3 | `risk.accountFailureThreshold` (five) or more refused passwords for this person in the last hour |
+| `network-failures` | ×3 | `risk.networkFailureThreshold` (twenty) or more refused passwords from this network in the last hour — **not counted for an address on the realm's operator allow list**, which the operator has declared trusted (#311) |
 | `authenticator-compromised` | ×50 | the security key's model is reported revoked or compromised in the FIDO metadata. A key whose signature counter went backwards (a clone) sets the person's standing to HIGH with this signal at once, and RISC `credential-compromise` is sent once: the policy's credential-compromise reaction to that standing is recorded as already sent |
 | `network-signups` | ×3 | `risk.networkSignupThreshold` (ten) or more accounts created by federated sign-ins from this network in the last hour (#565). Not counted for an address on the realm's operator allow list, and capped in a known context like the other address signals |
 | `new-federated-provider` | ×2 | a federation partner or consumer provider this person has not signed in through before (#565). Waits for `risk.minimumHistory`, as `new-device` does |
@@ -382,8 +382,9 @@ Permit means the reaction is taken:
 Each reaction is taken once per assessment, however many times the change is
 seen. In development mode only the announcement is made; the other reactions
 are recorded as observed, unless `risk.enforceInDevelopment` is on. The
-console and portal are receivers of this service's own Shared Signals, so an
-announcement also reaches their signal inboxes.
+console, the portal and the reports application are receivers of this
+service's own Shared Signals, so an announcement also reaches their signal
+inboxes.
 
 Like the issuance policy, `risk-response` is an ordinary policy on **XACML →
 Policies**, named by `xacml.riskResponsePolicy`. A realm's own override
@@ -1034,6 +1035,8 @@ kept in step with `common/config.js`.
 | `risk.calibrationHighPercent` | `STS_RISK_CALIBRATION_HIGH_PERCENT` | `1` | The share of sign-ins calibration aims to have at HIGH. |
 | `risk.recordFailures` | `STS_RISK_RECORD_FAILURES` | `true` | Record every refused password. |
 | `risk.failureRetentionDays` | `STS_RISK_FAILURE_RETENTION_DAYS` | `30` | How long a refused password is kept. |
+| `risk.accountFailureThreshold` | `STS_RISK_ACCOUNT_FAILURE_THRESHOLD` | `5` | How many refused passwords for one person in the last hour put `account-failures` on their next sign-in. |
+| `risk.networkFailureThreshold` | `STS_RISK_NETWORK_FAILURE_THRESHOLD` | `20` | How many refused passwords from one network in the last hour put `network-failures` on every sign-in from it. |
 | `risk.assessmentRetentionDays` | `STS_RISK_ASSESSMENT_RETENTION_DAYS` | `90` | How long an assessment is kept. |
 | `risk.historyRetentionDays` | `STS_RISK_HISTORY_RETENTION_DAYS` | `180` | How long a value nobody has signed in with since is remembered. |
 | `risk.datasetsDirectory` | `STS_RISK_DATASETS_DIRECTORY` | *(empty)* | The directory the dataset job imports from; empty turns the job off. |
@@ -1041,6 +1044,8 @@ kept in step with `common/config.js`.
 | `risk.datasetShrinkLimitPercent` | `STS_RISK_DATASET_SHRINK_LIMIT_PERCENT` | `50` | How much smaller than the active version a new one may be before it is refused. |
 | `risk.maxSkippedLinesPercent` | `STS_RISK_MAX_SKIPPED_LINES_PERCENT` | `10` | The largest share of a file's non-comment lines that may fail to parse; past it the file is refused. `100` accepts any file holding one row. |
 | `risk.supersededRetentionDays` | `STS_RISK_SUPERSEDED_RETENTION_DAYS` | `30` | How long a superseded version's rows are kept for rollback. |
+| `risk.maxVersionsKept` | `STS_RISK_MAX_VERSIONS_KEPT` | `8` | How many versions of one dataset are kept: the active one, superseded ones and ones ready to activate (2 to 100). The oldest superseded version is dropped first. |
+| `risk.uploadSweepS` | `STS_RISK_UPLOAD_SWEEP_S` | `60` | How often the `risk.upload-cleanup` and `risk.stalled-imports` jobs run. Keep it well under `risk.importStallMinutes`. |
 | `risk.geoStaleAfterDays` | `STS_RISK_GEO_STALE_AFTER_DAYS` | `45` | Age after which geolocation and ASN data counts for nothing. |
 | `risk.ipListStaleAfterHours` | `STS_RISK_IP_LIST_STALE_AFTER_HOURS` | `24` | Age after which a Tor or reputation list counts for nothing. |
 | `risk.geoMinimumCount` | `STS_RISK_GEO_MINIMUM_COUNT` | `3` | The fewest people a place is numbered with on Monitoring → Geolocation; fewer is shaded and not numbered, and such a city is not drawn. |
@@ -1065,9 +1070,10 @@ kept in step with `common/config.js`.
 
 ## Receivers act on it
 
-This service's own console and portal receive the CAEP `risk-level-change`
-events it sends. At `HIGH`, each one ends its own sessions for that person
-(product mode), as the `signal-response` policy permits. See
+This service's own console, portal and reports application receive the CAEP
+`risk-level-change` events it sends. At `HIGH`, each one revokes the tokens
+its own client holds for that person (product mode), as the
+`signal-response` policy permits. See
 [Signals received](signals-received.md#what-the-three-applications-do-with-a-signal).
 
 ## In the running service

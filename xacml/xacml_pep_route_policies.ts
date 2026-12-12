@@ -358,15 +358,20 @@ class PepRoutePolicies {
   // WHAT A SAVE ASKS OF EVERY ROUTE (the grammar is `validate()`'s).
   // =========================================================================
   /**
-   * The names of the policies `GET /xacml/pep/policies` never sends: this
-   * service's own two and every application's.
+   * The names of the policies `GET /xacml/pep/policies` never sends by
+   * name: this service's own four (`xacml.ts`'s `pepPull()`, #2662).
+   * Every application's is withheld by its flag.
    * @returns the lower-cased names
    */
   withheldNames(): string[] {
     const { log, config } = this.deps;
     log.debug("Entering PepRoutePolicies.withheldNames().");
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
-                      config.value('xacml.issuancePolicy') || 'role-issuance']
+                      config.value('xacml.issuancePolicy') || 'role-issuance',
+                      config.value('xacml.riskResponsePolicy') ||
+                        'risk-response',
+                      config.value('xacml.signalResponsePolicy') ||
+                        'signal-response']
       .map(function (one) { return String(one).toLowerCase(); });
     log.debug("Leaving PepRoutePolicies.withheldNames().");
     return internal;
@@ -394,8 +399,9 @@ class PepRoutePolicies {
             ? 'this realm\'s repository does not hold'
             : (!row.enabled ? 'is disabled'
               : 'is never sent to a remote PEP (this service\'s own ' +
-                'access or issuance policy, or an application\'s ' +
-                'fine-grained policy)')) + ', so the PEP would refuse ' +
+                'access, issuance, risk-response or signal-response ' +
+                'policy, or an application\'s fine-grained policy)')) +
+          ', so the PEP would refuse ' +
           'every request on the route. Choose a policy of the ' +
           'repository, or a simple or public choice.', 'STS-XACML-0265');
       }

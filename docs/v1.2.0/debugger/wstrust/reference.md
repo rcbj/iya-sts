@@ -5,7 +5,7 @@ nav_order: 29
 
 # WS-Trust workflow — configuration reference
 
-> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](https://github.com/rcbj/id-proto-debugger/blob/0.9.5/docs/v0.9.5/access.md) says how to reach, enable and disable it.
+> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](../access.md) says how to reach, enable and disable it.
 
 Every pane, field and button on `wstrust_tools.html` and
 `wstrust_response.html`. For each control: the element id, what it

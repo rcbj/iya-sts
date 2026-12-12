@@ -3026,8 +3026,9 @@ class XacmlSurface {
   // ---------------------------------------------------------------------------
   /**
    * Returns what `GET /xacml/pep/policies` sends: every enabled policy
-   * except this service's own two (by setting) and every policy an
-   * application owns (`xacmlApplication`), and the names of those withheld.
+   * except this service's own four (by setting: access, issuance, risk
+   * response and signal response) and every policy an application owns
+   * (`xacmlApplication`), and the names of those withheld.
    *
    * @returns `{ root, policies, withheld }`
    */
@@ -3035,8 +3036,16 @@ class XacmlSurface {
     const { log, config, store } = this.deps;
     log.debug("Entering XacmlSurface.pepPull().");
     const root = store.root();
+    // The four lists of this service's own policies — here, the bound pull
+    // (`xacml_pep_registry.ts`), a route's choice
+    // (`xacml_pep_route_policies.ts`) and AuthZEN's repository
+    // (`fga_pep.ts`) — name the same four settings (#2662).
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
-                      config.value('xacml.issuancePolicy') || 'role-issuance']
+                      config.value('xacml.issuancePolicy') || 'role-issuance',
+                      config.value('xacml.riskResponsePolicy') ||
+                        'risk-response',
+                      config.value('xacml.signalResponsePolicy') ||
+                        'signal-response']
       .map(function (one) { return String(one).toLowerCase(); });
     const withheld = [];
     const policies = store.all().filter(function (row) {
@@ -3615,8 +3624,8 @@ class XacmlSurface {
       // THIS SERVICE'S OWN POLICIES ARE NOT PUSHED (2026-09-06), AND THEY ARE
       // THE ONLY THINGS EVER WITHHELD FROM A PEP.
       //
-      // Two documents in this repository are not about somebody else's boundary
-      // at all — they are how THIS SERVICE decides its own questions:
+      // Four documents in this repository are not about somebody else's
+      // boundary at all — they are how THIS SERVICE decides its own questions:
       //
       //   * `xacml.accessPolicy` (`access-control`) decides who reaches the
       //     admin console, the management API, the User Portal, SCIM, the SPIRE
@@ -3624,13 +3633,25 @@ class XacmlSurface {
       //     since 2026-09-06, these very endpoints;
       //   * `xacml.issuancePolicy` (`role-issuance`) decides whether this
       //     service issues a token, an assertion or a ticket at its nine
-      //     issuance sites.
+      //     issuance sites;
+      //   * `xacml.riskResponsePolicy` (`risk-response`, #62) decides how
+      //     this service reacts when a person's risk level changes
+      //     (`xacml_risk_pep.ts`);
+      //   * `xacml.signalResponsePolicy` (`signal-response`, #62) decides
+      //     whether this service's own console or portal ends its sessions on
+      //     a received CAEP or RISC event (`xacml_signal_pep.ts`).
       //
-      // **A REMOTE PEP MUST NOT ENFORCE EITHER, AND THE REASON IS NOT
+      // The last two are built in and never seeded, so only a realm's
+      // OVERRIDE is a repository entry — and until #2662 an override was
+      // sent to every remote PEP, because this filter named only the first
+      // two.
+      //
+      // **A REMOTE PEP MUST NOT ENFORCE ANY OF THEM, AND THE REASON IS NOT
       // SECRECY.** A PEP evaluates what it pulls against ITS OWN requests, and
-      // those two documents are written against attributes only this process
+      // those documents are written against attributes only this process
       // can supply — `urn:sts:xacml:attribute:required-role` off an application
-      // entry, the resource owner off a portal session. Enforced out there they
+      // entry, the resource owner off a portal session, a change of risk, a
+      // received event. Enforced out there they
       // would answer NotApplicable to everything a remote PEP ever asks, and a
       // deny-biased PEP turns NotApplicable into a refusal: shipping them would
       // silently make every remote decision a Deny, which is the exact shape of
@@ -3643,11 +3664,12 @@ class XacmlSurface {
       // reads the repository and where "a rule nobody can check is a rule
       // nobody can trust" still applies.
       //
-      // FILTERED BY NAME AND NOT BY A FLAG ON THE ENTRY, because the two names
-      // are SETTINGS: an operator who points `xacml.accessPolicy` at a document
-      // of their own has made THAT one internal, and a stored flag would still
-      // be on the old one. Reading the settings is reading the same answer
-      // `xacml_access_pep.ts` and `xacml_role_pep.ts` read.
+      // FILTERED BY NAME AND NOT BY A FLAG ON THE ENTRY, because the four
+      // names are SETTINGS: an operator who points `xacml.accessPolicy` at a
+      // document of their own has made THAT one internal, and a stored flag
+      // would still be on the old one. Reading the settings is reading the
+      // same answer `xacml_access_pep.ts`, `xacml_role_pep.ts`,
+      // `xacml_risk_pep.ts` and `xacml_signal_pep.ts` read.
       //
       // **AND EVERY POLICY AN APPLICATION OWNS (#564), BY ITS FLAG**, which
       // is the opposite choice for the opposite reason: ownership is not a
@@ -3658,7 +3680,7 @@ class XacmlSurface {
       // authorization is decided here, at the AuthZEN endpoint); a remote PEP
       // that loaded it beside the root would hold a document it is never
       // asked to evaluate, and a PolicySet root there could reference it by
-      // a PolicyId an application's administrator chose. Named, as the two
+      // a PolicyId an application's administrator chose. Named, as the four
       // above are. An embedded FGA PDP in the remote PEP is future work and
       // would be a pull of its own, not this one.
       // =======================================================================
@@ -3690,10 +3712,12 @@ class XacmlSurface {
            note: 'Every ENABLED policy EXCEPT this service\'s own. A ' +
                  'disabled policy is left out rather than sent with a flag, ' +
                  'because a PEP that loaded one would enforce a policy this ' +
-                 'service does not — and the access-control and ' +
-                 'role-issuance documents are left out because they decide ' +
-                 'THIS service\'s questions against attributes only this ' +
-                 'process can supply. Enforced elsewhere they would answer ' +
+                 'service does not — and the access-control, ' +
+                 'role-issuance, risk-response and signal-response ' +
+                 'documents (by their settings) are left out because they ' +
+                 'decide THIS service\'s questions against attributes only ' +
+                 'this process can supply. Enforced elsewhere they would ' +
+                 'answer ' +
                  'NotApplicable to everything, which a deny-biased PEP turns ' +
                  'into a refusal of everything. They are readable at GET ' +
                  '/xacml/policies. So is every policy an application owns ' +

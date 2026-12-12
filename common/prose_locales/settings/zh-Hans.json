@@ -9016,8 +9016,8 @@
     "text": "批量操作上限"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "一个 POST /scim/v2/Bulk 可携带的操作数，以 bulk.maxOperations 发布。携带更多操作的请求会以 413 和 payloadTooLarge scimType 被拒绝，这是一个值得拥有的可触发否定路径。"
+    "en": "6b931f759790b0e2",
+    "text": "一个 POST /scim/v2/Bulk 可携带的操作数，以 bulk.maxOperations 发布。携带更多操作的请求会以 413 被拒绝，不带 scimType，这是一个值得拥有的可触发否定路径。"
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

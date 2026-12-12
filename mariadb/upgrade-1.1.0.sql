@@ -6,8 +6,14 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 33. Three steps, each
--- idempotent, postgres/upgrade-1.1.0.sql's, argued there in full:
+-- Release 1.1.x is schema version 32; 1.2.0 is 34. The steps, each
+-- idempotent, are postgres/upgrade-1.1.0.sql's, argued there in full.
+-- Version 34's step there (#1328, #2662) rebuilds PostgreSQL's asked-names
+-- index, which MariaDB has no copy of: the key table's `attr` rows answer
+-- that question, and the 1.2.0 driver writes them for every asked name,
+-- `stslocalizedclaims` included, as it writes an entry. So here 34 is the
+-- version row alone, written beside 33 at the end, and a store says one
+-- version on either engine (persistence/schema_mariadb.js):
 --
 --   * THE APPEND-ONLY AUDIT LOG (#1616): `sts_audit`, its index, the two SQL
 --     SECURITY DEFINER procedures rows leave it through (on the server's
@@ -360,5 +366,6 @@ EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`st
 EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`sts_audit_purge_realm` TO ', @sts_app_account);
 
 INSERT IGNORE INTO sts_schema (version) VALUES (33);
+INSERT IGNORE INTO sts_schema (version) VALUES (34);
 
-SELECT CONCAT('upgrade-1.1.0: sts_audit is in place (schema version 33); ', @sts_app_account, ' holds a grant per table, and SELECT and INSERT alone on the audit log.') AS audit_log;
+SELECT CONCAT('upgrade-1.1.0: sts_audit is in place (schema version 34); ', @sts_app_account, ' holds a grant per table, and SELECT and INSERT alone on the audit log.') AS audit_log;

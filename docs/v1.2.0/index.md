@@ -92,9 +92,10 @@ every protocol this service speaks, and every endpoint it registers, read off
 the live Express router, with a sentence about each and a link to the
 specification it implements. It is a page of the admin console, so it asks you
 to sign in first: in development mode any username will do, because no password
-is checked; in product mode sign in as the bootstrap administrator `admin`,
-whose password is written to the log once at the first start unless
-`admin.bootstrapPassword` supplied one.
+is checked; in product mode sign in as the bootstrap administrator, whose
+generated name and password the first start writes to the
+`bootstrap-admin-password` file in the data directory, and names in the log
+([Getting started](getting-started.md#in-product-mode)).
 
 [Getting started](getting-started.md) has the rest: the ports, the container, and
 what to do when 389 or 88 will not bind.

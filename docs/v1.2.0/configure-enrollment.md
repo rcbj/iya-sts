@@ -546,8 +546,8 @@ on **Monitoring → Cert issuance → SCEP enrollments**; stop the retries with
 ## The RA certificate
 
 SCEP requests are encrypted to the realm's RA certificate, an RSA leaf of the
-SCEP Issuing CA. Its key size is `scep.raKeyAlgorithm` (`rsa-2048`). To
-replace it (from `sts_scep_enrollment.js`):
+SCEP Issuing CA. Its key size is `scep.raKeyAlgorithm` (`rsa-2048`;
+`rsa-3072` in product). To replace it (from `sts_scep_enrollment.js`):
 
 **Console:** on the **SCEP** tab, **RA certificate**, click **Re-issue the RA
 certificate**.

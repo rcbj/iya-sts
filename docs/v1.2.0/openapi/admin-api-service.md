@@ -522,7 +522,7 @@ What this service does with cryptography, for every identity service it advertis
 
 EVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.
 
-The `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum and the key establishment is entirely classical, and those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
+The `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum, and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.
 
 NOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.
 

@@ -188,7 +188,7 @@ Four PEPs are built into the process:
 | **issuance** | every one of the nine kinds of issuance: session, access token, ID token, refresh token, authorization code, SAML assertion, WS-Federation token, WS-Trust token and Kerberos ticket | `xacml.issuancePolicy` (`role-issuance`) |
 | **access** | who may reach the admin console, the management API, the User Portal, SCIM, the SPIRE Server API, the embedded debugger, the `/xacml` surface, and — one definition or job at a time — the report API | `xacml.accessPolicy` (`access-control`) |
 | **risk response** | what happens when a person's risk level changes: a CAEP announcement, ending everything they hold, a RISC credential-compromise, disabling the account — one question per reaction, a Permit meaning do it ([Risk scoring](risk-scoring.md#when-a-persons-risk-changes)) | `xacml.riskResponsePolicy` (`risk-response`) |
-| **signal response** | what this service's own console and portal do with a verified CAEP or RISC event they receive: whether it ends their own sessions for the person it names ([Signals received](signals-received.md#what-the-three-applications-do-with-a-signal)) | `xacml.signalResponsePolicy` (`signal-response`) |
+| **signal response** | what this service's own console, portal and reports application do with a verified CAEP or RISC event they receive: whether each revokes the tokens it holds for the person it names ([Signals received](signals-received.md#what-the-three-applications-do-with-a-signal)) | `xacml.signalResponsePolicy` (`signal-response`) |
 
 **The issuance policy also decides which OAuth scopes are issued** (#304,
 #305). For each requested scope, the issuance PEP asks one more question: the
@@ -306,12 +306,12 @@ enforces a risk Deny, and development mode records it and lets the issuance
 through. [Risk scoring](risk-scoring.md#how-a-score-decides) has the rules and
 how to change them.
 
-The three service policies are **built in and called directly, not seeded**. The
+The four service policies are **built in and called directly, not seeded**. The
 same built-in document applies in every realm. A realm that wants something
 different writes a repository entry with the name in the setting, and that
 override applies only to its own realm. Delete the entry and the built-in
-document is used again. **These two policies are never sent to a remote
-PEP.**
+document is used again. **The issuance and access policies are never sent to
+a remote PEP.**
 
 When there is no issuance policy to decide with, the answer depends on the
 application:
@@ -328,8 +328,12 @@ issuance PEP is deny-biased, and nothing makes it otherwise.
 
 ### The gated surfaces: two roles, two groups
 
-Every `/xacml` endpoint requires a client certificate on the main port. A
-caller is admitted through a chain of four checks:
+Every `/xacml` endpoint requires a client certificate on the main port,
+except that a remote PEP at the second row's endpoints below presents a
+DPoP-bound access token instead, by default since 1.1.0
+(`xacml.pepAuthentication`; see
+[Remote PEP](remote-pep.md#instead-of-a-certificate-a-dpop-bound-access-token)).
+A caller is admitted through a chain of four checks:
 
 1. the certificate is **verified** against this service's truststore;
 2. it resolves to a **directory entry**: one this service issued names its
@@ -395,7 +399,8 @@ A remote PEP holds its own copy of the engine and decides in its own process.
   the token. So does a change made through any route, including
   `ldapmodify`.
 * **Registration** (`POST /xacml/pep/register`) gives the PEP a row in
-  `ou=peps`, named from its client certificate. A PEP that registers again
+  `ou=peps`, named by its entry's username (the subject of its access token,
+  or the common name of its client certificate). A PEP that registers again
   keeps its counters and its disabled flag. **Registering is not a
   permission**: an unregistered PEP can pull and enforce just as well. A
   registration made without a certificate, which `xacml.pepRequireCertificate`
@@ -432,7 +437,7 @@ route makes exactly one choice, its `authorization`:
 
 | `kind` | The route's policy |
 |---|---|
-| `policy` | **An existing policy** of the realm's repository, by name (`policy`). It must be enabled and one a remote PEP is sent: not this service's own access or issuance policy, and not an application's fine-grained policy (`STS-XACML-0265`). `actionModel` is what the PEP sends as the action-id: `method` (the default, the HTTP method), `crud` or `read-write`. `resource` empty sends the request's normalised path, so a hand-written policy can decide by path. |
+| `policy` | **An existing policy** of the realm's repository, by name (`policy`). It must be enabled and one a remote PEP is sent: not one of this service's own policies (access, issuance, risk response, signal response), and not an application's fine-grained policy (`STS-XACML-0265`). `actionModel` is what the PEP sends as the action-id: `method` (the default, the HTTP method), `crud` or `read-write`. `resource` empty sends the request's normalised path, so a hand-written policy can decide by path. |
 | `simple` | **A generated policy**: a `resource`, an `actionModel` (`crud` or `read-write`), and `roles`, for each action the route permits one to eight configured roles of the realm, any of which permits it (`STS-XACML-0266` for a role that is not configured: the built-in roles describe a request, not a person, and the PIP never answers them). |
 | `public` | **A generated policy** permitting anyone, signed in or not, the route's methods on its `resource`. The route takes no credential, names no application and forwards no identity. |
 
@@ -520,11 +525,12 @@ modes. See [What is not checked](what-is-not-checked.md).
 | `xacml.accessPolicy` | `STS_XACML_ACCESS_POLICY` | `access-control` | yes | The policy the access PEP evaluates. A repository entry with this name overrides the built-in one. |
 | `xacml.issuancePolicy` | `STS_XACML_ISSUANCE_POLICY` | `role-issuance` | yes | The policy the issuance PEP evaluates. A repository entry with this name overrides the built-in one. |
 | `xacml.riskResponsePolicy` | `STS_XACML_RISK_RESPONSE_POLICY` | `risk-response` | yes | The policy asked what happens when a person's risk level changes. A repository entry with this name overrides the built-in one. |
-| `xacml.signalResponsePolicy` | `STS_XACML_SIGNAL_RESPONSE_POLICY` | `signal-response` | yes | The policy asked what this service's console and portal do with a verified CAEP or RISC event they receive. A repository entry with this name overrides the built-in one; a disabled one ends nothing. |
+| `xacml.signalResponsePolicy` | `STS_XACML_SIGNAL_RESPONSE_POLICY` | `signal-response` | yes | The policy asked what this service's console, portal and reports application do with a verified CAEP or RISC event they receive. A repository entry with this name overrides the built-in one; a disabled one ends nothing. |
 | `xacml.maxPolicies` | `STS_XACML_MAX_POLICIES` | `200` | yes | How many of the policies administrators write `ou=policies` may hold. A create past the limit is refused, and nothing is evicted. Applications' own [fine-grained authorization](fga.md) policies do not count. |
 | `xacml.maxApplicationPolicies` | `STS_XACML_MAX_APPLICATION_POLICIES` | `500` | yes | How many applications' own [fine-grained authorization](fga.md) policies `ou=policies` may hold, orphaned ones included. The default is `applications.max`'s. A create past the limit is refused (`STS-FGA-0024`). |
 | `xacml.returnPolicyIdList` | `STS_XACML_RETURN_POLICY_ID_LIST` | `false` | yes | Returns the list of policies that applied, even when the request did not ask for it. |
 | `xacml.remotePeps` | `STS_XACML_REMOTE_PEPS` | `true` | yes | Whether `/xacml/pep/*` and `POST /xacml/pip` answer. When off they answer 501. |
+| `xacml.pepAuthentication` | `STS_XACML_PEP_AUTHENTICATION` | `token` | yes | How a remote PEP authenticates at `/xacml/pep/*` and `POST /xacml/pip`: `token` (a DPoP-bound access token only), `either`, or `certificate`. See [Remote PEP](remote-pep.md#instead-of-a-certificate-a-dpop-bound-access-token). |
 | `xacml.pepRequireCertificate` | `STS_XACML_PEP_REQUIRE_CERTIFICATE` | `true` | yes | Whether a PEP registration needs a client certificate. When off, a registration without one is marked unauthenticated. |
 | `xacml.pepPlainHttpProxyListeners` | `STS_XACML_PEP_PLAIN_HTTP_PROXY_LISTENERS` | `false` | yes | In product mode, whether a listener defined on a remote PEP's page may serve its reverse proxy over plain HTTP. Turn it on only where something in front of the PEP terminates TLS. Development allows it regardless. |
 | `xacml.pipMaxPerWindow` | `STS_XACML_PIP_MAX_PER_WINDOW` | `600` | yes | `POST /xacml/pip` queries allowed per PEP and per address in one `security.rateLimitWindowS` window. |
@@ -599,17 +605,19 @@ For how a value is resolved and where it can be changed, see
 
 ## In the running service
 
-**Protocols → XACML** (`/admin/xacml`) is one page with six tabs:
+**Protocols → XACML** (`/admin/xacml`) is one page with eight tabs:
 **Metadata**, **Global settings**, **Policies**, **Policy editor**, **Remote
-PEPs** and **Try a decision**; the sections below are named by the paths
-those tabs had as pages. The decision counts are under **Monitoring**.
+PEPs**, **PEP clusters**, **Try a decision** and **AuthZEN**; the sections
+below are named by the paths those tabs had as pages. PEP clusters are
+described in [Remote PEP](remote-pep.md#remote-pep-clusters) and the AuthZEN
+tab in [AuthZEN](authzen.md). The decision counts are under **Monitoring**.
 
 ### `/admin/xacml` — XACML settings
 
-What the PDP is, whether it is on, and every `xacml.*` setting. That includes
-the one setting that belongs to the enforcement point rather than to the PDP:
-a deny-biased PEP refuses an Indeterminate that a permit-biased PEP allows,
-and the two agree on everything else.
+What the PDP is, whether it is on, and every `xacml.*` setting. None of them
+is a PEP's bias: a deny-biased PEP refuses an Indeterminate that a
+permit-biased PEP allows, and that is each remote PEP's own option
+(`PEP_BIAS`, see [Remote PEP](remote-pep.md)), not the PDP's.
 
 ### `/admin/xacml/policies` — Policies
 

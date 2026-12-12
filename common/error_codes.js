@@ -4162,7 +4162,8 @@ const CODES = [
       'with (#1368)' },
   { code: 'STS-KEYS-0178',
     summary: 'A setting chooses a signing algorithm the realm may not use, so ' +
-      'its signature was made with RS256 instead. Logged once per realm.',
+      'its signature was made with the realm\'s default algorithm ' +
+      'instead. Logged once per realm.',
     spec: 'none — the setting should name an algorithm the realm signs with ' +
       '(#1368)' },
   { code: 'STS-KEYS-0179',
@@ -11773,8 +11774,10 @@ const CODES = [
   { code: 'STS-OAUTH-0577',
     summary: 'A client asked for one of this service\'s own protected ' +
       'scopes (admin:read, admin:write, the SCIM or Shared Signals scopes, ' +
-      'the debugger permission) that its oauthAllowedScope does not list. ' +
-      'Held in every mode.',
+      'the debugger permission) that it does not hold: a delegated ' +
+      'permission grant for the scopes of /admin-api, /account-api and ' +
+      '/report-api, its oauthAllowedScope for the others. Held in every ' +
+      'mode.',
     spec: 'invalid_scope (redirected error, or HTTP 400 at the token and ' +
       'pushed authorization request endpoints)' },
   { code: 'STS-OAUTH-0578',
@@ -22126,8 +22129,8 @@ const CODES = [
       'too many recent failures (#1448).',
     spec: 'HTTP 401' },
   { code: 'STS-SSF-0157',
-    summary: 'A person authenticated by HTTP Basic holds no console role, ' +
-      'in product (ASVS 5.0.0 8.2.1).',
+    summary: 'A person authenticated by HTTP Basic does not hold Admin ' +
+      'Write, in product (ASVS 5.0.0 8.2.1).',
     spec: 'HTTP 403' },
   { code: 'STS-SSF-0158',
     summary: 'A push delivery address was not dialled, in product: it is ' +
@@ -27030,8 +27033,9 @@ const CODES = [
   { code: 'STS-XACML-0265',
     summary: 'A reverse-proxy route chooses an existing policy that this ' +
       'realm\'s repository does not hold, holds disabled, or never sends to ' +
-      'a remote PEP (this service\'s own access and issuance policies, an ' +
-      'application\'s fine-grained policy) (#1760).',
+      'a remote PEP (this service\'s own access, issuance, risk-response ' +
+      'and signal-response policies, an application\'s fine-grained ' +
+      'policy) (#1760, #2662).',
     spec: 'HTTP 400 on /admin-api' },
   { code: 'STS-XACML-0266',
     summary: 'A reverse-proxy route\'s simple policy names a role that is ' +

@@ -216,7 +216,7 @@ for any evaluation; it finds the application on the list of applications
 that enforce fine-grained authorization, which it pulls with its AuthZEN
 catalogue; and instead of deciding from the root policy it holds, it
 **forwards** the evaluation to this realm's `POST /access/v1/evaluation`,
-over mutual TLS with its own certificate. This service decides it against the
+on its own `authzen:evaluate` access token. This service decides it against the
 application's policy and the edge PDP returns that answer. An error here
 (a policy that cannot be used is `500`), a refusal of the PEP or no answer
 is an error at the edge PDP, never `false`: a `403` there, as every PEP

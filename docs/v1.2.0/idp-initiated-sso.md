@@ -143,8 +143,10 @@ again and the launch continues, rather than being refused.
 
 ## Errors
 
-The link answers a short page with a code in the `STS-LAUNCH` range when it
+The link answers an error page, in the person's language, saying why it
 cannot start a sign-in: the application does not exist, the protocol is not
 one of the four or not one the application uses, the switch is off, there
 is nowhere registered to send the sign-in, or an OpenID Connect `target` is
-not one of the client's registered addresses. See [error codes](error-codes.md).
+not one of the client's registered addresses. The page shows no code; each
+refusal is recorded under a code in the `STS-LAUNCH` range. See
+[error codes](error-codes.md).

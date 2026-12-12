@@ -9016,8 +9016,8 @@
     "text": "Gräns för bulkoperationer"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "Hur många operationer en POST /scim/v2/Bulk får bära, publicerat som bulk.maxOperations. En begäran som bär fler avvisas med 413 och scimType payloadTooLarge, vilket är ett nåbart negativt fall som är värt att ha."
+    "en": "6b931f759790b0e2",
+    "text": "Hur många operationer en POST /scim/v2/Bulk får bära, publicerat som bulk.maxOperations. En begäran som bär fler avvisas med 413 och utan scimType, vilket är ett nåbart negativt fall som är värt att ha."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",
