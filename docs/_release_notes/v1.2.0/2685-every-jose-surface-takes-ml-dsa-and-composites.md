@@ -1,6 +1,6 @@
 ---
 title: "Every JOSE surface takes ML-DSA and the seven JOSE composites"
-kind: added
+kind: behaviour-change
 issue: 2685
 ---
 Wherever the service verifies a JWS, it now accepts all three ML-DSA sets
@@ -39,3 +39,23 @@ chosen for you.
 failing as a bad signature, in three cases: an AKP key with no `alg`
 (`STS-KEYS-0272`), a bare `pub` string given where a key belongs, and a
 `pub` of the wrong length for its algorithm (both `STS-KEYS-0295`).
+
+**Upgrading.** Nothing to run, but check the keys you have stored. RFC 9964
+requires an `alg` member on every AKP key, and 1.1 verified an AKP key
+without one. From 1.2.0, any token, client assertion, request object or
+partner ID Token checked against such a key is refused, and the refusal is
+recorded under `STS-KEYS-0272`. A key with a `pub` of the wrong length is
+recorded under `STS-KEYS-0295`.
+
+* **Find one.** Look for `"kty": "AKP"` with no `"alg"` in the key sets you
+  have stored: an application's `jwks` on `/admin/applications`, a
+  federation relationship's `fedJwks` on `/admin/federation`, and any key set
+  pasted into a truststore on `/admin/truststores`
+  ([Truststores](truststores.md)). After the upgrade, search the log and the
+  audit log for `STS-KEYS-0272` and `STS-KEYS-0295`.
+* **Fix it.** Add `"alg"` naming the key's one algorithm. For pure ML-DSA,
+  the length of `pub` tells you which set it is: 1,750 base64url characters
+  (1,312 bytes) is `ML-DSA-44`, 2,603 (1,952 bytes) is `ML-DSA-65`, and
+  3,456 (2,592 bytes) is `ML-DSA-87`. For a composite key, ask whoever made
+  it. A key the service fetches from a `jwks_uri` or `fedJwksUri` has to be
+  fixed by the party that publishes it.
