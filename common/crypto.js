@@ -27137,6 +27137,7 @@ module.exports = {
   pqcX509DecodeSpki: doorPki.pqcX509DecodeSpki,
   pqcX509DecodePkcs8: doorPki.pqcX509DecodePkcs8,
   pqcX509PublicPem: doorPki.pqcX509PublicPem,
+  pqcX509PrivatePem: doorPki.pqcX509PrivatePem,
   pqcX509PublicFromPrivate: doorPki.pqcX509PublicFromPrivate,
   pqcX509Alg: doorPki.pqcX509Alg,
   pqcSignatureAlg: doorPki.pqcSignatureAlg,

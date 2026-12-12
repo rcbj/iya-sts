@@ -176,8 +176,8 @@ const RAW_SIGNATURE_FAMILIES = ['rsa-pkcs1', 'rsa-pss', 'ecdsa', 'eddsa',
 // signature nothing else can verify (rcbj's decision on #2683).
 //
 // ADDING A NUMBER HERE WIDENS THE COSE SURFACES AND NOTHING ELSE: the
-// verifier's table, the passkey picker, `vc+cose` and the status-list
-// CWTs. The hybrids carried to X.509, CMS, EST, PKINIT and the HSM are
+// verifier's table, the passkey picker, `vc+cose`, the status-list
+// CWTs and, since #2687, an mdoc's MSO and DeviceAuth. The hybrids carried to X.509, CMS, EST, PKINIT and the HSM are
 // `hybridNames()`'s own list below, which this table no longer is.
 const COMPOSITE_COSE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
 const PROVISIONAL_COSE = Object.freeze({
@@ -1587,8 +1587,19 @@ const RECORDED = {
                   PROVISIONAL_COSE['ML-DSA-65-ES256'],
                   PROVISIONAL_COSE['ML-DSA-44-ES256'],
                   PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
-  // mdoc is untouched by #2686: ISO/IEC 18013-5's list is #2687's question.
-  'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50],
+  // AN mdoc TAKES THE FIVE COMPOSITES TOO SINCE #2687 (rcbj, 2026-12-12,
+  // reversing #2632's exemption), last, as `cose.status` has them: ISO/IEC
+  // 18013-5 lists none of them, nor ML-DSA, so a stock wallet or reader will
+  // not verify such an mdoc, and the issuer signs one only where
+  // `oid4vci.mdocSigningAlgorithm` names it. The verifier accepts them while
+  // `keys.postQuantumSigning` is on and the wallet compatibility mode is off
+  // (`vc_mdoc.ts`'s `coseAlgs()`), as it does ML-DSA.
+  'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50,
+                PROVISIONAL_COSE['ML-DSA-87-ES384'],
+                PROVISIONAL_COSE['ML-DSA-65-ES384'],
+                PROVISIONAL_COSE['ML-DSA-65-ES256'],
+                PROVISIONAL_COSE['ML-DSA-44-ES256'],
+                PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
   xml: ['http://www.w3.org/2000/09/xmldsig#rsa-sha1',
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha224',
         'http://www.w3.org/2007/05/xmldsig-more#rsa-sha224',

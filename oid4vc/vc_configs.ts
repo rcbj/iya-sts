@@ -36,6 +36,10 @@ import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 // The wallet compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
+// The registry (an mdoc's post-quantum COSE identifiers, #2687) and the
+// post-quantum switch: two leaves, so this module still closes no cycle.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
+import stsCrypto = require('../common/crypto');
 
 // One credential configuration.
 interface VciConfig {
@@ -418,10 +422,27 @@ class VcConfigs {
     }
     if (c.format === 'mso_mdoc') {
       // COSE algorithm identifiers, as strings (#1862). The metadata
-      // publishes them as numbers. Proof of the holder stays a JWT,
-      // ES256 only, so the wallet sends a P-256 key.
-      log.debug("Leaving VcConfigs.vciSigningAlgsFor(). COSE -7 and -9.");
-      return ['-7', '-9'];
+      // publishes them as numbers. Proof of the holder stays a JWT.
+      //
+      // A POST-QUANTUM MSO ALGORITHM ONLY WHERE `oid4vci.mdocSigningAlgorithm`
+      // NAMES ONE (#2687, "offer off"), first, so an issuance no offer chose
+      // for is signed in it; -7 and -9 stay after it, so a portal offer can
+      // still give a stock ISO/IEC 18013-5 wallet an mdoc it verifies. Not
+      // listed while `keys.postQuantumSigning` is off or the wallet
+      // compatibility mode is on (#657), as a JOSE configuration's is not;
+      // an issuance under the setting is then refused rather than signed
+      // classically in its place (`vc_mdoc_issue.ts`, `signingRefusal()`).
+      const chosen = String(this.deps.config.value(
+        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+      const row = algorithmRegistry.byId(chosen);
+      const pq = row && row.pqc !== null &&
+        algorithmRegistry.coseIds('cose.mdoc').indexOf(row.cose) >= 0
+        ? row.cose : undefined;
+      const offered = pq !== undefined && stsCrypto.postQuantumSigningOn() &&
+        !VcAlgorithms.walletCompatibility();
+      log.debug("Leaving VcConfigs.vciSigningAlgsFor(). COSE " +
+                (offered ? pq + ', ' : '') + "-7 and -9.");
+      return (offered ? [String(pq)] : []).concat(['-7', '-9']);
     }
     if (c.format === 'ldp_vc') {
       // A realm on the pre-1.1 format (`oid4vc.bbs2023LegacyFormat`, #1878)

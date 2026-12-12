@@ -26,9 +26,23 @@
 // mistaken for one.
 //
 // Proof of the holder stays a JWT (`proof_types_supported.jwt`). The
-// credential is signed with COSE. Only a P-256 holder key is accepted:
-// the proof algorithms advertised for this configuration are ES256, so
-// a wallet that followed the metadata sends a P-256 key.
+// credential is signed with COSE. A P-256 holder key is what the metadata
+// asks for by default (ES256), and since #2687 an ML-DSA (RFC 9964) or a
+// composite key of draft-ietf-jose-pq-composite-sigs-07 is ACCEPTED too
+// wherever this realm's mdoc verifier accepts it as a device key
+// (`keys.postQuantumSigning` on, `oid4vc.walletCompatibility` off): it goes
+// into the MSO as an AKP COSE_Key (kty 7, RFC 9964 section 4), and
+// `vc_mdoc.ts` verifies a DeviceAuth by it. "Accept on, offer off" (rcbj,
+// 2026-12-12): the metadata names those proof algorithms only once the
+// realm's `oid4vci.mdocSigningAlgorithm` is itself post-quantum.
+//
+// **THE MSO's ALGORITHM (#2687)** is `oid4vci.mdocSigningAlgorithm`'s, or the
+// offer's choice among `vc_configs.ts`'s list: COSE -7 or -9 under the P-256
+// document signer, or ML-DSA-44/-65/-87 (-48 to -50) or a composite (-54 to
+// -58, provisional) under a document signer of that key (`mdoc_authority.ts`).
+// ISO/IEC 18013-5 lists none of the post-quantum ones, so a stock wallet will
+// not verify such an mdoc. `signingRefusal()` refuses one before anything is
+// allocated or signed, and nothing is signed in its place.
 //
 // A LIBRARY (rule 3). It does not require the issuer or the status
 // module. The caller allocates the status index and passes `{idx, uri}`.
@@ -40,6 +54,9 @@ import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import InstanceSlot = require('../common/instance_slot');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
+// The wallet compatibility mode (#657); a static utility class.
+import VcAlgorithms = require('./vc_algorithms');
 
 const { Tagged } = codec;
 
@@ -48,6 +65,20 @@ const TAG_FULL_DATE = 1004;
 const TAG_ENCODED_CBOR = 24;
 const X5CHAIN = 33;
 const SIGNING_ALGS = ['-7', '-9'];
+// The setting that chooses a post-quantum MSO algorithm, named to the
+// signature policy (`signature_policy.ts`'s `chosenBy`) and in refusals.
+const CHOSEN_BY = 'oid4vci.mdocSigningAlgorithm';
+// COSE key type AKP (RFC 9964 section 4) and its public-key label.
+const COSE_KTY_AKP = 7;
+// The mdoc's post-quantum COSE identifiers, ML-DSA and the five composites,
+// by the registry's name (#2687).
+const PQ_COSE: Record<string, number> = {};
+algorithmRegistry.coseIds('cose.mdoc').forEach(function (id: number) {
+  const row = algorithmRegistry.bySpelling('cose', id);
+  if (row && row.pqc !== null) {
+    PQ_COSE[row.id] = id;
+  }
+});
 
 const ELEMENT_LABELS: Record<string, string> = {
   given_name: 'Given name',
@@ -89,6 +120,9 @@ interface MdocIssueInput {
   dsKey: any;
   dsDer: Buffer;
   coseAlg: number;
+  // The document signer's key algorithm (`mdoc_authority.ts`'s pair):
+  // ES256 for -7 and -9, the MSO's own name for a post-quantum one (#2687).
+  dsAlg?: string;
   status?: { idx: number; uri: string } | null;
 }
 
@@ -129,6 +163,89 @@ class VcMdocIssue {
     helpers.log.debug("Entering VcMdocIssue.signingAlgs().");
     helpers.log.debug("Leaving VcMdocIssue.signingAlgs().");
     return SIGNING_ALGS.slice();
+  }
+
+  /**
+   * The post-quantum algorithms an MSO may be signed with, by the
+   * registry's name, to their COSE identifiers (#2687).
+   *
+   * @returns name to COSE identifier
+   */
+  static postQuantumAlgs(): Record<string, number> {
+    helpers.log.debug("Entering VcMdocIssue.postQuantumAlgs().");
+    helpers.log.debug("Leaving VcMdocIssue.postQuantumAlgs().");
+    return Object.assign({}, PQ_COSE);
+  }
+
+  /**
+   * The registry's name of an mdoc COSE identifier: `ES256` for -7 and -9,
+   * which the P-256 document signer signs, a post-quantum name otherwise,
+   * `''` for one this issuer does not sign with.
+   *
+   * @param coseAlg - the identifier, as a number or a string
+   * @returns the name, or `''`
+   */
+  static nameOf(coseAlg: unknown): string {
+    helpers.log.debug("Entering VcMdocIssue.nameOf(). " + coseAlg);
+    const id = Number(coseAlg);
+    let out = '';
+    if (id === -7 || id === -9) {
+      out = 'ES256';
+    } else {
+      out = Object.keys(PQ_COSE).filter(function (name) {
+        return PQ_COSE[name] === id;
+      })[0] || '';
+    }
+    helpers.log.debug("Leaving VcMdocIssue.nameOf(). " + (out || 'None.'));
+    return out;
+  }
+
+  /**
+   * Why this realm will not sign an MSO in `coseAlg` now, or null: the
+   * wallet compatibility mode (STS-VC-0152), `keys.postQuantumSigning` off
+   * (STS-VC-0195) or the signature policy's own refusal under its code
+   * (#2687). Asked before a status index is allocated; nothing is signed
+   * in another algorithm's place.
+   *
+   * @param coseAlg - the MSO's COSE identifier
+   * @returns an Error carrying its code, or null
+   */
+  signingRefusal(coseAlg: unknown): any {
+    const { log, stsCrypto, errorCodes } = this.deps;
+    log.debug("Entering VcMdocIssue.signingRefusal(). " + coseAlg);
+    const name = VcMdocIssue.nameOf(coseAlg);
+    if (!name || PQ_COSE[name] === undefined) {
+      log.debug("Leaving VcMdocIssue.signingRefusal(). Classical.");
+      return null;
+    }
+    const compat = VcAlgorithms.signingRefusal(name, CHOSEN_BY);
+    if (compat) {
+      log.debug("Leaving VcMdocIssue.signingRefusal(). Wallet " +
+                "compatibility mode.");
+      return compat;
+    }
+    let cause: any = null;
+    if (!stsCrypto.postQuantumSigningOn()) {
+      cause = { code: 'STS-VC-0195',
+                message: CHOSEN_BY + ' names ' + name + ', and ' +
+                  'keys.postQuantumSigning is off, so no mdoc is signed ' +
+                  'with it, and none in another algorithm in its place.' };
+    } else {
+      cause = stsCrypto.signaturePolicy.signCause('cose', name,
+        { chosenBy: CHOSEN_BY });
+    }
+    if (!cause) {
+      log.debug("Leaving VcMdocIssue.signingRefusal(). Signable.");
+      return null;
+    }
+    log.error(errorCodes.tag(cause.code) + 'vc_mdoc_issue: ' + cause.message);
+    const err: any = new Error(cause.message);
+    err.code = cause.code;
+    // The credential endpoint answers it credential_request_denied.
+    err.credentialRequestDenied = true;
+    errorCodes.mark(err, cause.code);
+    log.debug("Leaving VcMdocIssue.signingRefusal(). " + cause.code);
+    return err;
   }
 
   /**
@@ -251,10 +368,26 @@ class VcMdocIssue {
     const { log, codec, stsCrypto } = this.deps;
     log.debug("Entering VcMdocIssue.issue().");
     const alg = Number(input.coseAlg);
-    if (alg !== -7 && alg !== -9) {
-      log.debug("Leaving VcMdocIssue.issue(). Not a P-256 COSE alg.");
-      throw this.fail('the mdoc is signed with COSE -7 or -9, not ' +
+    const name = VcMdocIssue.nameOf(alg);
+    if (!name) {
+      log.debug("Leaving VcMdocIssue.issue(). Not an mdoc COSE alg.");
+      throw this.fail('the mdoc is signed with COSE -7, -9, ML-DSA (-48 ' +
+                      'to -50) or a composite (-54 to -58), not ' +
                       input.coseAlg + '.');
+    }
+    // THE DOCUMENT SIGNER'S KEY IS THE MSO's ALGORITHM'S (#2687): a pair
+    // minted for another algorithm would sign bytes its certificate's key
+    // cannot verify, or not sign at all.
+    if (String(input.dsAlg || 'ES256') !== name) {
+      log.debug("Leaving VcMdocIssue.issue(). Signer for another alg.");
+      throw this.fail('the document signer holds a ' +
+                      String(input.dsAlg || 'ES256') + ' key, and the ' +
+                      'MSO is to be signed with ' + name + '.');
+    }
+    const refused = this.signingRefusal(alg);
+    if (refused) {
+      log.debug("Leaving VcMdocIssue.issue(). Refused.");
+      throw refused;
     }
     const deviceKey = this.coseKey(input.holderJwk);
     const namespace = String(input.namespace || '');
@@ -319,7 +452,7 @@ class VcMdocIssue {
     let signature: Buffer;
     try {
       signature = await stsCrypto.coseSign1SignAsync(alg, input.dsKey,
-        protectedBytes, payload);
+        protectedBytes, payload, { signContext: { chosenBy: CHOSEN_BY } });
     } catch (e) {
       log.debug("Caught in VcMdocIssue.issue(): " +
                 ((e && e.message) || e));
@@ -449,7 +582,11 @@ class VcMdocIssue {
   private publicJwk(jwk: any): any {
     const { log } = this.deps;
     log.debug("Entering VcMdocIssue.publicJwk().");
-    const out = { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+    // An AKP key's thumbprint members are `alg`, `kty` and `pub` (RFC 9964),
+    // which is how the sign-in matches a presented device key to this one.
+    const out = jwk.kty === 'AKP'
+      ? { kty: 'AKP', alg: String(jwk.alg), pub: String(jwk.pub) }
+      : { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
     log.debug("Leaving VcMdocIssue.publicJwk().");
     return out;
   }
@@ -457,11 +594,18 @@ class VcMdocIssue {
   private coseKey(jwk: any): Map<number, unknown> {
     const { log } = this.deps;
     log.debug("Entering VcMdocIssue.coseKey().");
+    if (jwk && jwk.kty === 'AKP') {
+      const out = this.akpCoseKey(jwk);
+      log.debug("Leaving VcMdocIssue.coseKey(). AKP.");
+      return out;
+    }
     if (!jwk || jwk.kty !== 'EC' || jwk.crv !== 'P-256' ||
         !jwk.x || !jwk.y) {
       log.debug("Leaving VcMdocIssue.coseKey(). Not P-256.");
       throw this.fail('an mdoc\'s holder key must be P-256 (COSE ' +
-                      'ES256); this proof named ' +
+                      'ES256), or ML-DSA or a COSE composite where this ' +
+                      'realm accepts post-quantum signatures; this proof ' +
+                      'named ' +
                       ((jwk && jwk.kty) || 'no key') +
                       (jwk && jwk.crv ? ' ' + jwk.crv : '') + '.');
     }
@@ -475,6 +619,37 @@ class VcMdocIssue {
     log.debug("Leaving VcMdocIssue.coseKey().");
     return new Map<number, unknown>([[1, 2], [-1, 1], [-2, x],
                                      [-3, y]]);
+  }
+
+  // AN ML-DSA OR COMPOSITE DEVICE KEY (#2687) as an AKP COSE_Key: kty 7,
+  // alg its COSE identifier, -1 its public key (RFC 9964 section 4; for a
+  // composite, draft-ietf-jose-pq-composite-sigs-07 section 4.1's ML-DSA key
+  // followed by the classical one), labels in RFC 8949 section 4.2.1 order.
+  // Accepted only where this realm's verifier would accept a DeviceAuth by
+  // it: an mdoc bound to a key no presentation can be verified with is a
+  // credential that never presents.
+  private akpCoseKey(jwk: any): Map<number, unknown> {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcMdocIssue.akpCoseKey(). " + jwk.alg);
+    const name = String(jwk.alg || '');
+    const id = PQ_COSE[name];
+    const pub = Buffer.from(String(jwk.pub || ''), 'base64url');
+    if (id === undefined || !pub.length) {
+      log.debug("Leaving VcMdocIssue.akpCoseKey(). Not an mdoc AKP key.");
+      throw this.fail('an mdoc\'s AKP holder key must name ML-DSA-44, -65 ' +
+                      'or -87 or one of the five COSE composites, and ' +
+                      'carry its pub; this one names "' + name + '".');
+    }
+    if (!stsCrypto.postQuantumSigningOn() ||
+        VcAlgorithms.walletCompatibility()) {
+      log.debug("Leaving VcMdocIssue.akpCoseKey(). Not accepted here now.");
+      throw this.fail('an mdoc\'s ' + name + ' holder key is accepted only ' +
+                      'while keys.postQuantumSigning is on and ' +
+                      'oid4vc.walletCompatibility is off.');
+    }
+    log.debug("Leaving VcMdocIssue.akpCoseKey().");
+    return new Map<number, unknown>([[1, COSE_KTY_AKP], [3, id],
+                                     [-1, pub]]);
   }
 
   private fail(message: string): Error {
@@ -519,6 +694,9 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   SIGNING_ALGS: SIGNING_ALGS,
+  postQuantumAlgs: VcMdocIssue.postQuantumAlgs,
+  nameOf: VcMdocIssue.nameOf,
+  signingRefusal: slot.forward('signingRefusal'),
   issue: slot.forward('issue'),
   elementsOf: slot.forward('elementsOf'),
   elementNames: slot.forward('elementNames'),

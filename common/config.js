@@ -15346,8 +15346,8 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with COSE ' +
-                 'ES256 (-7) or ESP256 (-9), not with this algorithm. ' +
+                 'composite one here. An mso_mdoc is signed with ' +
+                 'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   // AN mdoc's DOCUMENT TYPE AND NAMESPACE (#1862). The same values the
@@ -15408,6 +15408,45 @@ const SETTINGS = [
                  'and the issuing_authority element of every mdoc. A ' +
                  'wallet sign-in asks for this element, which is always ' +
                  'present.' },
+
+  // THE MSO's SIGNATURE ALGORITHM (#2687, rcbj 2026-12-12: "accept on, offer
+  // off"). A REALM SETTING, BECAUSE THAT IS HOW AN mdoc IS CONFIGURED: a realm
+  // has one `mso_mdoc` configuration (IdentityCredentialMdoc), and its
+  // document type, namespace, validity, country and authority are each an
+  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ES256 by
+  // default, which is what every ISO/IEC 18013-5 wallet verifies; ML-DSA
+  // (RFC 9964) and the five composites of draft-ietf-jose-pq-composite-sigs-07
+  // are listed by none of 18013-5's tables, so naming one is an
+  // administrator's choice and a stock wallet will not verify the result.
+  // The enum is the registry's mdoc list, less the classical rows: the
+  // P-256 document signer signs ES256 and ESP256 both, and an offer may
+  // still choose -9.
+  { key: 'oid4vci.mdocSigningAlgorithm', group: 'OID4VCI',
+    label: 'mdoc signature algorithm',
+    env: 'OID4VCI_MDOC_SIGNING_ALGORITHM', type: 'enum',
+    enumValues: ['ES256'].concat(Object.keys(
+      algorithmRegistry.coseIdsByName('cose.mdoc')).filter(function (name) {
+      return algorithmRegistry.byId(name).pqc !== null;
+    })),
+    dflt: 'ES256', runtime: true,
+    description: 'The COSE algorithm the Mobile Security Object of an ' +
+                 'mso_mdoc this realm issues is signed with, and so the key ' +
+                 'its document signer holds. ES256 (-7) by default, the ' +
+                 'algorithm ISO/IEC 18013-5 wallets verify; an offer may ' +
+                 'still choose ESP256 (-9) under the same key. ML-DSA-44, ' +
+                 '-65 and -87 (RFC 9964, COSE -48 to -50) and the composites ' +
+                 'ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ' +
+                 'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+                 '(draft-ietf-jose-pq-composite-sigs-07, provisional COSE ' +
+                 '-57, -56, -55, -54 and -58) may be chosen: ISO/IEC 18013-5 ' +
+                 'lists none of them, so a stock wallet will not verify such ' +
+                 'an mdoc. A post-quantum choice is signed by a document ' +
+                 'signer of that key under a second, ML-DSA-87 Issuing ' +
+                 'Authority CA, published at GET /oid4vci/mdoc-iaca after ' +
+                 'the first; the metadata names it first, before -7 and -9, ' +
+                 'and the mdoc status list is signed in it too. Refused, and ' +
+                 'nothing signed in its place, while keys.postQuantumSigning ' +
+                 'is off or oid4vc.walletCompatibility is on.' },
 
   // `x5c` BY DEFAULT (2026-10-16): eudi-dev's wallet refused every
   // credential's Token Status List with "no key to verify the status list

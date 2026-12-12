@@ -59,10 +59,14 @@
 // **POST-QUANTUM.** The signatures go through `common/crypto.js`'s
 // `verifyCoseSignature()`, whose table carries ML-DSA-44/65/87 (RFC 9964)
 // beside ECDSA (raw r||s here, RFC 9053 section 2.1) and EdDSA, and RFC
-// 9864's fully specified ESP256/384/512 and Ed25519/Ed448. While
-// `keys.postQuantumSigning` is off, or the wallet compatibility mode
-// (`oid4vc.walletCompatibility`, #657) is on, the ML-DSA identifiers are
-// neither offered nor accepted.
+// 9864's fully specified ESP256/384/512 and Ed25519/Ed448 — and since #2687
+// the five composites of draft-ietf-jose-pq-composite-sigs-07 at their
+// provisional identifiers (-54 to -58), on `issuerAuth` and `DeviceAuth`
+// both, with a document signer's certificate or a device key of that kind
+// (an AKP COSE_Key, `webauthn.js`'s reader). While `keys.postQuantumSigning`
+// is off, or the wallet compatibility mode (`oid4vc.walletCompatibility`,
+// #657) is on, none of them is offered or accepted. ISO/IEC 18013-5 lists
+// none of them, so they are this realm's acceptance, not a reader's.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `common/` leaves,
 // the codec, and `authn/webauthn.js` for its COSE_Key reader (a library
@@ -87,7 +91,8 @@ const { Tagged } = codec;
 // forms), EdDSA (RFC 9053, RFC 9864) and ML-DSA (RFC 9964), strongest
 // classical first within each family.
 const COSE_SIGNATURE_IDS: number[] = algorithmRegistry.coseIds('cose.mdoc');
-// The post-quantum ones, offered only while `keys.postQuantumSigning` is on.
+// The post-quantum ones, ML-DSA and the composites, offered only while
+// `keys.postQuantumSigning` is on.
 const PQ_IDS: number[] = COSE_SIGNATURE_IDS.filter(function (id: number) {
   return algorithmRegistry.bySpelling('cose', id).pqc !== null;
 });
@@ -317,6 +322,16 @@ class VcMdoc {
       log.debug("Leaving VcMdoc.coseVerifies(). Algorithm not accepted.");
       return 'it is signed with COSE algorithm ' + parts.alg + ', and this ' +
              'Verifier accepts ' + this.coseAlgs().join(', ');
+    }
+    // AN AKP KEY NAMES ITS ALGORITHM (RFC 9964 section 4; #2687): an ML-DSA
+    // or composite device key signs only in the algorithm it was issued
+    // for, whatever the signature's header says.
+    const row = algorithmRegistry.bySpelling('cose', Number(parts.alg));
+    if (key && key.kty === 'AKP' && key.alg !== undefined &&
+        (!row || String(key.alg) !== row.id)) {
+      log.debug("Leaving VcMdoc.coseVerifies(). Key for another alg.");
+      return 'it is signed with COSE algorithm ' + parts.alg + ' by a ' +
+             String(key.alg) + ' key';
     }
     let ok = false;
     try {

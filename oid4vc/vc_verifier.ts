@@ -1546,7 +1546,9 @@ class VcVerifier {
     const configured = truststores.configuredPems('vc-issuer-mdoc')
       .join('\n');
     const authority = require('./mdoc_authority');
-    const own = String(authority.currentPem() || '');
+    // Every IACA this realm minted: the P-256 one, and the ML-DSA-87 one
+    // its post-quantum document signers chain to (#2687).
+    const own = String(authority.currentPems() || '');
     let out = configured;
     if (own) {
       out = configured ? configured + '\n' + own : own;
