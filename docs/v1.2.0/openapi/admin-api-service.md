@@ -1648,16 +1648,16 @@ An empty object.
 | `(shape 1).run` | string |  | The address to follow the run at. |
 | `(shape 1).runId` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -1909,16 +1909,16 @@ Scope: `admin:write`.
 | `(shape 1).units` | list |  |  |
 | `(shape 1).units[]` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -2190,16 +2190,16 @@ Scope: `admin:write`.
 | `(shape 1).units` | list |  |  |
 | `(shape 1).units[]` | string |  |  |
 | `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`. |
+| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
 | `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
 | `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held. |
+| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
 | `(shape 2).approval.createdAt` | string |  |  |
 | `(shape 2).approval.decidedAt` | string |  |  |
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | string | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
