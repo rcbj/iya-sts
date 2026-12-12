@@ -29,6 +29,10 @@ chosen for you.
 * **More choices.** `oauth2.httpSignatureResponseAlg` offers the JOSE
   composites. So do `oidfed.signingAlg`, `pki.policyExportAlgorithm`, the
   pinned signer slots, federation keys and an application's DID keys.
+  A pinned key pair (`pki.pinnedSigners`) may now fill any of the seven
+  composite slots, not only ML-DSA-87-ES384 and ML-DSA-65-ES384; a classical
+  key in one is refused `STS-PKI-0207`, and only a composite JOSE has no
+  name for stays unpinnable (`STS-PKI-0208`).
 * **Composite PKI leaves.** A leaf for one of the seven composite key types
   is published as an AKP JWK under its JOSE name, because its RFC 10073
   octets are the same as the JOSE composite's. A composite that JOSE has no
