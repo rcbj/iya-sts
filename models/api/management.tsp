@@ -29494,7 +29494,7 @@ op `getXacml`(`responses/200/content/application~1json/schema`: {
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not this service's own access or issuance policy, not an application's)."
+        `description`:"true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not one of this service's own access, issuance, risk-response or signal-response policies, not an application's)."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
