@@ -547,6 +547,151 @@ function withEveryOperation(paths, everyOperation) {
   return paths;
 }
 
+// ---------------------------------------------------------------------------
+// A MEMBER KEYED BY THE OPERATION IT CARRIES (#2671). Two-person approval
+// (#2166) holds the request body of one of twenty-six operations and answers
+// the act's own answer when it is approved. Each was free-form; the model
+// of each is the operation's own, so the document now holds the value to
+// the operation it names. `$byOperation` on a model says how:
+//
+//   { key: 'operationId' | 'approval/operationId', member: 'body',
+//     from: 'requestBody' | 'responses', operations: [operationId, …] }
+//
+// and is replaced, once the document's paths are built, by one `if`/`then`
+// per operation in `allOf`: if the key names it, the member meets that
+// operation's request body (its examples dropped) or any of its answers but
+// the held one (202). A top-level key is narrowed to the list, so an
+// operation the list does not name fails rather than passing unchecked.
+//
+// `if`/`then` and not a `oneOf` of branches: a branch is a schema with
+// `properties` and no `additionalProperties: false` (it cannot have one, it
+// constrains two members of a larger object), which the rule over the
+// documents rightly reads as an open model; and `allOf` is what the API
+// types leave alone, so the members keep their declared types there.
+//
+// The copy is a copy of THIS document's schema at generation, so the source
+// stays one: the operation's own TypeSpec.
+// ---------------------------------------------------------------------------
+
+/**
+ * The operations of a document's paths, by operationId.
+ *
+ * @param paths - the document's paths
+ * @returns the operations
+ */
+function operationsById(paths) {
+  log.debug("Entering operationsById().");
+  const out = {};
+  Object.keys(paths).forEach(function (at) {
+    Object.keys(paths[at]).forEach(function (method) {
+      const detail = paths[at][method];
+      if (detail && detail.operationId) {
+        out[detail.operationId] = detail;
+      }
+    });
+  });
+  log.debug("Leaving operationsById().");
+  return out;
+}
+
+/**
+ * The schema one operation's value is held to: its JSON request body, or
+ * the distinct JSON answers it gives but the 202 of an act held.
+ *
+ * @param detail - the operation
+ * @param from - `requestBody` or `responses`
+ * @param id - its operationId, for the error
+ * @returns the schema
+ */
+function operationSchema(detail, from, id) {
+  log.debug("Entering operationSchema(). " + id);
+  const jsonOf = function (holder) {
+    const content = (holder && holder.content) || {};
+    return content['application/json'] &&
+      content['application/json'].schema;
+  };
+  if (from === 'requestBody') {
+    const body = jsonOf(detail.requestBody);
+    if (!body) {
+      log.debug("Leaving operationSchema(). No body.");
+      throw new Error('$byOperation: ' + id + ' takes no JSON body.');
+    }
+    const copy = JSON.parse(JSON.stringify(body));
+    delete copy.examples;
+    log.debug("Leaving operationSchema(). The body.");
+    return copy;
+  }
+  const seen = new Set();
+  const answers = [];
+  Object.keys(detail.responses || {}).forEach(function (status) {
+    const schema = status === '202' ? null :
+      jsonOf(detail.responses[status]);
+    const text = schema ? JSON.stringify(schema) : '';
+    if (schema && !seen.has(text)) {
+      seen.add(text);
+      answers.push(JSON.parse(text));
+    }
+  });
+  if (answers.length === 0) {
+    log.debug("Leaving operationSchema(). No answer.");
+    throw new Error('$byOperation: ' + id + ' answers no JSON.');
+  }
+  log.debug("Leaving operationSchema(). " + answers.length + " answer(s).");
+  return answers.length === 1 ? answers[0] : { anyOf: answers };
+}
+
+/**
+ * Replaces every `$byOperation` in a document's own components with its
+ * keyed `allOf` (above).
+ *
+ * @param paths - the document's paths
+ * @param schemas - its own components, changed in place
+ * @returns the same schemas
+ */
+function withOperationKeyed(paths, schemas) {
+  log.debug("Entering withOperationKeyed().");
+  let byId = null;
+  Object.keys(schemas).forEach(function (name) {
+    const schema = schemas[name];
+    const spec = schema && schema.$byOperation;
+    if (!spec) {
+      return;
+    }
+    byId = byId || operationsById(paths);
+    delete schema.$byOperation;
+    const key = String(spec.key).split('/');
+    const keyed = function (id) {
+      const leaf = { properties: {}, required: [key[key.length - 1]] };
+      leaf.properties[key[key.length - 1]] = { const: id };
+      let node = leaf;
+      key.slice(0, -1).reverse().forEach(function (part) {
+        const outer = { properties: {}, required: [part] };
+        outer.properties[part] = node;
+        node = outer;
+      });
+      return node;
+    };
+    const branches = spec.operations.map(function (id) {
+      const detail = byId[id];
+      if (!detail) {
+        throw new Error('$byOperation on ' + name + ': no operation ' + id +
+          ' in this document.');
+      }
+      const then = { properties: {} };
+      then.properties[spec.member] = operationSchema(detail, spec.from, id);
+      return { if: keyed(id), then: then };
+    });
+    if (key.length === 1 && schema.properties &&
+        schema.properties[key[0]]) {
+      schema.properties[key[0]] = Object.assign({},
+        schema.properties[key[0]], { enum: spec.operations.slice() });
+    }
+    schema.allOf = (schema.allOf || []).concat(branches);
+  });
+  log.debug("Leaving withOperationKeyed().");
+  return schemas;
+}
+
 /**
  * The OpenAPI documents of a compiled program.
  *
@@ -566,7 +711,8 @@ export function documents(program) {
     document.paths = withEveryOperation(pathsIn(program, namespace),
       everyOperation);
     const schemas = withSharedComponents(program, document.paths,
-      componentsIn(program, namespace), shared);
+      withOperationKeyed(document.paths, componentsIn(program, namespace)),
+      shared);
     if (top.components !== undefined || Object.keys(schemas).length > 0) {
       document.components = Object.assign({}, top.components || {});
       if (Object.keys(schemas).length > 0) {

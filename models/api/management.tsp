@@ -2569,9 +2569,9 @@ namespace IyaSts.Api.Management {
     `found`?: boolean;
     `drift`?: (WithMemberXFreeFormDescriptionEtc9)[];
     @js(#{
-      `x-free-form`:"The RFC 8414 document this server would publish: what this service builds, with the operator's overrides, whose values are any JSON.",
-      `description`:"The RFC 8414 document this server would publish: what this service builds, with the operator's overrides, whose values are any JSON."
-    }) `capabilities`?: unknown;
+      `description`:"What this service builds of the RFC 8414 document this server publishes, held to RFC 8414's members as this service emits them, with a removed member taken out and an overridden one left to `overrides` (#2671): the published document is this with `overrides` over it, which is what the server's endpoints enforce.",
+      `required`:#[]
+    }) `capabilities`?: IyaSts.OAuth.AuthorizationServerMetadata;
     `memberGroups`?: (string)[]
   }
 
@@ -20690,7 +20690,41 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
   
 
 @js(#{
-    `description`:"An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`."
+    `description`:"An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`.",
+    `$byOperation`:#{
+      `key`:"operationId",
+      `member`:"body",
+      `from`:"requestBody",
+      `operations`:#[
+        "removeRealm",
+        "grantAdminRole",
+        "addRoleMember",
+        "addRoleConferringClient",
+        "addGroupMember",
+        "revokeAdminRole",
+        "buildPkiRoot",
+        "buildPkiScope",
+        "reissuePkiUseCase",
+        "rekeyPkiCaIntoHsm",
+        "revokePkiCertificate",
+        "importPkiCa",
+        "addTrustAnchors",
+        "removeTrustAnchor",
+        "addSignerTrustAnchors",
+        "removeSignerTrustAnchor",
+        "rotateSigningKeys",
+        "rotateSigningKeysEmergency",
+        "pinPkiKeyPair",
+        "unpinPkiKeyPair",
+        "rotateKek",
+        "setSetting",
+        "setSettings",
+        "resetSetting",
+        "resetAllSettings",
+        "setRealmSetting",
+        "unsetRealmSetting"
+      ]
+    }
   }) @component model `DualControlRequest` {
     @js(#{`description`:"The held act's id, `dc_` and 22 characters."}) `id`: string;
     @js(#{
@@ -20700,8 +20734,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
     @js(#{`description`:"What it does, in a sentence."}) `what`?: string;
     @js(#{`description`:"The operation's action, the last segment of its path."}) `action`?: string;
     @js(#{
-      `x-free-form`:"The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held.",
-      `description`:"The held operation's own request body, as its schema passed it: its shape is that operation's, and any of twenty-six operations may be held."
+      `description`:"The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which."
     }) `body`?: unknown;
     @js(#{`description`:"Who asked for it."}) `requester`: string;
     @js(#{`description`:"The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`."}) `authority`: string;
@@ -20921,7 +20954,41 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @js(#{
-    `description`:"A decision on a held act (#2166): the held act as it now stands, and for an approval the act's own answer."
+    `description`:"A decision on a held act (#2166): the held act as it now stands, and for an approval the act's own answer.",
+    `$byOperation`:#{
+      `key`:"approval/operationId",
+      `member`:"result",
+      `from`:"responses",
+      `operations`:#[
+        "removeRealm",
+        "grantAdminRole",
+        "addRoleMember",
+        "addRoleConferringClient",
+        "addGroupMember",
+        "revokeAdminRole",
+        "buildPkiRoot",
+        "buildPkiScope",
+        "reissuePkiUseCase",
+        "rekeyPkiCaIntoHsm",
+        "revokePkiCertificate",
+        "importPkiCa",
+        "addTrustAnchors",
+        "removeTrustAnchor",
+        "addSignerTrustAnchors",
+        "removeSignerTrustAnchor",
+        "rotateSigningKeys",
+        "rotateSigningKeysEmergency",
+        "pinPkiKeyPair",
+        "unpinPkiKeyPair",
+        "rotateKek",
+        "setSetting",
+        "setSettings",
+        "resetSetting",
+        "resetAllSettings",
+        "setRealmSetting",
+        "unsetRealmSetting"
+      ]
+    }
   }) @component model `DualControlDecision` {
     `ok`?: boolean;
     `message`?: string;
@@ -20930,8 +20997,7 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
     `error_description`?: string;
     `approval`?: `DualControlRequest`;
     @js(#{
-      `x-free-form`:"The approved operation's own answer, which that operation's model describes; any of twenty-six operations may be approved.",
-      `description`:"The approved operation's own answer, which that operation's model describes; any of twenty-six operations may be approved."
+      `description`:"The approved operation's own answer, held to that operation's answer models (#2671): `approval.operationId` says which."
     }) `result`?: unknown
   }
   
@@ -39209,9 +39275,15 @@ op `previewRoleIssuance`(`parameters/0/schema`: string,
     `required`?: (string)[];
     `policy`?: string;
     @js(#{
-      `x-free-form`:"The XACML response's `Status` element, which is the PDP's to word and can carry a status detail of any shape.",
-      `description`:"The XACML response's `Status` element, which is the PDP's to word and can carry a status detail of any shape."
-    }) `status`?: unknown;
+      `description`:"The XACML response's `Status` element as this service's PDP wrote it (XACML 3.0 section 5.57), on a refusal: its code, its message, and its detail."
+    }) `status`?: {
+      @js(#{`description`:"The status code (XACML 3.0 section B.8)."}) `code`?: "urn:oasis:names:tc:xacml:1.0:status:ok" | "urn:oasis:names:tc:xacml:1.0:status:missing-attribute" | "urn:oasis:names:tc:xacml:1.0:status:syntax-error" | "urn:oasis:names:tc:xacml:1.0:status:processing-error";
+      `message`?: string;
+      @js(#{
+        `x-free-form`:"An XACML StatusDetail (XACML 3.0 section 5.59) as the PDP attached it: what the failure that ended the evaluation carried, whose shape is that failure's.",
+        `description`:"An XACML StatusDetail (XACML 3.0 section 5.59) as the PDP attached it: what the failure that ended the evaluation carried, whose shape is that failure's."
+      }) `detail`?: unknown
+    } | null;
     `risk`?: get_admin_api_roles_preview_r200_application_json_risk_h2930;
     `device`?: get_admin_api_roles_preview_r200_application_json_device_h2931;
     `protocolRefused`?: get_admin_api_roles_preview_r200_application_json_protocolRefused_h2932;
@@ -39783,9 +39855,12 @@ op `testRoleEligibility`(@js(#{`examples`:#["oncall-operator"]}) `parameters/0/s
     `policy`?: NullableString;
     `policyId`?: NullableString;
     @js(#{
-      `x-free-form`:"The XACML response's Status: its code and message, and the attribute a MustBePresent designator found missing, where there was one.",
       `description`:"The XACML response's Status: its code and message, and the attribute a MustBePresent designator found missing, where there was one."
-    }) `status`?: unknown;
+    }) `status`?: {
+      `code`: string;
+      `message`: string;
+      `missing`: { `attributeId`: string; `category`: string } | null
+    } | null;
     `applicable`?: (string)[];
     `asked`?: { `stage`?: string; `acr`?: NullableString; `amr`?: (string)[] }
   },
@@ -47293,9 +47368,15 @@ op `getUma`(`parameters/0/schema`: string,
     `enabled`?: boolean;
     `specifications`?: (string)[];
     @js(#{
-      `x-free-form`:"The realm's RFC 8414 authorization server metadata with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. Its members are an IANA registry's and each is conditional on a setting, and GET /.well-known/uma2-configuration is where it is specified.",
-      `description`:"The realm's RFC 8414 authorization server metadata with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. Its members are an IANA registry's and each is conditional on a setting, and GET /.well-known/uma2-configuration is where it is specified."
-    }) `endpoints`?: unknown;
+      `description`:"The realm's RFC 8414 authorization server metadata as this service builds it, with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. An authorization server profile's overrides are not in it (#2671): they move no endpoint, and /admin-api/authorization-servers carries them. GET /.well-known/uma2-configuration is the document as published.",
+      `required`:#[]
+    }) `endpoints`?: {
+      ...IyaSts.OAuth.AuthorizationServerMetadata;
+      @js(#{`description`:"UMA 2.0 Grant section 2: where a client is sent to give claims."}) `claims_interaction_endpoint`?: string;
+      @js(#{`description`:"Federated Authorization for UMA 2.0 section 2: the permission endpoint."}) `permission_endpoint`?: string;
+      @js(#{`description`:"Federated Authorization for UMA 2.0 section 2: the resource registration endpoint."}) `resource_registration_endpoint`?: string;
+      @js(#{`description`:"UMA 2.0 Grant section 2: the UMA profiles supported; none."}) `uma_profiles_supported`?: (string)[]
+    };
     `resourceServers`?: `WithIdNameType`;
     `filter`?: {`resourceServer`?: string; `owner`?: string};
     `resources`?: {

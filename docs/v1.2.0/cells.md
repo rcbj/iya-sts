@@ -113,9 +113,14 @@ whichever cell is nearest. Two things let you see the rest:
   cell's** — its running nodes (a node restarted under the same name is
   shown once, with how often it restarted), its leases and its worker pools,
   asked over the inter-cell channel when the page is drawn. A cell that does
-  not answer is shown as unreachable, with the reason. `GET
-  /admin-api/cluster` answers the same (`status.otherCells`). Names and
-  counts only: no cell's addresses cross.
+  not answer is shown as unreachable, with the reason. **A cell running
+  another build** (during a rolling upgrade, say) is shown with its build
+  and the note that its summary is not shown: a summary is relayed only
+  between cells on the same build, because each build holds it to its own
+  model. It is shown again once both run the same build. `GET
+  /admin-api/cluster` answers the same (`status.otherCells`: such a row has
+  `build` and no `summary`). Names and counts only: no cell's addresses
+  cross.
 - **Server configuration → Cells** links **each cell's own console**, at an
   address that reaches that cell and no other (`cells.consoleUrl`; on AWS
   `https://<cell>.<public name>`). The console there signs you in at that
