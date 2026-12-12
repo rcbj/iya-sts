@@ -12,7 +12,9 @@
 // `/admin-api`, `/account-api`, `/authn-api` and `/report-api` each publish an
 // OpenAPI document, and each model in it is closed. This module checks the
 // answer about to leave against the model its operation declares for its
-// status. **There is no setting**: it runs in every mode, on every request.
+// status. **There is no setting for the shape**: it runs in every mode, on
+// every request (the one setting this module reads is the credential check's,
+// below).
 //
 // **ONE DOOR, NOT ONE CALL PER SENDER.** These APIs answer through several
 // hundred call sites (`sendJson()`, `AccountApi.json()`, `reportJson()`, a
@@ -64,14 +66,40 @@
 // or an array says so, by name, once: it costs a `for…in` over an empty object
 // on the refusal path only.
 //
-// A LIBRARY (rule 3): it registers no route of its own, and requires `helpers`
-// and `error_codes`, both already loaded by anything that installs it.
+// **A FREE-FORM VALUE IS STILL READ FOR CREDENTIALS (#2670, rcbj's decisions
+// of 2026-12-12 on #1367).** A `x-free-form` model accepts any JSON, because
+// its shape is a partner's or another specification's; so a private key or a
+// secret relayed inside one passed the closed-model rule untouched. Checking
+// for that needs no knowledge of the shape, only of the member names a
+// credential travels under, so `x-free-form` is an ajv KEYWORD here: compiled
+// once with the model, run where ajv reaches the value, and the only walk of
+// a free-form value there is. What it looks for, and why each name is on the
+// list, is argued at `CREDENTIAL_NAMES` and `JWK_PRIVATE` below.
+//
+//   * **A CREDENTIAL FOUND IS REFUSED BY DEFAULT**, as a closed-model failure
+//     is: 500 `server_error` to the caller, `STS-API-0149` to the operator,
+//     naming the operation, the place and the member's name, never its value.
+//     `security.freeFormCredentials` = `log` sends the answer instead and
+//     still logs and marks it. **That setting is the one this module reads**;
+//     the shape check above has none.
+//   * **A FREE-FORM VALUE BEYOND THE BOUNDS IS LOGGED AND SENT**
+//     (`STS-API-0150`): deeper than `MAX_DEPTH` or larger than `MAX_NODES`.
+//     A bound says something odd arrived; it does not say it is wrong.
+//   * **WHAT IT KEEPS IS PER PROCESS AND BOUNDED**: the same `logged` set as
+//     every other line here, and the findings of the answer being checked,
+//     which `problemOf()` takes before it returns. The check is synchronous,
+//     so no other answer's findings can be in that list.
+//
+// A LIBRARY (rule 3): it registers no route of its own, and requires
+// `helpers`, `error_codes` and `config`, all already loaded by anything that
+// installs it.
 // ---------------------------------------------------------------------------
 
 import AjvModule = require('ajv');
 import addFormatsModule = require('ajv-formats');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
+import config = require('./config');
 
 type Json = any;
 
@@ -83,6 +111,14 @@ const addFormats: any = addFormatsModule;
 const CODE = 'STS-API-0139';
 
 const POLLUTED = 'STS-API-0146';
+
+const CREDENTIAL = 'STS-API-0149';
+
+const BOUNDS = 'STS-API-0150';
+
+// The setting choosing whether a credential in a free-form value is refused
+// (`block`, the default) or only logged (`log`).
+const CREDENTIAL_SETTING = 'security.freeFormCredentials';
 
 // How long a model that would not compile is answered from the memory of
 // that failure before one request compiles it again.
@@ -103,6 +139,21 @@ interface Deps {
   tag: (code: string) => string;
   // The clock the retry window is read on; a test passes its own.
   now?: () => number;
+  // `block` or `log`: what a credential in a free-form value does. Read at
+  // each finding, never cached, so a change applies at the next answer; a
+  // test passes its own.
+  credentialMode?: () => string;
+}
+
+// One thing the `x-free-form` keyword found in the answer being checked.
+interface Finding {
+  kind: 'credential' | 'bounds';
+  // Where the free-form value is, as a JSON Pointer with every array index
+  // written `*`, so one place in a list of rows is one place.
+  place: string;
+  // The member's path inside it, by name (`/keys/*/d`), or what was
+  // exceeded (`depth 40`).
+  what: string;
 }
 
 interface Unbuildable {
@@ -135,6 +186,87 @@ class ResponseModels {
 
   private failures = 0;
 
+  // What the `x-free-form` keyword found in the answer `problemOf()` is
+  // checking, or null between answers. One list, because the check is
+  // synchronous: nothing else validates while it is set.
+  private findings: Finding[] | null = null;
+
+  // THE MEMBER NAMES A CREDENTIAL TRAVELS UNDER, compared after the name is
+  // lowercased and every `_` and `-` removed (`client_secret`, `clientSecret`
+  // and `client-secret` are one name). A member counts only when its value is
+  // a NON-EMPTY STRING that is not a MASK (`MASK`): a credential is a string,
+  // and the same names are schema keys in the OpenAPI documents this service
+  // relays as free-form (`properties.password` is a schema object there),
+  // flags elsewhere (`password: true` on the `portal.activate` audit row),
+  // and `(withheld)` where a careful site already masked the value
+  // (`admin-core/dual_control.ts`'s held bodies).
+  //
+  // **THE LIST, AND WHAT WAS LEFT OFF (#2670).** It was held against every
+  // answer the in-process suite builds (`tests/openapi_response_models.js`'s
+  // `--build` child: every plain management read, the seeded drill-downs,
+  // `getUsers`, the documents), with a list widened to anything containing
+  // password, secret, private, token, key, seed, otp, passphrase, credential,
+  // cookie or session, and against the source of every audit row. What it
+  // found:
+  //
+  //   * `password` twice, both in the account API document's request
+  //     examples, which `ILLUSTRATIONS` leaves unread;
+  //   * `sessionId` in audit details: a session's stable `sid`, which names
+  //     a session and opens none, so no session name is on the list;
+  //   * `token_endpoint`, `end_session_endpoint` in an Entity
+  //     Configuration: URLs, so no substring is matched, only whole names;
+  //   * **bare `secret`**, from the source: `application.secret-revealed`
+  //     records WHICH secret was revealed (`secret: 'registration-access-
+  //     token'` or a secret's id), and every audit page holding one such
+  //     row would have been a 500. A bare `secret` names things that are
+  //     not one as readily as things that are, so only `client_secret` is
+  //     here, the name RFC 6749 and RFC 7591 give the one a partner's or a
+  //     client's document could carry.
+  //
+  // What is left is the four names a credential travels under in the
+  // documents this service relays — RFC 6749's `client_secret` and
+  // `refresh_token`, a `password`, and a `private_key` — and a value under
+  // any of them is never something an administrator's page needs to show.
+  static CREDENTIAL_NAMES: Set<string> = new Set([
+    'password', 'clientsecret', 'privatekey', 'refreshtoken'
+  ]);
+
+  // A VALUE THAT IS ALREADY A MASK, which a credential-named member may hold
+  // without being one: `(withheld)` (dual control), `[redacted]`, `***`.
+  static MASK = /^(\*+|[[(<]?(withheld|redacted|hidden|masked|sealed|set)[\])>]?)$/i;
+
+  // THE PRIVATE MEMBERS OF A JWK (RFC 7518 sections 6.2.2, 6.3.2, 6.4; RFC
+  // 8037 section 2 for OKP's `d`; RFC 9964 section 3 for AKP's `priv`, the
+  // ML-DSA seed, which is also how the composite ML-DSA keys this service
+  // signs with are written), in an object whose `kty` is a string: a
+  // JWK Set, a device key and a federation statement's `jwks` are public
+  // keys, and any of these in one is the private key. `k` is the key itself
+  // only where `kty` is `oct` (RFC 7518 section 6.4.1), and is checked there
+  // alone. `oth` is RSA's other primes, an array.
+  static JWK_PRIVATE: Set<string> = new Set([
+    'd', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'priv'
+  ]);
+
+  // THE MEMBERS AN OPENAPI DOCUMENT ILLUSTRATES WITH, left unread inside a
+  // place marked `x-free-form-kind: openapi`. The documents this service
+  // publishes about its own APIs are generated from `models/api/*.tsp`, and
+  // their request examples carry what a caller would send — a `password`
+  // for `/account-api/reset-password` and `/account-api/activation` — written
+  // in this repository and reviewed there, not relayed from anybody. Held
+  // against the in-process suite, those two were the only credential names
+  // the whole of its answers carried (#2670), and refusing them would have
+  // made `GET /admin-api/account-api` a 500. Everything else in such a place
+  // is still read, so a credential anywhere but an illustration is found.
+  static ILLUSTRATIONS: Set<string> = new Set(['example', 'examples']);
+
+  // THE BOUNDS OF ONE FREE-FORM VALUE, logged and never refused (#2670): its
+  // nesting below the place, and how many members and elements it holds.
+  // Set above the largest value the in-process suite builds, the published
+  // OpenAPI documents' insides, which are this service's own.
+  static MAX_DEPTH = 64;
+
+  static MAX_NODES = 250000;
+
   constructor(deps: Deps) {
     this.deps = deps;
     this.ajv = this.freshAjv();
@@ -142,13 +274,164 @@ class ResponseModels {
 
   private freshAjv(): Json {
     this.deps.log.debug("Entering ResponseModels.freshAjv().");
+    const self = this;
     // `coerceTypes` off and no defaults: a validator must not change what it
-    // is reading. `strict: false` for `examples` and the `x-` members.
+    // is reading. `strict: false` for `examples` and the other `x-` members.
     const ajv = new Ajv({ strict: false, allErrors: true,
                           coerceTypes: false, useDefaults: false });
     addFormats(ajv);
+    // `x-free-form` IS A KEYWORD (#2670): compiled once with the model, and
+    // run on the value ajv found at that place. It never fails validation:
+    // what it finds goes to `findings`, and `problemOf()` decides, so that
+    // a finding is reported under its own code and the setting is read once
+    // per answer rather than inside ajv.
+    ajv.addKeyword({
+      keyword: 'x-free-form',
+      schemaType: 'string',
+      errors: false,
+      validate: function (reason: Json, data: Json, parent: Json,
+                          cxt: Json): boolean {
+        if (self.findings) {
+          self.inspect(data, String((cxt && cxt.instancePath) || ''),
+                       self.findings,
+                       String((parent && parent['x-free-form-kind']) || ''));
+        }
+        return true;
+      }
+    });
     this.deps.log.debug("Leaving ResponseModels.freshAjv().");
     return ajv;
+  }
+
+  /**
+   * What a free-form value carries that it should not: a member named like a
+   * credential holding a string, a JWK's private member, and whether it is
+   * deeper or larger than the bounds. Names only, never a value. Iterative,
+   * so a deep value cannot exhaust the stack, and it walks the whole value:
+   * a bound breached is reported, never a reason to stop looking.
+   *
+   * @param value - the value at the place
+   * @param at - the place, as ajv's instance path
+   * @param out - where each finding is added
+   * @param kind - the model's `x-free-form-kind`, or ''. `openapi` (a piece
+   *   of an OpenAPI document this service generates from its own models)
+   *   leaves `example` and `examples` unread: see `ILLUSTRATIONS`.
+   */
+  inspect(value: Json, at: string, out: Finding[], kind?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering ResponseModels.inspect().");
+    const place = ResponseModels.normalised(at) || '/';
+    const names = ResponseModels.CREDENTIAL_NAMES;
+    const jwk = ResponseModels.JWK_PRIVATE;
+    const illustrations = kind === 'openapi';
+    const seen = new Set<string>();
+    const add = function (kind: 'credential' | 'bounds', what: string) {
+      log.debug("Entering ResponseModels.inspect() add().");
+      const key = kind + ' ' + what;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ kind: kind, place: place, what: what });
+      }
+      log.debug("Leaving ResponseModels.inspect() add().");
+    };
+    const stack: { v: Json; path: string; depth: number }[] =
+      [{ v: value, path: '', depth: 0 }];
+    let nodes = 0;
+    let deepest = 0;
+    while (stack.length > 0) {
+      const one = stack.pop() as { v: Json; path: string; depth: number };
+      const v = one.v;
+      if (v === null || typeof v !== 'object') {
+        continue;
+      }
+      if (one.depth > deepest) {
+        deepest = one.depth;
+      }
+      if (Array.isArray(v)) {
+        nodes += v.length;
+        for (let i = 0; i < v.length; i++) {
+          stack.push({ v: v[i], path: one.path + '/*', depth: one.depth + 1 });
+        }
+        continue;
+      }
+      // Own members only: a walk of somebody else's value never reads what
+      // a polluted prototype would add (`notePollution()`).
+      const keys = Object.keys(v);
+      nodes += keys.length;
+      const kty = typeof v.kty === 'string' ? v.kty : null;
+      for (const k of keys) {
+        const member = v[k];
+        if (illustrations && ResponseModels.ILLUSTRATIONS.has(k)) {
+          continue;
+        }
+        const filled = typeof member === 'string' && member.length > 0 &&
+          !ResponseModels.MASK.test(member);
+        const path = one.path + '/' + ResponseModels.escaped(k);
+        if (filled &&
+            names.has(k.toLowerCase().replace(/[_-]/g, ''))) {
+          add('credential', path);
+        } else if (kty !== null && jwk.has(k) &&
+                   (filled || (k === 'oth' && Array.isArray(member) &&
+                               member.length > 0))) {
+          add('credential', path);
+        } else if (kty === 'oct' && k === 'k' && filled) {
+          add('credential', path);
+        }
+        stack.push({ v: member, path: path, depth: one.depth + 1 });
+      }
+    }
+    if (deepest > ResponseModels.MAX_DEPTH) {
+      add('bounds', 'depth ' + deepest + ' over ' + ResponseModels.MAX_DEPTH);
+    }
+    if (nodes > ResponseModels.MAX_NODES) {
+      add('bounds', 'size ' + nodes + ' members and elements over ' +
+          ResponseModels.MAX_NODES);
+    }
+    log.debug("Leaving ResponseModels.inspect().");
+  }
+
+  // A JSON Pointer with every array index written `*`: one place in a list of
+  // rows is one place to the logged-once set, which a per-row line would
+  // grow without bound.
+  private static normalised(pointer: string): string {
+    helpers.log.debug("Entering ResponseModels.normalised().");
+    helpers.log.debug("Leaving ResponseModels.normalised().");
+    return pointer.replace(/\/[0-9]+(?=\/|$)/g, '/*');
+  }
+
+  // A member name as a JSON Pointer segment (RFC 6901 section 3), cut short:
+  // a name is somebody else's data, and a log line is not the place for a
+  // long one. Called for every member of every free-form value, so no
+  // Entering/Leaving pair, which would drown the log at debug on a path this
+  // hot.
+  private static escaped(name: string): string {
+    const short = name.length > 64 ? name.slice(0, 64) + '…' : name;
+    return short.replace(/~/g, '~0').replace(/\//g, '~1');
+  }
+
+  /**
+   * Whether a credential in a free-form value refuses the answer: the
+   * setting, read now. Anything but `log` is `block`, so a value the setting
+   * cannot hold, or a setting that cannot be read, refuses.
+   *
+   * @returns true where the answer is refused
+   */
+  blocksCredentials(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ResponseModels.blocksCredentials().");
+    let mode = 'block';
+    try {
+      mode = this.deps.credentialMode ? this.deps.credentialMode()
+        : String(config.value(CREDENTIAL_SETTING));
+    } catch (e: Json) {
+      log.debug("Caught in ResponseModels.blocksCredentials(): " +
+                ((e && e.message) || e));
+      // Read as the default: refusing is the safe side of a setting that
+      // cannot be read.
+      mode = 'block';
+    }
+    log.debug("Leaving ResponseModels.blocksCredentials(). " + mode);
+    return mode !== 'log';
   }
 
   /**
@@ -361,13 +644,90 @@ class ResponseModels {
                where: 'the model does not compile: ' +
                       String((e && e.message) || e) };
     }
-    if (validate(parsed)) {
+    const found: Finding[] = [];
+    this.findings = found;
+    let valid = false;
+    try {
+      valid = validate(parsed);
+    } finally {
+      this.findings = null;
+    }
+    if (!valid) {
+      log.debug("Leaving ResponseModels.problemOf(). Invalid.");
+      return { operation: opName, status: status,
+               where: this.describeErrors(validate.errors) };
+    }
+    if (found.length === 0) {
       log.debug("Leaving ResponseModels.problemOf(). Valid.");
       return null;
     }
-    log.debug("Leaving ResponseModels.problemOf(). Invalid.");
-    return { operation: opName, status: status,
-             where: this.describeErrors(validate.errors) };
+    // The setting is read once per answer, and only for an answer that has
+    // something for it to decide.
+    const blocking = found.some(function (f: Finding) {
+      return f.kind === 'credential';
+    }) && this.blocksCredentials();
+    const leaks = this.noteFindings(opName, status, res, found, blocking);
+    if (leaks && blocking) {
+      log.debug("Leaving ResponseModels.problemOf(). A credential.");
+      return { operation: opName, status: status, code: CREDENTIAL,
+               where: leaks };
+    }
+    log.debug("Leaving ResponseModels.problemOf(). Valid, findings noted.");
+    return null;
+  }
+
+  // What the keyword found in an answer that met its model: each finding
+  // logged once per operation, status, place and member, a credential marked
+  // on the response (its audit row carries the code whether or not the answer
+  // is refused). Answers the credential places as one string for the
+  // refusal's line, or '' where there was none.
+  private noteFindings(operation: string, status: string, res: Json,
+                       found: Finding[], blocking: boolean): string {
+    const { log, mark, tag } = this.deps;
+    log.debug("Entering ResponseModels.noteFindings().");
+    const self = this;
+    const leaks: string[] = [];
+    found.forEach(function (f: Finding) {
+      const where = f.place + ' ' + f.what;
+      if (f.kind === 'credential') {
+        leaks.push(where);
+        return;
+      }
+      const line = operation + ' answered ' + status + ': a free-form value ' +
+        'at ' + f.place + ' is beyond its bound (' + f.what + ')';
+      if (!self.logged.has(line) && self.logged.size < MAX_LOGGED) {
+        self.logged.add(line);
+        // `warn` where the logger has it: a bound says something odd
+        // arrived, not that anything failed.
+        (log.warn || log.error).call(log, tag('STS-API-0150') +
+          'An answer carries a free-form value larger or deeper than ' +
+          'expected, and was sent: ' + line);
+      }
+    });
+    if (leaks.length === 0) {
+      log.debug("Leaving ResponseModels.noteFindings(). No credential.");
+      return '';
+    }
+    mark(res, 'STS-API-0149');
+    const said = 'a member named like a credential in a free-form value: ' +
+      leaks.slice(0, 8).join('; ');
+    // The refusal's line is `report()`'s; only an answer that is SENT is
+    // said here, so the operator is told each once either way.
+    if (!blocking) {
+      const line = operation + ' answered ' + status + ': ' + said;
+      // Its own key: the same answer refused earlier, under `block`, was
+      // said by `report()` under the same words, and a change of the
+      // setting is a new thing to say.
+      if (!this.logged.has('sent ' + line) &&
+          this.logged.size < MAX_LOGGED) {
+        this.logged.add('sent ' + line);
+        log.error(tag('STS-API-0149') + 'An answer carries what looks like a ' +
+                  'credential where its model is free-form, and was sent ' +
+                  'because ' + CREDENTIAL_SETTING + ' is log: ' + line);
+      }
+    }
+    log.debug("Leaving ResponseModels.noteFindings().");
+    return said;
   }
 
   // A path no operation documents may refuse: the document lists each action
@@ -585,10 +945,22 @@ class ResponseModels {
     const { log, mark, tag } = this.deps;
     log.debug("Entering ResponseModels.report().");
     this.failures += 1;
-    mark(res, 'STS-API-0139');
-    this.notePollution();
     const line = problem.operation + ' answered ' + problem.status + ': ' +
       problem.where;
+    // A credential in a free-form value (#2670) met its model: it is refused
+    // under its own code, already marked by `noteFindings()`, and says so.
+    if (problem.code === CREDENTIAL) {
+      if (!this.logged.has(line) && this.logged.size < MAX_LOGGED) {
+        this.logged.add(line);
+        log.error(tag('STS-API-0149') + 'An answer carries what looks like a ' +
+                  'credential where its model is free-form, and was not ' +
+                  'sent: ' + line);
+      }
+      log.debug("Leaving ResponseModels.report(). A credential.");
+      return;
+    }
+    mark(res, 'STS-API-0139');
+    this.notePollution();
     if (!this.logged.has(line) && this.logged.size < MAX_LOGGED) {
       this.logged.add(line);
       log.error(tag('STS-API-0139') + 'An answer does not match its model and was not ' +
@@ -608,6 +980,9 @@ export = {
   ResponseModels: ResponseModels,
   CODE: CODE,
   POLLUTED: POLLUTED,
+  CREDENTIAL: CREDENTIAL,
+  BOUNDS: BOUNDS,
+  CREDENTIAL_SETTING: CREDENTIAL_SETTING,
   RETRY_MS: RETRY_MS,
   install: function (app: Json, prefix: string, documentOf: () => Json,
                      refusal: Json): void {

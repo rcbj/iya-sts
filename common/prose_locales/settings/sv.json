@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Endast produktläge. Av, standardvärdet, skrivs lösenordet som genereras för den första administratören till filen bootstrap-admin-password i persistence.dataDir, som bara den här tjänsten kan läsa, och loggen säger var. På skrivs det till tjänstens logg. VARNING: på uppfylls inte krav 16.2.5 i ASVS 5.0.0, eftersom en autentiseringsuppgift hamnar i loggen. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "En inloggningsuppgift i ett vidarebefordrat värde"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Vad hanterings-, konto-, inloggnings- och rapport-API:erna gör med ett svar som vidarebefordrar ett värde vars form inte är den här tjänstens, till exempel en partners metadata eller ett JWK Set, när värdet innehåller en medlem som heter som en inloggningsuppgift eller en privat JWK-medlem. block, standardvärdet: svaret skickas inte, anroparen får 500 och loggen registrerar STS-API-0149 med medlemmens namn, aldrig dess värde. log: svaret skickas och samma rad loggas. I båda fallen bär begärans granskningsrad koden."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Låt en konfidentiell klient utelämna PKCE"

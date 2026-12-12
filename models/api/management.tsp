@@ -3841,6 +3841,7 @@ namespace IyaSts.Api.Management {
 
 @js(#{
     `x-free-form`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table.",
+    `x-free-form-kind`:"openapi",
     `description`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table."
   }) @component model `OpenAPI` {}
 
