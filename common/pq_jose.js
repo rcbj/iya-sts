@@ -581,7 +581,10 @@ function generate(alg) {
 // made a second time and arbitrated (`helpers.js`, vcApiCompositeKeyFor()).
 // The bytes are a key-derivation function's output, never a constant: the
 // same bytes always give the same key, which is the whole point and the
-// whole danger.
+// whole danger. A pure ML-DSA key is made from the first 32 the same way
+// (#2685), its private key that seed as RFC 9964 writes it; SLH-DSA is not,
+// because node's OpenSSL offers no FIPS 205 KeyGen_internal from given
+// seeds (`pq_native.js`).
 // ---------------------------------------------------------------------------
 // The group orders of the two ECDSA curves a composite uses (SEC 2, 2.4.2 and
 // 2.5.1), for reducing derived bytes to a scalar.
@@ -594,21 +597,30 @@ const EC_ORDERS = {
 
 /**
  * Makes a composite key pair from 96 secret bytes: the ML-DSA seed, then 64
- * bytes for the traditional half. Deterministic.
+ * bytes for the traditional half; or an ML-DSA key pair from the first 32.
+ * Deterministic.
  *
- * @param alg - one of the composites in `COMPOSITES`
+ * @param alg - one of the composites in `COMPOSITES`, or an ML-DSA set
  * @param material - 96 bytes of a key-derivation function's output
  * @returns `{ pub, priv }`, as `generate()` answers them
- * @throws Error for an algorithm that is not a composite, or too few bytes
+ * @throws Error for an algorithm that is neither, or too few bytes
  */
 function generateFromSeed(alg, material) {
   log.debug('Entering generateFromSeed(). alg=' + alg);
   const cfg = COMPOSITES[alg];
   const bytes = Buffer.from(material || []);
+  if (ML[alg] && bytes.length >= 32) {
+    const mlSeed = Buffer.from(bytes.subarray(0, 32));
+    const mlOnly = ML[alg].keygen(Buffer.from(mlSeed));
+    log.debug('Leaving generateFromSeed(). ML-DSA ' + alg + '.');
+    return { pub: Buffer.from(mlOnly.publicKey), priv: mlSeed };
+  }
   if (!cfg) {
     log.debug('Leaving generateFromSeed(). Not a composite.');
     // error-code: none — a programming error; the callers name a composite
-    throw new Error('pq_jose: ' + alg + ' is not a composite algorithm.');
+    // or an ML-DSA set
+    throw new Error('pq_jose: ' + alg + ' is not a composite or ML-DSA ' +
+                    'algorithm.');
   }
   if (bytes.length < 96) {
     log.debug('Leaving generateFromSeed(). Too few bytes.');

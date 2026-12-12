@@ -113,6 +113,7 @@ import vcJsonLd = require('./vc_jsonld');
 import vcStatus = require('./vc_status');
 import vcJoseCose = require('./vc_jose_cose');
 import vcDidResolver = require('./vc_did_resolver');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 type RouteApp = typeof app;
 
@@ -317,6 +318,26 @@ const ISSUERS: Record<string, { kind: string; cryptosuite?: string;
   'cose-ml-dsa-65-es384': { kind: 'jose', form: 'cose', curve: '',
                             alg: 'ML-DSA-65-ES384' }
 };
+
+// THE POST-QUANTUM `vc+jwt` AND `vc+sd-jwt` ISSUERS (#2685): one of each form
+// per ML-DSA set and per JOSE composite, named `jose-<alg>` and
+// `sd-jwt-<alg>` in lower case, each signing with the VC API's own key for
+// the algorithm (`vcApiCompositeKeyFor()`, derived, a did:jwk). An issuer
+// signs only when a caller NAMES it, so nothing anybody is sent by default
+// changes; and none is in the issuer list, or signs, while
+// `keys.postQuantumSigning` is off or `keys.signingAlgorithms` leaves its
+// algorithm out (`hybridRefusal()`, asked on the JOSE surface for these).
+// SLH-DSA has no issuer: the VC API's keys are derived, and an SLH-DSA key
+// cannot be (`pq_jose.generateFromSeed()`). It is verified like the rest.
+['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames())
+  .forEach(function (alg: string) {
+    const suffix = alg.toLowerCase();
+    ISSUERS['jose-' + suffix] = { kind: 'jose', form: 'jwt', curve: '',
+                                  alg: alg };
+    ISSUERS['sd-jwt-' + suffix] = { kind: 'jose', form: 'sdjwt', curve: '',
+                                    alg: alg };
+  });
 
 // The statements an ecdsa-sd-2023 base proof makes mandatory when the
 // request names none: who issued it and when it is valid, and its status —
@@ -700,7 +721,9 @@ class VcApi {
   // WHY A HYBRID ISSUER MAY NOT SIGN (#2635), or null. The COSE door asks the
   // same question at the signature (`crypto.js`'s coseSpecToSign()); asking
   // it here as well refuses before a status-list index is allocated, and
-  // keeps an issuer that cannot sign out of the issuer list.
+  // keeps an issuer that cannot sign out of the issuer list. A post-quantum
+  // `vc+jwt` or `vc+sd-jwt` issuer (#2685) is asked the JOSE surface's
+  // question, which `secureJwt()` asks again at the signature.
   // ---------------------------------------------------------------------------
   /**
    * Says why a hybrid issuer may not sign in the ambient realm.
@@ -718,7 +741,8 @@ class VcApi {
       log.debug("Leaving VcApi.hybridRefusal(). Not a hybrid issuer.");
       return null;
     }
-    const cause = crypto.signaturePolicy.signCause('cose', row.alg);
+    const cause = crypto.signaturePolicy.signCause(
+      row.form === 'cose' ? 'cose' : 'jose', row.alg);
     log.debug("Leaving VcApi.hybridRefusal(). " +
               (cause ? cause.code : 'Signable.'));
     return cause;
@@ -807,7 +831,8 @@ class VcApi {
     }
     const unsignable = this.hybridRefusal(issuer.name);
     if (unsignable) {
-      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0282
+      // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
+      // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
       this.refuse(res, 400, unsignable.code, 'The issuer "' + issuer.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.issue(). A hybrid issuer that is off.");
@@ -1015,7 +1040,8 @@ class VcApi {
     }
     const unsignable = this.hybridRefusal(holder.name);
     if (unsignable) {
-      // error-code: none — the policy's code, STS-KEYS-0186 or STS-KEYS-0282
+      // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
+      // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
       this.refuse(res, 400, unsignable.code, 'The holder "' + holder.name +
                   '" does not sign in this realm: ' + unsignable.message);
       log.debug("Leaving VcApi.prove(). A hybrid holder that is off.");
