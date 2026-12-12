@@ -2223,7 +2223,7 @@ is checked — see
 | `pki.paranoid` | `STS_PKI_PARANOID` | `auto` | yes | [Paranoid PKI mode](#paranoid-pki-mode): `auto` is on in product and off in development; `on` and `off` force it. |
 | `pki.paranoid<UseCase>` | `STS_PKI_PARANOID_<USE_CASE>` | `true` | yes | One per [use case](pki-use-cases.md). Off, that use case behaves as it did before this mode existed. |
 | `pki.paranoidPolicySigner` | `STS_PKI_PARANOID_POLICY_SIGNER` | `true` | yes | The one row a site forces: while it is on, a policy export's signer chain gets the full checks in every mode, including development. Off, `pki.paranoid` decides, as for every other row. |
-| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, or the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 (certified under RFC 10073). |
+| `pki.policyExportAlgorithm` | `STS_PKI_POLICY_EXPORT_ALGORITHM` | `ES384` | yes | The JWS algorithm a [policy export](policies.md#export-and-import) is signed with: RS256, PS256, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, or one of the seven JOSE composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448), certified under RFC 10073. |
 | `pki.signerTrustAnchorsFile` | `STS_PKI_SIGNER_TRUST_ANCHORS_FILE` | *(empty)* | restart | A PEM bundle read into the default realm's [signer truststore](signer-truststore.md) at start; fatal when named and unusable. |
 | `pki.pinnedCertificateWarningDays` | `STS_PKI_PINNED_CERTIFICATE_WARNING_DAYS` | `30` | yes | How far ahead of `notAfter` a pinned certificate is marked `expiring`. |
 
@@ -2331,7 +2331,13 @@ key types of RFC 10073. A pure post-quantum authority signs its CRLs and OCSP
 responses post-quantum; a hybrid one signs them classically. The SSH user
 certificate authority signs ML-DSA-65 first (`ssh-mldsa-65`, this service's
 own wire name, which stock OpenSSH cannot verify). Policy exports sign with
-ML-DSA or the two P-384 hybrids. The defaults are classical (EC P-384).
+ML-DSA or any of the seven JOSE composites, and a pinned signer slot may hold
+one of them too. A leaf for one of those seven composite key types is
+published as an AKP JWK under its JOSE name, since its RFC 10073 octets are
+the JOSE composite's; a composite JOSE has no name for (RSA, brainpool,
+P-521) is issued with no JWK and refused `STS-PKI-0269` where one is asked
+for ([#2685](https://github.com/rcbj/iya-sts/issues/2685)). The defaults
+are classical (EC P-384).
 
 **Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [CMS](supported-algorithms.md#cms), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

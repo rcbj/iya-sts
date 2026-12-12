@@ -1594,9 +1594,13 @@ Access and refresh tokens are signed **ES384** by default (#2529, the
 classical signature of CNSA 1.0); an install upgraded from 1.1 keeps RS256.
 `oauth2.accessTokenSigningAlg` chooses another algorithm this realm holds a key
 for (`RS256`, `PS256`, `ES256`, `EdDSA` and the rest of the RSA and
-elliptic-curve table), and a named authorization server can set its own
-`access_token_signing_alg`. Under FAPI 1.0 Advanced the default is **PS256**,
-and anything other than PS256 or ES256 is replaced by it.
+elliptic-curve table, and since #2685 ML-DSA-44/65/87, SLH-DSA and the seven
+JOSE composites), and a named authorization server can set its own
+`access_token_signing_alg` from the same list. A post-quantum choice signs
+only while `keys.postQuantumSigning` is on; with it off the token is signed
+with the default instead (`STS-KEYS-0178` is logged). Under FAPI 1.0 Advanced
+the default is **PS256**, and anything other than PS256 or ES256 is replaced
+by it.
 
 `oauth2.accessTokenFormat=opaque` switches the access token only. The token
 endpoint returns a 256-bit handle, this realm keeps the claims, and a resource
@@ -2508,7 +2512,7 @@ on [OAuth security](oauth-security.md#configuration).
 | `oauth2.signedMetadataCacheS` | `STS_OAUTH2_SIGNED_METADATA_CACHE_S` | `60` | yes | How long one signature over an unchanged metadata document is reused; 0 signs per request. |
 | `oauth2.maxSignedMetadataEntries` | `STS_OAUTH2_MAX_SIGNED_METADATA_ENTRIES` | `64` | yes | How many distinct signed metadata documents are cached (the key includes the Host the request arrived on). |
 | `oauth2.signedMetadataCertificateHeader` | `STS_OAUTH2_SIGNED_METADATA_CERTIFICATE_HEADER` | `x5u` | yes | Whether `signed_metadata` names its signing certificate chain: `x5u`, `x5c`, `both` or `none`. |
-| `oauth2.accessTokenSigningAlg` | `STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG` | `ES384` | yes | The JWS algorithm of access and refresh tokens, ES384 by default. `default` is RS256, or PS256 under FAPI 1.0 Advanced, where ES384 is replaced by PS256 too. |
+| `oauth2.accessTokenSigningAlg` | `STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG` | `ES384` | yes | The JWS algorithm of access and refresh tokens, ES384 by default; a post-quantum algorithm may be chosen (#2685). `default` is RS256, or PS256 under FAPI 1.0 Advanced, where ES384 is replaced by PS256 too. |
 | `oauth2.accessTokenFormat` | `STS_OAUTH2_ACCESS_TOKEN_FORMAT` | `jwt` | yes | `jwt` (the default) or `opaque`. Opaque returns a 256-bit handle and keeps the claims in this realm. Refresh tokens and ID tokens stay JWTs. |
 | `oauth2.maxOpaqueAccessTokens` | `STS_OAUTH2_MAX_OPAQUE_ACCESS_TOKENS` | `100000` | yes | How many opaque access tokens this realm remembers. A full store refuses the next mint rather than evicting a live token. |
 | `oauth2.jarmResponseLifetimeS` | `STS_OAUTH2_JARM_RESPONSE_LIFETIME_S` | `600` | yes | The `exp` of a JARM response, in seconds after it is signed (at most 600). |

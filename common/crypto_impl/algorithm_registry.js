@@ -2012,6 +2012,33 @@ function hybridNames() {
   return names;
 }
 
+// EVERY JOSE COMPOSITE (#2685). `hybridNames()` above is the two that reach
+// the surfaces BEYOND JOSE and X.509 — COSE, CMS, the HSM, EST — and the
+// COSE phase (#2686) owns what it says. A surface that is JOSE only (an
+// OpenID Federation key, an application's AKP DID key, a pinned JOSE
+// signer, a policy export, the JWS settings) takes all seven composites
+// draft-ietf-jose-pq-composite-sigs names: the five of -07 and the two -03
+// defined and -07 dropped. Every one of them is RFC 10073's bytes in an AKP
+// `pub` (`pq_jose.js`'s header), so each also certifies under X.509 with no
+// translation. Read from the rows, so a composite added to the registry
+// with a JOSE spelling reaches every JOSE list at once, and never from
+// `PROVISIONAL_COSE`, so neither phase widens the other's surfaces.
+/**
+ * Every composite ML-DSA algorithm JOSE has a name for (#2685).
+ *
+ * @returns the JOSE names, in the registry's preference order
+ */
+function compositeJoseNames() {
+  log.debug("Entering compositeJoseNames().");
+  const names = ROWS.filter(function (row) {
+    return row.kind === 'composite' && typeof row.jose === 'string';
+  }).map(function (row) {
+    return String(row.jose);
+  });
+  log.debug("Leaving compositeJoseNames(). " + names.length);
+  return names;
+}
+
 /** @returns the COSE identifiers of the broken algorithms */
 function insecureCoseIds() {
   log.debug("Entering insecureCoseIds().");
@@ -2179,6 +2206,7 @@ module.exports = {
   insecureCoseIds: insecureCoseIds,
   provisionalCoseIds: provisionalCoseIds,
   hybridNames: hybridNames,
+  compositeJoseNames: compositeJoseNames,
   coseIds: coseIds,
   coseIdsByName: coseIdsByName,
   xmlSignatureMethods: xmlSignatureMethods,

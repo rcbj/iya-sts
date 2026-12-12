@@ -138,11 +138,14 @@ import config = require('../common/config');
 // Both leaves.
 import fapi = require('./fapi');
 
+// The registry's views. A LEAF that requires nothing of this service.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
+
 // The algorithms an access token may be signed with —
-// `oauth2.accessTokenSigningAlg`'s list less its `default` (#139).
-const ACCESS_TOKEN_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384',
-                           'PS512', 'ES256', 'ES384', 'ES512', 'ES256K',
-                           'EdDSA'];
+// `oauth2.accessTokenSigningAlg`'s list less its `default` (#139): every
+// asymmetric JWS algorithm since #2685, ML-DSA, SLH-DSA and the composites
+// included, read from the registry so the two lists cannot drift.
+const ACCESS_TOKEN_ALGS: string[] = algorithmRegistry.asymmetricJoseNames();
 import errorCodes = require('../common/error_codes');
 
 // A loose JSON-shaped object: a profile, a document, a result.
@@ -341,9 +344,12 @@ const MEMBERS: MemberRow[] = [
     enforces: 'the JWS algorithm of the access and refresh tokens it issues',
     what: 'The JWS algorithm this authorization server signs its access ' +
           'and refresh tokens with — RS256, PS256, ES256 and the rest of ' +
-          'the classical table, by this realm\'s key for it. Absent, it ' +
+          'the classical table, ML-DSA, SLH-DSA or a composite ML-DSA ' +
+          'algorithm, by this realm\'s key for it. Absent, it ' +
           'follows oauth2.accessTokenSigningAlg. Under FAPI 1.0 Advanced ' +
-          'anything but PS256 or ES256 is replaced by PS256.' },
+          'anything but PS256 or ES256 is replaced by PS256, and with ' +
+          'keys.postQuantumSigning off a post-quantum one by the realm\'s ' +
+          'default.' },
   // RFC 9126 (2026-09-13). /oauth2/authorize READS it for the authorization
   // server a request selected — see `pushedRequestPolicyRefusal()` in
   // `oauth2.ts`. A removed member means the check does not run.

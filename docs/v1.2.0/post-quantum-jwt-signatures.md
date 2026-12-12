@@ -20,7 +20,7 @@ iya-sts signs JSON Web Tokens with **ML-DSA**, the post-quantum signature algori
 
 * **RS256 stays in the realm's list.** OpenID Connect Discovery requires it among the ID token algorithms, and the realm refuses a list without it.
 * **An application's choices come from the realm's list**, so the realm's list is set first. Left unset, an application's ID tokens stay RS256, which OpenID Connect requires for a client that registered no algorithm.
-* **`oauth2.accessTokenSigningAlg` offers only classical algorithms.** The realm's list is how access tokens move to ML-DSA.
+* **`oauth2.accessTokenSigningAlg` offers the post-quantum algorithms too since 1.2.0 (#2685)**, so access tokens can be moved to ML-DSA by that one setting as well; the video moves them with the realm's list, which works either way.
 * **Both take effect at once**, with no restart.
 
 The same two settings through the management API:

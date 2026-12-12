@@ -415,9 +415,10 @@ automatically may issue it.
 ## Post-quantum support
 
 **Yes.** Entity Configurations, subordinate statements and trust marks may
-be signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9964), or the hybrids
-ML-DSA-87-ES384 and ML-DSA-65-ES384, chosen by `oidfed.signingAlg` (ES384 by
-default); the federation keys are published as `AKP` JWKs. A statement from
+be signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9964), or any of the
+seven JOSE composites of draft-ietf-jose-pq-composite-sigs (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448; all seven since
+[#2685](https://github.com/rcbj/iya-sts/issues/2685)), chosen by
+`oidfed.signingAlg` (ES384 by default); the federation keys are published as `AKP` JWKs. A statement from
 another entity verifies under any JOSE algorithm the realm accepts,
 post-quantum ones included.
 

@@ -110,6 +110,7 @@ import CertificateTrust = require('../common/certificate_trust');
 import signerTruststore = require('../common/signer_truststore');
 import InstanceSlot = require('../common/instance_slot');
 import PolicyKinds = require('./policy_kinds');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 type Json = any;
 
@@ -123,12 +124,12 @@ const PURPOSE = 'policy-signer';
 const SLOT = 'policy-export';
 // The algorithms an export may be signed with, and how each key is made: the
 // rows of `pki.policyExportAlgorithm`. RSA through node's generator at 3072
-// bits; the curves, ML-DSA and the hybrids through
+// bits; the curves, ML-DSA and the composites through
 // `helpers.makeFederationKey()`, the
 // recipe a signing unit's next key is made by.
 const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
                                             maker: string }>> =
-  Object.freeze({
+  Object.freeze(Object.assign({
     RS256: { keyAlg: 'rsa-3072', maker: 'rsa' },
     PS256: { keyAlg: 'rsa-3072', maker: 'rsa' },
     ES256: { keyAlg: 'ec-p256', maker: 'unit' },
@@ -137,15 +138,19 @@ const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
     EdDSA: { keyAlg: 'ed25519', maker: 'unit' },
     'ML-DSA-44': { keyAlg: 'ml-dsa-44', maker: 'unit' },
     'ML-DSA-65': { keyAlg: 'ml-dsa-65', maker: 'unit' },
-    'ML-DSA-87': { keyAlg: 'ml-dsa-87', maker: 'unit' },
-    // The hybrids (#2634): `makeFederationKey()` makes them and
-    // `pki.pqSubjectPublicKeyPem()` writes RFC 10073's SPKI; the key
-    // algorithm is the registry's PKI spelling.
-    'ML-DSA-87-ES384': { keyAlg: 'mldsa87-ecdsa-p384-sha512',
-                         maker: 'unit' },
-    'ML-DSA-65-ES384': { keyAlg: 'mldsa65-ecdsa-p384-sha512',
-                         maker: 'unit' }
-  });
+    'ML-DSA-87': { keyAlg: 'ml-dsa-87', maker: 'unit' }
+  },
+  // Every JOSE composite (#2634 for the two hybrids, #2685 for the other
+  // five): `makeFederationKey()` makes them and `pki.pqSubjectPublicKeyPem()`
+  // writes RFC 10073's SPKI; the key algorithm is the registry's X.509
+  // spelling, so a composite the registry adds needs no line here.
+  algorithmRegistry.compositeJoseNames().reduce(
+    function (out: Record<string, { keyAlg: string; maker: string }>,
+              name: string) {
+      out[name] = { keyAlg: String(algorithmRegistry.spelling(name, 'x509')),
+                    maker: 'unit' };
+      return out;
+    }, {})));
 // A document is a few policies; anything larger is not one.
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const MAX_CHAIN = 6;
