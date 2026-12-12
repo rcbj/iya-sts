@@ -4030,11 +4030,14 @@ class CryptoMetadata {
   // ---------------------------------------------------------------------------
   // POST-QUANTUM READINESS, SURFACE BY SURFACE.
   //
-  // THE HEADLINE IS ONE SENTENCE AND IT IS NOT THE FLATTERING ONE: this
-  // service's SIGNATURES are partly post-quantum and its KEY ESTABLISHMENT is
-  // entirely classical. Those two halves are in very different positions and a
-  // page that reported "we support ML-DSA" without separating them would be the
-  // kind of claim this repository exists not to make.
+  // THE HEADLINE IS TWO HALVES THAT MUST NOT BE MERGED: this service's
+  // SIGNATURES are partly post-quantum, and its KEY ESTABLISHMENT is
+  // post-quantum only where it is in force — TLS's hybrid groups by default,
+  // JWE and XML Encryption only for a party opted in (#82, #2601, below) —
+  // and classical elsewhere. (Until #82 it read "entirely classical".) Those
+  // two halves are in very different positions, and a page that reported "we
+  // support ML-DSA" without separating them would be the kind of claim this
+  // repository exists not to make.
   //
   // The reason they differ is the threat and not the effort. A signature is
   // verified at the moment it is presented, so a signature algorithm that falls

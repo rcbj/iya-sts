@@ -520,7 +520,7 @@ refusal codes are `STS-XACML-0289` to `STS-XACML-0297` and
 
 ### The PEP's entry is a service account
 
-The entry a PEP's certificate maps to is a program's identity, not a person's,
+The entry a PEP authenticates as is a program's identity, not a person's,
 so it is a [service account](service-accounts.md). An entry becomes one when it
 joins the `remote-peps` group, whichever way it joins: the console's **Add
 member**, `POST /admin-api/groups/add-member`, an LDAP modify or a bulk
@@ -537,8 +537,9 @@ entry that was already in the group before this release.
   bootstrap administrator. Then the entry is not changed, because a service
   account is never made without an owner, STS-SVCACCT-0051 is logged, and it is tried
   again at the next start and the next change to the group.
-- **The PEP's connection is unchanged.** Mutual TLS maps the certificate to
-  the entry, and the entry's `REMOTE_PEPS` role is checked by the access
+- **The PEP's connection is unchanged.** Its token's subject is the entry
+  (or, where the realm accepts one, mutual TLS maps its certificate to the
+  entry), and the entry's `REMOTE_PEPS` role is checked by the access
   policy. A service account's door rules apply to passwords and browser
   sign-ins only, so they are never asked on this path.
 - **A browser sign-in as the entry is refused** (STS-SVCACCT-0010), unless the
@@ -1427,34 +1428,47 @@ robin on 9443, and the compose publishes only the proxy listener on
 `127.0.0.1`. The demonstration stack's `iya-sts-8081/pep-haproxy.cfg` is the
 same arrangement.
 
-### One certificate per instance, or one shared
+### One entry per instance, or one shared
 
-**This is the one choice to make.** The service files a remote PEP by its
-client certificate, so one certificate is one row on
-[the **Remote PEPs** tab](configure-xacml.md#stop-nudging-or-forget-a-pep). Both
-choices decide correctly. What differs is what you can see and how fast a
+**This is the one choice to make.** The service files a remote PEP by the
+directory entry it authenticates as: the subject of its access token, whose
+username is the instance's `PEP_NAME`
+([How the PEP authenticates to the service](#how-the-pep-authenticates-to-the-service)).
+One entry is one row on
+[the **Remote PEPs** tab](configure-xacml.md#stop-nudging-or-forget-a-pep).
+Both choices decide correctly. What differs is what you can see and how fast a
 change arrives:
 
-| | One certificate per instance | One certificate shared by every instance |
+| | One entry per instance | One entry shared by every instance |
 |---|---|---|
 | rows on the **Remote PEPs** tab | one per instance | one for the whole deployment |
+| members of a [PEP cluster](#remote-pep-clusters) | one per instance | one |
 | the nudge on a policy change | reaches every instance | reaches one instance: whichever registered or sent a heartbeat last, because its `PEP_NOTIFY_URL` replaces the row's. The rest pick the change up on their next poll |
 | decision counters, build, bias | each instance's own | whichever instance sent the last heartbeat. Each heartbeat replaces the row's numbers, so the row jumps between instances and is never the total |
 | an instance that stops | its row goes stale | hidden while any other instance still sends heartbeats |
-| stopping nudges, or revoking the certificate | one instance at a time | every instance at once |
-| adding an instance | first mint a certificate and store it on an entry in `remote-peps` ([Minting the certificate](#minting-the-certificate)) | start a container with the same files |
+| stopping nudges, revoking the key or taking the entry out of the remote PEPs group | one instance at a time | every instance at once |
+| adding an instance | first create its entry, add it to the remote PEPs group and certify its key ([Registering a new remote PEP](#registering-a-new-remote-pep-step-by-step); `register-remote-pep.js` does all three) | start a container with the same `PEP_NAME` and the same key file |
 | the HTTPS listener certificate | issued per instance, naming its own notify host | one certificate whose `dnsNames` include the load balancer's name |
 
-**For a fixed number of instances, give each its own certificate.** The console
-then tells you about every instance, and every one is nudged.
+**For a fixed number of instances, give each its own entry.** The console
+then tells you about every instance, and every one is nudged. This is what
+`register-remote-pep.js --cluster` does: each member is its own `--name`.
 
-**For an autoscaling group, share one certificate**, because a new instance
-then needs nothing minted before it starts. Accept the costs in the right-hand
-column: one row that is not a total, a policy change that reaches most
-instances on the poll rather than the nudge, and a dead instance you see in
-your load balancer's health checks rather than on the console. If a change has
-to arrive faster, lower `PEP_POLL_INTERVAL_MS`: an unchanged policy answers the
-poll with `304`, so that costs the service very little.
+**For an autoscaling group, share one entry**, because a new instance then
+needs nothing created or certified before it starts. The instances may share
+one key file, or each may have its own key certified on the shared entry, up
+to `pki.personSigningKeyMax` unexpired keys (5 by default). Accept the costs
+in the right-hand column: one row that is not a total, a policy change that
+reaches most instances on the poll rather than the nudge, and a dead instance
+you see in your load balancer's health checks rather than on the console. If
+a change has to arrive faster, lower `PEP_POLL_INTERVAL_MS`: an unchanged
+policy answers the poll with `304`, so that costs the service very little.
+
+**A PEP that still presents a client certificate**, to a realm that accepts
+one (`xacml.pepAuthentication` `either` or `certificate`), is filed by the
+entry its certificate is stored on instead, so the same choice is one
+certificate per instance or one shared
+([Minting the certificate](#minting-the-certificate)).
 
 ### On AWS
 
