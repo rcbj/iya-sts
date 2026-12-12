@@ -75,6 +75,7 @@
   "cellHeading": "Zelle <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>Diese Zelle hat nicht geantwortet.</strong> {error} Ihre Mitglieder laufen möglicherweise; der Kanal zwischen den Zellen konnte sie nicht fragen.",
   "cellNotClustered": "Antwort in {ms}ms; sie ist nicht im Cluster (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Antwort in {ms}ms, aber sie läuft mit dem Build <code>{build}</code>, nicht mit diesem, daher wird ihre Cluster-Zusammenfassung nicht angezeigt: Das Modell einer Zusammenfassung in diesem Build ist nicht das jenes Builds. Sie wird wieder angezeigt, sobald beide Zellen denselben Build ausführen.",
   "cellSummary": "Modus {mode}; Antwort in {ms}ms. Zeiten sind die Datenbankuhr dieser Zelle, relativ zum Zeitpunkt ihrer Antwort.",
   "labelCellRunning": "Laufende Mitglieder der Zelle {cell}",
   "labelCellGone": "Ausgeschieden oder abgelaufen in Zelle {cell}",

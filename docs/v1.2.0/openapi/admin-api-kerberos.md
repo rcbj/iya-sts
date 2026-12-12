@@ -1109,6 +1109,7 @@ Scope: `admin:read`.
 | `retention.ttlSetting` | number |  |  |
 | `retention.versions` | number |  |  |
 | `services` | list |  |  |
+| `services[].application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or the principal itself. |
 | `services[].createdAt` | string |  |  |
 | `services[].etypes` | list |  |  |
 | `services[].etypes[].etype` | integer |  |  |
@@ -1194,7 +1195,7 @@ Scope: `admin:write`.
 
 **Create a service principal with a random key, and get its keytab once**
 
-Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry for `<spn>@<realm>` (creating that entry if it is not there), and answers with an MIT keytab (format 0x502) in `keytab`, base64.
+Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry that IS that service (#2668): the one application that lists the SPN on `krb5ServicePrincipalName`, or else the entry `<spn>@<realm>` (created if it is not there). `application` in the answer names the entry. Refused when two entries claim the SPN (an entry `<spn>@<realm>` and an application listing it, or two applications listing it), and when the listing application already holds another SPN's key: one entry holds one service key. Answers with an MIT keytab (format 0x502) in `keytab`, base64.
 
 **THE KEYTAB IS IN THIS REPLY AND NOWHERE ELSE**: it cannot be downloaded again. A lost one is replaced by `rotate-service`.
 
@@ -1222,6 +1223,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `act` | string |  |  |
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `etypes` | list |  |  |
@@ -1250,6 +1252,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `act` | string |  |  |
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `etypes` | list |  |  |
@@ -1302,6 +1305,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `message` | string |  |  |
@@ -1314,6 +1318,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `message` | string |  |  |
@@ -1351,6 +1356,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `currentKvno` | number |  |  |
 | `dropped` | integer |  |  |
 | `errors` | list |  |  |
@@ -1368,6 +1374,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `currentKvno` | number |  |  |
 | `dropped` | integer |  |  |
 | `errors` | list |  |  |
@@ -1410,6 +1417,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `currentKvno` | number |  |  |
 | `dropped` | integer |  |  |
 | `errors` | list |  |  |
@@ -1427,6 +1435,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `currentKvno` | number |  |  |
 | `dropped` | integer |  |  |
 | `errors` | list |  |  |
@@ -1671,6 +1680,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `act` | string |  |  |
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `etypes` | list |  |  |
@@ -1699,6 +1709,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `act` | string |  |  |
+| `application` | string |  | The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does. |
 | `errors` | list |  |  |
 | `errors[]` | string |  |  |
 | `etypes` | list |  |  |

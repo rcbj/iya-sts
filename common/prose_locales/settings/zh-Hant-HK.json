@@ -483,6 +483,10 @@
     "en": "1ee19d17e9b259d0",
     "text": "在 oauth2.fapi=1-advanced 下，依 FAPI 1.0 的指定，要求每個存取權杖都繫結至 TLS 客戶端證書（RFC 8705）。關閉時，DPoP 繫結的權杖也被接受為受傳送者約束。在其他任何設定檔下皆無作用。"
   },
+  "oauth2.accessTokenSigningAlg|description": {
+    "en": "dc6cd815c7fdfa1d",
+    "text": "存取權杖（以及更新權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
+  },
   "oauth2.consentRequired|description": {
     "en": "466755af1f90437c",
     "text": "在授權端點為某人尚未對該應用程式同意過的範圍簽發任何內容之前，「先詢問本人」。某個用戶名稱第一次針對某個範圍登入某個 client_id 時，會繪製 /oauth2/consent 並列出新的範圍；在其按下「允許」之前不會簽發任何內容，「拒絕」則會向客戶端傳回 `access_denied`。答案會寫入該人自己在 ou=users 下之項目的 `oauthConsent`——每個（人、應用程式、範圍）一個值——因此第二次登入不會再詢問，而 `ldapsearch` 可讀出某人同意了什麼。委派權限以其「完整」識別碼記錄（`https://example.com/write`），絕不以單純的權限名稱記錄，因為兩個資源可能都公開 `read`。「應用程式」項目上的 `oauthGlobalConsent` 會為每位登入該應用程式的人同意某個範圍，且不寫入任何人的任何資訊——它是覆寫而非記錄，因此移除它會重新詢問每個人。`prompt=consent` 無論項目上有什麼都會再次詢問；有待處理項目時的 `prompt=none` 會得到 `consent_required`，這正是 OIDC Core 第 3.1.2.6 節為它定義的用途。此設定「關閉」時，不詢問也不記錄任何內容，這是同意畫面存在之前本服務的行為。已簽發的授權「會」被重新判斷（#172）：撤回同意會撤銷在其下簽發的每個權杖，而重新整理授權類型會拒絕在授予後同意被撤回的重新整理權杖——且在 oauth2.refreshRequiresConsent 開啟時，也會拒絕來自授權端點、沒有任何已記錄同意涵蓋的重新整理權杖。/admin/consent 是其登錄。"
@@ -616,8 +620,8 @@
     "text": "在每個接受 OAuth 存取權杖的資源伺服器上套用 FAPI 2.0 HTTP Signatures 設定檔（RFC 9421 搭配 RFC 9530）：UserInfo、RFC 9470 升級驗證資源、OpenID4VCI 端點、/scim/v2、Shared Signals 端點、Grant Management 以及 VC-API 測試端點。`off` 不簽署任何回應；`sign-responses` 會簽署每個存取權杖已被接受之請求的回應，標記為「fapi-2-response」，並使用 oauth2.httpSignatureResponseAlg 所指名之領域金鑰；`require-requests` 除此之外，還會以 401 拒絕未帶有由客戶端已註冊 jwks 或 jwks_uri 中金鑰所做之有效「fapi-2-request」簽章的請求。在任何設定下，客戶端送出的簽章都會被驗證。客戶端可在其項目上以 oauthHttpSignedRequests 僅針對自己要求已簽署的請求。"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "以 JWS 演算法指定由領域的哪一把簽章金鑰簽署資源回應（RFC 9421 第 3.3.7 節）。簽章以金鑰已發佈的 kid 指名它，該金鑰以此 alg 列於 /oauth2/jwks。ES256 是 FAPI 2.0 允許的三者之一；EdDSA 只限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項為後量子演算法，客戶端必須支援 RFC 9964 才能驗證。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本領域的哪個簽章金鑰對資源回應簽章，依其 JWS 演算法指定（RFC 9421 第 3.3.7 節）。簽章以已發布的 kid 指明金鑰，該金鑰以此 alg 出現在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允許的三種之一；EdDSA 僅限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項是後量子演算法，用戶端必須支援 RFC 9964 才能驗證。複合 ML-DSA 選項（draft-ietf-jose-pq-composite-sigs）是混合演算法，用戶端必須支援該草案。FAPI 2.0 不允許任何後量子選項，因此 FAPI 2.0 用戶端在此預期 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|description": {
     "en": "20cfcd8d1ff7db22",
@@ -1083,6 +1087,10 @@
     "en": "f292a8cf26b697f2",
     "text": "一個人員或應用程式項目同時可攜帶多少張透過 ACME、EST 或 SCEP 簽發的證書。計數前會先從項目中移除已過期的證書；超過此數時要求會被拒絕（STS-ENROLL-0040），而不是遺忘較舊的證書，因為某人仍在使用的證書不得從說明其歸屬的項目中消失。"
   },
+  "pki.policyExportAlgorithm|description": {
+    "en": "579383bb88f8d8e5",
+    "text": "從「目錄 → 原則」匯出原則時簽章所用的 JWS 演算法（#1713）。每次匯出都由該演算法的新金鑰簽章，該金鑰由本領域的原則匯出簽章 CA 認證，文件在 x5c 中攜帶該憑證及其完整鏈。自 #2529 起預設為 ES384（升級的安裝保留 RS256）：即本領域自身 JOSE 簽章金鑰的演算法。RSA 金鑰為 3072 位元；複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法，依 RFC 10073 認證。變更適用於下一次匯出；已完成的匯出保留其簽章時的演算法。"
+  },
   "acme.enabled|description": {
     "en": "bf9d729c06cb232c",
     "text": "關閉時，每個 /enroll/acme 端點都會回應 ACME 在此領域已關閉（HTTP 503，一個指出該設定的 RFC 7807 serverInternal 問題）。已簽發的帳戶、訂單與證書都會保留。"
@@ -1402,6 +1410,10 @@
   "federation.outboundCaFile|description": {
     "en": "e4a8962ef7357182",
     "text": "一個 PEM 檔案，內含在 node 自己的 CA 儲存區「之外」，夥伴證書可鏈結到的 CA 證書——這是在開啟驗證的情況下連到由私有 CA 認證之夥伴的方法。每個要求都會讀取；無法讀取或不含任何證書的檔案會使要求被拒絕（STS-CORE-0104）。若已設定 SPIFFE 證明器自己的 CA，則改用該 CA。"
+  },
+  "federation.jwtAlgorithms|description": {
+    "en": "cf9695561a162089",
+    "text": "聯盟夥伴的 ID Token 或 JWT 存取權杖可以使用的 JWS 簽章演算法。它是收窄而非放寬：演算法家族仍由夥伴的金鑰決定（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*，AKP 金鑰只允許其指明的那一個 alg），這條規則防止宣稱 HS256 的權杖被以公開金鑰當作密鑰來驗證，此處任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求夥伴使用更強的演算法。後量子名稱（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法，即 AKP 金鑰的演算法）僅在 keys.postQuantumSigning 開啟時被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -1914,6 +1926,10 @@
   "oid4vp.x509SigningAlgorithm|description": {
     "en": "aa2c5eaf7760ef3f",
     "text": "使用 x509_san_dns 或 x509_hash Client Identifier 的 Request Object 以哪種 JWS 演算法簽署，從而決定驗證器證書是針對哪把領域金鑰簽發。預設為 ES256，OpenID4VC HAIP 要求錢包接受它。後量子與複合演算法也一併提供，供接受它們的錢包使用；oid4vc.walletCompatibility 會拒絕它們，關閉 keys.postQuantumSigning 時也會拒絕。"
+  },
+  "oidfed.signingAlg|description": {
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每個領域簽署其聯盟聲明所用金鑰的演算法（OpenID Federation 1.1 第 3.1.1 節），與協定簽章金鑰分開。變更在下一個產生的金鑰時生效；手動輪替會立即套用。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此對於成員只驗證它的聯盟請選擇它；ML-DSA 金鑰是後量子金鑰，成員能驗證它們的聯盟可以選擇它們。複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法：只有當其 ML-DSA 部分與傳統部分都驗證通過時，聲明才算驗證通過。"
   },
   "oidfed.organizationName|description": {
     "en": "cb6f9fba93962006",

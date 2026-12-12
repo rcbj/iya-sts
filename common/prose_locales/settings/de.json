@@ -3072,8 +3072,8 @@
     "text": "Signaturalgorithmus des Access-Tokens"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "Der JWS-Algorithmus, mit dem Access-Tokens (und Refresh-Tokens) signiert werden, durch den Schlüssel dieses Vertrauensbereichs dafür — jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver darf einen eigenen tragen (access_token_signing_alg)."
+    "en": "dc6cd815c7fdfa1d",
+    "text": "Der JWS-Algorithmus, mit dem Zugriffstoken (und Aktualisierungstoken) signiert werden, mit dem Schlüssel dieses Bereichs dafür – jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver kann seinen eigenen haben (access_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3424,8 +3424,8 @@
     "text": "Algorithmus der signierten Antwort"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "Welcher der Signaturschlüssel des Vertrauensbereichs eine Ressourcenantwort signiert, nach seinem JWS-Algorithmus (RFC 9421 Abschnitt 3.3.7). Die Signatur nennt den Schlüssel über sein veröffentlichtes kid, und der Schlüssel liegt in /oauth2/jwks mit diesem alg. ES256 ist einer der drei, die FAPI 2.0 erlaubt; EdDSA ist nur seine Variante Ed25519 (oauth2.eddsaCurve muss Ed25519 sein). Die Wahlmöglichkeiten ML-DSA sind Post-Quanten, und ein Client muss RFC 9964 unterstützen, um sie zu prüfen."
+    "en": "5e44b8590c6df0a9",
+    "text": "Welcher der Signaturschlüssel des Bereichs eine Ressourcenantwort signiert, nach seinem JWS-Algorithmus (RFC 9421 Abschnitt 3.3.7). Die Signatur nennt den Schlüssel über seine veröffentlichte kid, und der Schlüssel steht mit diesem alg in /oauth2/jwks. ES256 ist einer der drei, die FAPI 2.0 erlaubt; EdDSA ist nur dessen Ed25519-Variante (oauth2.eddsaCurve muss Ed25519 sein). Die ML-DSA-Optionen sind Post-Quanten-Verfahren, und ein Client muss RFC 9964 unterstützen, um sie zu prüfen. Die zusammengesetzten ML-DSA-Optionen (draft-ietf-jose-pq-composite-sigs) sind hybrid, und ein Client muss diesen Entwurf unterstützen. FAPI 2.0 erlaubt keine der Post-Quanten-Optionen, daher erwartet ein FAPI-2.0-Client hier ES256 oder EdDSA."
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5112,8 +5112,8 @@
     "text": "Signaturalgorithmus für den Richtlinienexport"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Policy Export Signing CA dieses Vertrauensbereichs, und das Dokument trägt dieses Zertifikat und seine gesamte Kette im x5c. Standardmäßig ES384 seit #2529 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Vertrauensbereichs. Ein RSA-Schlüssel hat 3072 Bit. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride, zertifiziert nach RFC 10073. Eine Änderung gilt für den nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
+    "en": "579383bb88f8d8e5",
+    "text": "Der JWS-Algorithmus, mit dem ein Richtlinienexport aus Verzeichnis → Richtlinien signiert wird (#1713). Jeder Export wird mit einem frischen Schlüssel dieses Algorithmus signiert, zertifiziert von der Richtlinienexport-Signatur-CA dieses Bereichs, und das Dokument trägt dieses Zertifikat und seine ganze Kette im x5c. Seit #2529 standardmäßig ES384 (RS256 bleibt auf einer aktualisierten Installation): der Algorithmus des eigenen JOSE-Signaturschlüssels des Bereichs. Ein RSA-Schlüssel hat 3072 Bit; die zusammengesetzten ML-DSA-Algorithmen (ML-DSA-87-ES384, ML-DSA-65-ES384 und die anderen fünf aus draft-ietf-jose-pq-composite-sigs) sind hybrid und nach RFC 10073 zertifiziert. Eine Änderung gilt ab dem nächsten Export; ein bereits erstellter Export behält den Algorithmus, mit dem er signiert wurde."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6300,8 +6300,8 @@
     "text": "Für das JWT eines Partners akzeptierte Algorithmen"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "Die JWS-Algorithmen, mit denen ein ID Token oder ein JWT-Zugriffstoken eines Federation-Partners signiert sein darf. Es VERENGT, statt zu erweitern: Die Algorithmenfamilie kommt weiterhin vom SCHLÜSSEL des Partners (ein RSA-Schlüssel lässt nur RS*/PS* zu, ein EC-Schlüssel nur ES*), und das ist die Regel, die verhindert, dass ein Token, das HS256 benennt, mit einem öffentlichen Schlüssel als seinem Geheimnis geprüft wird. Kein Wert hier kann `none` oder ein HMAC wieder hineinbringen. Entfernen Sie RS256, um von einem Partner etwas Stärkeres zu verlangen."
+    "en": "cf9695561a162089",
+    "text": "Die JWS-Algorithmen, mit denen ein ID Token oder ein JWT-Zugriffstoken eines Föderationspartners signiert sein darf. Die Einstellung SCHRÄNKT EIN statt zu erweitern: Die Algorithmusfamilie kommt weiterhin aus dem SCHLÜSSEL des Partners (ein RSA-Schlüssel lässt nur RS*/PS* zu, ein EC-Schlüssel nur ES*, ein AKP-Schlüssel nur das eine alg, das er nennt) – die Regel, die verhindert, dass ein Token mit HS256 mit einem öffentlichen Schlüssel als Geheimnis geprüft wird –, und kein Wert hier kann `none` oder ein HMAC wieder einführen. Entfernen Sie RS256, um von einem Partner etwas Stärkeres zu verlangen. Die Post-Quanten-Namen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen, die eines AKP-Schlüssels) werden nur angenommen, solange keys.postQuantumSigning eingeschaltet ist."
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7888,8 +7888,8 @@
     "text": "Algorithmus des Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Federation-Statements signiert (OpenID Federation 1.1 section 3.1.1), getrennt gehalten von den Signaturschlüsseln der Protokolle. Eine Änderung greift beim nächsten geprägten Schlüssel; eine Rotation von Hand bewirkt sie sofort. Standardmäßig ES384 seit #2529 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 ist der, den jede Implementierung der Federation prüft; wählen Sie ihn also für eine Federation, deren Mitglieder nichts anderes prüfen; die Schlüssel ML-DSA sind Post-Quantum, und eine Federation, deren Mitglieder sie prüfen, kann sie wählen. ML-DSA-87-ES384 und ML-DSA-65-ES384 sind Hybride (draft-ietf-jose-pq-composite-sigs): Ein Statement wird nur bestätigt, wenn seine ML-DSA- und seine ECDSA-P-384-Hälfte beide gültig sind."
+    "en": "7baecdbe7e5f4d5e",
+    "text": "Der Algorithmus des Schlüssels, mit dem jeder Bereich seine Föderationsaussagen signiert (OpenID Federation 1.1 Abschnitt 3.1.1), getrennt von den Protokoll-Signaturschlüsseln. Eine Änderung wirkt beim nächsten erzeugten Schlüssel; eine manuelle Rotation wendet sie sofort an. Seit #2529 standardmäßig ES384 (CNSA 1.0; ES256 bleibt auf einer von 1.1 aktualisierten Installation). ES256 prüft jede Föderationsimplementierung, wählen Sie es also für eine Föderation, deren Mitglieder nichts anderes prüfen; die ML-DSA-Schlüssel sind Post-Quanten-Schlüssel, und eine Föderation, deren Mitglieder sie prüfen, kann sie wählen. Die zusammengesetzten ML-DSA-Algorithmen (ML-DSA-87-ES384, ML-DSA-65-ES384 und die anderen fünf aus draft-ietf-jose-pq-composite-sigs) sind hybrid: Eine Aussage gilt nur als geprüft, wenn ihre ML-DSA-Hälfte und ihre traditionelle Hälfte beide gültig sind."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

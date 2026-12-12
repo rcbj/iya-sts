@@ -312,7 +312,53 @@ function run(t) {
           leftOver.slice(0, 5).map(function (node) {
             return JSON.stringify(node).slice(0, 160);
           }).join('\n') || 'none');
+  heldBodies(t, docs.management);
   log.debug("Leaving run().");
+}
+
+// A HELD BODY IS HELD TO WHAT THE DOOR HOLDS IT TO (#2671 beside #1394): the
+// copy of an operation's body in a `$byOperation` answer model carries no
+// keyword the door leaves to the handler, directly or through a `$ref`, or a
+// list of pending approvals would answer 500 for a body the door accepted.
+function heldBodies(t, doc) {
+  log.debug("Entering heldBodies().");
+  const schemas = (doc.components || {}).schemas || {};
+  const copies = [];
+  Object.keys(schemas).forEach(function (name) {
+    (schemas[name].allOf || []).forEach(function (branch, at) {
+      const body = branch && branch.then && branch.then.properties &&
+        branch.then.properties.body;
+      if (body && branch.if) {
+        copies.push({ where: name + '/allOf/' + at, body: body });
+      }
+    });
+  });
+  const marked = [];
+  copies.forEach(function (copy) {
+    const seen = new Set();
+    const pending = [{ node: copy.body, where: copy.where }];
+    // Follows every `$ref` once: a component a held body names is checked
+    // like the copy itself.
+    while (pending.length > 0) {
+      const one = pending.pop();
+      walk(one.node, one.where, function (node, where) {
+        if (node['x-handler-refuses'] !== undefined ||
+            node['x-refused-by-handler'] !== undefined) {
+          marked.push(where);
+        }
+        if (typeof node.$ref === 'string' && !seen.has(node.$ref)) {
+          seen.add(node.$ref);
+          pending.push({ node: resolved(doc, { $ref: node.$ref }),
+                         where: node.$ref });
+        }
+      });
+    }
+  });
+  t.check(copies.length > 0 && marked.length === 0,
+          'no held body (' + copies.length + ' copies) carries a keyword the ' +
+          'door leaves to the handler, directly or through a $ref',
+          marked.slice(0, 10).join('\n') || 'none');
+  log.debug("Leaving heldBodies().");
 }
 
 module.exports = {

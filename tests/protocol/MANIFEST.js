@@ -348,6 +348,12 @@ const JOBS = [
   // true`: the scenario is ours. Their entries are left standing.
   { file: 'sts_kerberos_chain_impersonation.js', browser: false },
   { file: 'sts_kerberos_chain_delegation.js', browser: false },
+  // THE SAME CHAIN WITH ORDINARY APPLICATIONS AS ITS TIERS (#2668): each
+  // tier an application listing its SPN on `krb5ServicePrincipalName`, the
+  // keys on that entry, every act and box named by the application.
+  // `local: true`: the rule is ours. Entries are left standing.
+  { file: 'sts_kerberos_chain_applications.js', browser: false,
+    local: true },
   // AND IN GNAP (#497): the same four tiers as GNAP parties. Impersonation
   // is a trusted client presenting the person's ID Token (issued to it) as
   // a user assertion, then two RFC 9767 derivations; delegation is the

@@ -34,6 +34,10 @@
 //      a console page; the decision operations mirror /admin/approvals; the
 //      console draws /admin/approvals from GET /admin-api/approvals
 //   J. the control's own off switch is held
+//   K. the held body and the approved answer are held to the model of the
+//      operation they name (#2671): the views this test made meet
+//      `DualControlRequest`, `DualControlHeld` and `DualControlDecision`,
+//      and a body or an answer another operation's model refuses does not
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -130,6 +134,24 @@ function parsed(captured) {
   log.debug("Leaving parsed().");
   return { status: captured.status, body: body,
            headers: captured.headers };
+}
+
+// The Management API document's model of a component, as the response
+// validator compiles it: `allOf` beside the document's components.
+function modelProblem(name, value) {
+  log.debug("Entering modelProblem(). " + name);
+  const Ajv = require('ajv');
+  const addFormats = require('ajv-formats');
+  const doc = require('../common/model_tables')
+    .file('openapi.management.json');
+  const ajv = new Ajv({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const validate = ajv.compile({
+    allOf: [{ $ref: '#/components/schemas/' + name }],
+    components: doc.components });
+  const ok = validate(JSON.parse(JSON.stringify(value)));
+  log.debug("Leaving modelProblem().");
+  return ok ? '' : JSON.stringify(validate.errors).slice(0, 400);
 }
 
 // The POST wrapper's step for a grant: whether it answered (held), and the
@@ -303,6 +325,58 @@ async function run(t) {
               status: approved.result.approval &&
                 approved.result.approval.status },
                              row: row.detail }).slice(0, 700));
+    // K. THE MODELS (#2671).
+    // The decision door's return carries `status` and `errorCode` for the
+    // action runner, which takes both off before it answers: the wire answer
+    // is the rest.
+    const wire = JSON.parse(JSON.stringify(approved.result));
+    delete wire.status;
+    delete wire.errorCode;
+    const heldProblem = modelProblem('DualControlHeld', held.got.body);
+    const viewProblem = modelProblem('DualControlRequest', view.request);
+    const decidedProblem = modelProblem('DualControlDecision', wire);
+    t.check(heldProblem === '' && viewProblem === '' &&
+            decidedProblem === '',
+            'K1. the 202, the held request and the approval\'s answer each ' +
+            'meet their model, the body and the answer held to ' +
+            'grantAdminRole\'s own', JSON.stringify({
+              held: heldProblem, view: viewProblem,
+              decided: decidedProblem }));
+    const strayBody = JSON.parse(JSON.stringify(view.request));
+    strayBody.body.notAMember = 'x';
+    const otherBody = JSON.parse(JSON.stringify(view.request));
+    otherBody.operationId = 'removeRealm';
+    const unheld = JSON.parse(JSON.stringify(view.request));
+    unheld.operationId = 'getApprovals';
+    t.check(modelProblem('DualControlRequest', strayBody) !== '' &&
+            modelProblem('DualControlRequest', otherBody) !== '' &&
+            modelProblem('DualControlRequest', unheld) !== '',
+            'K2. a held body is refused with a member its operation does ' +
+            'not take, under another held operation\'s name (removeRealm ' +
+            'takes an `id`), and under an operation that is never held');
+    const strayAnswer = JSON.parse(JSON.stringify(wire));
+    strayAnswer.result = Object.assign({}, strayAnswer.result,
+                                       { notAMember: true });
+    t.check(modelProblem('DualControlDecision', strayAnswer) !== '',
+            'K3. an approved answer is refused with a member the ' +
+            'operation\'s answers do not have');
+    const modelled = (require('../common/model_tables')
+      .file('openapi.management.json').components.schemas
+      .DualControlRequest.properties.operationId.enum || []).slice().sort();
+    const table = dualControl.HELD.map(function (one) {
+      return one.operationId;
+    }).sort();
+    t.check(JSON.stringify(modelled) === JSON.stringify(table),
+            'K4. the model keys exactly the operations the table holds ' +
+            '(`$byOperation` in models/api/management.tsp, `HELD` in ' +
+            'admin-core/dual_control.ts)', JSON.stringify({
+              onlyModel: modelled.filter(function (one) {
+                return table.indexOf(one) < 0;
+              }),
+              onlyTable: table.filter(function (one) {
+                return modelled.indexOf(one) < 0;
+              }) }));
+
     const again = await decide(callerOf(bob), 'approve', id);
     t.check(again.result && again.result.errorCode === 'STS-ADMIN-0978' &&
             again.result.status === 409,

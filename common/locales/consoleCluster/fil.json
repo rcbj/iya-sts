@@ -75,6 +75,7 @@
   "cellHeading": "Cell <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>Hindi sumagot ang cell na ito.</strong> {error} Maaaring tumatakbo ang mga kasapi nito; hindi sila matanong ng inter-cell channel.",
   "cellNotClustered": "Sumagot sa loob ng {ms}ms; hindi ito naka-cluster (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Sumagot sa loob ng {ms}ms, ngunit build <code>{build}</code> ang pinatatakbo nito, hindi ang sa isang ito, kaya hindi ipinapakita ang buod ng cluster nito: hindi kapareho ng modelo ng buod ng build na ito ang sa build na iyon. Ipapakita itong muli kapag iisang build na ang pinatatakbo ng dalawang cell.",
   "cellSummary": "Mode {mode}; sumagot sa loob ng {ms}ms. Ang mga oras ay orasan ng database ng cell na iyon, kaugnay ng kung kailan ito sumagot.",
   "labelCellRunning": "Mga tumatakbong kasapi ng cell {cell}",
   "labelCellGone": "Umalis o nag-expire sa cell {cell}",

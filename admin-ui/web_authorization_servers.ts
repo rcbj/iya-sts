@@ -266,7 +266,15 @@ class AuthorizationServersPage {
         json.members
           .filter(function (row) { return row.enforces; })
           .map(function (row) {
-            const value = capabilities[row.name];
+            // What the server publishes: its override where the member is
+            // the RFC 8414 document's, otherwise what this service built
+            // (#2671: the answer carries the two apart, as
+            // `capabilitiesOf()` merges them for the endpoints).
+            const overridden = (row.document || 'oauth') === 'oauth' &&
+              Object.prototype.hasOwnProperty.call(profile.overrides,
+                                                   row.name);
+            const value = overridden ? profile.overrides[row.name]
+                                     : capabilities[row.name];
             return '<tr><td><code>' + kit.esc(row.name) + '</code></td>' +
               '<td>' + (value === undefined
                 ? '<span class="state-none">' +

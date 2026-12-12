@@ -486,7 +486,15 @@ class Krb5Tokens {
     log.debug("Entering Krb5Tokens.applicationOfTransited().");
     const applications = require('../common/applications');
     const entry = String(transited || '');
-    const found = entry ? applications.get(entry) : null;
+    let found = entry ? applications.get(entry) : null;
+    if (!found && entry.indexOf('/') >= 0 &&
+        typeof applications.kerberosServiceOf === 'function') {
+      // #2668: the application that lists the SPN on
+      // `krb5ServicePrincipalName` IS that service.
+      const resolved = applications.kerberosServiceOf(entry);
+      found = resolved && resolved.via === 'listed'
+        ? resolved.application : null;
+    }
     const out = found && found.identifier ? String(found.identifier) : entry;
     log.debug("Leaving Krb5Tokens.applicationOfTransited(). " + out);
     return out;

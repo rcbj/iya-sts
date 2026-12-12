@@ -87,7 +87,8 @@ Every act names four parties. Each protocol finds them in its own message:
 **Parties are entries in the directory.**
 * An application is named by its identifier, client ID or registered
   audience (`oauthAudience`), `AppliesTo` (`wstrustAppliesTo`) or service
-  principal name (`SPN@REALM`).
+  principal name (`SPN@REALM`, which names the application that lists it on
+  `krb5ServicePrincipalName`, or the entry of that identifier).
 * A person is named by their username.
 
 Every target is resolved to the application that registered it before
@@ -160,8 +161,9 @@ Configuration, *Every protocol*):
 | `appAllowedProtocol` | any application | Protocols the application is used with. The controls above apply to whichever of WS-Trust, OAuth 2.0, Kerberos and GNAP it lists. | — |
 
 The values of `appAllowedToDelegateTo` and `appAllowedToActOnBehalfOf` are
-application **identifiers** (for a Kerberos service, `SPN@REALM`, such as
-`HTTP/backend.example.com@EXAMPLE.COM`). Neither list may name the
+application **identifiers** (for a Kerberos service, the identifier of the
+application that lists its SPN, or its `SPN@REALM`, such as
+`HTTP/backend.example.com@EXAMPLE.COM` — either names the same service). Neither list may name the
 application itself; the console and the API refuse that value
 (`STS-REG-0335`). On the console each of the two cells carries a search over
 the realm's applications, and `appDelegationSubjectGroup` one over its groups
@@ -1384,9 +1386,18 @@ See [WS-Trust](ws-trust.md#delegation-onbehalfof-and-actas).
 
 ### Kerberos (MS-SFU)
 
-Kerberos service accounts are applications here: the entry whose identifier
-is the service's `SPN@REALM`. Their delegation settings are the common ones
-above, not a second set kept by the KDC. In development the fixture services'
+Kerberos service accounts are applications here, and **one application is
+the whole application across protocols** (#2668): an application that lists
+an SPN on `krb5ServicePrincipalName` IS that Kerberos service — its keys, its
+delegation rules, its required roles and its box on the map. Where no
+application lists the SPN, the service is the entry whose identifier is its
+`SPN@REALM` (which `create-service` makes), and where such an entry exists it
+wins over an application listing the same SPN. Two applications listing one
+SPN are neither: the KDC holds no key for it and the policy knows no such
+service until one remains. The register and the map name the application;
+the PAC's `S4U_DELEGATION_INFO` still names each transited service as
+`SPN@REALM`, as Windows and Samba expect. Their delegation settings are the
+common ones above, not a second set kept by the KDC. In development the fixture services'
 rules (`HTTP/frontend` to `HTTP/backend`, the resource-based `HTTP/rbcd`, the
 `HTTP/notrusted` that may not impersonate, the trusted `HTTP/web`) are seeded
 onto their entries the first time the KDC is asked, filling only what an entry

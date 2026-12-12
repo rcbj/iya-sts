@@ -1143,7 +1143,10 @@ changes it, under
 **Yes, in most formats.**
 
 * **JOSE formats** (`dc+sd-jwt`, `jwt_vc_json`): ML-DSA, SLH-DSA and
-  composite ML-DSA ([OpenID4VCI](oid4vci.md#post-quantum-support)).
+  composite ML-DSA ([OpenID4VCI](oid4vci.md#post-quantum-support)); the VC
+  API's `vc+jwt` and `vc+sd-jwt` too, issued with ML-DSA or a JOSE composite
+  and verified under any post-quantum JOSE algorithm
+  ([VC API](vc-api.md#post-quantum-support), #2685).
 * **Data Integrity**: `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`.
 * **`vc+cose`**: the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384; pure ML-DSA
   is tracked in [#2686](https://github.com/rcbj/iya-sts/issues/2686).
