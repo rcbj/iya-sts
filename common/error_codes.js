@@ -4162,7 +4162,8 @@ const CODES = [
       'with (#1368)' },
   { code: 'STS-KEYS-0178',
     summary: 'A setting chooses a signing algorithm the realm may not use, so ' +
-      'its signature was made with RS256 instead. Logged once per realm.',
+      'its signature was made with the realm\'s default algorithm ' +
+      'instead. Logged once per realm.',
     spec: 'none — the setting should name an algorithm the realm signs with ' +
       '(#1368)' },
   { code: 'STS-KEYS-0179',
@@ -5614,9 +5615,9 @@ const CODES = [
       '{ ok: false, errors }' },
   { code: 'STS-PKI-0192',
     summary: 'An encryption key pair was asked for in a key type this ' +
-      'service does not issue one of (rsa-3072 and ec-p256, #168; and ' +
-      'ml-kem-512/768/1024 for an application\'s WS-Trust decryption key, ' +
-      '#2601).',
+      'service does not issue one of (rsa-3072 and ec-p256, #168; ec-p384, ' +
+      '#2660; and ml-kem-512/768/1024 for an application\'s WS-Trust ' +
+      'decryption key, #2601).',
     spec: 'the caller\'s refusal' },
   { code: 'STS-PKI-0193',
     summary: 'A certificate a merged certificate authority published from ' +
@@ -11773,8 +11774,10 @@ const CODES = [
   { code: 'STS-OAUTH-0577',
     summary: 'A client asked for one of this service\'s own protected ' +
       'scopes (admin:read, admin:write, the SCIM or Shared Signals scopes, ' +
-      'the debugger permission) that its oauthAllowedScope does not list. ' +
-      'Held in every mode.',
+      'the debugger permission) that it does not hold: a delegated ' +
+      'permission grant for the scopes of /admin-api, /account-api and ' +
+      '/report-api, its oauthAllowedScope for the others. Held in every ' +
+      'mode.',
     spec: 'invalid_scope (redirected error, or HTTP 400 at the token and ' +
       'pushed authorization request endpoints)' },
   { code: 'STS-OAUTH-0578',
@@ -22126,8 +22129,8 @@ const CODES = [
       'too many recent failures (#1448).',
     spec: 'HTTP 401' },
   { code: 'STS-SSF-0157',
-    summary: 'A person authenticated by HTTP Basic holds no console role, ' +
-      'in product (ASVS 5.0.0 8.2.1).',
+    summary: 'A person authenticated by HTTP Basic does not hold Admin ' +
+      'Write, in product (ASVS 5.0.0 8.2.1).',
     spec: 'HTTP 403' },
   { code: 'STS-SSF-0158',
     summary: 'A push delivery address was not dialled, in product: it is ' +
@@ -27030,8 +27033,9 @@ const CODES = [
   { code: 'STS-XACML-0265',
     summary: 'A reverse-proxy route chooses an existing policy that this ' +
       'realm\'s repository does not hold, holds disabled, or never sends to ' +
-      'a remote PEP (this service\'s own access and issuance policies, an ' +
-      'application\'s fine-grained policy) (#1760).',
+      'a remote PEP (this service\'s own access, issuance, risk-response ' +
+      'and signal-response policies, an application\'s fine-grained ' +
+      'policy) (#1760, #2662).',
     spec: 'HTTP 400 on /admin-api' },
   { code: 'STS-XACML-0266',
     summary: 'A reverse-proxy route\'s simple policy names a role that is ' +
@@ -31101,9 +31105,9 @@ const CODES = [
   { code: 'STS-ADMIN-0945',
     summary: 'A WS-Trust decryption key pair could not be issued to an ' +
       'application from the realm\'s certificate authority: the realm has ' +
-      'none yet, the key type is not rsa-3072, ec-p256, ml-kem-512, ' +
-      'ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. Nothing was ' +
-      'written (#1668).',
+      'none yet, the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ' +
+      'ml-kem-512, ml-kem-768 or ml-kem-1024 (#2601), or the issue failed. ' +
+      'Nothing was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-ADMIN-0946',
@@ -31800,6 +31804,37 @@ const CODES = [
       'an adminApi.burstWindowS window, refused for the seconds left of ' +
       'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
+  { code: 'STS-API-0149',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for met its model, but a value its model leaves free-form ' +
+      '(a partner\'s document, a JWK Set, a relayed claim set) holds a ' +
+      'member named like a credential with a string in it, or a private ' +
+      'JWK member (d, p, q, dp, dq, qi, oth, priv, or k of an oct key) in ' +
+      'an object carrying kty (#2670). Under security.freeFormCredentials = ' +
+      'block, the default, it was not sent and the caller was answered ' +
+      '500; under log it was sent. The log line names the operation, the ' +
+      'status, the place and the member, never the value.',
+    spec: 'HTTP 500 (block), or the answer as it was (log)' },
+  { code: 'STS-API-0150',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for carries a free-form value nested deeper or holding ' +
+      'more members and elements than the bounds the response check ' +
+      'expects (#2670). Logged once per operation and place, and the ' +
+      'answer was sent: a bound says something unusual arrived, not that ' +
+      'it is wrong.',
+    spec: 'none: the answer is sent' },
+  { code: 'STS-API-0151',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for relays a free-form value that does not meet its ' +
+      'specification\'s own schema (#2672): a JWK (an object carrying ' +
+      'kty) that is not an RFC 7517 public key of a registered type, or a ' +
+      'piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned ' +
+      'meta-schema. Logged once per operation, status and place, naming ' +
+      'the keys and schema keywords and never a value, and the answer was ' +
+      'sent: a partner\'s odd value must not turn a page into a failure. ' +
+      'Also said once if one of those schemas would not compile, after ' +
+      'which the process does not hold values to it.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +

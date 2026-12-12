@@ -372,7 +372,7 @@ op `postHeartbeat`(`requestBody/content/application~1json/schema`: `HeartbeatReq
   @js(#{`description`:"The root policy's name. Not read by the PEP, which uses isRoot."}) `root`: string | null;
   @js(#{`description`:"Only when root is null."}) `rootNote`?: string;
   @js(#{`description`:"Every enabled policy but those withheld; with scope=bound-application, the application's own policy (or the realm root) marked isRoot, and its reference closure."}) `policies`: `PolicyRow`[];
-  @js(#{`description`:"Names withheld from PEPs: the access and issuance policies and every policy an application owns."})
+  @js(#{`description`:"Names withheld from PEPs: this service's own policies (access, issuance, risk response and signal response, each by its setting) and every policy an application owns."})
   `withheld`: string[];
   `note`: string;
 }

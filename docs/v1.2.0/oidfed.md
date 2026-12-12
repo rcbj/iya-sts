@@ -105,9 +105,9 @@ be used in other protocols).
 
 **Algorithm.** Set by `oidfed.signingAlg`:
 
-- **ES256** is the default, because every federation implementation verifies
-  it.
-- ES384, ES512 and EdDSA are also offered.
+- **ES384** is the default.
+- ES256, ES512 and EdDSA are also offered. ES256 is the one every federation
+  implementation verifies.
 - ML-DSA-44, ML-DSA-65 and ML-DSA-87 are post-quantum. Use them in a
   federation whose members can verify them.
 - ML-DSA-87-ES384 and ML-DSA-65-ES384 are hybrids
@@ -337,7 +337,9 @@ starts one:
 
 A crawl fetches a list only from an entity whose chain has already validated,
 through the outbound policy (https, a verified certificate, no redirect, a
-size cap; in product a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused). It collects at most
+size cap; in product a private address is dialled and pinned when
+`security.outboundAllowedHosts` admits it, and a literal public IP or cloud
+metadata address is refused). It collects at most
 `oidfed.collectionMaxEntities` entities and fetches at most
 `oidfed.collectionMaxFetches` lists. The realm keeps the crawl in its
 directory, so every node answers from the same one, for up to
@@ -360,7 +362,7 @@ All are per realm and changeable while running. They are listed in
 
 | Setting | Default | What it does |
 |---|---|---|
-| `oidfed.signingAlg` | `ES256` | The algorithm new Federation Entity Keys are made for. |
+| `oidfed.signingAlg` | `ES384` | The algorithm new Federation Entity Keys are made for. |
 | `oidfed.keyRotationDays` | 180 | How long a key signs before the schedule rotates it (product mode). |
 | `oidfed.keyOverlapDays` | 14 | How long a next key is published before it signs, and a retired key after it stops. |
 | `oidfed.statementLifetimeS` | 86400 | The `exp` of the Entity Configuration and every Subordinate Statement. |
@@ -408,6 +410,18 @@ The realm's Entity Configuration publishes `openid_relying_party` metadata
 carrying its signing key and, as `scope`, every scope its federated
 relationships ask for (`fedScope`), which is what an OP registering it
 automatically may issue it.
+
+
+## Post-quantum support
+
+**Yes.** Entity Configurations, subordinate statements and trust marks may
+be signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9964), or the hybrids
+ML-DSA-87-ES384 and ML-DSA-65-ES384, chosen by `oidfed.signingAlg` (ES384 by
+default); the federation keys are published as `AKP` JWKs. A statement from
+another entity verifies under any JOSE algorithm the realm accepts,
+post-quantum ones included.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Not yet
 

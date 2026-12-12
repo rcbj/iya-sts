@@ -44,7 +44,10 @@ committed, because several corpora carry published test private keys.
 
 ## Summary
 
-Every suite below passed in the full runs of 2026-09-26 and 2026-09-27.
+Every suite below passed in the full run of `develop` on 2026-12-10, the two
+OpenID Foundation conformance jobs included.
+That run failed elsewhere: one of the service's own jobs in each of two
+modes, neither of them a suite on this page.
 
 | Area | Suite | Published by | Scale |
 |---|---|---|---|
@@ -53,7 +56,7 @@ Every suite below passed in the full runs of 2026-09-26 and 2026-09-27.
 | FAPI | the same suite | OpenID Foundation | FAPI 2.0 Security Profile, FAPI 2.0 Message Signing, FAPI 1.0 Advanced, FAPI-CIBA, with their variants |
 | FAPI, client | the same suite | OpenID Foundation | the FAPI 1.0 Advanced, FAPI 2.0 Security Profile and FAPI 2.0 Message Signing client plans against a [federation relationship](federation.md#fapi-client-profiles) held to a FAPI profile, added 2026-11-13 (#931) |
 | Shared Signals, CAEP | the same suite | OpenID Foundation | SSF transmitter and CAEP interop transmitter, by push and by poll |
-| OpenID Federation | the same suite | OpenID Foundation | Leaf and Trust Anchor entity plans, automatic registration into a federation the suite plays, and this service as the relying party of a federation the suite plays (#933; a suite run is outstanding) |
+| OpenID Federation | the same suite | OpenID Foundation | Leaf and Trust Anchor entity plans, automatic registration into a federation the suite plays, and this service as the relying party of a federation the suite plays (#933) |
 | OpenID4VCI, OpenID4VP | the same suite | OpenID Foundation | issuer (wallet- and issuer-initiated, pre-authorized, HAIP) and verifier (`direct_post`, `direct_post.jwt`, x509 client identifiers, HAIP with SD-JWT VC and ISO mdoc) |
 | AuthZEN | the same suite | OpenID Foundation | the six PDP plans (evaluation, evaluations, the three searches) with API-key client authentication; mutual TLS is not runnable on this release ([AuthZEN](#authzen)) |
 | Verifiable Credentials | [W3C VC test suites](#w3c-verifiable-credentials-and-did-suites) | W3C VC Working Group | VC Data Model 2.0, Data Integrity EdDSA, Data Integrity ECDSA (incl. `ecdsa-sd-2023`), Bitstring Status List, VC-JOSE-COSE |
@@ -107,18 +110,17 @@ profiles and third-party-initiated login) are what
 `oidcc-test-plan`, the run whose client authentication is mutual TLS,
 beside the other four client-authentication runs of that plan. It is not a
 tenth profile. Running `t-mtls` against `testidp`, where the certificate
-has to be presented at the direct name, is a follow-up run. This change
-adds no conformance job.
+has to be presented at the direct name, is a follow-up run.
 
-**The OpenID Federation relying-party plan is scheduled, and a suite run
-against it is outstanding.** `sts_oidfed_conformance` creates
+**The OpenID Federation relying-party plan** (#933).
+`sts_oidfed_conformance` creates
 `openid-federation-entity-joined-to-test-federation-rp-test-plan` and its
 classical twin. The suite is the OpenID Provider and the Trust Anchor; a
 throwaway realm is the relying party, resolving that provider through the
-anchor and registering automatically. The full runs of 2026-09-26 and
-2026-09-27 did not include it. Explicit registration is not a variant of
-the plan: the suite marks it not applicable, and this service refuses an
-OpenID Provider that offers only explicit registration (STS-FED-0149).
+anchor and registering automatically. Both ran in the run of 2026-12-10,
+and the job passed. Explicit registration is not a variant of the plan: the
+suite marks it not applicable, and this service refuses an OpenID Provider
+that offers only explicit registration (STS-FED-0149).
 
 **What it found**, each now fixed in every mode:
 

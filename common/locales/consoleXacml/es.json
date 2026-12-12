@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Pon la sugerencia de la aplicación en el cuadro del recurso. No se guarda nada hasta el botón del formulario.",
   "authz.appUrlMismatch": "Su origen difiere del del recurso: o la página de inicio no apunta a este proxy, o la URL base pública del proxy no es la dirección que se usa.",
   "authz.policy": "Política existente",
-  "tip.authz.policy": "La política del repositorio de este reino que decide cada solicitud en la ruta. Solo se puede elegir una política habilitada que se envíe a un PEP remoto: no la política de acceso o de emisión propia de este servicio, ni la política de autorización detallada de una aplicación.",
+  "tip.authz.policy": "La política del repositorio de este reino que decide cada solicitud en la ruta. Solo se puede elegir una política habilitada que se envíe a un PEP remoto: ninguna de las políticas propias de este servicio (acceso, emisión, respuesta al riesgo o respuesta a señales), ni la política de autorización detallada de una aplicación.",
   "authz.noPolicy": "ninguna elegida",
   "authz.policyFindPlaceholder": "Busca una política por nombre, PolicyId o descripción",
   "tip.authz.policyFind": "Busca las políticas de este reino que una ruta puede elegir, {n} por página.",

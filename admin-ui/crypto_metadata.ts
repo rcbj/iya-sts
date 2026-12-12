@@ -389,9 +389,9 @@ const STANDARDS = [
   { key: 'thumbprint', name: 'JWK Thumbprint',
     specs: ['RFC 7638'],
     coverage: 'full for RSA, EC, OKP and oct, which is every key type the ' +
-              'RFC defines members for. THERE IS NO THUMBPRINT FOR `AKP`, ' +
-              'the post-quantum key type, and that is why the PQ algorithms ' +
-              'are excluded from DPoP.',
+              'RFC defines members for, and for `AKP`, the post-quantum key ' +
+              'type, whose members RFC 9964 defines (`alg`, `kty`, `pub`). ' +
+              'DPoP binds every post-quantum algorithm through it.',
     what: 'One canonicalization, one SHA-256, one place — there were two ' +
           'implementations of it here before 2026-08-27.' },
   { key: 'dpop', name: 'DPoP — Demonstrating Proof of Possession',
@@ -2195,9 +2195,10 @@ class CryptoMetadata {
                 'vendored table below.',
         keys: 'One encryption key pair per SAML 2.0, WS-Federation or ' +
               'OpenID Connect relationship, made when the relationship is ' +
-              'created: RSA 3072 or EC P-256 under the realm\'s ' +
-              'Intermediate, or for OpenID Connect X-Wing or ML-KEM-768, ' +
-              'which carry no certificate. Its private half is sealed under ' +
+              'created: RSA 3072, EC P-256 or EC P-384 under the ' +
+              'realm\'s Intermediate, or for OpenID Connect X-Wing or ' +
+              'ML-KEM-768, which carry no certificate. Its private half is ' +
+              'sealed under ' +
               'the key-encryption key wherever keys persist; a rotation ' +
               'keeps the one it replaced for ' +
               '`federation.encryptionKeyGraceS`, and only the current key ' +
@@ -4030,11 +4031,14 @@ class CryptoMetadata {
   // ---------------------------------------------------------------------------
   // POST-QUANTUM READINESS, SURFACE BY SURFACE.
   //
-  // THE HEADLINE IS ONE SENTENCE AND IT IS NOT THE FLATTERING ONE: this
-  // service's SIGNATURES are partly post-quantum and its KEY ESTABLISHMENT is
-  // entirely classical. Those two halves are in very different positions and a
-  // page that reported "we support ML-DSA" without separating them would be the
-  // kind of claim this repository exists not to make.
+  // THE HEADLINE IS TWO HALVES THAT MUST NOT BE MERGED: this service's
+  // SIGNATURES are partly post-quantum, and its KEY ESTABLISHMENT is
+  // post-quantum only where it is in force — TLS's hybrid groups by default,
+  // JWE and XML Encryption only for a party opted in (#82, #2601, below) —
+  // and classical elsewhere. (Until #82 it read "entirely classical".) Those
+  // two halves are in very different positions, and a page that reported "we
+  // support ML-DSA" without separating them would be the kind of claim this
+  // repository exists not to make.
   //
   // The reason they differ is the threat and not the effort. A signature is
   // verified at the moment it is presented, so a signature algorithm that falls

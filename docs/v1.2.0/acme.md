@@ -411,6 +411,15 @@ Errors are RFC 7807 problem documents with `urn:ietf:params:acme:error:*`
 types; the operator-facing `STS-ACME-*` codes are on the
 [error code page](error-codes.md) and in the audit log, never in a response.
 
+
+## Post-quantum support
+
+**Partly.** ACME issues certificates for post-quantum signing keys (ML-DSA,
+SLH-DSA, composite). Account keys must be classical today; post-quantum
+account keys are tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [PKI](pki.md) — the realm's certificate authority, its profiles, CRLs and

@@ -49,7 +49,7 @@ node's OpenSSL.
 | Component | Used for | Why riskier | How its use is contained | Kept current by |
 |---|---|---|---|---|
 | **pkijs** 3.4.0 and **asn1js** 3.0.10 | X.509 certificates, CRLs and OCSP, CMS for SCEP, EST, PKINIT and S/MIME, ACME, SPIFFE and passkey attestation | BER and DER parsing in JavaScript, some of it from callers who have not authenticated (OCSP, SCEP, PKINIT). Both have newer major lines (pkijs 4, asn1js 4) | asn1js refuses nesting deeper than 100 by default. Each unauthenticated entry point caps the body first: OCSP 64 KiB, `est.maxRequestBytes` (64 KiB), `scep.maxRequestBytes` (256 KiB), `krb5.maxRequestBytes` (128 KiB). SCEP answers 503 in product mode until `scep.allowInProduct` is on | Root lockfile |
-| **node-forge** 1.4.2 | PEM and certificate parsing, base64 and binary strings, and the AES under JOSE encryption (`common/crypto_impl/symmetric_crypto.js`) | Cryptography and ASN.1 parsing in JavaScript. Several advisories in its history | Since 1.2.0 (#1615) every XML Signature and XML Encryption primitive is node's OpenSSL, and forge is left for parsing and encoding, plus the JOSE ciphers. Required only by `common/crypto.js` and two engines under `common/crypto_impl/` | Root lockfile |
+| **node-forge** 1.4.4 | PEM and certificate parsing, base64 and binary strings, and the AES under JOSE encryption (`common/crypto_impl/symmetric_crypto.js`) | Cryptography and ASN.1 parsing in JavaScript. Several advisories in its history | Since 1.2.0 (#1615) every XML Signature and XML Encryption primitive is node's OpenSSL, and forge is left for parsing and encoding, plus the JOSE ciphers. Required only by `common/crypto.js` and two engines under `common/crypto_impl/` | Root lockfile |
 
 ## LDAP
 

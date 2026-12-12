@@ -273,6 +273,368 @@ function validatorCases(t) {
   log.debug("Leaving validatorCases().");
 }
 
+// A CREDENTIAL INSIDE A FREE-FORM VALUE (#2670, rcbj's decisions on #1367).
+// The `x-free-form` keyword reads a relayed value for a member named like a
+// credential and for a JWK's private members: refused by default as
+// `STS-API-0149`, sent and logged under `security.freeFormCredentials` =
+// `log`, and a value beyond the bounds logged and sent (`STS-API-0150`). The
+// three places are the shapes the real ones have: a JWK Set, a device's JWK,
+// and a federation statement's metadata.
+function freeFormCredentialCases(t) {
+  log.debug("Entering freeFormCredentialCases().");
+  const { ResponseModels, CREDENTIAL, BOUNDS, CODE } =
+    require('../common/response_models');
+  const logged = [];
+  const marked = [];
+  let mode = 'block';
+  const models = new ResponseModels({
+    log: { debug: function () {},
+           warn: function (line) {
+             logged.push(line);
+           },
+           error: function (line) {
+             logged.push(line);
+           } },
+    mark: function (res, code) {
+      marked.push(code);
+    },
+    tag: function (code) {
+      return '[' + code + '] ';
+    },
+    credentialMode: function () {
+      return mode;
+    }
+  });
+  const json = function (schema) {
+    return { description: 'd', content: {
+      'application/json': { schema: schema } } };
+  };
+  const free = function (why) {
+    return { 'x-free-form': why, description: why };
+  };
+  const closed = function (properties) {
+    return { type: 'object', additionalProperties: false,
+             properties: properties };
+  };
+  const doc = {
+    components: { schemas: {} },
+    paths: {
+      '/api/jwks': { get: { operationId: 'getJwks', responses: {
+        200: json(closed({ jwks: free('a JWK Set as a partner published ' +
+                                      'it') }))
+      } } },
+      '/api/devices': { get: { operationId: 'getDevices', responses: {
+        200: json(closed({ devices: { type: 'array', items: closed({
+          id: { type: 'string' },
+          jwk: free('a public JWK as the device presented it') }) } }))
+      } } },
+      '/api/statement': { get: { operationId: 'getStatement', responses: {
+        200: json(closed({ claims: free('a federation statement\'s ' +
+                                        'claims') }))
+      } } },
+      '/api/document': { get: { operationId: 'getDocument', responses: {
+        200: json(closed({ paths: Object.assign({
+          'x-free-form-kind': 'openapi' }, free('an OpenAPI document\'s ' +
+                                                 'paths')) }))
+      } } }
+    }
+  };
+  const app = fakeApp();
+  models.install(app, '/api', function () {
+    return doc;
+  }, null);
+  const answer = function (url, body) {
+    const res = fakeResponse('application/json');
+    app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
+                   function () {});
+    res.status(200);
+    res.send(body);
+    return res;
+  };
+  const PRIVATE = 'the-private-scalar-never-logged';
+  const ec = { kty: 'EC', crv: 'P-256', kid: 'k1', x: 'eA', y: 'eQ' };
+  const ed = { kty: 'OKP', crv: 'Ed25519', x: 'eA' };
+  const rsa = { kty: 'RSA', n: 'bg', e: 'AQAB' };
+
+  // Public keys, and the names used where they hold no credential, pass.
+  const pub = answer('/jwks', { jwks: { keys: [ec, rsa, ed,
+    { kty: 'AKP', alg: 'ML-DSA-65', pub: 'cHVi' }] } });
+  t.equal(pub.statusCode, 200, 'a public JWK Set passes');
+  t.equal(answer('/statement', { claims: {
+    metadata: { openid_relying_party: {
+      token_endpoint_auth_method: 'client_secret_basic',
+      // A schema's keys, as an OpenAPI document relayed whole carries them,
+      // and a flag that a password is set: neither is a credential.
+      properties: { password: { type: 'string' },
+                    client_secret: { type: 'string', format: 'password' } },
+      password: true, client_secret: '' } } } }).statusCode, 200,
+          'a credential\'s NAME holding no string, and a credential named ' +
+          'as a value, pass');
+  t.equal(answer('/statement', { claims: {
+    // An audit row's `application.secret-revealed` names WHICH secret, and a
+    // held dual-control body masks its password: neither is a credential.
+    secret: 'registration-access-token', password: '(withheld)',
+    client_secret: '[redacted]', private_key: '********' } }).statusCode, 200,
+          'a bare `secret` and a masked value pass');
+  // `example` and `examples` in two media types: OpenAPI 3.1 allows one or
+  // the other in a Media Type Object, and the meta-schema says so (#2672).
+  t.equal(answer('/document', { paths: { '/reset': { post: { requestBody: {
+    content: { 'application/json': { example: { password: 'example' } },
+      'application/x-www-form-urlencoded': {
+        examples: { one: { value: { refresh_token: 'example' } } } } } } } } }
+  }).statusCode, 200, 'an OpenAPI document\'s examples are not read');
+  t.equal(answer('/statement', { claims: { d: PRIVATE, k: PRIVATE } })
+    .statusCode, 200, 'a `d` or `k` outside an object with `kty` passes');
+  t.equal(marked.length + logged.length, 0, 'and none of that was reported');
+
+  // The three places, each with a private member: refused by default.
+  const cases = [
+    ['/jwks', { jwks: { keys: [ec, Object.assign({ d: PRIVATE }, rsa)] } },
+     'getJwks', '/jwks /keys/*/d'],
+    ['/devices', { devices: [{ id: 'a', jwk: ed },
+                             { id: 'b', jwk: Object.assign({ d: PRIVATE },
+                                                           ed) }] },
+     'getDevices', '/devices/*/jwk /d'],
+    ['/statement', { claims: { metadata: { openid_relying_party: {
+      client_id: 'c', client_secret: PRIVATE } } } },
+     'getStatement', '/claims /metadata/openid_relying_party/client_secret']
+  ];
+  cases.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, 500, c[2] + ': a private member in a free-form ' +
+            'value is not sent, by default');
+    t.check(res.sent.indexOf(PRIVATE) < 0 &&
+            JSON.parse(res.sent).error === 'server_error',
+            c[2] + ': and the caller learns nothing of it');
+    t.check(logged.some(function (line) {
+      return line.indexOf('[' + CREDENTIAL + ']') === 0 &&
+        line.indexOf(c[2]) >= 0 && line.indexOf(c[3]) >= 0 &&
+        line.indexOf('not sent') >= 0;
+    }), c[2] + ': the operator is told the operation, the place and the ' +
+            'member, under ' + CREDENTIAL, logged.join('\n'));
+  });
+  t.equal(answer('/document', { paths: { '/x': { 'x-leak': {
+    refresh_token: PRIVATE } } } }).statusCode, 500,
+          'but the rest of an OpenAPI document is');
+  t.equal(answer('/jwks', { jwks: { keys: [
+    { kty: 'oct', k: PRIVATE }] } }).statusCode, 500,
+          'a symmetric JWK\'s `k` is refused');
+  t.equal(answer('/jwks', { jwks: { keys: [Object.assign({
+    oth: [{ r: 'a', d: 'b', t: 'c' }] }, rsa)] } }).statusCode, 500,
+          'and so are RSA\'s other primes');
+  t.equal(answer('/jwks', { jwks: { keys: [{ kty: 'AKP',
+    alg: 'ML-DSA-87-ES384', pub: 'cHVi', priv: PRIVATE }] } }).statusCode,
+          500, 'and an AKP key\'s seed, a composite\'s included');
+  t.check(logged.every(function (line) {
+    return line.indexOf(PRIVATE) < 0;
+  }), 'no line carries a value');
+  t.check(marked.indexOf(CREDENTIAL) >= 0 && marked.indexOf(CODE) < 0,
+          'the refusals carry ' + CREDENTIAL + ', not ' + CODE);
+  const before = logged.length;
+  t.equal(answer('/devices', cases[1][1]).statusCode, 500,
+          'the same answer is refused again');
+  t.equal(logged.length, before, 'but logged once per operation and place');
+
+  // The setting at `log`: sent, still logged and marked.
+  mode = 'log';
+  marked.length = 0;
+  logged.length = 0;
+  cases.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, 200, c[2] + ': under log the answer is sent');
+    t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
+  });
+  t.check(logged.length === 3 && logged.every(function (line) {
+    return line.indexOf('[' + CREDENTIAL + ']') === 0 &&
+      line.indexOf('was sent') >= 0 && line.indexOf(PRIVATE) < 0;
+  }), 'and each is logged, without the value', logged.join('\n'));
+  t.equal(marked.filter(function (code) {
+    return code === CREDENTIAL;
+  }).length, 3, 'and marked, so the audit row carries the code');
+  answer('/statement', cases[2][1]);
+  t.equal(logged.length, 3, 'once per operation and place');
+  mode = 'nonsense';
+  t.equal(answer('/statement', cases[2][1]).statusCode, 500,
+          'a setting that is not `log` refuses');
+  mode = 'block';
+
+  // The bounds: logged and sent, never refused.
+  logged.length = 0;
+  let deep = { leaf: 1 };
+  for (let i = 0; i < ResponseModels.MAX_DEPTH + 5; i++) {
+    deep = { down: deep };
+  }
+  const deepRes = answer('/statement', { claims: deep });
+  t.equal(deepRes.statusCode, 200, 'a value deeper than the bound is sent');
+  t.check(logged.length === 1 && logged[0].indexOf('[' + BOUNDS + ']') === 0 &&
+          logged[0].indexOf('depth') >= 0 &&
+          logged[0].indexOf('getStatement') >= 0,
+          'and logged under ' + BOUNDS, logged.join('\n'));
+  const wide = new Array(ResponseModels.MAX_NODES + 1).fill(0);
+  t.equal(answer('/jwks', { jwks: { keys: wide } }).statusCode, 200,
+          'a value larger than the bound is sent');
+  t.check(logged.length === 2 && logged[1].indexOf('size') >= 0,
+          'and logged', logged.join('\n'));
+  answer('/jwks', { jwks: { keys: wide } });
+  t.equal(logged.length, 2, 'once per operation and place');
+  log.debug("Leaving freeFormCredentialCases().");
+}
+
+// A FREE-FORM VALUE HELD TO ITS SPECIFICATION'S SCHEMA, LOGGED AND NEVER
+// REFUSED (#2672, rcbj's decision on #1367). Every JWK in a free-form value
+// against an RFC 7517 public-key schema per `kty`, and a piece of an OpenAPI
+// document against the pinned OpenAPI 3.1 meta-schema: a mismatch is sent
+// as it was and logged as `STS-API-0151` once per operation and place.
+function specificationCases(t) {
+  log.debug("Entering specificationCases().");
+  const { ResponseModels, SPECIFICATION } =
+    require('../common/response_models');
+  const logged = [];
+  const marked = [];
+  const models = new ResponseModels({
+    log: { debug: function () {},
+           warn: function (line) {
+             logged.push(line);
+           },
+           error: function (line) {
+             logged.push(line);
+           } },
+    mark: function (res, code) {
+      marked.push(code);
+    },
+    tag: function (code) {
+      return '[' + code + '] ';
+    },
+    credentialMode: function () {
+      return 'block';
+    }
+  });
+  const json = function (schema) {
+    return { description: 'd', content: {
+      'application/json': { schema: schema } } };
+  };
+  const free = function (why, kind) {
+    const out = { 'x-free-form': why, description: why };
+    if (kind) {
+      out['x-free-form-kind'] = kind;
+    }
+    return out;
+  };
+  const closed = function (properties) {
+    return { type: 'object', additionalProperties: false,
+             properties: properties };
+  };
+  const doc = {
+    components: { schemas: {} },
+    paths: {
+      '/api/jwks': { get: { operationId: 'getJwks', responses: {
+        200: json(closed({ jwks: free('a JWK Set as a partner published ' +
+                                      'it') }))
+      } } },
+      '/api/devices': { get: { operationId: 'getDevices', responses: {
+        200: json(closed({ devices: { type: 'array', items: closed({
+          jwk: free('a public JWK as the device presented it') }) } }))
+      } } },
+      '/api/openapi': { get: { operationId: 'getOpenApi', responses: {
+        200: json(closed({
+          openapi: { type: 'string' },
+          info: free('the document\'s info', 'openapi'),
+          paths: free('the document\'s paths', 'openapi'),
+          components: free('the document\'s components', 'openapi') }))
+      } } }
+    }
+  };
+  const app = fakeApp();
+  models.install(app, '/api', function () {
+    return doc;
+  }, null);
+  const answer = function (url, body) {
+    const res = fakeResponse('application/json');
+    app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
+                   function () {});
+    res.status(200);
+    res.send(body);
+    return res;
+  };
+  const keys = [
+    { kty: 'RSA', n: 'sXch', e: 'AQAB', kid: 'r', use: 'sig',
+      x5c: ['MIIB+w=='], 'x5t#S256': 'dGh1bWI' },
+    { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ', alg: 'ES256' },
+    { kty: 'EC', crv: 'secp256k1', x: 'eA', y: 'eQ' },
+    { kty: 'OKP', crv: 'Ed25519', x: 'eA' },
+    { kty: 'OKP', crv: 'X25519', x: 'eA' },
+    { kty: 'AKP', alg: 'ML-DSA-65', pub: 'cHVi' },
+    { kty: 'AKP', alg: 'ML-DSA-87-ES384', pub: 'cHVi' }
+  ];
+  t.equal(answer('/jwks', { jwks: { keys: keys } }).statusCode, 200,
+          'a JWK Set of every public key type passes');
+  const good = { openapi: '3.1.1', info: { title: 'x', version: '1' },
+    paths: { '/a': { get: { responses: { 200: { description: 'ok',
+      content: { 'application/json': { schema: {
+        type: 'object', properties: { a: { $ref: '#/components/schemas/A' } }
+      } } } } } } } },
+    components: { schemas: { A: { type: 'string' } } } };
+  t.equal(answer('/openapi', good).statusCode, 200,
+          'an OpenAPI 3.1 document passes');
+  t.equal(logged.length + marked.length, 0, 'and nothing was said',
+          logged.join('\n'));
+
+  const bad = [
+    ['/jwks', { jwks: { keys: [{ kty: 'EC', crv: 'P-256', x: 'eA' }] } },
+     'getJwks', '/jwks', 'an EC key with no y'],
+    ['/devices', { devices: [{ jwk: { kty: 'RSA', n: 'not base64url!',
+                                      e: 'AQAB' } }] },
+     'getDevices', '/devices/*/jwk', 'an RSA key whose n is not base64url'],
+    ['/openapi', { openapi: '3.1.1', paths: { 'no-slash': {} } },
+     'getOpenApi', '/paths', 'a path that does not start with /']
+  ];
+  bad.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, 200, c[2] + ': ' + c[4] + ' is sent');
+    t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
+    t.check(logged.some(function (line) {
+      return line.indexOf('[' + SPECIFICATION + ']') === 0 &&
+        line.indexOf(c[2]) >= 0 && line.indexOf(c[3]) >= 0 &&
+        line.indexOf('was sent') >= 0;
+    }), c[2] + ': and logged under ' + SPECIFICATION + ', naming the ' +
+            'operation and the place', logged.join('\n'));
+  });
+  t.check(logged.every(function (line) {
+    return line.indexOf('not base64url!') < 0;
+  }), 'no line carries a value');
+  t.equal(marked.length, 0, 'a mismatch marks nothing: it is not a failure');
+  const before = logged.length;
+  answer('/jwks', { jwks: { keys: [{ kty: 'XYZ' }] } });
+  answer('/jwks', { jwks: { keys: [{ kty: 'oct', alg: 'HS256' }] } });
+  t.equal(logged.length, before, 'a second mismatch at the same place, ' +
+          'another way, is not logged again');
+  t.equal(answer('/devices', { devices: [{ jwk: { kty: 'OKP',
+    crv: 'Ed25519', x: 'eA', d: 'cHJpdmF0ZQ' } }] }).statusCode, 500,
+          'a private member is still the credential check\'s, and refused');
+  log.debug("Leaving specificationCases().");
+}
+
+// EVERY DOCUMENT THIS SERVICE PUBLISHES IS OPENAPI 3.1 by the pinned
+// meta-schema, as `common/response_models.ts` compiles it (#2672): a piece of
+// one relayed as free-form is held to it, and a mismatch there is to be a
+// partner's or a regression's, never the documents' own.
+function everyDocumentIsOpenApi31(t, docs) {
+  log.debug("Entering everyDocumentIsOpenApi31().");
+  const { ResponseModels } = require('../common/response_models');
+  const models = new ResponseModels({ log: log,
+    mark: function () {},
+    tag: function (code) {
+      return code + ' ';
+    } });
+  ['admin', 'management', 'console', 'account', 'authn', 'report']
+    .forEach(function (name) {
+      const wrong = models.specProblem('openapi', docs[name]);
+      t.check(!!docs[name] && wrong === '', 'the ' + name + ' document ' +
+              'meets the OpenAPI 3.1 meta-schema', wrong);
+    });
+  log.debug("Leaving everyDocumentIsOpenApi31().");
+}
+
 // A COMPILE THAT FAILS IS CONTAINED TO ITS MODEL (2026-11-12). In the fuzz
 // stage of a full run one model would not compile, and from then on every
 // answer of every operation was refused. Here a model fails to compile once
@@ -2092,6 +2454,7 @@ function ruleOverDocuments(t) {
   everySchemaRowMeetsTheRowModel(t, docs);
   codesOnlyWhereDrawn(t, docs);
   refusalsAheadOfTheRoutesMeetEveryModel(t, docs);
+  everyDocumentIsOpenApi31(t, docs);
   delete docs.finalization;
   delete docs.barrier;
   delete docs.directoryPages;
@@ -2261,6 +2624,8 @@ function nothingAnswersRoundTheDoor(t) {
 async function run(t) {
   log.debug("Entering run().");
   validatorCases(t);
+  freeFormCredentialCases(t);
+  specificationCases(t);
   compileFailureContained(t);
   pollutionNamed(t);
   unionsAndExceptions(t);

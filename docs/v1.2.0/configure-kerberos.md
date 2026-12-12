@@ -631,6 +631,10 @@ api kerberos/trusts/pair '{"partnerRealm":"TRUSTB.EXAMPLE.NET"}'
 get 'kerberos/trusts?trust=TRUSTB.EXAMPLE.NET'
 ```
 
+In product mode a trust password is refused (`STS-KRB-0270`) unless
+`krb5.allowPasswordTrustKeys` is on, which it is not by default there: give
+`"keySource":"generate"` instead, or no key source.
+
 Both records then hold both keys at kvno 1. **Pair** and a mirrored rotation
 write the other realm's directory, so they need a service administrator, not
 a realm's own administrator. `pair` with `otherRealm` (a realm id) in place

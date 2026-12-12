@@ -285,6 +285,21 @@ async function childBody() {
     certPem: certFor(recipientKeys, 'wpm-recipient'),
     keyPem: recipientKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })
   };
+  // The recipient's certificate as an operator may have pasted it (#2666):
+  // a PEM whose line breaks a one-line field removed, or bare base64 DER.
+  const recipientAs = function (shape) {
+    log.debug("Entering recipientAs().");
+    const body = recipient.certPem.replace(/-----[A-Z ]+-----/g, '')
+      .replace(/\s+/g, '');
+    let value = recipient.certPem;
+    if (shape === 'one-line') {
+      value = recipient.certPem.replace(/\r?\n/g, '');
+    } else if (shape === 'base64') {
+      value = body;
+    }
+    log.debug("Leaving recipientAs().");
+    return value;
+  };
   // A SIGNER WHOSE CERTIFICATE ALSO PERMITS keyEncipherment (rcbj,
   // 2026-11-24), for an answer encrypted to the request's signing
   // certificate: the realm's message-signing CA issues digitalSignature
@@ -852,6 +867,20 @@ async function childBody() {
       maps: { wstrustEncryptResponseElements: ['//wst:RequestedProofToken' +
                                                '/wst:Nothing'] },
       sign: SIGN_BODY, encrypt: null, refused: 'STS-WSTRUST-0077' },
+    // A PEM pasted into the console's one-line field (#2666): its line
+    // breaks are gone, and it was refused as "not a certificate".
+    { what: 'C. response encryption: wstrustEncryptionCertificate is a PEM ' +
+            'whose line breaks were lost (#2666)',
+      recipientShape: 'one-line',
+      maps: { wstrustEncryptResponseElements:
+                [RSTR + 'wst:RequestedSecurityToken'] },
+      sign: SIGN_BODY, encrypt: null, enc: ['RequestedSecurityToken'] },
+    { what: 'C. response encryption: wstrustEncryptionCertificate is bare ' +
+            'base64 DER',
+      recipientShape: 'base64',
+      maps: { wstrustEncryptResponseElements:
+                [RSTR + 'wst:RequestedSecurityToken'] },
+      sign: SIGN_BODY, encrypt: null, enc: ['RequestedSecurityToken'] },
     // --- C. Response signing, custom ------------------------------------
     { what: 'C. response signing: wst:RequestedSecurityToken alone',
       maps: { wstrustSignResponseElements:
@@ -1227,7 +1256,7 @@ async function childBody() {
     configure(maps);
     set('wstrustEncryptionCertificate',
         (c.recipientXPath && !c.keepCertificate) || c.recipientNone
-          ? '' : recipient.certPem);
+          ? '' : recipientAs(c.recipientShape));
     set('wstrustResponseRecipientXPath', c.recipientXPath
       ? xp(soap, c.recipientXPath) : '');
     set('wstrustResponseProtectionOrder', c.responseOrder || '');

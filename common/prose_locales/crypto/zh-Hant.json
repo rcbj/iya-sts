@@ -272,8 +272,8 @@
     "text": "JWS 內的宣告集。凡是本服務讀回自己簽署的權杖之處，都會套用 `oauth2.clockSkewS`，自 2026-08-27 起集中在「一個」地方——原本這麼做的十個呼叫位置中，有四個早已悄悄停止。"
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full：適用於 RSA、EC、OKP 與 oct，這是 RFC 定義了成員的所有金鑰類型。後量子金鑰類型「`AKP` 沒有指紋」，這就是 PQ 演算法被排除在 DPoP 之外的原因。"
+    "en": "2aeec8b127bca5d7",
+    "text": "full：適用於 RSA、EC、OKP 與 oct，這是 RFC 定義了成員的所有金鑰類型；也適用於後量子金鑰類型 `AKP`，其成員由 RFC 9964 定義（`alg`、`kty`、`pub`）。DPoP 透過它綁定每一種後量子演算法。"
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -1056,8 +1056,8 @@
     "text": "夥伴的 `DigestMethod` 所指名的任何演算法，取自下方的內嵌表格。"
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶憑證。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
+    "en": "0bc95804de1d04eb",
+    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256/P-384，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶憑證。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

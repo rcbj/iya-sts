@@ -136,7 +136,9 @@ Every authorization request, in every mode, must follow these rules:
 
 Product mode adds more: it refuses an unregistered client, it requires PKCE
 `S256` from a public client, and it refuses any response type that contains
-`token`. See
+`token` unless the realm waives that with `oauth2.allowImplicitTokenResponses`
+and the client lists the type in `oauthAllowedTokenResponseTypes`
+([OAuth security](oauth-security.md)). See
 [OAuth 2.0 and OpenID Connect → development and product mode](oauth-oidc.md).
 
 **An error before the person has signed in is shown on a page, not
@@ -211,7 +213,10 @@ returned in the fragment, and an explicit `response_mode=query` is refused.
   link carries it to the client (RFC 9700 section 4.11.2: no redirect before
   the user is authenticated); with somebody signed in it is redirected to the
   client. The job `sts_admin_client_policies.js` checks both. To use it you
-  need development mode with `oauth2.rfc9700` off.
+  need development mode with `oauth2.rfc9700` off, or a realm with
+  `oauth2.allowImplicitTokenResponses` on and the type listed in the client's
+  `oauthAllowedTokenResponseTypes` (not under OAuth 2.1 or a FAPI profile;
+  [OAuth security](oauth-security.md)).
 
 A client that registers itself must list `implicit` in `grant_types`
 whenever one of its `response_types` contains `token`.
@@ -621,7 +626,7 @@ A public client cannot have an `http` back-channel URI, and product mode never
 sends to `http`. **Product mode refuses an address on a private, loopback,
 link-local or reserved network that `security.outboundAllowedHosts` does not
 admit**: the delivery is dead-lettered with `STS-OAUTH-0534` and nothing is
-dialled. The default list (`private,loopback`) dials a private or loopback
+dialled. The product default list (`private,loopback`) dials a private or loopback
 address and pins the connection. A cloud metadata address and an unlisted
 literal public IP are refused in product whatever the list says.
 

@@ -19,9 +19,9 @@ that wraps a signed SAML assertion. Because the token travels in a form body it
 is not length-limited and never lands in a URL, a log or a `Referer` header.
 
 That form POST (section 13.2.2) shapes the response page. It needs a script to
-submit itself, so the page relaxes `script-src` to `'self'` naming one real
-resource, `/wsfed/autopost.js` — an inline script would not run at all,
-silently, leaving a page that looks as if it is working and never posts. Its
+submit itself, so the page relaxes `script-src` to one script,
+`/wsfed/autopost.js`, named by its hash and the response's nonce — an inline
+script would not run at all, silently, leaving a page that looks as if it is working and never posts. Its
 submit button is labelled for a person rather than hidden, because with
 scripting off the button *is* the mechanism. And `form-action` stays out of the
 content security policy: the form posts to `wreply`, which is by definition
@@ -226,6 +226,10 @@ path segment carries badly.
 * A **multi-factor** demand is met only by two real factors — a password and a
   one-time code, or a password and a key. A passkey used with no password
   does not answer it.
+* An OpenID Connect EAP class URI — `phr` (a phishing-resistant passkey) or
+  `phrh` (a hardware-protected one) — is met only by such a passkey
+  (`STS-WSFED-0030` when still unmet); see
+  [Configuring WS-Federation](configure-ws-federation.md#wauth-demand-a-sign-in-method).
 * A demand the session does not meet is a **step-up**, in every mode — the
   same mechanism as `acr_values=mfa` in OAuth: the
   person is sent back through the sign-in screen with exactly what the demand
@@ -386,6 +390,19 @@ changed on those pages or with `POST /admin-api/config/set`.
   them. Failures are shown as a page (there is no error response in this
   profile) and recorded under `STS-WSFED-NNNN` codes — see
   [Error codes](error-codes.md).
+
+
+## Post-quantum support
+
+**Yes, for signatures.** The token is a SAML assertion, signed by the SAML
+code with the SAML settings: ML-DSA-44, ML-DSA-65, ML-DSA-87 or SLH-DSA when
+`saml.signatureAlgorithm` names one and the realm holds a post-quantum XML
+signing key (`keys.signerModel` `hybrid-groups`), RSA-SHA256 otherwise.
+Federation metadata is signed the same way. There is no composite XML
+Signature identifier. [SAML 2.0](saml2-sso.md#post-quantum-support) has the
+details.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

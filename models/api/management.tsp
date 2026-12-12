@@ -3844,6 +3844,7 @@ namespace IyaSts.Api.Management {
 
 @js(#{
     `x-free-form`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table.",
+    `x-free-form-kind`:"openapi",
     `description`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table."
   }) @component model `OpenAPI` {}
 
@@ -10909,7 +10910,7 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: `OpenAPI2`,
   #{
     `operationId`:"getCryptoMetadata",
     `summary`:"Every algorithm this service signs, verifies and encrypts with",
-    `description`:"What this service does with cryptography, for every identity service it advertises: which digest, which signature algorithm, which cipher, which key, and which higher-level envelope each is wrapped in — JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos.\n\nEVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.\n\nThe `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum and the key establishment is entirely classical, and those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.\n\nNOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.\n\n**Mirrors** `GET /admin/crypto-metadata` on the admin console.",
+    `description`:"What this service does with cryptography, for every identity service it advertises: which digest, which signature algorithm, which cipher, which key, and which higher-level envelope each is wrapped in — JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos.\n\nEVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.\n\nThe `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum, and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.\n\nNOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.\n\n**Mirrors** `GET /admin/crypto-metadata` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -29068,7 +29069,7 @@ op `removeApplicationCertificate`(@js(#{
   #{
     `operationId`:"issueApplicationWsTrustDecryptionKey",
     `summary`:"Issue an application its own WS-Trust decryption key pair from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ml-kem-512, ml-kem-768 or ml-kem-1024 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ml-kem-512, ml-kem-768 or ml-kem-1024 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -29098,7 +29099,7 @@ op `issueApplicationWsTrustDecryptionKey`(@js(#{
     @js(#{
       `description`:"The application's identifier, exactly as this registry holds it."
     }) `application`: string;
-    @js(#{`description`:"The key type: `rsa-3072` (the default), `ec-p256`, or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601)."}) `keyAlg`?: "rsa-3072" | "ec-p256" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
+    @js(#{`description`:"The key type: `rsa-3072` (the default), `ec-p256`, `ec-p384` (#2660, ECDH on P-384 for CNSA), or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601)."}) `keyAlg`?: "rsa-3072" | "ec-p256" | "ec-p384" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
     @js(#{`description`:"The certificate's lifetime in days; pki.leafLifetimeDays when absent. Clamped to the Issuing CA's own expiry."}) `days`?: integer
   },
   `responses/200/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
@@ -29563,7 +29564,7 @@ op `getXacml`(`responses/200/content/application~1json/schema`: {
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not this service's own access or issuance policy, not an application's)."
+        `description`:"true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not one of this service's own access, issuance, risk-response or signal-response policies, not an application's)."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]

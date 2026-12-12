@@ -62,7 +62,9 @@ rather than repeating them. Every setting in full is in
 **A token and the `api` helper.** The API examples below use the variables
 and the `api` shell function set up in
 [Configuring OAuth 2.0 grants → Before you start](configure-oauth2-grants.md#before-you-start).
-The token needs the `admin:write` scope.
+The token needs the `admin:write` scope, and `admin:security` to save or
+reset the passkey or authentication policy
+([Security Administrator](security-administrator.md)).
 
 **Everything is per [trust realm](trust-realms.md).** The settings, the
 passkey policy, the authentication policy and the people all belong to a
@@ -1094,8 +1096,8 @@ both on is refused (`STS-AUTHN-0353`). Turn `webauthn.pqcOnly` off first. If
 both reach the service another way (an environment variable or a file),
 `pqcOnly` wins and there is only one lane.
 
-The classical lane offers the classical algorithms `webauthn.algorithms`
-names. If it names only ML-DSA, the classical lane offers `ES256` and
+The primary lane offers the classical algorithms `webauthn.algorithms`
+names. If it names only ML-DSA, the primary lane offers `ES256` and
 `RS256`.
 
 ### What the person does
@@ -2371,6 +2373,20 @@ way, because the browser refuses the ceremony before the service sees it.
 * **The FIDO Alliance's conformance tools have not been run.** The relying
   party is covered by this project's own ceremony and attestation tests
   ([Conformance suites](conformance.md)).
+
+
+## Post-quantum support
+
+**Yes: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964, COSE -48, -49, -50),
+requested first by default.** Registration and every sign-in verify them,
+`webauthn.pqcOnly` requests nothing else, and a passkey policy profile's
+`postQuantumRequired` can require one. The hybrids ML-DSA-87-ES384 and
+ML-DSA-65-ES384 (provisional COSE -57 and -56) are offered unticked
+([Hybrid passkeys](#hybrid-composite-passkeys)). The service's tests make
+ML-DSA passkeys with a software authenticator; no hardware authenticator has
+been tested.
+
+**Every algorithm, by name:** [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

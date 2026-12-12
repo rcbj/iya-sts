@@ -364,7 +364,9 @@ const CHANGE_ROWS_PER_STATEMENT = 5000;
 // 34 SINCE 2026-12-01 (#1328): `sts_ldap_entries_asked_names` rebuilt with
 // `stslocalizedclaims` among the asked names, so a holder scan of a
 // language document reads the index. The same advisory step as 27, 28 and
-// 31, looking for the newest name.
+// 31, looking for the newest name; `postgres/upgrade-1.1.0.sql` takes it on
+// a 1.1.x store and records 34 (#2662), since the application role never
+// does.
 const SCHEMA_VERSION = 34;
 // How many times a directory flush re-reads the data-key rows and tries
 // again when a locked row is sealed under a key this process does not hold

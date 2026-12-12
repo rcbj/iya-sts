@@ -615,9 +615,9 @@ function checkTheReleaseUpgrade(t, sql) {
   });
   t.equal(version.length, 1,
           'schema.sql writes one sts_schema version row');
-  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (33 since #1616,
-  // recorded by upgrade-1.1.0.sql), and upgrade-1.0.0.sql takes a store to
-  // 1.1.0 and no further.
+  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (34 since #1328,
+  // recorded by upgrade-1.1.0.sql since #2662), and upgrade-1.0.0.sql takes
+  // a store to 1.1.0 and no further.
   t.check(version.length === 1 && body.some(function (statement) {
     return normalize(statement) === normalize(
       'INSERT INTO sts_schema (version) VALUES (32) ON CONFLICT (version) ' +
@@ -692,14 +692,21 @@ function checkTheScopeUpgrade(t) {
           'sts_audit_realm_gone,sts_audit_realm_note,sts_audit_retain,' +
           'sts_audit_purge_realm,sts_transactions,sts_transactions_expiry,' +
           'sts_transactions_finished,sts_transactions_pending,' +
-          'sts_transactions_live,sts_transactions_tombstoned',
+          'sts_transactions_live,sts_transactions_tombstoned,' +
+          'sts_ldap_entries_asked_names',
           'upgrade-1.1.0.sql creates the audit table, its index, the age ' +
           'floor (#2403), the realm removal table and its trigger ' +
-          'function (#2585) and its two functions, and the transaction ' +
-          'registry and its five indexes (#2482), and nothing else');
-  t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
+          'function (#2585) and its two functions, the transaction ' +
+          'registry and its five indexes (#2482), and the asked-names ' +
+          'index (#2662), and nothing else');
+  // The one DROP is the asked-names index's, rebuilt (#2662).
+  const drops = code.match(/\bDROP\s+\w+(\s+IF EXISTS)?\s+\w+/ig) || [];
+  t.check(!/\bALTER\s/i.test(code) &&
+          drops.join(',') ===
+            'DROP INDEX IF EXISTS sts_ldap_entries_asked_names' &&
           /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
-          'and alters or drops nothing, and records schema version 33');
+          'and alters nothing, drops only the asked-names index it ' +
+          'rebuilds, and records schema version 33', drops.join(','));
   t.check(/WHERE version >= 32/.test(code),
           'upgrade-1.1.0.sql refuses a store older than release 1.1.0');
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'oauth2\.undeclaredClientScopes', '\{"raw": "legacy"\}'::jsonb\s+WHERE EXISTS \(SELECT 1 FROM sts_ldap_entries\s+WHERE parent_key LIKE 'ou=applications,%'\)\s+ON CONFLICT \(key\) DO NOTHING/
@@ -825,6 +832,80 @@ function checkTheTransactionUpgrade(t, sql) {
             upgrade.indexOf('INSERT INTO sts_schema (version) VALUES (33)'),
           'before it records the version');
   log.debug("Leaving checkTheTransactionUpgrade().");
+}
+
+// THE ASKED-NAMES INDEX ON AN UPGRADED STORE (#1328, #2662). Schema version
+// 34 rebuilt `sts_ldap_entries_asked_names` with `stslocalizedclaims`, and
+// the driver's step for it is advisory, which the application role never
+// takes. Until #2662 upgrade-1.1.0.sql stopped at 33 and left a 1.1.x
+// store's index without the name. The script now rebuilds it with
+// schema.sql's statement, gated on the names the driver's step looks for,
+// and records the driver's SCHEMA_VERSION.
+function checkTheAskedNamesUpgrade(t, sql) {
+  log.debug("Entering checkTheAskedNamesUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
+  const asked = function (text) {
+    return scriptStatements(text).filter(function (statement) {
+      return /^CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names\b/
+        .test(statement);
+    });
+  };
+  const fromSchema = asked(sql);
+  const fromUpgrade = asked(upgrade);
+  const fromDriver = driver.SCHEMA_OBJECTS.filter(function (object) {
+    return object.name === 'sts_ldap_entries_asked_names';
+  }).map(function (object) { return normalize(object.statement); });
+  t.check(fromSchema.length === 1 &&
+          fromSchema[0].indexOf('stslocalizedclaims') >= 0,
+          'schema.sql builds the asked-names index with stslocalizedclaims');
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'upgrade-1.1.0.sql rebuilds the asked-names index with ' +
+          'schema.sql\'s statement (#2662)');
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromDriver),
+          'and that statement is the driver\'s');
+  // Every name the driver's advisory step looks for is in the gate, so
+  // the script rebuilds exactly the indexes the driver would.
+  const step = (driver.SCHEMA_UPGRADES || []).filter(function (one) {
+    return one.name === 'sts_ldap_entries_asked_names_v31';
+  })[0];
+  const looked = step
+    ? (step.when.match(/position\('(\w+)' in/g) || []).map(function (one) {
+      return one.replace(/^position\('/, '').replace(/' in$/, '');
+    }) : [];
+  const gateAt = upgrade.indexOf('AS asked_names_owed');
+  const gate = gateAt >= 0
+    ? upgrade.slice(upgrade.lastIndexOf('SELECT (NOT EXISTS', gateAt),
+                    gateAt) : '';
+  t.check(looked.length > 0 && looked.indexOf('stslocalizedclaims') >= 0 &&
+          looked.every(function (name) {
+            return gate.indexOf("position('" + name + "' in indexdef) > 0") >=
+              0;
+          }),
+          'the rebuild is gated on every name the driver\'s advisory step ' +
+          'looks for', looked.join(', '));
+  const rebuild = upgrade.indexOf('\\if :asked_names_owed');
+  const drop = upgrade.indexOf(
+    'DROP INDEX IF EXISTS sts_ldap_entries_asked_names;', rebuild);
+  const create = upgrade.indexOf(
+    'CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names', rebuild);
+  const done = upgrade.indexOf('\\endif', rebuild);
+  t.check(rebuild >= 0 && drop > rebuild && create > drop && done > create,
+          'only an index that lacks a name is dropped and built again');
+  const recorded = upgrade.match(
+    /INSERT INTO sts_schema \(version\) VALUES \((\d+)\)/g) || [];
+  const last = recorded.length
+    ? Number(/\((\d+)\)/.exec(recorded[recorded.length - 1])[1]) : 0;
+  t.equal(last, driver.SCHEMA_VERSION,
+          'upgrade-1.1.0.sql records the driver\'s SCHEMA_VERSION last');
+  t.check(upgrade.lastIndexOf('INSERT INTO sts_schema') > create,
+          'after the index is rebuilt');
+  t.check(/Release 1\.1\.x is schema version 32; 1\.2\.0 is (\d+)\./
+            .test(upgrade) &&
+          Number(/1\.2\.0 is (\d+)\./.exec(upgrade)[1]) ===
+            driver.SCHEMA_VERSION,
+          'and its header names that version');
+  log.debug("Leaving checkTheAskedNamesUpgrade().");
 }
 
 // THE APPEND-ONLY AUDIT LOG (#1616, schema version 33; ASVS 5.0.0 16.4.2).
@@ -1211,6 +1292,7 @@ function run(t) {
   checkTheReleaseUpgrade(t, sql);
   checkTheScopeUpgrade(t);
   checkTheTransactionUpgrade(t, sql);
+  checkTheAskedNamesUpgrade(t, sql);
   checkTheAuditLog(t, sql);
   checkTheUidTrigramIndex(t, sql);
   checkThePrivilegeIsNarrow(t, sql);

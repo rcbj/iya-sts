@@ -464,8 +464,8 @@
     "text": "VERLANGEN, DASS LogoutRequest UND LogoutResponse DES PARTNERS NACH SAML SIGNIERT SIND, wie saml-profiles-2.0-os Abschnitt 4.4.4.1 sagt, dass sie es MUST sind. Standardmäßig AN und im Produktmodus IMMER an; das Ausschalten wird dort abgelehnt (STS-FED-0132). Aus — nur Entwicklung — nimmt eine UNSIGNIERTE Logout-Nachricht an, wodurch jeder, der die Partnersitzung einer Person benennen kann, sie beenden kann: Ein Partner im Test, der noch nicht signieren kann, ist der einzige Grund dafür. Eine Signatur, die VORLIEGT, wird so oder so geprüft."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "DIE ART DES SCHLÜSSELS, FÜR DEN EIN PARTNER VERSCHLÜSSELT: rsa-3072 (der Standard für SAML 2.0 und WS-Federation) oder ec-p256 (der Standard für OpenID Connect) — oder, nur für OpenID Connect, einen Post-Quantum-Schlüssel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) oder ml-kem-768 (ML-KEM-768), ein AKP-Schlüssel, der in der JWKS der Beziehung ohne Zertifikat veröffentlicht wird, aus Internet-Drafts, die erst wenige Partner umsetzen. Eine Änderung stellt sofort einen neuen Schlüssel dieser Art aus und behält den alten für federation.encryptionKeyGraceS, so wie eine Rotation es tut."
+    "en": "3c1a87044ac471e4",
+    "text": "DIE ART DES SCHLÜSSELS, FÜR DEN EIN PARTNER VERSCHLÜSSELT: rsa-3072 (der Standard für SAML 2.0 und WS-Federation) oder ec-p256 (der Standard für OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — oder, nur für OpenID Connect, einen Post-Quantum-Schlüssel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) oder ml-kem-768 (ML-KEM-768), ein AKP-Schlüssel, der in der JWKS der Beziehung ohne Zertifikat veröffentlicht wird, aus Internet-Drafts, die erst wenige Partner umsetzen. Eine Änderung stellt sofort einen neuen Schlüssel dieser Art aus und behält den alten für federation.encryptionKeyGraceS, so wie eine Rotation es tut."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

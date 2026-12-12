@@ -5,7 +5,8 @@ title: TLS and mutual TLS
 # TLS and mutual TLS
 
 iya-sts serves its **main port over TLS**
-([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), TLS 1.2 and 1.3) with a
+([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), TLS 1.3, and TLS 1.2 once
+`tls.disableTls12` is turned off) with a
 certificate issued by its own certificate authority, and **asks every connection
 for a client certificate while requiring none**. Presenting one is the client's
 decision: `GET /tls/sign-in` signs the holder of a verified certificate in, and
@@ -1019,6 +1020,18 @@ the domain; the list stays until the removal is processed.
   `POST /admin-api/tls/trust/{add,remove}` and `GET /admin-api/tls-connection` — see `/admin-api/openapi.json`.
 * Failures are recorded under `STS-TLS-NNNN`, `STS-PKI-NNNN` and
   `STS-PROXY-NNNN` codes — see [Error codes](error-codes.md).
+
+
+## Post-quantum support
+
+**Yes.** Every listener offers the hybrid ML-KEM groups `X25519MLKEM768`,
+`SecP256r1MLKEM768` and `SecP384r1MLKEM1024` first, by default (`tls.groups`;
+`tls.pqcOnly` refuses a classical handshake). A listener can present an
+ML-DSA certificate beside its RSA one (`tls.certificateAlgorithms`) and sign
+the handshake with ML-DSA. Composite TLS certificates are not possible until
+OpenSSL can use a composite key on a chain.
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

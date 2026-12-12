@@ -272,8 +272,8 @@
     "text": "Le jeu de claims à l’intérieur du JWS. `oauth2.clockSkewS` est appliqué partout où ce service relit un jeton qu’il a signé, à UN SEUL endroit depuis le 2026-08-27 — quatre des dix sites d’appel qui le faisaient auparavant avaient discrètement cessé de le faire."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres. IL N’Y A PAS D’EMPREINTE POUR `AKP`, le type de clé post-quantique, et c’est pourquoi les algorithmes PQ sont exclus de DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres, et pour `AKP`, le type de clé post-quantique, dont la RFC 9964 définit les membres (`alg`, `kty`, `pub`). DPoP lie par elle chaque algorithme post-quantique."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -1056,8 +1056,8 @@
     "text": "Ce que nomme le `DigestMethod` du partenaire, parmi la table vendorisée ci-dessous."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
+    "en": "0bc95804de1d04eb",
+    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256/P-384 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

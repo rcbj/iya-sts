@@ -90,8 +90,8 @@ Each key is named by its `did:key`, which is what the credential's `issuer`
 must be: this service never signs as somebody else. A hybrid issuer's key is
 named by its `did:jwk`, because no `did:key` encoding exists for a hybrid
 key. Until its algorithm is turned on, a hybrid issuer is left out of
-`GET /vc-api/issuers`, and an issue or a proof with it is refused. `GET /vc-api/issuers`
-lists them with their endpoints. Before anything is signed the credential is
+`GET /vc-api/issuers`, and an issue or a proof with it is refused.
+`GET /vc-api/issuers` lists them with their endpoints. Before anything is signed the credential is
 held to the data model and to JSON-LD safe mode over the contexts this
 service ships — a context it does not ship is refused, never fetched.
 `options.credentialStatus` (`{ "type": "BitstringStatusListEntry",
@@ -201,6 +201,16 @@ a commit, in a throwaway realm that turns the VC API on:
 `GET /admin/sts-metadata` lists every endpoint of the *W3C VC API* group
 with what it does and the specifications it answers to, and the
 Verifiable Credentials page lists them among its realm's endpoints.
+
+
+## Post-quantum support
+
+**Partly.** Data Integrity credentials can use `mldsa44-jcs-2024` and
+`slhdsa128-jcs-2024`, and `vc+cose` the hybrids ML-DSA-87-ES384 and
+ML-DSA-65-ES384. `vc+jwt` and `vc+sd-jwt` are classical today; that is
+tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+
+**Every algorithm, by name:** [Data Integrity](supported-algorithms.md#data-integrity), [COSE](supported-algorithms.md#cose), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

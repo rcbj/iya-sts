@@ -359,7 +359,7 @@ In RFC 9700 mode, which product mode implies, refresh tokens rotate, and a
 replay revokes the whole family. See
 [Security profiles → DPoP](oauth-security.md#dpop-rfc-9449),
 [Mutual TLS](oauth-security.md#mutual-tls-rfc-8705) and
-[Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--five-settings).
+[Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--six-settings).
 
 ## Integrity of the authorization request and response
 
@@ -370,7 +370,7 @@ way to the sign-in, or from capturing the response on its way back.
 |---|---|---|---|---|
 | Pushed authorization requests | RFC 9126 | the request goes from the client to `/oauth2/par` over the back channel, and the browser carries only a short-lived `request_uri` | on by default (`oauth2.pushedAuthorizationRequests`); require it with `oauth2.requirePushedAuthorizationRequests` (realm) or `oauthRequirePushedAuthorizationRequests` (client) | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
 | Signed request objects | RFC 9101 (JAR) | verifies the request object's signature with the client's keys; a `request_uri` is fetched only when registered | `oauth2.requireSignedRequestObject` (realm, default `false`) or the client's `oauthRequireSignedRequestObject`; product mode refuses `alg: none` | [Request objects](configure-oidc-flows.md#request-objects-jar) |
-| Signed authorization responses | JARM | `response_mode=jwt` and its variants, in every mode | the client asks for it | [Response modes](configure-oidc-flows.md#response-modes-query-fragment-formpost-jarm) |
+| Signed authorization responses | JARM | `response_mode=jwt` and its variants, in every mode | the client asks for it | [Response modes](configure-oidc-flows.md#response-modes-query-fragment-form_post-jarm) |
 | `iss` in the authorization response | RFC 9207 | `iss` on every authorization response, errors included, published as `authorization_response_iss_parameter_supported` | always on | [OAuth 2.0 and OpenID Connect](oauth-oidc.md) |
 | Exact redirect URIs | RFC 9700 section 2.1 | exact string match, no patterns; a bad `redirect_uri` is answered on this server and never redirected to. A loopback URI may use any port (RFC 8252 section 7.3). | a client's own registered URIs in every mode; `oauth2.rfc9700`, which product mode implies, for the rest | [Redirect URIs](oauth-security.md#redirect-uris-section-21) |
 | PKCE | RFC 7636 | `S256` only, `plain` refused; downgrade and reused challenges refused | RFC 9700 mode for every client not known to be confidential; product mode for confidential clients too (`oauth2.allowConfidentialWithoutPkce` opts out) | [The authorization code flow](oauth-security.md#the-authorization-code-flow-section-211) |
@@ -411,7 +411,7 @@ in front of them. Approving is a separate click. See
 | stop account recovery bypassing the passkey | passkey policy `recoveryAssurance` = `not-weaker` or `operator-only` | [Account recovery](passkeys.md#losing-a-passkey-and-account-recovery) |
 | let people sign in with a smart card | see the guide's recipes | [Smart-card guide](smart-cards-guide.md) |
 | stop a stolen session cookie working elsewhere | `authn.deviceBoundSessions` | [Sessions](sessions.md#binding-the-cookie-to-the-browser-device-bound-session-credentials) |
-| stop a stolen access token working elsewhere | `oauth2.accessTokenRequireSenderConstraint`, or the DPoP and mTLS settings | [Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--five-settings) |
+| stop a stolen access token working elsewhere | `oauth2.accessTokenRequireSenderConstraint`, or the DPoP and mTLS settings | [Requiring a sender constraint](oauth-security.md#requiring-a-sender-constraint--six-settings) |
 | keep the authorization request out of the browser | `oauth2.requirePushedAuthorizationRequests` | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
 | tell people about an unusual sign-in | `mail.signInAlerts`, with a mail transport | [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in) |
 

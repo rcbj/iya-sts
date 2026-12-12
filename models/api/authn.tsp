@@ -297,10 +297,12 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `tags`?: ({`name`?: string})[];
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `components`?: unknown
   },

@@ -287,9 +287,9 @@ api applications/add '{"application":"<id>","attribute":"oauthAllowedScope","val
 api applications/issue-tls-client-certificate '{"application":"<id>","password":"<file password>"}'
 ```
 
-A SCIM client of this service's own (`/admin/scim/clients`) whose
-certificate was issued here and that provisions into this same realm is such
-an application, and needs the declaration too.
+A SCIM client of this service's own (the **Clients** tab of `/admin/scim`)
+whose certificate was issued here and that provisions into this same realm is
+such an application, and needs the declaration too.
 
 **Console:** on **Protocols → SCIM**, **Server** tab, turn off the rows you do
 not want (**Offer HTTP Basic**, **Offer HTTP Digest**, **Offer HOBA**, **Offer

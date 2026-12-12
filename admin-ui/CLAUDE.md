@@ -1877,19 +1877,23 @@ blank cell and an unwritten cell look identical.
 ### THE POST-QUANTUM SECTION, AND WHY IT IS IN THREE PARTS
 
 Asked for on the day the page was written, and the headline is deliberately not
-the flattering one: **the signatures are partly post-quantum and the key
-establishment is entirely classical.** A page that said "supports ML-DSA"
-without separating them would be making exactly the claim this repository exists
-not to make.
+the flattering one: **the signatures are partly post-quantum, and the key
+establishment is post-quantum only where it is in force** — TLS's ML-KEM hybrid
+groups (first in `tls.groups` by default, #212), JWE's ML-KEM and HPKE algs
+(`keys.offerKemEncryption`, `keys.encryptionKemAlgs`, #82) and XML Encryption's
+ML-KEM for a recipient whose certificate holds an ML-KEM key (#2601) — **and
+classical elsewhere.** (It read "entirely classical" until #82.) A page that
+said "supports ML-DSA" without separating them would be making exactly the claim
+this repository exists not to make.
 
 The two halves are reported apart because the THREAT differs, not the effort. A
 signature is verified at the moment it is presented, so a signature algorithm
 that falls in 2035 is a problem in 2035; a key agreement is not, because
 ciphertext captured today can be kept and opened when the machine arrives. So
-the surface that most needs a post-quantum answer here is the one that has none
-— there is no ML-KEM in this process, in JWE, in XML Encryption or on any TLS
-socket — and that row says so rather than letting the post-quantum signatures
-above it imply otherwise.
+the surface that most needs a post-quantum answer here is key establishment,
+and its rows say surface by surface where a post-quantum answer is in force and
+where it is not (`keyEstablishment.surfaces`, read from the settings in force),
+rather than letting the post-quantum signatures above them imply it everywhere.
 
 **Symmetric cryptography is a third category and is the one people get wrong.**
 Grover costs a square root rather than breaking anything outright, so the answer

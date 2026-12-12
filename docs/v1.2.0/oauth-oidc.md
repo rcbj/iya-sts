@@ -208,6 +208,9 @@ Every protocol here shares that one session.
 | `urn:ietf:params:oauth:grant-type:jwt-bearer` | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) section 2.1 — see [JWT assertions](jwt-assertions.md) |
 | `urn:ietf:params:oauth:grant-type:saml2-bearer` | [RFC 7522](https://www.rfc-editor.org/rfc/rfc7522) section 2.1 — see [SAML assertions](saml-assertions.md) |
 | `urn:ietf:params:oauth:grant-type:pre-authorized_code` | OpenID4VCI — see [OpenID4VCI](oid4vci.md) |
+| `urn:ietf:params:oauth:grant-type:device_code` | while `oauth2.deviceAuthorization` is on, [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628) — see [Signing in a device](#signing-in-a-device-rfc-8628) |
+| `urn:openid:params:grant-type:ciba` | while `oauth2.ciba` is on, CIBA's poll and ping modes — see [Backchannel sign-in](#backchannel-sign-in-openid-connect-ciba-core-10) |
+| `urn:ietf:params:oauth:grant-type:uma-ticket` | while `uma.enabled` is on — see [User-Managed Access](uma.md#the-grant) |
 
 **Resource indicators** ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707))
 are read for every grant, repeated or not. A scope that names another
@@ -285,8 +288,8 @@ client retrying after a bad `code_verifier`, and names none of them. So:
   the rest of its own lifetime** (`oauth2.authorizationCodeTtlS`, five
   minutes in development and one in product by default). An identical repeat — same client, `redirect_uri`, PKCE verifier
   and DPoP key — gets the **same** token set, down to the `jti`. Nothing is
-  minted twice, and a warning is logged each time saying a real authorization
-  server would refuse. It departs from the RFC, which is why it is off by
+  minted twice, and a warning is logged each time saying that RFC 6749
+  lets an authorization server refuse it. It departs from the RFC, which is why it is off by
   default. **It is also the only setting under which a redeemed code's whole
   token response is kept** — access token, refresh token and ID Token, for the
   rest of the code's lifetime — because a repeat must get those bytes back.
@@ -669,16 +672,22 @@ read, and edited on the application's console page or with
 `POST /admin-api/applications/add` and `remove`. `oauthScope` beside it only
 records what the client has asked for.
 
-* **This service's own protected scopes** — `admin:read`, `admin:write`, the
-  SCIM scopes (`scim.scopeRead`, `scim.scopeWrite`), the Shared Signals scopes
-  (`ssf.authScopeRead`, `ssf.authScopeWrite`, and always `ssf.read` and
+* **This service's own protected scopes** are issued only to a client that
+  declares them, **in both modes**. The scopes of the management, account and
+  reports APIs (`admin:read`, `admin:write`, `admin:security`,
+  `admin:console`, `account:manage`, `account:read`, `report:use`,
+  `report:admin`, `report:read`) are declared by a **delegated permission
+  grant** on the API's object (`sts-management-api`, `sts-account-api`,
+  `sts-report-api`); listing one on `oauthAllowedScope` does not declare it.
+  The SCIM scopes (`scim.scopeRead`, `scim.scopeWrite`) and the Shared Signals
+  scopes (`ssf.authScopeRead`, `ssf.authScopeWrite`, and always `ssf.read` and
   `ssf.manage`; write includes read, so listing a write scope authorizes the
-  read scope as well) — are issued only to a client that lists them, **in both
-  modes**.
+  read scope as well) are declared on `oauthAllowedScope`.
   `/admin-api`, SCIM and Shared Signals ask again on every call, so withdrawing
   a declaration cuts off tokens already issued. A registration cannot declare
   one (`invalid_client_metadata`); an administrator does. The seeded
-  `sts-api-client` and `sts-admin-console` declare the admin scopes.
+  `sts-api-client` and `sts-admin-console` hold the delegated permission
+  grants of the admin scopes.
 * **Every other scope, in product mode**, is issued only when the list names it.
   A client with **no list** has the default set `oauth2.undeclaredClientScopes`
   chooses: `openid` alone by default since 1.2.0 (ASVS 5.0.0 10.4.11);
@@ -701,10 +710,12 @@ assertion grant — is issued without the scope instead, and the token response'
 authorize it. For a person that is the signed-in person; for `client_credentials`
 it is the client itself. Two kinds of scope are gated:
 
-* **`admin:read` and `admin:write`**, always. They are authorized by the
-  `ADMIN_READ` and `ADMIN_WRITE` roles. A person holds those through the
-  console's Admin Read and Admin Write groups, and an application by being a
-  member of the role ([Management API](management-api.md)).
+* **`admin:read`, `admin:write` and `admin:security`**, always. They are
+  authorized by the `ADMIN_READ`, `ADMIN_WRITE` and `SECURITY_ADMIN` roles. A
+  person holds those through the console's Admin Read, Admin Write and
+  Security Administrator groups, and an application by being a member of the
+  role ([Management API](management-api.md),
+  [Security Administrator](security-administrator.md)).
 * **`report:use` and `report:admin`**, always. They are authorized by the
   native roles `REPORT_USE` and `REPORT_ADMIN`: a person through the groups
   `report-users` and `report-admins` or as a direct member, an application
@@ -1365,7 +1376,7 @@ derived from the same table, so what is advertised is what is accepted.
   `kty: "AKP"` JWKs. The JOSE framing is written independently of the parent
   debugger's, so a misunderstanding cannot be shared by both ends; the
   traditional half of a composite runs on node's OpenSSL.
-* **The post-quantum keys are generated lazily.** All eleven take about two
+* **The post-quantum keys are generated lazily.** All twelve take about two
   seconds, almost all of it one SLH-DSA key, so the first thing that needs one
   (in practice the first JWKS fetch on a realm) pays once.
 * **`oauth2.eddsaCurve`** chooses Ed25519 or Ed448 for `EdDSA`, since RFC 8037
@@ -1625,16 +1636,16 @@ Assertions as actor tokens follow their own rules ([JWT assertions](jwt-assertio
 `actor_token` must both verify against this realm's key. In development a
 token this server signed is verified, and one it did not is **read without
 any signature check**, and the log says so. The interesting exchange is the
-federated one, where the subject token came from a real identity provider this
+federated one, where the subject token came from another identity provider this
 service has no key for; refusing it would make the grant untestable. It is
-also exactly what would be a critical vulnerability in a real authorization
+also exactly what would be a critical vulnerability in a deployed authorization
 server, which is why it is development only.
 
 **The refresh token.** RFC 8693 section 2.2.1 says one is worth issuing where
 the client "needs the ability to access a resource even when the original
 credential is no longer valid" — the user-not-present case, where there is no
 session by design. `oauth2.tokenExchangeRefreshToken` has three values,
-because real authorization servers differ and a client meets all of them:
+because authorization servers differ and a client meets all of them:
 
 | Value | Behaviour |
 |---|---|
@@ -1966,8 +1977,11 @@ enforce it are unaffected. See [what happens at
 issuance](fga.md#what-happens-at-issuance).
 
 `derivableFrom` is GNAP's (RFC 9767 derivation), and GNAP ignores `xacml` and
-`notForPolicy`. `interaction`,
-`consentActions` and `acr` are recorded and enforced by a later phase of #432.
+`notForPolicy`. `interaction` and `consentActions` decide who must approve a
+GNAP grant ([GNAP](gnap.md#who-must-be-asked-and-how-strongly-signed-in)).
+`acr` holds here too: an authorization request whose details carry such a
+type asks the person to sign in again with that level, and no token endpoint
+grant issues the detail without an authentication that meets it.
 The resource application's page has an **Access types** tab that edits the
 catalogue, and `/admin-api/applications/set-access-type` and
 `/remove-access-type` do the same. See [GNAP](gnap.md#access-types-and-the-issuance-policy).
@@ -2208,7 +2222,7 @@ metadata document.
 
 **Protocols → OAuth2 / OIDC → Authorization servers.** The path component that
 both discovery shapes carry selects an **authorization server profile**. Each
-profile is a real authorization server with its own endpoints
+profile is an authorization server in its own right, with its own endpoints
 (`/{id}/oauth2/authorize`, `/{id}/oauth2/token` and the rest), its own issuer
 and its own audience. **A credential does not cross between them**: a code
 issued by one is refused at another's token endpoint.
@@ -2768,6 +2782,45 @@ operation.
 Live, self-describing endpoints: the two discovery documents,
 `GET /oauth2/rfc9700` and `GET /oauth2/oauth21` (the compliance models), and
 `GET /admin/sts-metadata` for every endpoint this service registers.
+
+
+## Post-quantum support
+
+**Yes: ML-DSA, SLH-DSA and composite ML-DSA, signed and verified.** The
+OAuth 2.0 authorization server and OpenID provider sign and verify with
+ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204) under the JOSE identifiers of
+RFC 9964, with SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s (FIPS 205), and with
+the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
+
+* **Keys and the JWKS.** Every realm holds a key for each of them and
+  publishes it in `/oauth2/jwks` as an RFC 9964 `AKP` JWK (`kty`, `alg`,
+  `pub`, `use`, `kid`). The private key is the 32-byte seed RFC 9964
+  defines, and is never published. With `kid` set to `jwk-thumbprint-uri`
+  ([PKI](pki.md)), a post-quantum key's `kid` is its RFC 9964 thumbprint
+  (members `alg`, `kty`, `pub`).
+* **Metadata.** Discovery lists them in `id_token_signing_alg_values_supported`,
+  `userinfo_signing_alg_values_supported`,
+  `request_object_signing_alg_values_supported`,
+  `token_endpoint_auth_signing_alg_values_supported`,
+  `introspection_signing_alg_values_supported`,
+  `authorization_signing_alg_values_supported` (JARM) and
+  `dpop_signing_alg_values_supported`.
+* **What the realm signs.** ID Tokens, UserInfo responses, JWT introspection
+  responses (RFC 9701), JARM responses and logout tokens use a client's
+  registered `*_signed_response_alg`, ML-DSA included. Access tokens and
+  everything else follow `keys.signingAlgorithms` (put an ML-DSA algorithm
+  first) or `keys.pqcOnly`. With nothing configured, access tokens are ES384
+  and ID Tokens RS256, because most client libraries cannot verify ML-DSA yet.
+* **What the realm accepts.** `private_key_jwt` client assertions, RFC 7523
+  grants, request objects (JAR and PAR) and DPoP proofs signed with any of
+  them.
+* **The switch.** `keys.postQuantumSigning` (on by default) publishes,
+  signs with and verifies them; off, nothing post-quantum is published.
+
+[Post-quantum JWT signatures](post-quantum-jwt-signatures.md) shows the two
+settings in a video, with the tokens verified on idptools.com.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [HTTP Message Signatures](supported-algorithms.md#http-message-signatures) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

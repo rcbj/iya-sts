@@ -403,7 +403,8 @@ The wallet's key proof must then name the DID in its `kid`
 (`did:jwk:…#0`, `did:key:z…#z…`) instead of carrying a `jwk`. Refusals are
 `invalid_proof`: a `jwk` proof (`STS-VC-0145`), a DID an administrator typed
 in (`STS-VC-0149`), somebody else's (`STS-VC-0150`), one enrolled for nobody
-(`STS-VC-0148`), and a `did:web` (`STS-VC-0142`), which is not offered.
+(`STS-VC-0148`), and a `did:web` this realm does not publish for the person
+(`STS-VC-0142`); see [Published DIDs](person-dids.md) for one it does.
 **Every copy then carries the same DID, so any two can be linked.** Neither
 wallet described below sends a `kid` proof, so neither can collect a
 DID-bound credential. See
@@ -1010,7 +1011,7 @@ runs, per realm, except the two marked *restart*.
 |---|---|---|---|
 | `oid4vp.signIn` | `OID4VP_SIGN_IN` | `true` | Offer **Sign in with a wallet** |
 | `oid4vp.signInSelfIssued` | `OID4VP_SIGN_IN_SELF_ISSUED` | `false` | Offer **Sign in with a self-issued ID** and the portal enrolment |
-| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc` | Formats a sign-in asks for |
+| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | Formats a sign-in asks for |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | How a sign-in's request names the Verifier |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | Encrypted answer, or `direct_post` |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | Encrypted Digital Credentials API answer, or `dc_api` |
@@ -1100,7 +1101,7 @@ and the wallet sees the specification's error (`invalid_proof`,
 * **An mdoc through the Digital Credentials API** is not implemented, and a
   foreign mdoc does not sign anybody in. One this realm issued does.
 * **DIF Presentation Exchange** is not supported; requests are DCQL.
-* **The five credential configurations are fixed.** Only their claims, signing
+* **The six credential configurations are fixed.** Only their claims, signing
   algorithm and binding are configurable.
 * **No Management API operation makes a pre-authorized offer** for someone
   else.
@@ -1135,6 +1136,24 @@ the Verifier refuses a credential that names no status although the status
 reference is optional in SD-JWT VC. Each is listed, with the setting that
 changes it, under
 [OpenID4VCI, OpenID4VP and verifiable credentials](spec-departures.md#openid4vci-openid4vp-and-verifiable-credentials).
+
+
+## Post-quantum support
+
+**Yes, in most formats.**
+
+* **JOSE formats** (`dc+sd-jwt`, `jwt_vc_json`): ML-DSA, SLH-DSA and
+  composite ML-DSA ([OpenID4VCI](oid4vci.md#post-quantum-support)).
+* **Data Integrity**: `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`.
+* **`vc+cose`**: the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384; pure ML-DSA
+  is tracked in [#2686](https://github.com/rcbj/iya-sts/issues/2686).
+* **Status lists**: JWT status lists as JOSE; CWT status lists ML-DSA-44,
+  ML-DSA-65 and ML-DSA-87.
+* **mdoc**: issued ES256 (ISO/IEC 18013-5 lists no ML-DSA algorithm);
+  verified with ML-DSA too. Post-quantum issuance is tracked in
+  [#2687](https://github.com/rcbj/iya-sts/issues/2687).
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose), [Data Integrity](supported-algorithms.md#data-integrity) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

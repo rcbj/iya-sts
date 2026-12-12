@@ -3905,10 +3905,17 @@ function purposeFor(id) {
 // body passed through to that function can ask for it.
 // ---------------------------------------------------------------------------
 const ENCRYPTION_LEAF = Symbol('encryption-leaf');
+// EC P-384 SINCE #2660 (rcbj, 2026-12-12): CNSA 1.0's classical key
+// agreement is ECDH on P-384, and a WS-Trust exchange run under CNSA
+// (ECDSA P-384 signatures, `keys.signerModel` hybrid-groups) needs its
+// decryption key on that curve too. Nothing else changed for it: the
+// `key-encipherment` profile writes keyAgreement for any EC key, and XML
+// Encryption's ECDH-ES (`crypto.js`, XML_EC_CURVES) and JWE's (EC_CURVES)
+// agree over P-256, P-384 and P-521 alike, reading the curve off the key.
 /**
  * The key algorithms `issueEncryptionKeyPair()` issues.
  */
-const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256'];
+const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256', 'ec-p384'];
 // ML-KEM (FIPS 203) FOR AN APPLICATION'S WS-TRUST DECRYPTION KEY (#2601),
 // and for nothing else: XML Encryption decapsulates it (`crypto.js`, *ML-KEM
 // AS AN XML ENCRYPTION KEY ENCAPSULATION*), and a federation relationship's

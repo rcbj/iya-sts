@@ -324,6 +324,7 @@ verify at all is `STS-VC-0061`).
 | `dc+sd-jwt` | a Key Binding JWT: `nonce`, `aud`, `iat` within `oid4vp.kbMaxAgeS`, `sd_hash` |
 | `jwt_vc_json` | a VP JWT signed by the credential's `cnf` key, with `nonce`, `aud` and `iat` |
 | `ldp_vc` | a `VerifiablePresentation` with a Data Integrity proof by the `did:jwk` the credential names |
+| `mso_mdoc` | a device signature (`deviceAuth.deviceSignature`) by the MSO's `deviceKey`; only an mdoc this realm issued signs somebody in |
 
 The DCQL query carries one credential query per format in
 `oid4vp.signInFormats`, and a `credential_sets` entry that accepts any one. The
@@ -760,6 +761,19 @@ see [OpenID4VCI](oid4vci.md#configuration). See
 * `/admin/sts-metadata` lists every endpoint; see [Endpoints](endpoints.md).
   Failures are recorded under `STS-VC-NNNN` codes; see
   [Error codes](error-codes.md).
+
+
+## Post-quantum support
+
+**Yes.** The verifier accepts the twelve post-quantum and composite JWS
+algorithms on credentials, status lists, Key Binding JWTs, VP JWTs, and can sign
+the Request Object with them ([Post-quantum algorithms](#post-quantum-algorithms),
+above). An mdoc's `issuerAuth` and `DeviceAuth` verify with ML-DSA-44, ML-DSA-65
+and ML-DSA-87. Responses can be encrypted with ML-KEM through HPKE (X-Wing
+first, by default). Wallet compatibility mode turns the post-quantum algorithms
+off.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 
