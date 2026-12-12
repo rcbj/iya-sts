@@ -309,7 +309,7 @@ JWK the `keyid` names and takes the algorithm from its `alg`.
 |---|---|---|---|---|
 | `oauth2.httpSignatures` | `STS_OAUTH2_HTTP_SIGNATURES` | `off` | yes | `off`, `sign-responses` (sign every response to a request whose token was accepted) or `require-requests` (that, and refuse an unsigned request with 401) |
 | `oauth2.httpSignatureMaxAgeS` | `STS_OAUTH2_HTTP_SIGNATURE_MAX_AGE_S` | `60` | yes | How far a signed request's `created` may be from the server's clock, either way |
-| `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which realm key signs a response: `ES256`, `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0), `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` |
+| `oauth2.httpSignatureResponseAlg` | `STS_OAUTH2_HTTP_SIGNATURE_RESPONSE_ALG` | `ES256` | yes | Which realm key signs a response: `ES256`, `ES384`, `EdDSA` (Ed25519 only under FAPI 2.0), `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, or one of the seven JOSE composites (#2685) |
 
 A response is signed when the setting is not `off`, when the client set
 `oauthHttpSignedRequests`, or when the request carried a valid signature.
@@ -321,10 +321,14 @@ metadata for this, so a client cannot set it itself through dynamic
 registration.
 
 > **Warning: post-quantum response signatures.** `ML-DSA-44`, `ML-DSA-65`
-> and `ML-DSA-87` are RFC 9964's JOSE algorithms. A client that does not
-> implement RFC 9964 cannot verify them. They are offered so that a
-> deployment can test a post-quantum resource client. They are not FAPI 2.0
-> algorithms.
+> and `ML-DSA-87` are RFC 9964's JOSE algorithms, and the seven composites
+> (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384,
+> ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and ML-DSA-87-Ed448) are
+> draft-ietf-jose-pq-composite-sigs's (#2685). A client that does not
+> implement them cannot verify them. They are offered so that a deployment
+> can test a post-quantum resource client. They are not FAPI 2.0
+> algorithms. SLH-DSA is not offered: a response is signed on the event
+> loop, and an SLH-DSA signature takes hundreds of milliseconds.
 
 Two places where the draft and RFC 9421 differ, and what this service does:
 

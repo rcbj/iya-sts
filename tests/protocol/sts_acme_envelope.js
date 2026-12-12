@@ -257,6 +257,46 @@ async function test() {
     assert.strictEqual(existing.status, 200, existing.text);
     assert.strictEqual(existing.location, kid);
   });
+
+  // #2685: an AKP account key, ML-DSA (RFC 9964) and a JOSE composite, made
+  // and signed by acme_client.js with noble, never the service's signer.
+  log.info("=== G. post-quantum account keys ===");
+  for (const alg of ["ML-DSA-65", "ML-DSA-65-ES384"]) {
+    const holder = "envq-" + alg.toLowerCase().replace(/[^a-z0-9]/g, "") +
+                   "-" + K.STAMP;
+    await K.ok(K.rb(realm) + "/admin-api/users/create", { username: holder,
+      invent: false, credential: "none", attributes: { cn: holder,
+        givenName: holder, sn: holder, mail: holder + "@example.test" } },
+      "created " + holder);
+    const pqEab = await K.ok(K.rb(realm) + "/admin-api/acme/create-eab",
+      { kind: "person", identifier: holder }, "created the EAB key");
+    const pqKey = C.generateAccountKey(alg);
+    const opened = await client.newAccount(pqKey, { kid: pqEab.kid,
+      hmacKey: pqEab.hmacKey });
+    check("G1. an " + alg + " account key opens an account", function () {
+      assert.strictEqual(opened.status, 201, opened.text);
+    });
+    const pqOrder = await client.post(order, { identifiers: [{
+      type: "permanent-identifier", value: "urn:sts:person:" + holder }] },
+      { key: pqKey, kid: opened.location });
+    check("G2. and a kid request it signs is accepted", function () {
+      assert.strictEqual(pqOrder.status, 201, pqOrder.text);
+    });
+    const found = await client.post(client.dir.newAccount,
+      { onlyReturnExisting: true }, { key: pqKey, jwk: true });
+    check("G3. its RFC 7638 thumbprint, over alg, kty and pub, finds the " +
+          "same account", function () {
+      assert.strictEqual(found.status, 200, found.text);
+      assert.strictEqual(found.location, opened.location);
+    });
+  }
+  await K.set(realm, "keys.postQuantumSigning", false);
+  const off = await client.newAccount(C.generateAccountKey("ML-DSA-65"),
+    { kid: eab.kid, hmacKey: eab.hmacKey });
+  check("G4. with keys.postQuantumSigning off, an ML-DSA account key is " +
+        "badSignatureAlgorithm", function () {
+    problem(off, "badSignatureAlgorithm", "post-quantum off");
+  });
   log.debug("Leaving test().");
 }
 

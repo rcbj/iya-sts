@@ -180,11 +180,51 @@ class CellsAdmin {
     }
     log.debug("Leaving CellsAdmin.clusterSummaryHere().");
     return { cell: cells.id(), jurisdiction: cells.jurisdiction(),
+             build: CellsAdmin.thisBuild(),
              at: now, clustered: !!(state && state.available),
              mode: (state && state.self && state.self.mode) || 'off',
              members: { live: live, restarts: folded.restarts || {},
                         gone: gone },
              leases: leases, pools: pools, poolsError: poolsError };
+  }
+
+  // -------------------------------------------------------------------------
+  // WHICH BUILD ANSWERED (#2671). The summary's model is THIS build's
+  // (`cluster-summary` in `models/api/common.tsp`), closed like every other
+  // answer, so a summary is relayed only when the other cell runs this very
+  // build. Another build's summary may carry a member this one's model does
+  // not name, or lack one it requires, and relaying it unchecked was the one
+  // place the Cluster page's answer was free-form. A cell on another build —
+  // during a rolling upgrade, the ordinary case — is drawn as that: its
+  // build, and that its summary is not shown, never as a cell that did not
+  // answer. A cell old enough to send no `build` is another build too.
+  //
+  // The build is `common/version.js`'s whole version (`M.N.O.<build>`), the
+  // one string every node of a cluster already reports as its own; it is
+  // fixed when the image is built, so two cells on one image agree.
+  // -------------------------------------------------------------------------
+  /**
+   * This process's build, as `cluster-summary` names it.
+   *
+   * @returns the version, `M.N.O.<build>`, or '' when it cannot be read
+   */
+  static thisBuild(): string {
+    helpers.log.debug("Entering CellsAdmin.thisBuild().");
+    try {
+      // LAZY, as `cluster/cluster.js`'s versionString() is: the version
+      // record is read once per process and cached by its module.
+      const v = require('../common/version').load();
+      helpers.log.debug("Leaving CellsAdmin.thisBuild().");
+      return String((v && v.version) || '');
+    } catch (e) {
+      helpers.log.debug("Caught in CellsAdmin.thisBuild(): " +
+                        ((e && e.message) || e));
+      // A version may never be the thing that stops an answer (root
+      // CLAUDE.md, *Versioning*): an unread one is '', which no other
+      // cell's build equals, so the summary is not relayed.
+      helpers.log.debug("Leaving CellsAdmin.thisBuild(). Unknown.");
+      return '';
+    }
   }
 
   /**
@@ -202,13 +242,29 @@ class CellsAdmin {
       return [];
     }
     const channel = require('../common/cell_channel');
+    const mine = CellsAdmin.thisBuild();
     const rows = await Promise.all(cells.peers().map(function (peer: any) {
       const began = Date.now();
       return channel.call(peer.id, 'cluster-summary', {}).then(
         function (summary: Json) {
-          return { cell: peer.id, jurisdiction: peer.jurisdiction,
-                   reachable: true, answeredMs: Date.now() - began,
-                   summary: summary };
+          const theirs = summary && typeof summary === 'object' &&
+            typeof summary.build === 'string' ? summary.build : '';
+          const row: Json = { cell: peer.id, jurisdiction: peer.jurisdiction,
+                              reachable: true,
+                              answeredMs: Date.now() - began,
+                              build: theirs };
+          if (mine !== '' && theirs === mine) {
+            row.summary = summary;
+          } else {
+            // Not an error: the other cell answered, and this is what an
+            // upgrade in progress looks like. Debug, not info: the page
+            // says it, and a line per page view is not a state change.
+            log.debug('cells: cell "' + peer.id + '" runs build "' +
+                     (theirs || 'unknown') + '", this one "' +
+                     (mine || 'unknown') + '"; its cluster summary is ' +
+                     'not relayed.');
+          }
+          return row;
         }, function (err: any) {
           log.warn(errorCodes.tag('STS-CELL-0194') + 'cells: cell "' +
                    peer.id + '" did not answer cluster-summary: ' +

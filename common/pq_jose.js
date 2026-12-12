@@ -180,6 +180,41 @@ const PQ_ALGS = Object.keys(ML)
   .concat(Object.keys(SLH))
   .concat(Object.keys(COMPOSITES));
 
+// THE LENGTHS AN AKP `pub` MAY HAVE, by algorithm (#2685). A key of the wrong
+// length cannot verify anything, and `verify()` answers false for it — which
+// a verifier reports as "the signature does not verify", naming the wrong
+// thing. `crypto.js` asks this first and refuses the KEY, with its code. An
+// ECDSA composite has two: -03's `x || y` and -07's `0x04 || x || y`, both
+// of which `verify()` reads. SLH-DSA-128s's public key is 32 bytes (FIPS 205
+// table 2: 2n, n = 16).
+const SLH_PUB_BYTES = 32;
+
+/**
+ * Returns the lengths, in bytes, an AKP `pub` for an algorithm may have.
+ *
+ * @param alg - a JOSE algorithm name
+ * @returns the lengths; empty for an algorithm this module does not speak
+ */
+function publicKeyLengths(alg) {
+  log.debug('Entering publicKeyLengths(). alg=' + alg);
+  if (ML_SIZES[alg]) {
+    log.debug('Leaving publicKeyLengths(). ML-DSA.');
+    return [ML_SIZES[alg].pub];
+  }
+  if (SLH[alg]) {
+    log.debug('Leaving publicKeyLengths(). SLH-DSA.');
+    return [SLH_PUB_BYTES];
+  }
+  const cfg = COMPOSITES[alg];
+  if (!cfg) {
+    log.debug('Leaving publicKeyLengths(). Not spoken here.');
+    return [];
+  }
+  const base = ML_SIZES[cfg.ml].pub + TRAD[cfg.trad].pubLen;
+  log.debug('Leaving publicKeyLengths(). Composite.');
+  return TRAD[cfg.trad].kind === 'ec' ? [base, base + 1] : [base];
+}
+
 /**
  * Tells whether a JOSE `alg` is one of the post-quantum or composite
  * algorithms this module speaks.
@@ -547,7 +582,10 @@ function generate(alg) {
 // made a second time and arbitrated (`helpers.js`, vcApiCompositeKeyFor()).
 // The bytes are a key-derivation function's output, never a constant: the
 // same bytes always give the same key, which is the whole point and the
-// whole danger.
+// whole danger. A pure ML-DSA key is made from the first 32 the same way
+// (#2685), its private key that seed as RFC 9964 writes it; SLH-DSA is not,
+// because node's OpenSSL offers no FIPS 205 KeyGen_internal from given
+// seeds (`pq_native.js`).
 // ---------------------------------------------------------------------------
 // The group orders of the two ECDSA curves a composite uses (SEC 2, 2.4.2 and
 // 2.5.1), for reducing derived bytes to a scalar.
@@ -560,8 +598,8 @@ const EC_ORDERS = {
 
 /**
  * Makes a composite key pair from 96 secret bytes: the ML-DSA seed, then 64
- * bytes for the traditional half; or an ML-DSA one from the seed alone
- * (#2686). Deterministic.
+ * bytes for the traditional half; or an ML-DSA key pair from the first 32.
+ * Deterministic.
  *
  * @param alg - one of the composites in `COMPOSITES`, or an ML-DSA set
  * @param material - 96 bytes of a key-derivation function's output
@@ -572,10 +610,17 @@ function generateFromSeed(alg, material) {
   log.debug('Entering generateFromSeed(). alg=' + alg);
   const cfg = COMPOSITES[alg];
   const bytes = Buffer.from(material || []);
-  if (!cfg && !ML[alg]) {
-    log.debug('Leaving generateFromSeed(). Not ML-DSA or a composite.');
-    // error-code: none — a programming error; the callers name one
-    throw new Error('pq_jose: ' + alg + ' is not ML-DSA or a composite ' +
+  if (ML[alg] && bytes.length >= 32) {
+    const mlSeed = Buffer.from(bytes.subarray(0, 32));
+    const mlOnly = ML[alg].keygen(Buffer.from(mlSeed));
+    log.debug('Leaving generateFromSeed(). ML-DSA ' + alg + '.');
+    return { pub: Buffer.from(mlOnly.publicKey), priv: mlSeed };
+  }
+  if (!cfg) {
+    log.debug('Leaving generateFromSeed(). Not a composite.');
+    // error-code: none — a programming error; the callers name a composite
+    // or an ML-DSA set
+    throw new Error('pq_jose: ' + alg + ' is not a composite or ML-DSA ' +
                     'algorithm.');
   }
   if (bytes.length < 96) {
@@ -585,13 +630,6 @@ function generateFromSeed(alg, material) {
                     bytes.length + '.');
   }
   const seed = Buffer.from(bytes.subarray(0, 32));
-  // AN ML-DSA KEY IS ITS SEED (#2686, RFC 9964 section 3.2), `generate()`'s
-  // form: the first 32 bytes, and the other 64 unread.
-  if (!cfg) {
-    const kp = ML[alg].keygen(seed);
-    log.debug('Leaving generateFromSeed(). ML-DSA ' + alg + '.');
-    return { pub: Buffer.from(kp.publicKey), priv: seed };
-  }
   const spec = TRAD[cfg.trad];
   const rest = bytes.subarray(32, 96);
   const mlKp = ML[cfg.ml].keygen(seed);
@@ -939,6 +977,7 @@ module.exports = {
   COMPOSITES: COMPOSITES,
   TRAD: TRAD,
   isPqAlg: isPqAlg,
+  publicKeyLengths: publicKeyLengths,
   generate: generate,
   generateFromSeed: generateFromSeed,
   sign: sign,

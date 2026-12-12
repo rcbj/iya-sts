@@ -209,8 +209,13 @@ function childMain() {
     probe('federation.jwtAlgorithms', function () {
       const fedSp = rq('federation/federation_sp');
       return withDeclared(config, 'federation.jwtAlgorithms', function () {
+        // And an AKP key's own alg (#2685), one per post-quantum name.
         return fedSp.familyAlgorithms('RSA')
-          .concat(fedSp.familyAlgorithms('EC'));
+          .concat(fedSp.familyAlgorithms('EC'))
+          .concat(rq('common/crypto_impl/algorithm_registry')
+            .postQuantumJoseNames().reduce(function (out, alg) {
+              return out.concat(fedSp.familyAlgorithms('AKP', alg));
+            }, []));
       });
     });
     probe('tls.certificateAlgorithms', function () {

@@ -4607,7 +4607,8 @@ const CODES = [
     summary: 'A JWS was presented for verification with a key of the wrong ' +
       'kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on ' +
       'another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or ' +
-      'one for another algorithm for a post-quantum algorithm, or an ' +
+      'one for another algorithm or naming none (RFC 9964 section 3, ' +
+      '#2685) for a post-quantum algorithm, or an ' +
       'asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing ' +
       'was verified.',
     spec: 'the verification fails as an invalid token would' },
@@ -4709,6 +4710,15 @@ const CODES = [
       'is made. Logged at error level where it could not be destroyed, ' +
       'naming its CKA_ID, an object no reference names (#2637).',
     spec: 'none — the key is made in software or the build is refused' },
+  { code: 'STS-KEYS-0295',
+    summary: 'A JWS signed with a post-quantum or composite algorithm was ' +
+      'presented for verification with a key of the wrong shape: a bare ' +
+      'string where an AKP JWK or the key\'s bytes are needed, or an AKP ' +
+      '"pub" of a length no key of the token\'s algorithm has. Refused ' +
+      'before the signature is checked (#2685). An AKP JWK with no "alg" ' +
+      'is STS-KEYS-0272.',
+    spec: 'RFC 9964 section 3; the verification fails as an invalid ' +
+      'token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -6059,9 +6069,10 @@ const CODES = [
       'errors}' },
   { code: 'STS-PKI-0269',
     summary: 'A signing key pair was asked for a subject key that has no ' +
-      'JWK this service can publish: a composite ML-DSA key, whose X.509 ' +
-      'bytes are not the JOSE composite, or a key-establishment algorithm ' +
-      'asked to sign. The certificate was not recorded (#1418).',
+      'JWK this service can publish: a composite ML-DSA key JOSE has no ' +
+      'algorithm for (an RSA or brainpool composite; the seven JOSE names ' +
+      'are published since #2685), or a key-establishment algorithm asked ' +
+      'to sign. The certificate was not recorded (#1418).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-PKI-0270',
@@ -27044,8 +27055,9 @@ const CODES = [
   { code: 'STS-XACML-0265',
     summary: 'A reverse-proxy route chooses an existing policy that this ' +
       'realm\'s repository does not hold, holds disabled, or never sends to ' +
-      'a remote PEP (this service\'s own access and issuance policies, an ' +
-      'application\'s fine-grained policy) (#1760).',
+      'a remote PEP (this service\'s own access, issuance, risk-response ' +
+      'and signal-response policies, an application\'s fine-grained ' +
+      'policy) (#1760, #2662).',
     spec: 'HTTP 400 on /admin-api' },
   { code: 'STS-XACML-0266',
     summary: 'A reverse-proxy route\'s simple policy names a role that is ' +
@@ -31317,6 +31329,25 @@ const CODES = [
       'at a certificate sign-in and on a signed WS-Trust request, and ' +
       'keys.storedCertificateRsaFloor is on (#2602).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1103',
+    summary: 'A Kerberos service principal\'s key was not created, ' +
+      'rotated, deleted or dropped: the SPN is claimed by two entries — ' +
+      'an entry named SPN@REALM and an application listing the SPN on ' +
+      'krb5ServicePrincipalName, or two applications listing it (#2668). ' +
+      'One principal is one service; delete the entry or remove the SPN ' +
+      'from all but one application.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1104',
+    summary: 'A Kerberos service principal was not created: the ' +
+      'application listing its SPN already holds the stored key of ' +
+      'another SPN it lists, and one entry holds one service key (#2668).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1105',
+    summary: 'A Kerberos service principal\'s key was created or rotated ' +
+      'by another request worker or node at the same moment, and the ' +
+      'store kept that key (#2503, #2668); no keytab was handed over, ' +
+      'because it would hold a key nothing accepts.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -31814,6 +31845,37 @@ const CODES = [
       'an adminApi.burstWindowS window, refused for the seconds left of ' +
       'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
+  { code: 'STS-API-0149',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for met its model, but a value its model leaves free-form ' +
+      '(a partner\'s document, a JWK Set, a relayed claim set) holds a ' +
+      'member named like a credential with a string in it, or a private ' +
+      'JWK member (d, p, q, dp, dq, qi, oth, priv, or k of an oct key) in ' +
+      'an object carrying kty (#2670). Under security.freeFormCredentials = ' +
+      'block, the default, it was not sent and the caller was answered ' +
+      '500; under log it was sent. The log line names the operation, the ' +
+      'status, the place and the member, never the value.',
+    spec: 'HTTP 500 (block), or the answer as it was (log)' },
+  { code: 'STS-API-0150',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for carries a free-form value nested deeper or holding ' +
+      'more members and elements than the bounds the response check ' +
+      'expects (#2670). Logged once per operation and place, and the ' +
+      'answer was sent: a bound says something unusual arrived, not that ' +
+      'it is wrong.',
+    spec: 'none: the answer is sent' },
+  { code: 'STS-API-0151',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for relays a free-form value that does not meet its ' +
+      'specification\'s own schema (#2672): a JWK (an object carrying ' +
+      'kty) that is not an RFC 7517 public key of a registered type, or a ' +
+      'piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned ' +
+      'meta-schema. Logged once per operation, status and place, naming ' +
+      'the keys and schema keywords and never a value, and the answer was ' +
+      'sent: a partner\'s odd value must not turn a page into a failure. ' +
+      'Also said once if one of those schemas would not compile, after ' +
+      'which the process does not hold values to it.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -33642,6 +33704,18 @@ const CODES = [
     spec: 'HTTP 400 {error: invalid_client_metadata} at registration; a ' +
       'console or management API refusal otherwise. The sentence does ' +
       'not quote the value' },
+  { code: 'STS-REG-0378',
+    summary: 'A Kerberos SPN has an entry of its own (SPN@REALM) and an ' +
+      'application also lists it on krb5ServicePrincipalName; the entry ' +
+      'of its own is the service and the application is not (#2668). ' +
+      'Said once per process.',
+    spec: '' },
+  { code: 'STS-REG-0379',
+    summary: 'Two or more applications list one Kerberos SPN on ' +
+      'krb5ServicePrincipalName and none is named after it, so the SPN is ' +
+      'none of them: the KDC holds no key for it and the delegation ' +
+      'policy knows no such service (#2668). Said once per process.',
+    spec: '' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

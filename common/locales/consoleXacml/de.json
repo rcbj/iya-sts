@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Setzen Sie den Vorschlag der Anwendung in das Feld Ressource. Nichts wird gespeichert bis zur Schaltfläche des Formulars.",
   "authz.appUrlMismatch": "Ihr Origin weicht von dem der Ressource ab: Entweder zeigt die Startseite nicht auf diesen Proxy, oder die öffentliche Basis-URL des Proxys ist nicht die Adresse, die Personen verwenden.",
   "authz.policy": "Bestehende Richtlinie",
-  "tip.authz.policy": "Die Richtlinie aus dem Repository dieses Vertrauensbereichs, die jede Anfrage auf der Route entscheidet. Gewählt werden darf nur eine aktivierte Richtlinie, die an einen Remote-PEP gesendet wird: nicht die eigene Zugriffs- oder Ausstellungsrichtlinie dieses Dienstes und nicht die feingranulare Richtlinie einer Anwendung.",
+  "tip.authz.policy": "Die Richtlinie aus dem Repository dieses Vertrauensbereichs, die jede Anfrage auf der Route entscheidet. Gewählt werden darf nur eine aktivierte Richtlinie, die an einen Remote-PEP gesendet wird: keine der eigenen Richtlinien dieses Dienstes (Zugriff, Ausstellung, Risikoreaktion oder Signalreaktion) und nicht die feingranulare Richtlinie einer Anwendung.",
   "authz.noPolicy": "keine gewählt",
   "authz.policyFindPlaceholder": "Richtlinie nach Name, PolicyId oder Beschreibung suchen",
   "tip.authz.policyFind": "Suchen Sie in den Richtlinien dieses Vertrauensbereichs, die eine Route wählen darf, {n} je Seite.",

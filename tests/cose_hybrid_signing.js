@@ -439,8 +439,10 @@ async function run(t) {
                   get: function () {
                     return 'vc.test';
                   } };
+    // The vc+cose hybrids: since #2685 a vc+jwt or vc+sd-jwt issuer carries
+    // an `alg` too (tests/jose_pq_surfaces.js).
     const hybridNames = Object.keys(vcApi.ISSUERS).filter(function (name) {
-      return !!vcApi.ISSUERS[name].alg;
+      return !!vcApi.ISSUERS[name].alg && vcApi.ISSUERS[name].form === 'cose';
     });
     t.check(hybridNames.length === COMPOSITES.length + 3 &&
             api.issuers(req).every(function (one) {

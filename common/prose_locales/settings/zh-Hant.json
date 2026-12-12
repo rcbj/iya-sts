@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "僅限產品模式。預設關閉時，為首位管理員產生的密碼寫入 persistence.dataDir 中僅此服務可讀的 bootstrap-admin-password 檔案，日誌說明位置。開啟時寫入服務日誌。警告：開啟後不符合 ASVS 5.0.0 要求 16.2.5，因為憑證進入了日誌。 信任領域的檔案在該名稱後加上連字號與領域 ID。之後的啟動會在檔案中的密碼不再能開啟其帳戶時刪除該檔案。"
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "轉送值中的憑證"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "當管理、帳戶、登入和報告 API 的回應轉送一個形狀不屬於本服務的值（例如合作方的中繼資料或 JWK Set），而該值包含以憑證命名的成員或 JWK 的私密成員時，如何處理該回應。block（預設）：不傳送該回應，呼叫方收到 500，日誌記錄 STS-API-0149 及該成員的名稱，絕不記錄其值。log：傳送該回應並記錄同一行日誌。無論哪種情況，該請求的稽核記錄都帶有此代碼。"
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "允許機密用戶端省略 PKCE"
@@ -3076,8 +3084,8 @@
     "text": "存取權杖簽章演算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "簽署存取權杖（以及重新整理權杖）所用的 JWS 演算法，由此領域對應該演算法的金鑰簽署——每把金鑰都發佈於 JWKS。預設為 ES384（#2529，CNSA 1.0 的傳統簽章演算法；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，該設定檔也會拒絕 PS256 或 ES256 以外的任何演算法。具名的授權伺服器可帶有自己的值（access_token_signing_alg）。"
+    "en": "dc6cd815c7fdfa1d",
+    "text": "存取權杖（以及更新權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3428,8 +3436,8 @@
     "text": "已簽署回應的演算法"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "以 JWS 演算法指定由領域的哪一把簽章金鑰簽署資源回應（RFC 9421 第 3.3.7 節）。簽章以金鑰已發佈的 kid 指名它，該金鑰以此 alg 列於 /oauth2/jwks。ES256 是 FAPI 2.0 允許的三者之一；EdDSA 只限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項為後量子演算法，用戶端必須支援 RFC 9964 才能驗證。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本領域的哪個簽章金鑰對資源回應簽章，依其 JWS 演算法指定（RFC 9421 第 3.3.7 節）。簽章以已發布的 kid 指明金鑰，該金鑰以此 alg 出現在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允許的三種之一；EdDSA 僅限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項是後量子演算法，用戶端必須支援 RFC 9964 才能驗證。複合 ML-DSA 選項（draft-ietf-jose-pq-composite-sigs）是混合演算法，用戶端必須支援該草案。FAPI 2.0 不允許任何後量子選項，因此 FAPI 2.0 用戶端在此預期 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5116,8 +5124,8 @@
     "text": "原則匯出的簽署演算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法，依 RFC 10073 簽發憑證。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
+    "en": "579383bb88f8d8e5",
+    "text": "從「目錄 → 原則」匯出原則時簽章所用的 JWS 演算法（#1713）。每次匯出都由該演算法的新金鑰簽章，該金鑰由本領域的原則匯出簽章 CA 認證，文件在 x5c 中攜帶該憑證及其完整鏈。自 #2529 起預設為 ES384（升級的安裝保留 RS256）：即本領域自身 JOSE 簽章金鑰的演算法。RSA 金鑰為 3072 位元；複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法，依 RFC 10073 認證。變更適用於下一次匯出；已完成的匯出保留其簽章時的演算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6304,8 +6312,8 @@
     "text": "夥伴 JWT 接受的演算法"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "聯合夥伴的 ID Token 或 JWT 存取權杖可使用的 JWS 簽章演算法。它只會「縮小」而不會放寬：演算法家族仍取決於夥伴的「金鑰」（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*），這項規則可防止指定 HS256 的權杖以公開金鑰作為其密鑰來驗證，而此處的任何值都無法重新引入 `none` 或 HMAC。移除 RS256 即可要求夥伴使用更強的演算法。"
+    "en": "cf9695561a162089",
+    "text": "聯盟夥伴的 ID Token 或 JWT 存取權杖可以使用的 JWS 簽章演算法。它是收窄而非放寬：演算法家族仍由夥伴的金鑰決定（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*，AKP 金鑰只允許其指明的那一個 alg），這條規則防止宣稱 HS256 的權杖被以公開金鑰當作密鑰來驗證，此處任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求夥伴使用更強的演算法。後量子名稱（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法，即 AKP 金鑰的演算法）僅在 keys.postQuantumSigning 開啟時被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7892,8 +7900,8 @@
     "text": "Federation Entity Key 演算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合演算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分與 ECDSA P-384 部分都驗證通過，聲明才算驗證通過。"
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每個領域簽署其聯盟聲明所用金鑰的演算法（OpenID Federation 1.1 第 3.1.1 節），與協定簽章金鑰分開。變更在下一個產生的金鑰時生效；手動輪替會立即套用。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此對於成員只驗證它的聯盟請選擇它；ML-DSA 金鑰是後量子金鑰，成員能驗證它們的聯盟可以選擇它們。複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法：只有當其 ML-DSA 部分與傳統部分都驗證通過時，聲明才算驗證通過。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

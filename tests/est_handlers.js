@@ -375,7 +375,24 @@ async function childMain() {
   const nosuchLabel = await call(A, 'cacerts', { label: 'nosuch' });
   note(nosuchLabel.status === 404 && nosuchLabel.code === 'STS-EST-0002',
        'an unknown label is still STS-EST-0002', nosuchLabel.code);
-  const labelIds = ['tls-server', 'email', 'kdc', 'root-ca'];
+  // EVERY NAME est.ts READS AS A LABEL IS RESERVED (#2662): its `known`
+  // test is the issued profiles, the device's and the refused ones, and
+  // `device` was missing from EST_LABELS, so a realm could take its name.
+  const readAsLabels = core.PROFILE_IDS.concat([core.DEVICE_PROFILE])
+    .concat(core.REFUSED_PROFILES.map(function (one) { return one.id; }));
+  const enrollmentProfiles = require(path.join(ROOT, 'common',
+                                               'enrollment_profiles'));
+  const unreserved = readAsLabels.filter(function (id) {
+    return enrollmentProfiles.EST_LABELS.indexOf(id) < 0 ||
+      !realms.isEstLabel(id);
+  });
+  note(unreserved.length === 0,
+       'every name est.ts reads as a label is an EST_LABELS entry (#2662)',
+       unreserved.join(', '));
+  note(realms.matchPath('/.well-known/est/device/nonce') === null,
+       'the device label is not a realm');
+  const labelIds = ['tls-server', 'email', 'kdc', 'root-ca', 'device',
+                    'piv-auth'];
   labelIds.forEach(function (id) {
     const errors = realms.validateId(id);
     note(errors.length > 0 && errors.some(function (one) {

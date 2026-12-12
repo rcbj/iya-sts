@@ -89,5 +89,7 @@
   "database": "Every principal this KDC holds, by its public fields only: the salt and enctypes a client learns from the KDC's own replies, the kvno and the flags. The development fixtures and the names created on first sight are here; no key or password is.",
   "nounDatabase": "principals",
   "thSalt": "Salt",
-  "thFlags": "Flags"
+  "thFlags": "Flags",
+  "onApplication": "on the application {application}",
+  "create3": "An application that lists the SPN on <code>krb5ServicePrincipalName</code> IS that service: the key goes on its entry, and no entry of the SPN's own is made. Two entries claiming one SPN are refused."
 }

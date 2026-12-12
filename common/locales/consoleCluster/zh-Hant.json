@@ -75,6 +75,7 @@
   "cellHeading": "單元 <code>{cell}</code>（{jurisdiction}）",
   "cellNoAnswer": "<strong>此單元沒有回答。</strong>{error} 其成員可能正在執行；單元間通道無法詢問它們。",
   "cellNotClustered": "在 {ms}ms 內回答；它未加入叢集（<code>cluster.mode</code> {mode}）。",
+  "cellOtherBuild": "在 {ms}ms 內回答，但它執行的是建置 <code>{build}</code>，而不是此建置，因此不顯示其叢集摘要：此建置的摘要模型不是那個建置的。兩個單元執行同一建置後會再次顯示。",
   "cellSummary": "模式 {mode}；在 {ms}ms 內回答。時間是該單元的資料庫時鐘，相對於其作答時刻。",
   "labelCellRunning": "單元 {cell} 中執行中的成員",
   "labelCellGone": "單元 {cell} 中已離開或已過期的成員",

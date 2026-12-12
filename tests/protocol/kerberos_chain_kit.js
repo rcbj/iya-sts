@@ -214,16 +214,25 @@ async function kdcContext() {
 // THE CAST, for one job's tag. `next` is the tier each one forwards to, and
 // the one table the entries' `appAllowedToDelegateTo` and the hops are both
 // read from, so the two cannot describe different chains.
+//
+// `options.applications` (#2668): each tier is an ORDINARY APPLICATION,
+// identified as `<stem>-<tag>`, that lists its SPN on
+// `krb5ServicePrincipalName` — one entry for the whole application across
+// protocols. `create-service` then keeps the keys on that entry, and every
+// act, rule and box names the application rather than `SPN@REALM`.
 // ---------------------------------------------------------------------------
-function castFor(K, tag) {
+function castFor(K, tag, options) {
   log.debug("Entering castFor(). tag=" + tag);
+  const asApplications = !!(options && options.applications);
   const named = function (stem, what) {
     log.debug("Entering named(). " + stem);
     const host = stem + "-" + tag + ".example.com";
     const spn = "HTTP/" + host;
     log.debug("Leaving named().");
     return { stem: stem, what: what, spn: spn,
-             identifier: spn + "@" + K.realm,
+             identifier: asApplications ? stem + "-" + tag
+                                        : spn + "@" + K.realm,
+             realm: K.realm, application: asApplications,
              // Filled in when provisioned: the keys, the TGT, the SPN as
              // the registry holds it.
              keys: null, tgt: null, registeredSpn: "" };
@@ -245,7 +254,9 @@ function castFor(K, tag) {
   };
   cast.principal = cast.user + "@" + K.realm;
   capture.set({ protocol: "Kerberos v5 ([MS-SFU] S4U2Self / S4U2Proxy)",
-                useCase: /imp$/.test(tag) ? "impersonation" : "delegation" });
+                useCase: /(imp|app)$/.test(tag) ? "impersonation"
+                                                : "delegation" });
+  cast.applications = asApplications;
   log.debug("Leaving castFor().");
   return cast;
 }
@@ -318,6 +329,14 @@ async function servicePrincipal(K, tier) {
   assert.ok(r.status === 200 && r.json && r.json.keytab, "neither " +
             "create-service nor rotate-service answered a keytab for " +
             tier.spn + ": " + r.status + " " + r.text.slice(0, 300));
+  // #2668: the answer names the entry that holds the key — the tier's own
+  // application where it lists the SPN. Asked only of an application tier,
+  // so the `SPN@REALM` jobs still run against a build that predates it.
+  if (tier.application) {
+    assert.strictEqual(r.json.application, tier.identifier, "the key of " +
+                       tier.spn + " is on " + r.json.application + " " +
+                       "rather than on " + tier.identifier);
+  }
   tier.keys = keysOf(r.json.keytab);
   log.info("[registry] " + tier.spn + " " + how + "; the job holds its " +
            "key(s) for enctype(s) " + Object.keys(tier.keys).join(", ") +
@@ -392,6 +411,18 @@ async function provisionCast(K, cast, plan) {
            "principals ===");
   await registry.ensurePerson(K.base, cast.user, cast.password);
   for (const tier of cast.tiers) {
+    if (tier.application) {
+      // THE APPLICATION FIRST, listing its SPN (#2668): create-service then
+      // keys that entry and makes no `SPN@REALM` entry beside it.
+      await registry.provision(K.base, {
+        identifier: tier.identifier, name: tier.stem + " (" + tier.what +
+          ")",
+        protocols: ["krb5"],
+        fields: { krb5ServicePrincipalName: [tier.spn + "@" + K.realm] },
+        why: "an ordinary application that IS the Kerberos service " +
+          tier.spn
+      });
+    }
     await servicePrincipal(K, tier);
     const wants = plan[tier.stem] || null;
     await settleList(K, tier.identifier, "appAllowedToDelegateTo",
@@ -858,7 +889,8 @@ function transitedName(tier) {
 function tierRealm(tier) {
   log.debug("Entering tierRealm().");
   log.debug("Leaving tierRealm().");
-  return tier.identifier.slice(tier.identifier.indexOf("@") + 1);
+  return tier.realm ||
+    tier.identifier.slice(tier.identifier.indexOf("@") + 1);
 }
 
 function assertDelegationInfo(accepted, tier, transited) {

@@ -206,15 +206,22 @@ Verifiable Credentials page lists them among its realm's endpoints.
 
 ## Post-quantum support
 
-**Partly.** Data Integrity credentials can use `mldsa44-jcs-2024` and
-`slhdsa128-jcs-2024`, and `vc+cose` ML-DSA-44, ML-DSA-65 and ML-DSA-87 and
-the five composites with a COSE identifier (ML-DSA-87-ES384,
-ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256, ML-DSA-44-Ed25519). Each
+**Yes.** Data Integrity credentials can use `mldsa44-jcs-2024` and
+`slhdsa128-jcs-2024`. `vc+cose` can use ML-DSA-44, ML-DSA-65 and ML-DSA-87
+and the five composites with a COSE identifier (ML-DSA-87-ES384,
+ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256, ML-DSA-44-Ed25519): each
 post-quantum `vc+cose` issuer is offered only where `cose.algorithms` names
 its algorithm, and a `vc+cose` credential in one verifies while
-`keys.postQuantumSigning` is on. `vc+jwt` and `vc+sd-jwt` are classical
-today; that is tracked in
-[#2685](https://github.com/rcbj/iya-sts/issues/2685).
+`keys.postQuantumSigning` is on
+([#2686](https://github.com/rcbj/iya-sts/issues/2686)). Since
+[#2685](https://github.com/rcbj/iya-sts/issues/2685), `vc+jwt` and
+`vc+sd-jwt` have an issuer for each ML-DSA set and each of the seven JOSE
+composites (`jose-ml-dsa-65`, `sd-jwt-ml-dsa-65-es384`, …), signed with a
+key derived from the VC API's own P-384 key, listed and signing while
+`keys.postQuantumSigning` is on; a caller names one, and nothing defaults to
+it. A `vc+jwt` or `vc+sd-jwt` credential verifies under any post-quantum JOSE
+algorithm, SLH-DSA included, while that switch is on. SLH-DSA has no issuer:
+its key cannot be derived.
 
 **Every algorithm, by name:** [Data Integrity](supported-algorithms.md#data-integrity), [COSE](supported-algorithms.md#cose), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

@@ -699,10 +699,13 @@ class KrbtgtRotation {
       if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
         break;
       }
-      const done = this.inRealm(realmId, function (): Json {
-        return keys().rotateServicePrincipal(row.spn,
-          { actor: '', via: 'scheduler' });
-      });
+      // A PROMISE since #2668: the rotation's write is decided by the
+      // store before it answers.
+      const done = await Promise.resolve(this.inRealm(realmId,
+        function (): Json {
+          return keys().rotateServicePrincipal(row.spn,
+            { actor: '', via: 'scheduler' });
+        }));
       if (done && done.ok) {
         rotated.push({ principal: row.principal, kvno: done.kvno,
                        previousKvno: row.kvno });

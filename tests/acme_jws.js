@@ -152,14 +152,17 @@ function checkEnvelope(t) {
   t.check(header({ alg: 'RS256', nonce: 'x' }).code === 'STS-ACME-0014',
           'a header with no url is refused');
 
-  ['none', 'HS256', 'ES256K', 'ML-DSA-44', 'RS1'].forEach(function (alg) {
+  // ML-DSA-44 left this list with #2685: it is an account algorithm while
+  // keys.postQuantumSigning is on (section G).
+  ['none', 'HS256', 'ES256K', 'ML-DSA-44-RSA2048-PSS-SHA256', 'RS1'].forEach(
+    function (alg) {
     const refused = jws.checkAlgorithm(alg);
     t.check(!refused.ok && refused.type === 'badSignatureAlgorithm' &&
             Array.isArray(refused.algorithms) &&
             refused.algorithms.indexOf('RS256') >= 0,
             '"' + alg + '" is badSignatureAlgorithm, with the supported list ' +
             '(RFC 8555 section 6.2)');
-  });
+    });
   jws.ACCOUNT_ALGS.forEach(function (alg) {
     t.check(jws.checkAlgorithm(alg).ok, alg + ' is accepted');
   });
@@ -566,6 +569,143 @@ function checkSpentNonceBound(t) {
   log.debug("Leaving checkSpentNonceBound().");
 }
 
+// ---------------------------------------------------------------------------
+// G. POST-QUANTUM ACCOUNT KEYS (#2685). Signed here with noble's ML-DSA and
+// node's ECDSA — never this service's own signer — from RFC 9964 and
+// draft-ietf-jose-pq-composite-sigs-07 sections 4 and 5:
+//   pub = the ML-DSA public key || the uncompressed P-384 point
+//   M'  = "CompositeAlgorithmSignatures2025" || label || 0x00 || SHA-512(m)
+//   sig = ML-DSA.Sign(M', ctx = label) || a DER ECDSA P-384/SHA-384 over M'
+// ---------------------------------------------------------------------------
+const nobleDsa = require('@noble/post-quantum/ml-dsa.js');
+
+// An ML-DSA-65 or ML-DSA-65-ES384 key pair: its AKP JWK and a signer.
+function pqAccountKey(alg) {
+  log.debug("Entering pqAccountKey(). " + alg);
+  const ml = nobleDsa.ml_dsa65.keygen(nodeCrypto.randomBytes(32));
+  let out = null;
+  if (alg === 'ML-DSA-65') {
+    out = {
+      jwk: { kty: 'AKP', alg: alg,
+             pub: Buffer.from(ml.publicKey).toString('base64url') },
+      sign: function (input) {
+        return Buffer.from(nobleDsa.ml_dsa65.sign(ml.secretKey, input));
+      }
+    };
+  } else {
+    const ec = nodeCrypto.generateKeyPairSync('ec',
+      { namedCurve: 'secp384r1' });
+    const point = ec.publicKey.export({ format: 'jwk' });
+    const pub = Buffer.concat([Buffer.from(ml.publicKey), Buffer.from([4]),
+                               Buffer.from(point.x, 'base64url'),
+                               Buffer.from(point.y, 'base64url')]);
+    const label = Buffer.from('COMPSIG-MLDSA65-ECDSA-P384-SHA512', 'ascii');
+    out = {
+      jwk: { kty: 'AKP', alg: alg, pub: pub.toString('base64url') },
+      sign: function (input) {
+        const mPrime = Buffer.concat([
+          Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'), label,
+          Buffer.from([0]),
+          nodeCrypto.createHash('sha512').update(input).digest()]);
+        return Buffer.concat([
+          Buffer.from(nobleDsa.ml_dsa65.sign(ml.secretKey, mPrime, label)),
+          nodeCrypto.sign('sha384', mPrime,
+                          { key: ec.privateKey, dsaEncoding: 'der' })]);
+      }
+    };
+  }
+  log.debug("Leaving pqAccountKey().");
+  return out;
+}
+
+// A flattened JWS signed by one of those keys.
+function pqSigned(key, header, payload) {
+  log.debug("Entering pqSigned().");
+  const protectedB64 = b64u(header);
+  const payloadB64 = payload === null ? '' : b64u(payload);
+  const signature = key.sign(Buffer.from(protectedB64 + '.' + payloadB64,
+                                         'ascii'));
+  log.debug("Leaving pqSigned().");
+  return { protected: protectedB64, payload: payloadB64,
+           signature: signature.toString('base64url') };
+}
+
+function checkPostQuantumAccountKeys(t) {
+  log.debug("Entering checkPostQuantumAccountKeys().");
+  t.log.info('=== G. post-quantum account keys (#2685) ===');
+  const stsCrypto = require('../common/crypto');
+  const registry = require('../common/crypto_impl/algorithm_registry');
+  const url = 'https://acme.test/enroll/acme/new-order';
+  const pqNames = registry.postQuantumJoseNames();
+  t.check(pqNames.every(function (alg) {
+    return jws.checkAlgorithm(alg).ok;
+  }), 'G1. while keys.postQuantumSigning is on, every post-quantum JOSE ' +
+      'algorithm (' + pqNames.length + ') is an account algorithm',
+          pqNames.join(', '));
+  ['ML-DSA-65', 'ML-DSA-65-ES384'].forEach(function (alg) {
+    const key = pqAccountKey(alg);
+    const described = jws.checkAccountKey(key.jwk, alg);
+    t.check(described.ok && described.thumbprint ===
+              stsCrypto.jwkThumbprint({ alg: alg, kty: 'AKP',
+                                        pub: key.jwk.pub }),
+            'G2. an ' + alg + ' AKP key is an account key, named by its ' +
+            'RFC 7638 thumbprint over alg, kty and pub',
+            JSON.stringify(described).slice(0, 200));
+    const flat = pqSigned(key, { alg: alg, url: url }, { identifiers: [] });
+    const parts = jws.parseBody(JSON.stringify(flat));
+    t.check(parts.ok && jws.verifyFlattened(parts, described.jwk, alg).ok,
+            'G3. an ' + alg + ' flattened JWS made by an independent signer ' +
+            'verifies');
+    const tampered = jws.parseBody(JSON.stringify(Object.assign({}, flat,
+      { payload: b64u({ identifiers: [1] }) })));
+    t.equal(jws.verifyFlattened(tampered, described.jwk, alg).code,
+            'STS-ACME-0024', 'G4. and with its payload changed it is ' +
+            'refused STS-ACME-0024');
+    t.check(jws.algorithmFitsKey(alg, described.jwk) &&
+            !jws.algorithmFitsKey('ML-DSA-87', described.jwk) &&
+            !jws.algorithmFitsKey('ES384', described.jwk),
+            'G5. a kid request\'s alg is held to the AKP key\'s own alg');
+    t.check(!jws.checkAccountKey(Object.assign({}, key.jwk,
+      { alg: 'ML-DSA-87' }), alg).ok,
+            'G6. an AKP key whose alg is not the header\'s is refused');
+    const short = jws.checkAccountKey(Object.assign({}, key.jwk,
+      { pub: key.jwk.pub.slice(8) }), alg);
+    t.check(!short.ok && short.type === 'badPublicKey',
+            'G7. an AKP key whose pub is the wrong length for ' + alg +
+            ' is badPublicKey', JSON.stringify(short).slice(0, 200));
+    const withPriv = jws.checkAccountKey(Object.assign({}, key.jwk,
+      { priv: 'AAAA' }), alg);
+    t.check(!withPriv.ok && withPriv.type === 'badPublicKey' &&
+            /"priv"/.test(withPriv.detail),
+            'G8. an AKP key carrying its private member is badPublicKey, ' +
+            'naming "priv"');
+    t.equal(Object.keys(described.jwk).sort().join(','), 'alg,kty,pub',
+            'G8b. nothing but alg, kty and pub is kept of an AKP key');
+  });
+  const ml = pqAccountKey('ML-DSA-65');
+  const spki = jws.spkiOfJwk(ml.jwk);
+  const decoded = spki ? stsCrypto.pqcX509DecodeSpki(spki) : null;
+  t.check(!!decoded && Buffer.from(decoded.pub).toString('base64url') ===
+            ml.jwk.pub,
+          'G9. an AKP key\'s SubjectPublicKeyInfo carries its pub, so a ' +
+          'revoke-cert signed by a post-quantum certificate\'s key matches');
+  config.setOverride('keys.postQuantumSigning', false);
+  try {
+    const refused = jws.checkAlgorithm('ML-DSA-65');
+    t.check(!refused.ok && refused.type === 'badSignatureAlgorithm' &&
+            refused.algorithms.indexOf('ML-DSA-65') < 0,
+            'G10. with keys.postQuantumSigning off, ML-DSA-65 is ' +
+            'badSignatureAlgorithm and the list names no post-quantum ' +
+            'algorithm');
+    t.check(!jws.algorithmFitsKey('ML-DSA-65', ml.jwk),
+            'G11. and an account opened with an ML-DSA key can no longer ' +
+            'sign');
+  } finally {
+    config.clearOverride('keys.postQuantumSigning');
+  }
+  log.debug("Leaving checkPostQuantumAccountKeys().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   checkSecretAtRequire(t);
@@ -576,6 +716,7 @@ async function run(t) {
   checkIdentifiers(t);
   checkRealmIsolation(t);
   checkSpentNonceBound(t);
+  checkPostQuantumAccountKeys(t);
   log.debug("Leaving run().");
 }
 
