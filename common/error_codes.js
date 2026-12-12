@@ -4607,7 +4607,8 @@ const CODES = [
     summary: 'A JWS was presented for verification with a key of the wrong ' +
       'kind for its algorithm: a non-RSA key for RS* or PS*, an EC key on ' +
       'another curve for ES*, a non-Edwards key for EdDSA, a non-AKP key or ' +
-      'one for another algorithm for a post-quantum algorithm, or an ' +
+      'one for another algorithm or naming none (RFC 9964 section 3, ' +
+      '#2685) for a post-quantum algorithm, or an ' +
       'asymmetric key or PEM text for HS* (RFC 8725 section 3.1). Nothing ' +
       'was verified.',
     spec: 'the verification fails as an invalid token would' },
@@ -4709,6 +4710,15 @@ const CODES = [
       'is made. Logged at error level where it could not be destroyed, ' +
       'naming its CKA_ID, an object no reference names (#2637).',
     spec: 'none — the key is made in software or the build is refused' },
+  { code: 'STS-KEYS-0295',
+    summary: 'A JWS signed with a post-quantum or composite algorithm was ' +
+      'presented for verification with a key of the wrong shape: a bare ' +
+      'string where an AKP JWK or the key\'s bytes are needed, or an AKP ' +
+      '"pub" of a length no key of the token\'s algorithm has. Refused ' +
+      'before the signature is checked (#2685). An AKP JWK with no "alg" ' +
+      'is STS-KEYS-0272.',
+    spec: 'RFC 9964 section 3; the verification fails as an invalid ' +
+      'token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

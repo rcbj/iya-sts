@@ -180,6 +180,41 @@ const PQ_ALGS = Object.keys(ML)
   .concat(Object.keys(SLH))
   .concat(Object.keys(COMPOSITES));
 
+// THE LENGTHS AN AKP `pub` MAY HAVE, by algorithm (#2685). A key of the wrong
+// length cannot verify anything, and `verify()` answers false for it — which
+// a verifier reports as "the signature does not verify", naming the wrong
+// thing. `crypto.js` asks this first and refuses the KEY, with its code. An
+// ECDSA composite has two: -03's `x || y` and -07's `0x04 || x || y`, both
+// of which `verify()` reads. SLH-DSA-128s's public key is 32 bytes (FIPS 205
+// table 2: 2n, n = 16).
+const SLH_PUB_BYTES = 32;
+
+/**
+ * Returns the lengths, in bytes, an AKP `pub` for an algorithm may have.
+ *
+ * @param alg - a JOSE algorithm name
+ * @returns the lengths; empty for an algorithm this module does not speak
+ */
+function publicKeyLengths(alg) {
+  log.debug('Entering publicKeyLengths(). alg=' + alg);
+  if (ML_SIZES[alg]) {
+    log.debug('Leaving publicKeyLengths(). ML-DSA.');
+    return [ML_SIZES[alg].pub];
+  }
+  if (SLH[alg]) {
+    log.debug('Leaving publicKeyLengths(). SLH-DSA.');
+    return [SLH_PUB_BYTES];
+  }
+  const cfg = COMPOSITES[alg];
+  if (!cfg) {
+    log.debug('Leaving publicKeyLengths(). Not spoken here.');
+    return [];
+  }
+  const base = ML_SIZES[cfg.ml].pub + TRAD[cfg.trad].pubLen;
+  log.debug('Leaving publicKeyLengths(). Composite.');
+  return TRAD[cfg.trad].kind === 'ec' ? [base, base + 1] : [base];
+}
+
 /**
  * Tells whether a JOSE `alg` is one of the post-quantum or composite
  * algorithms this module speaks.
@@ -929,6 +964,7 @@ module.exports = {
   COMPOSITES: COMPOSITES,
   TRAD: TRAD,
   isPqAlg: isPqAlg,
+  publicKeyLengths: publicKeyLengths,
   generate: generate,
   generateFromSeed: generateFromSeed,
   sign: sign,
