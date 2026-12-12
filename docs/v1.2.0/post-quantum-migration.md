@@ -117,7 +117,9 @@ and `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448` (-03, which -07 dropped)
 (`common/pq_jose.js`). A composite key made since 1.2.0 writes its ECDSA half
 as -07 and RFC 10073 do (`0x04 || x || y`, an ECPrivateKey, a DER signature);
 one kept from before signs in -03's raw form under the key it published, and
-both forms are accepted from a client. Tokens are signed RS256 by default.
+both forms are accepted from a client. Access and refresh tokens are signed
+ES384 by default (#2529; RS256 on an install upgraded from 1.1), and ID Tokens
+RS256 unless a client registers another algorithm.
 `keys.postQuantumSigning` is **on by default**: the post-quantum keys are in
 `/oauth2/jwks`, their algorithms are in the discovery lists, a client may
 register one, and the realm verifies them. Each is also certified by the
@@ -146,8 +148,13 @@ realm's JOSE signing Issuing CA.
 * The composites and SLH-DSA in JOSE are Internet-Drafts and may change.
 * In an HSM, the realm's published ML-DSA and SLH-DSA keys are made in the
   module when it offers PKCS#11 3.2's `CKM_ML_DSA` or `CKM_SLH_DSA`
-  mechanisms, and in software when it does not; the six composites are
-  always made in software, because no PKCS#11 mechanism signs one
+  mechanisms, and in software when it does not. No PKCS#11 mechanism signs
+  a composite, so five of the seven composites are always made in software.
+  With `keys.pkcs11CompositeKeys` on, ML-DSA-87-ES384 and ML-DSA-65-ES384 are
+  held as two token keys and signed half by half (#2637); that needs a
+  module and a PKCS#11 binding that pass ML-DSA's context string, which the
+  image's binding cannot yet, so today they too are made in software
+  (`STS-KEYS-0291`)
   ([Keys in an HSM](hsm.md#a-realms-signing-keys-in-the-hsm)).
 
 **Next steps.**
@@ -184,8 +191,9 @@ verified ([SAML 2.0](saml2-sso.md)).
 
 **Post-quantum options now.** In a realm with `keys.signerModel`
 `hybrid-groups`, `saml.signatureAlgorithm` may be `ml-dsa-44`, `ml-dsa-65`,
-`ml-dsa-87` or `slh-dsa-sha2-128s`, under the W3C xmldsig-more draft
-identifiers. Each such key has a certificate of its own for KeyInfo, and SAML
+`ml-dsa-87` or `slh-dsa-sha2-128s`, under the identifiers of
+draft-eastlake-rfc9231bis-xmlsec-uris; WS-Trust responses are signed with them
+too (#2601). Each such key has a certificate of its own for KeyInfo, and SAML
 metadata lists every XML signing certificate. `saml.signatureAlgorithms` and
 `saml.acceptedSignatureAlgorithms` narrow what the realm signs with and
 accepts. `keys.pqcOnly` also narrows XML, and needs `hybrid-groups` for a
@@ -196,9 +204,15 @@ post-quantum XML key to exist. See
 
 * The ML-DSA and SLH-DSA XML identifiers are drafts, and few service
   providers verify them.
-* **XML Encryption has no post-quantum option.** XML Encryption 1.1 defines no
-  KEM, and no later W3C or IETF document adds one. Encrypted assertions stay
-  RSA, and the encryption KeyDescriptor in metadata stays RSA.
+* **Post-quantum XML Encryption rests on an individual Internet-Draft.** XML
+  Encryption 1.1 defines no KEM. Since #2601 this service encapsulates to
+  ML-KEM-512, -768 or -1024 whenever the recipient's certificate holds an
+  ML-KEM key (a SAML service provider's encryption KeyDescriptor or
+  `samlEncryptionCertificate`, a WS-Trust recipient), with the methods of
+  draft-eastlake-rfc9231bis-xmlsec-uris and an HKDF-derived content key
+  ([XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)).
+  Few service providers can decrypt it yet, and the realm's own encryption
+  KeyDescriptor in metadata stays RSA.
 
 **Next steps.**
 
@@ -206,14 +220,13 @@ post-quantum XML key to exist. See
    verification of post-quantum XML signatures.
 2. *Operator's step*: move a partner to an ML-DSA signature once it verifies
    one.
-3. *Future*: post-quantum XML Encryption. **Trigger**: a W3C
-   Recommendation or an IETF RFC (a successor of RFC 9231, *Additional XML
-   Security Uniform Resource Identifiers*) that defines a key-encapsulation
-   key transport for XML Encryption 1.1 with ML-KEM, and an XML security
-   library a service provider uses (xmlsec1, Apache Santuario) that
-   implements it. **Then** a realm can publish an ML-KEM encryption
-   KeyDescriptor in SAML metadata and encrypt assertions to it, per service
-   provider, with RSA kept for everybody else.
+3. *Done*: ML-KEM XML Encryption to any recipient whose certificate holds
+   an ML-KEM key (#2601). *Future*: the identifiers made final. **Trigger**:
+   an IETF RFC succeeding RFC 9231 (*Additional XML Security Uniform
+   Resource Identifiers*) that publishes the ML-KEM key transport, and an XML
+   security library a service provider uses (xmlsec1, Apache Santuario) that
+   implements it. **Then** the published identifiers are added beside the
+   draft ones.
 4. *Future*: the ML-DSA and SLH-DSA XML signature identifiers made final.
    **Trigger**: a W3C or IETF document publishing the xmldsig-more
    identifiers this service uses today. **Then** the published identifiers
@@ -360,8 +373,9 @@ came on ([TLS](tls.md#which-key-exchange-clients-negotiated)).
 
 **Today.** `krb5.enctypes` defaults to `18,17,20,19,23`. Product mode uses
 19 and 20 (RFC 8009) alone unless `krb5.allowSha1Enctypes` is on, and never
-23 (rc4-hmac). PKINIT replies are signed with an EC P-256 key
-(`krb5.pkinitKdcKeyAlgorithm`) unless that setting names an ML-DSA id.
+23 (rc4-hmac). PKINIT replies are signed with an EC P-384 key
+(`krb5.pkinitKdcKeyAlgorithm`, #2529; EC P-256 on an install upgraded from
+1.1) unless that setting names an ML-DSA or composite id.
 
 **Post-quantum options now.** Pure ML-KEM-512, ML-KEM-768 and ML-KEM-1024,
 from the editor's copy of draft-ietf-kitten-pkinit-pqc. `id-pkinit-KEMKeyData`
@@ -372,8 +386,8 @@ sent. `krb5.pkinitKdcKeyAlgorithm` may be `ml-dsa-44`, `ml-dsa-65` or
 also be a hybrid composite, `mldsa87-ecdsa-p384-sha512` or
 `mldsa65-ecdsa-p384-sha512`, signed under RFC 10082 with SHA-512 while
 `keys.postQuantumSigning` is on; an AuthPack signed with one is verified
-([#2636](https://github.com/rcbj/iya-sts/issues/2636)). The
-default `ec-p256` is confidentiality only. Classical Diffie-Hellman stays,
+([#2636](https://github.com/rcbj/iya-sts/issues/2636)). An ML-KEM exchange under the classical
+default `ec-p384` is confidentiality only. Classical Diffie-Hellman stays,
 and a client that takes the first offered group stays on ECDH P-256.
 Composite KEMs are refused. The PA-PK-AS-REQ hint is not sent. Ticket
 enctypes stay symmetric: Grover's algorithm leaves AES-256 at about
@@ -452,7 +466,11 @@ its three SLH-DSA algorithms first, and the classical algorithms after them
 ### WebAuthn and passkeys
 
 **Today.** `webauthn.algorithms` requests, in order, `ML-DSA-87`, `ML-DSA-65`,
-`ML-DSA-44` (RFC 9964), then `EdDSA`, `ES256` and `RS256`. An authenticator
+`ML-DSA-44` (RFC 9964), then `ES384`, `EdDSA`, `ES256` and `RS256`. The hybrid
+`ML-DSA-87-ES384` and `ML-DSA-65-ES384` (#2630, provisional COSE -57 and -56
+from draft-ietf-jose-pq-composite-sigs-07) are offered and never requested by
+default; an administrator ticks them
+([Hybrid passkeys](passkeys.md#hybrid-composite-passkeys)). An authenticator
 picks the first it supports, so a device that can make an ML-DSA passkey
 does, and every other device makes a classical one.
 
@@ -555,8 +573,10 @@ JWE encryption to and from clients can use ML-KEM and HPKE
 * A key management service that wraps data keys with RSA (Azure RSA keys) is
   not post-quantum; an AES-256 key in the KMS avoids it
   ([The key-encryption key in a KMS](encryption-at-rest.md#the-key-encryption-key-in-a-key-management-service)).
-* SAML and WS-Federation relationships cannot use post-quantum keys: XML
-  Encryption has none.
+* A SAML or WS-Federation federation relationship's own encryption key is
+  still RSA or EC: `fedEncryptionKeyType` offers `x-wing` and `ml-kem-768` to
+  OpenID Connect relationships only. Encryption to a service provider's
+  ML-KEM certificate works (#2601).
 
 **Next steps.**
 
@@ -614,10 +634,11 @@ What the plan cannot do yet, and what would close each one.
 | No composite-keyed certificate authority | `common/config.js` (`pki.keyAlgorithm`), `STS-PKI-0272`–`0275` | RFC 10073 (published), and an OpenSSL release (with the node release that links it) that loads a composite ML-DSA key from a certificate on a TLS chain; OpenSSL 3.5 and 3.6 do not |
 | A hybrid hierarchy's CRLs and OCSP responses carry the classical signature only | [PKI](pki.md) | An IETF RFC profiling ITU-T X.509 (10/2019) clause 9.8's `altSignatureAlgorithm` and `altSignatureValue` for CRLs, or defining a second signature for RFC 6960 OCSP responses, and a verifier that checks it |
 | PKINIT follows the editor's copy of draft-ietf-kitten-pkinit-pqc, not a published RFC, and no shipping client sends it | `common/config.js` (`krb5.pkinitKdcKeyAlgorithm`) | The published RFC, if an OID or tag moved, and a PKINIT client (MIT Kerberos, Heimdal, Windows) that sends it; then set the KDC key to an ML-DSA id |
-| No post-quantum XML Encryption | [Post-quantum key establishment](post-quantum-encryption.md) | A W3C Recommendation or IETF RFC (a successor of RFC 9231) defining an ML-KEM key transport for XML Encryption 1.1, and xmlsec1 or Apache Santuario implementing it |
+| Post-quantum XML Encryption uses the identifiers of an individual Internet-Draft | [Post-quantum key establishment](post-quantum-encryption.md#xml-encryption-with-ml-kem) | An IETF RFC succeeding RFC 9231 that publishes draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM key transport, and xmlsec1 or Apache Santuario implementing it |
+| The hybrid passkeys use provisional COSE identifiers | [Passkeys](passkeys.md#hybrid-composite-passkeys), `common/crypto_impl/algorithm_registry.js` (`PROVISIONAL_COSE`) | IANA assigning COSE identifiers to ML-DSA-87-ES384 and ML-DSA-65-ES384 from draft-ietf-jose-pq-composite-sigs, and authenticators that make them |
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
 | An mdoc's Mobile Security Object is not post-quantum | [Verifiable credentials](verifiable-credentials.md) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
-| `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`) and no post-quantum signature |
+| `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`), and OpenSSH 10.6 enabled a hybrid signature of its own, `ssh-mldsa44-ed25519`, which is not ML-DSA-65 and is not yet an RFC |
 | Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.2.0/verifiable-credentials.md:958` | A rotation job for credential-signing keys |
 
 ## Related

@@ -6,9 +6,10 @@ nav_order: 4
 # Endpoints
 
 **There is no list of endpoints in this documentation, and that is deliberate.**
-There are 264 of them, they change, and a list written here would be wrong within
-a month with nothing to say so — this number was 144 when the sentence was
-written, which is the point it is making.
+There are more than 700 of them, they change, and a list written here would be
+wrong within a month with nothing to say so — this number was 144 when the
+sentence was first written, and 264 a few months later, which is the point it
+is making.
 
 Ask the service instead:
 
@@ -72,7 +73,7 @@ It also reports **drift**, in six arrays, and this repository's own
 | `unclaimedGroups` | A group of endpoints no protocol card claims — a family added to the service and not to the page |
 
 The last three are about the one part of the page that is **not** derived: the
-thirteen protocol cards at the top. Two of those families register no route at
+protocol cards at the top. Two of those families register no route at
 all and four live mostly on a raw socket, so the list cannot be read off the
 router — and a hand-written list on a derived page is exactly the thing that
 needs checking.
@@ -140,14 +141,16 @@ against the endpoint page's in both directions**, so a protocol family added
 without a crypto profile is reported, and so is a profile naming a family that
 no longer exists.
 
-**Its post-quantum section's headline is deliberately not the flattering one:
-the signatures are partly post-quantum and the key establishment is entirely
-classical.** ML-DSA, SLH-DSA and the seven composite algorithms can sign an ID
-Token, a UserInfo response and a published JWK. Every key establishment
-mechanism — RSA-OAEP, RSAES-PKCS1-v1_5, ECDH-ES, TLS's own key exchange — is
-broken by Shor's algorithm, and there is no ML-KEM anywhere. The two halves are
-reported apart because the threat differs: a signature is checked when it is
-presented, while ciphertext captured today can be kept and opened later.
+**Its post-quantum section reports signatures and key establishment apart**,
+because the threat differs: a signature is checked when it is presented, while
+ciphertext captured today can be kept and opened later. ML-DSA, SLH-DSA and the
+seven composite algorithms can sign an ID Token, a UserInfo response and a
+published JWK. Key establishment is post-quantum where it is turned on: ML-KEM
+and HPKE over ML-KEM or a hybrid in JWE (`keys.offerKemEncryption`, off by
+default), ML-KEM in XML Encryption for a recipient whose certificate holds an
+ML-KEM key, and the hybrid ML-KEM groups TLS offers first (`tls.groups`).
+RSA-OAEP and ECDH-ES, which Shor's algorithm breaks, are still used wherever
+those are not, and each surface's row is read from the settings in force.
 Symmetric cryptography is a third category, where Grover costs a square root
 and the answer is key length — which makes **Kerberos the family least affected**,
 having no public-key cryptography in it at all. The most instructive row is

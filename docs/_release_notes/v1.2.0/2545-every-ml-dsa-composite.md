@@ -26,6 +26,8 @@ and `mldsa87-ecdsa-brainpoolp384r1-sha512` (1.3.6.1.5.5.7.6.50), for
 verification. The composite algorithms are cited to RFC 10073, which
 published draft-ietf-lamps-pq-composite-sigs-19 unchanged.
 
-COSE and XML Signature have no composite ML-DSA identifier in any standard
-or draft, and HashML-DSA may not be used in X.509 (RFC 9881 section 8.3), so
-neither is offered.
+XML Signature has no composite ML-DSA identifier in any standard or draft,
+and HashML-DSA may not be used in X.509 (RFC 9881 section 8.3), so neither is
+offered. COSE gained ML-DSA-87-ES384 and ML-DSA-65-ES384 later in 1.2.0, under
+the provisional identifiers -57 and -56 that draft-ietf-jose-pq-composite-sigs-07
+requests (#2630 for passkeys, #2635 for `vc+cose`).

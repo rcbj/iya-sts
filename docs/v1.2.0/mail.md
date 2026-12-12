@@ -4,7 +4,7 @@ title: Mail
 
 # Mail
 
-This service sends mail for four things:
+This service sends mail for these things:
 
 - **A forgotten password.** A person asks for a reset link at
   `/portal/forgot-password`, which the sign-in screen links to.
@@ -17,6 +17,11 @@ This service sends mail for four things:
   credential is marked compromised, when recovery is started, when a
   credential of theirs is added or removed, and when the address on their
   entry changes. The last notice goes to the old address.
+- **Sign-in codes and links**, where the authentication policy turns the
+  emailed factor on ([Authentication](authentication.md#emailed-codes-and-links)).
+- **Notifications** a person may decline: a finished report, an access
+  request waiting on the portal, and a started post-login activity's
+  reminder ([below](#categories-and-what-a-person-may-decline)).
 
 It **receives** no mail. Every message goes to **the address on a directory
 entry**. No request, form or API parameter takes an address.
@@ -199,8 +204,8 @@ whether it was read, never what it is.
 
 Receivers judge a message by its From domain. Before you send from
 `no-reply@idp.example.com` (the default From is `no-reply@` the realm's DNS
-domain; `mail.from` changes it), make the domain able to vouch for the
-message.
+domain; `mail.from` changes it, and `mail.fromName` adds a display name),
+make the domain able to vouch for the message.
 
 | Transport | SPF | DKIM | DMARC |
 |---|---|---|---|
@@ -278,6 +283,12 @@ person is sent in `mail.rateWindowS`, counted across the cluster. A storm of
 events or a hostile "forgot password" button therefore cannot turn this service
 into a mail cannon (`STS-MAIL-0010`). A notice about one act is sent once in
 `mail.dedupWindowS`, however many doors reported it.
+
+The outbox holds at most `mail.maxRows` rows per realm (10,000). The oldest
+finished rows go first, and a pending row never: a message that would take
+the pending rows past the cap is refused (`STS-MAIL-0244`). One process sends
+at most `mail.concurrency` messages at once (4); a message that finds no free
+place waits for the next `mail.deliver` run.
 
 ## Messages
 
@@ -376,8 +387,9 @@ verified.
 **Address verification.** A person sends themselves a link from
 `/portal/email`, or an administrator sends one (`POST /admin-api/mail/verify`).
 Opening the link spends nothing: it draws a button, so a mail scanner that
-follows every link verifies nothing. The button records **the address** as
-verified. An entry whose `mail` changes is therefore unverified with nothing to
+follows every link verifies nothing. The link works for
+`mail.verificationTtlMinutes` (a day by default). The button records **the
+address** as verified. An entry whose `mail` changes is therefore unverified with nothing to
 clear. A link is bound to the address the account had when it was sent, so it
 outlives no change of address by anybody. In product mode, UserInfo's
 `email_verified` is `true` exactly when the `email` it sends is that verified
@@ -525,4 +537,4 @@ mail](openpgp.md#encrypted-mail).
 | Monitoring → Mail outbox (`/admin/mail/outbox`) | Every message, its state and attempts, the dead letters and their Retry. In development, the captured bodies. |
 | `/portal/email` | A person's own address, its verification, what they decline, and what was sent to them, twenty a page (`sentPage`) |
 | `GET /admin-api/mail`, `/admin-api/mail/outbox` | The same, over JSON ([Management API](management-api.md)) |
-| [Error codes](error-codes.md) | `STS-MAIL-0001` to `STS-MAIL-0034` |
+| [Error codes](error-codes.md) | the `STS-MAIL-*` codes |

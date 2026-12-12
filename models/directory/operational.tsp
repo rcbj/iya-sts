@@ -32,6 +32,6 @@ model Operational {
   entryDN?: string;
   @attr(#{kind: "multi", what: "The losing entryUUID of a two-process create race."})
   stsEntryUuidAlias?: (string)[];
-  @attr(#{kind: "multi", what: "A person's groups, derived from member. Never stored."})
+  @attr(#{kind: "multi", what: "A person's groups, as written on the person by a client. Nothing maintains it from member, so it can disagree with the groups."})
   memberOf?: (DirectoryDn)[];
 }

@@ -603,7 +603,7 @@ removes `sub`, `iss`, `exp` or a NameID. **An empty list is no policy, not
 "release nothing"**: adding the first value starts the filtering.
 
 **`fedAuthnMechanism`** is one of `password`, `password-mfa`, `webauthn`,
-`spnego`, `wallet` and `federation`. Empty says nothing, and the sign-in falls
+`attested-hardware`, `spnego`, `wallet` and `federation`. Empty says nothing, and the sign-in falls
 through to the application entry and then the sign-in screen.
 
 **An identity bridge.** With `federation`, the person signs in through

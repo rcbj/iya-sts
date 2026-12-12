@@ -45,12 +45,12 @@ arrived" are the third.
    receiver, and exactly the case a receiver ought to be tested against.
    `caep.eventsSupported` narrows the eight without turning the profile off.
 2. **Did something fire it.** For the automatic ones, `caep.autoEmit`
-   (default on) and `caep.autoEmitTypes` (default: all seven — the three
+   (default on) and `caep.autoEmitTypes` (default: all eight — the three
    session events, `credential-change`, `assurance-level-change`, which goes
    out when the same person re-authenticates on a session they already hold
    and its `acr` changes, on the `urn:sts:acr` scale, and when their identity
    assurance level moves, on `urn:sts:ial` or `NIST-IAL`, `token-claims-change`,
-   and `risk-level-change`).
+   `risk-level-change` and `device-compliance-change`).
    Naming any other type in
    `autoEmitTypes` is **dropped with a warning** rather than
    honoured — no code path here would ever fire it, and a setting that reads as
@@ -901,7 +901,7 @@ do*.
 |---|---|---|
 | `caep.enabled` | on | off drops all eight from `events_supported` |
 | `caep.autoEmit` | on | off leaves the register accurate and sends nothing by itself |
-| `caep.autoEmitTypes` | the seven | which of the seven observable acts emit; naming any other type is dropped with a warning |
+| `caep.autoEmitTypes` | all eight | which of the eight observable acts emit; naming any other type is dropped with a warning |
 | `caep.eventsSupported` | all eight | which types this transmitter will agree to deliver |
 | `caep.omitEventTimestamp` | off | on produces a conforming event with **no** `event_timestamp`, to break a receiver that assumes one |
 | `caep.includeReasons` | on | whether `reason_admin` / `reason_user` are sent |

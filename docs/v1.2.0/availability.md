@@ -27,7 +27,7 @@ taking it down, and how it avoids making a caller wait past its own timeout.
 | **Connections** | File descriptors and memory | Limited per listener | `http.maxConnections`, `http.maxRequestsPerSocket`, `http.headersTimeoutS`, `http.keepAliveTimeoutS` |
 | **Sessions and in-flight sign-ins** | Memory and store rows | Capped. At the cap a new row is refused, and nothing is ended to make room for somebody else | `authn.maxSessions` (100,000), `authn.maxSessionsPerSubject` (32), `oidcRp.maxFlows` (200) |
 | **Shared Signals push** | A slow receiver | One queue per receiver. Past it, an event is dead-lettered | `ssf.pushBacklog` (2,000) |
-| **The audit log** | Grows without bound | A ring. The oldest rows drop, and the page shows how many | `audit.maxEvents` (5000) |
+| **The audit log** | Grows without bound | A ring. The oldest rows drop, and the page shows how many. Where the log is stored in a database, retention removes the excess but keeps at least the newest 1000 events and every event of the last thirty days in each realm | `audit.maxEvents` (5000) |
 
 ## Answering before the caller gives up
 

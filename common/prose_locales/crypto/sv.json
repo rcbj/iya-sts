@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "VARJE SECURITY EVENT TOKEN, och det är det dokument i den här tjänsten där algoritmen är mest värd att tänka på. En SET registrerar att något HÄNDE och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs — vilket är just det fall som ett argument om att samla in nu och dekryptera senare egentligen handlar om. Signaturen går genom SAMMA signerare som varje annan JWT här går igenom, så `ssf.signingAlgorithm` når hela tabellen: RS256 som standard, PS- och ES-familjerna, EdDSA och de postkvanta — ML-DSA i tre storlekar, SLH-DSA i två, och de sex sammansatta algoritmerna ML-DSA + traditionell. En SLH-DSA-signatur tar upp till en sekund och körs på libuvs trådpool, så den här tjänsten svarar hela tiden och mottagaren väntar."
+    "en": "8a2879343ab681f9",
+    "text": "VARJE SECURITY EVENT TOKEN, och det är det dokument i den här tjänsten där algoritmen är mest värd att tänka på. En SET registrerar att något HÄNDE och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs — vilket är just det fall som ett argument om att samla in nu och dekryptera senare egentligen handlar om. Signaturen går genom SAMMA signerare som varje annan JWT här går igenom, så `ssf.signingAlgorithm` når hela tabellen: RS256 som standard, PS- och ES-familjerna, EdDSA och de postkvanta — ML-DSA i tre storlekar, SLH-DSA i två, och de sju sammansatta algoritmerna ML-DSA + traditionell. En SLH-DSA-signatur tar upp till en sekund och körs på libuvs trådpool, så den här tjänsten svarar hela tiden och mottagaren väntar."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

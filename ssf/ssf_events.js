@@ -76,7 +76,7 @@
 // **THE SIGNATURE GOES THROUGH `helpers.signJwtAs()` AND NOT THROUGH A SIGNER
 // OF ITS OWN**, which is what gives this family every algorithm the rest of
 // the service has, POST-QUANTUM ONES INCLUDED, for no code at all: ML-DSA at
-// three sizes, SLH-DSA at two and the six composite ML-DSA + traditional
+// three sizes, SLH-DSA at two and the seven composite ML-DSA + traditional
 // algorithms are already in that table because a client can ask for them on an
 // ID Token. `ssf.signingAlgorithm` picks one. A SET is exactly the document
 // where that matters most — it is a durable record of something that happened,

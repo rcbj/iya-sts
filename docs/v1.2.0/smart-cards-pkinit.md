@@ -69,7 +69,7 @@ PKINIT with a smart card* row; the AS exchange itself is not gated by it
 **The KDC's own certificate** comes from the realm's *Kerberos KDC* Issuing
 CA, made the first time PKINIT is used, so a client needs only the service
 Root as its anchor. `krb5.pkinitKdcKeyAlgorithm` chooses that key. The
-default is `ec-p256`. `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` sign the
+default is `ec-p384` (`ec-p256` on an install upgraded from 1.1). `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` sign the
 reply under RFC 9882; `mldsa87-ecdsa-p384-sha512` and
 `mldsa65-ecdsa-p384-sha512` sign it under RFC 10082, both halves over
 SHA-512 with a CMSAlgorithmProtection attribute, and only while
@@ -79,8 +79,8 @@ SHA-512 with a CMSAlgorithmProtection attribute, and only while
 ML-KEM-768 or ML-KEM-1024 (the editor's copy of
 draft-ietf-kitten-pkinit-pqc). The KDF is HKDF-SHA-512. The client's
 certificate stays the classical smart-card logon certificate; the KEM is
-the ephemeral public value. An exchange signed by the default EC P-256
-KDC key is confidentiality only.
+the ephemeral public value. An exchange signed by a classical KDC key (the
+default EC P-384 included) is confidentiality only.
 
 ## What it does not implement
 

@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "JEDES SECURITY EVENT TOKEN, und es ist das Dokument in diesem Dienst, bei dem das Nachdenken über den Algorithmus am meisten lohnt. Ein SET hält fest, dass etwas GESCHEHEN ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, sodass es lange nach dem Schreiben gelesen wird — genau der Fall, um den es bei einem Harvest-now-decrypt-later-Argument eigentlich geht. Die Signatur geht durch DENSELBEN Signierer, durch den hier jedes andere JWT geht, sodass `ssf.signingAlgorithm` die ganze Tabelle erreicht: standardmäßig RS256, die Familien PS und ES, EdDSA und die Post-Quanten-Algorithmen — ML-DSA in drei Größen, SLH-DSA in zwei und die sechs zusammengesetzten Algorithmen aus ML-DSA und einem klassischen. Eine SLH-DSA-Signatur braucht bis zu einer Sekunde und läuft auf dem Thread-Pool von libuv, sodass dieser Dienst durchgehend antwortet und der Empfänger wartet."
+    "en": "8a2879343ab681f9",
+    "text": "JEDES SECURITY EVENT TOKEN, und es ist das Dokument in diesem Dienst, bei dem das Nachdenken über den Algorithmus am meisten lohnt. Ein SET hält fest, dass etwas GESCHEHEN ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, sodass es lange nach dem Schreiben gelesen wird — genau der Fall, um den es bei einem Harvest-now-decrypt-later-Argument eigentlich geht. Die Signatur geht durch DENSELBEN Signierer, durch den hier jedes andere JWT geht, sodass `ssf.signingAlgorithm` die ganze Tabelle erreicht: standardmäßig RS256, die Familien PS und ES, EdDSA und die Post-Quanten-Algorithmen — ML-DSA in drei Größen, SLH-DSA in zwei und die sieben zusammengesetzten Algorithmen aus ML-DSA und einem klassischen. Eine SLH-DSA-Signatur braucht bis zu einer Sekunde und läuft auf dem Thread-Pool von libuv, sodass dieser Dienst durchgehend antwortet und der Empfänger wartet."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

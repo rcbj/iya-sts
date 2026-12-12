@@ -131,9 +131,9 @@ or POST-SimpleSign. Anything else — PAOS included — is refused by name.
 person already signed in for OAuth, WS-Federation or SAML 1.1 is not asked
 again, and WebAuthn, TOTP, SPNEGO, a client certificate or a federated partner
 are all available at that screen. An AuthnRequest that arrives by cross-site
-POST is held and the browser is sent to a GET on the same endpoint, because
-`SameSite=Lax` keeps the session cookie off a cross-site POST but not off a
-top-level GET: the request is held and the browser is sent a 303 to the GET.
+POST is held and the browser is sent a 303 to a GET on the same endpoint,
+because `SameSite=Lax` keeps the session cookie off a cross-site POST but not
+off a top-level GET.
 The request is held for `saml2.requestTtlMin`.
 
 The AuthnRequest controls that change what happens:
@@ -540,7 +540,7 @@ ECDH-ES derivation other than ConcatKDF, is refused by name before any key
 is used (`STS-KEYS-0072`, `STS-KEYS-0090`). In product mode an AES-CBC
 ciphertext is refused (`STS-KEYS-0195`), and so is a key wrapped with OAEP
 over SHA-1 unless `crypto.allowLegacyHashes` is on (`STS-KEYS-0196`). A federation relationship still
-accepts only what it published (`docs/federation.md`).
+accepts only what it published ([Federation](federation.md)).
 
 ### The assertion settings every application inherits
 
@@ -607,15 +607,8 @@ both pages is one.
 
 
 **Per application.** A service provider or relying party can have attributes of its own. They are added to these and win by name, on its SAML configuration tab: see [Applications](applications.md#custom-claims-saml-attributes-and-token-lifetimes).
-### Not implemented
 
-The ECP profile and its PAOS binding (refused by name), Name Identifier
-Management, and the Assertion Query and Request profile's `AuthnQuery` and
-`AuthzDecisionQuery` (its `AttributeQuery` is answered). An AuthnRequest sent
-*as* an artifact (the HTTP-Artifact binding for the request) is not resolved,
-and the metadata no longer advertises it. No MAC, MD5, HSS/LMS or XMSS signature is
-verified. A service provider's metadata URL is never fetched while a request is
-being answered.
+### Trusting a service provider's certificates
 
 Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, a service provider's signing certificate is held to its validity, keyUsage and revocation, whoever issued it.
 
@@ -628,6 +621,16 @@ An administrator's act names the trust anchor: setting a signing certificate on 
 See the `saml-signer` row of the [use cases](pki-use-cases.md).
 
 Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mode, the certificate an assertion is encrypted to must be in date, permit keyEncipherment or keyAgreement, and not be revoked, and nothing is ever encrypted to a certificate merely observed on a request. A refused certificate refuses the response rather than sending it in clear, in either mode. See the `encryption-recipient` row of the [use cases](pki-use-cases.md).
+
+### Not implemented
+
+The ECP profile and its PAOS binding (refused by name), Name Identifier
+Management, and the Assertion Query and Request profile's `AuthnQuery` and
+`AuthzDecisionQuery` (its `AttributeQuery` is answered). An AuthnRequest sent
+*as* an artifact (the HTTP-Artifact binding for the request) is not resolved,
+and the metadata no longer advertises it. No MAC, MD5, HSS/LMS or XMSS signature is
+verified. A service provider's metadata URL is never fetched while a request is
+being answered.
 
 ## Development and product mode
 
@@ -716,8 +719,8 @@ changed on those pages or with `POST /admin-api/config/set`.
   into a GET so the `SameSite=Lax` session cookie is visible; the person meets
   the one sign-in screen, and single sign-on works across every protocol.
 * **Metadata is per service provider and, in development, minted on
-  request.** Each service provider gets its own identity provider entityID and
-  endpoints, the way commercial identity providers do, and in development
+  request.** Each service provider gets endpoints of its own under the
+  realm's one entityID, and in development
   nothing has to be provisioned before a service provider can be pointed here.
   In product mode a name nobody registered is a 404.
 * **A request's own certificate is never a trust anchor.** Verifying a
@@ -740,7 +743,7 @@ changed on those pages or with `POST /admin-api/config/set`.
   a client library is entitled to be tested against them. SHA-1 is refused
   when **verifying** unless `saml.allowSha1Signatures` is on. Since #181
   product mode uses neither `rsa-sha1` nor `rsa-1_5` and never accepts SHA-1,
-  whatever is stored; CBC is still offered in both modes. RIPEMD-160, as weak
+  whatever is stored, and since #1455 it refuses CBC too. RIPEMD-160, as weak
   as SHA-1, is accepted in development and refused in product unless an
   accept list names it.
 * **A refusal about the return address is a page, not a Response.** Sending a

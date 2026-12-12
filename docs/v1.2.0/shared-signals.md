@@ -734,14 +734,14 @@ OAuth access token for a receiver or a transmitter.
 See [What is not checked](what-is-not-checked.md).
 
 **Running several nodes.** Every node needs the same `global.port`, because
-the console's and portal's own streams are pushed to
-`<loopback>:<global.port>`. `global.publicBaseUrl` has to be pinned, because
+the console's, the portal's and the reports application's own receivers poll
+this service at `<loopback>:<global.port>`. `global.publicBaseUrl` has to be pinned, because
 it becomes every SET's `iss`. Active-active mode refuses to start while it is
 empty.
 
 ## Configuration
 
-There are 77 settings in three groups, and the SSF table also lists one GNAP
+There are 86 settings in three groups, and the SSF table also lists one GNAP
 setting that affects streams. Every one can be changed while the service runs
 except `ssf.internalReceivers`. The CAEP and RISC groups have no
 effect on SSF itself: turning either vocabulary off only removes its event
@@ -782,6 +782,7 @@ types from what a stream may ask for.
 | `ssf.authBasic` | `STS_SSF_AUTH_BASIC` | `true` | yes | Whether HTTP Basic is accepted and advertised. |
 | `ssf.authClientCert` | `STS_SSF_AUTH_CLIENT_CERT` | `true` | yes | Whether a receiver's TLS client certificate is accepted and `urn:ietf:rfc:8705` advertised. |
 | `ssf.internalReceivers` | `STS_SSF_INTERNAL_RECEIVERS` | `true` | **no** | Seeds the console's, the portal's and the reports application's own receiver streams. |
+| `ssf.internalPollMs` | `STS_SSF_INTERNAL_POLL_MS` | `1000` | yes | How often those three receivers collect what their streams hold over RFC 8936 poll (the `ssf.internal-poll` job), 0 to 60000. `0` turns the job off. |
 | `ssf.announcementPollMs` | `STS_SSF_ANNOUNCEMENT_POLL_MS` | `5000` | yes | How often each open console, portal and reports tab asks for a [broadcast announcement](#broadcast-announcements). |
 | `ssf.announcementKeepS` | `STS_SSF_ANNOUNCEMENT_KEEP_S` | `60` | yes | How long each application's receiver keeps an announcement for its tabs to collect. |
 | `ssf.announcementMaxChars` | `STS_SSF_ANNOUNCEMENT_MAX_CHARS` | `500` | yes | The longest announcement, in characters. |
@@ -817,7 +818,7 @@ types from what a stream may ask for.
 |---|---|---|---|---|
 | `caep.enabled` | `STS_CAEP_ENABLED` | `true` | yes | Offers CAEP's eight event types and keeps the session register. |
 | `caep.autoEmit` | `STS_CAEP_AUTO_EMIT` | `true` | yes | Sends CAEP events automatically for the session acts this service can observe. |
-| `caep.autoEmitTypes` | `STS_CAEP_AUTO_EMIT_TYPES` | `session-established,session-presented,session-revoked,credential-change,assurance-level-change,token-claims-change,risk-level-change` | yes | Which of those acts produce an event. A type nothing here can cause is dropped with a warning. |
+| `caep.autoEmitTypes` | `STS_CAEP_AUTO_EMIT_TYPES` | `session-established,session-presented,session-revoked,credential-change,assurance-level-change,token-claims-change,risk-level-change,device-compliance-change` | yes | Which of those acts produce an event. A type nothing here can cause is dropped with a warning. |
 | `caep.eventsSupported` | `STS_CAEP_EVENTS_SUPPORTED` | all eight | yes | Which CAEP types a stream may ask for. Short names are accepted. |
 | `caep.assuranceNamespace` | `STS_CAEP_ASSURANCE_NAMESPACE` | `NIST-AAL` | yes | The `namespace` of an `assurance-level-change` emitted by hand. Automatic ones use `urn:sts:acr`. |
 | `caep.defaultRiskLevel` | `STS_CAEP_DEFAULT_RISK_LEVEL` | `MEDIUM` | yes | What a `risk-level-change` says when the caller does not choose a level. |
@@ -924,14 +925,16 @@ changed with `POST /admin-api/config/set`.
   account.
 * **Monitoring → Shared Signals**: *CAEP sessions* (`/admin/caep-sessions`),
   *RISC accounts* (`/admin/risc-accounts`), *Signals received*
-  (`/admin/signals`) and *Dead letters* (`/admin/ssf/dead-letters`). The
+  (`/admin/signals`), *Signals from partners* (`/admin/ssf/transmitters`) and
+  *Dead letters* (`/admin/ssf/dead-letters`). The
   dead-letters page counts every held SET by cause, error code, receiver HTTP
   status, event type, time and stream. It shows the letters themselves, but
   not their tokens.
 * **The management API** mirrors all of these: `GET /admin-api/ssf` and
   `POST /admin-api/ssf/{action}` (`status`, `delete`, `transmit`,
   `revive`, `clear-dead-letters`, `verify`),
-  `GET /admin-api/ssf/dead-letters`, `GET /admin-api/caep`,
+  `GET /admin-api/ssf/dead-letters`, `GET /admin-api/ssf/transmitters`,
+  `GET /admin-api/caep`,
   `GET /admin-api/caep/sessions` and `POST /admin-api/caep/{action}` (`emit`,
   `reset-session`, `clear`), `GET /admin-api/risc`,
   `GET /admin-api/risc/accounts` and `POST /admin-api/risc/{action}` (`emit`,

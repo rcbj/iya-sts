@@ -40,13 +40,17 @@ are described under [Paranoid PKI mode](pki.md#what-the-page-shows).
 | File | `pki.signerTrustAnchorsFile` | `tls.trustAnchorsFile` |
 | Holds | at most 32 anchors and 64 intermediates per realm | at most 32 anchors |
 
-The two are never merged. A CA you add to one is not trusted by the other.
+The two stores stay separate: a CA you add to one is not added to the other.
+Which of them a use case trusts is its [truststore list](truststores.md#the-use-cases).
 
 ## Who it is consulted for
 
 The table of [use cases](pki-use-cases.md) says, per use case, whether it may
-reach this store. The store is consulted only while
-[paranoid PKI mode](pki.md#paranoid-pki-mode) applies to that use case.
+reach this store. Since 1.2.0 it is consulted, in every mode, for each use case
+whose truststore list names `signers` (most name it by default; see
+[Truststores](truststores.md#the-use-cases)).
+[Paranoid PKI mode](pki.md#paranoid-pki-mode) decides what is checked on the
+path, not whether the store is consulted.
 
 An entry may name **use cases** when it is added. An entry naming none serves
 every use case; an entry naming some serves only those, so you can trust a CA for

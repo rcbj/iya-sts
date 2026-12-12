@@ -12,8 +12,8 @@
     "text": "由中繼憑證簽署，也是唯一簽署本服務所發出任何東西的層級。pathLen 為 0——它簽署「末端」憑證而不再簽署任何 CA，這使得「應用程式憑證無法用來產生另一張憑證」成為編碼本身的特性，而不是本服務的行為規矩。"
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "此領域用來簽署 JWT 的金鑰——RS256 背後的 RSA 金鑰、四條 ECDSA 曲線、兩條 Edwards 曲線，以及產生時的十一把後量子金鑰。這是用戶端依據 /oauth2/jwks 進行驗證的對象。"
+    "en": "d57d5f044edebd0e",
+    "text": "此領域用來簽署 JWT 的金鑰——RS256 背後的 RSA 金鑰、四條 ECDSA 曲線、兩條 Edwards 曲線，以及產生時的十二把後量子金鑰。這是用戶端依據 /oauth2/jwks 進行驗證的對象。"
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

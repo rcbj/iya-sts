@@ -13,7 +13,7 @@ page and endpoint named below is a view of it rather than a separate model.
 
 | | What it is | Where it lives | When it ends |
 |---|---|---|---|
-| **Browser sign-on session** | the cookie every browser protocol here shares | a map in `authn/authn.ts`, in memory | absolute expiry, or a sign-out |
+| **Browser sign-on session** | the cookie every browser protocol here shares | the realm's session store: in memory, and in the persistence store in product mode (see [What survives a restart](#what-survives-a-restart)) | absolute expiry, an idle timeout where one is set, or a sign-out |
 | **Kerberos TGT** | the ticket-granting ticket *is* the Kerberos session | nowhere — a blob in somebody's cache | its own `endtime`, sealed in by the KDC |
 | **LDAP connection** | the Bind is a state of the connection (RFC 4511 §4.2) | the socket | Unbind, a re-Bind, or the socket closing |
 | **GNAP grant** | a delegated session between a client instance and the person who approved it (RFC 9635) | GNAP's grant store, per realm | its client revokes it, an administrator does, or a sign-out of the person — or of the session it was approved on — ends it; it has no expiry of its own |
@@ -299,10 +299,11 @@ The session store is per realm, so a session belongs to the realm it was created
 in and cannot be presented in another. Removing a realm drops its sessions with
 everything else it held.
 
-**The admin console is the one exception in the whole service**: it reads the
-**default realm's** session whichever realm's console you are looking at,
-because the two console roles are groups in the default realm's directory. See
-[trust realms](trust-realms.md).
+**The admin console holds no session of its own.** It signs in at the
+authorization server of the realm it was opened in and holds an access token
+for that realm's `/admin-api`; it is asked against the roster of the realm the
+person signed in through, and the default realm's roster administers every
+realm. See [trust realms](trust-realms.md).
 
 ### What survives a restart
 
@@ -336,7 +337,7 @@ An ID Token is not revoked, since RP-Initiated Logout accepts one as
 **A TGT is the Kerberos session**; a service ticket is one *use* of it. That is
 not an analogy — it is why `/admin/metrics` counts TGTs and not service tickets.
 
-This service holds **no state** for one, and neither would a real KDC: a KDC
+This service holds **no state** for one, and no KDC does: a KDC
 keeps no record of the tickets it has issued, which is exactly what lets one be
 replicated read-only. A ticket is valid because it decrypts and its `endtime` has
 not passed, and **the service that accepts it never contacts the KDC**. Short

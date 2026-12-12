@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "每一个安全事件令牌，而它是本服务中最值得斟酌算法的文档。SET 记录的是某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它会在写下很久之后仍被读取——这正是“先收集、后解密”论点真正针对的情形。签名经过与这里其他每个 JWT 相同的签名器，因此 `ssf.signingAlgorithm` 可选用整张表：默认 RS256，PS 和 ES 系列，EdDSA，以及后量子算法——三种规格的 ML-DSA、两种规格的 SLH-DSA，以及六种 ML-DSA + 传统算法的复合算法。一个 SLH-DSA 签名最多需要一秒，在 libuv 的线程池上运行，因此本服务始终保持响应，而接收方需要等待。"
+    "en": "8a2879343ab681f9",
+    "text": "每一个安全事件令牌，而它是本服务中最值得斟酌算法的文档。SET 记录的是某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它会在写下很久之后仍被读取——这正是“先收集、后解密”论点真正针对的情形。签名经过与这里其他每个 JWT 相同的签名器，因此 `ssf.signingAlgorithm` 可选用整张表：默认 RS256，PS 和 ES 系列，EdDSA，以及后量子算法——三种规格的 ML-DSA、两种规格的 SLH-DSA，以及七种 ML-DSA + 传统算法的复合算法。一个 SLH-DSA 签名最多需要一秒，在 libuv 的线程池上运行，因此本服务始终保持响应，而接收方需要等待。"
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

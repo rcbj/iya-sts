@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "CHAQUE SECURITY EVENT TOKEN, et c’est le document de ce service pour lequel le choix de l’algorithme mérite le plus de réflexion. Un SET consigne que quelque chose S’EST PRODUIT et la RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit — ce qui est précisément le cas visé par l’argument « récolter maintenant, déchiffrer plus tard ». La signature passe par le MÊME signataire que tous les autres JWT ici, de sorte que `ssf.signingAlgorithm` donne accès à toute la table : RS256 par défaut, les familles PS et ES, EdDSA, et les algorithmes post-quantiques — ML-DSA en trois tailles, SLH-DSA en deux, et les six algorithmes composites ML-DSA + traditionnel. Une signature SLH-DSA prend jusqu’à une seconde et s’exécute sur le pool de threads de libuv, de sorte que ce service continue de répondre pendant ce temps et que le récepteur attend."
+    "en": "8a2879343ab681f9",
+    "text": "CHAQUE SECURITY EVENT TOKEN, et c’est le document de ce service pour lequel le choix de l’algorithme mérite le plus de réflexion. Un SET consigne que quelque chose S’EST PRODUIT et la RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit — ce qui est précisément le cas visé par l’argument « récolter maintenant, déchiffrer plus tard ». La signature passe par le MÊME signataire que tous les autres JWT ici, de sorte que `ssf.signingAlgorithm` donne accès à toute la table : RS256 par défaut, les familles PS et ES, EdDSA, et les algorithmes post-quantiques — ML-DSA en trois tailles, SLH-DSA en deux, et les sept algorithmes composites ML-DSA + traditionnel. Une signature SLH-DSA prend jusqu’à une seconde et s’exécute sur le pool de threads de libuv, de sorte que ce service continue de répondre pendant ce temps et que le récepteur attend."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

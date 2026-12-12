@@ -75,8 +75,9 @@ it.
 
 **At the provider**
 
-5. Sign in. With iya-sts any username works and the password is not
-   checked. The username you type becomes the token's subject.
+5. Sign in. With iya-sts in development mode any username works and any
+   password but `invalid` is accepted; in product mode the account's own
+   password is checked. The token is about the person you sign in as.
 
    ![iya-sts sign-in page with a username and password entered](images/oauth2-authorization-code-04-sign-in.png)
 
@@ -162,6 +163,10 @@ example) can apply. Use it only to test a provider that still allows it.
    ![Obtain Access Token pane for the password grant, with username and password filled in](images/oauth2-password-02-token-request.png)
 
 The password is used for this one request and is never saved.
+
+On iya-sts this grant exists only in development mode, and not there when
+`oauth2.rfc9700` or `oauth2.oauth21` is on. Product mode answers
+`unsupported_grant_type`.
 
 ### What you should see
 

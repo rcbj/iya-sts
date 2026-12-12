@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang anim na composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
+    "en": "8a2879343ab681f9",
+    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang pitong composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

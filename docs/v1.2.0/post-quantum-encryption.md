@@ -227,4 +227,4 @@ A federation relationship's XML encryption key is still RSA or EC.
   XML Encryption), read from the settings in force in the realm.
 * `/admin/keys` lists the realm's post-quantum decryption keys with the
   **PQC KEM** badge.
-* `GET /admin-api/crypto-metadata` returns the same information as JSON.
+* `GET /admin-api/crypto` returns the same information as JSON.

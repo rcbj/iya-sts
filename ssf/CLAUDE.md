@@ -2163,7 +2163,7 @@ different bugs for whoever is being tested.
 `ssf_events.js` has no signer of its own, which is what gives this family every
 algorithm the rest of the service has for no code at all: RS256, the PS and ES
 families, EdDSA, and the **post-quantum** ones — ML-DSA at three sizes, SLH-DSA
-at two, and the six composite ML-DSA + traditional algorithms.
+at two, and the seven composite ML-DSA + traditional algorithms.
 `ssf.signingAlgorithm` picks one.
 
 **A SET is the document in this service most worth signing that way.** It

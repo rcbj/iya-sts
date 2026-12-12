@@ -7,10 +7,11 @@ title: OpenID4VCI
 iya-sts is a **Credential Issuer** for
 [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html),
 and its own authorization server is the one the issuer metadata names by
-default. It mints three credential formats — SD-JWT VC
+default. It mints four credential formats — SD-JWT VC
 ([RFC 9901](https://www.rfc-editor.org/rfc/rfc9901) and
 [draft-ietf-oauth-sd-jwt-vc](https://datatracker.ietf.org/doc/draft-ietf-oauth-sd-jwt-vc/)),
-`jwt_vc_json` and `ldp_vc` with `bbs-2023` — and publishes a status for every
+`jwt_vc_json`, `ldp_vc` with `bbs-2023`, and the ISO/IEC 18013-5 mdoc
+(`mso_mdoc`) — and publishes a status for every
 credential it issues, in an IETF
 [Token Status List](https://datatracker.ietf.org/doc/draft-ietf-oauth-status-list/)
 and two W3C [Bitstring Status Lists](https://www.w3.org/TR/vc-bitstring-status-list/).
@@ -27,7 +28,7 @@ one — is [OpenID4VP](oid4vp.md).
 `GET /.well-known/openid-credential-issuer` is the Credential Issuer Metadata.
 It names the credential, nonce, deferred credential and notification
 endpoints, the batch size, the request and response encryption parameters,
-five credential configurations, and a `signed_metadata` JWT of the same
+six credential configurations, and a `signed_metadata` JWT of the same
 document. `GET /.well-known/jwt-vc-issuer` is the SD-JWT VC key-resolution
 document (`issuer` and `jwks_uri`). Both also carry an `issuer_did` member,
 which is an extension: see *The issuer named by a DID* below.
@@ -324,6 +325,7 @@ Status List entry per purpose, and a `jwt_vc_json` credential carries both.
 |---|---|---|
 | Status List Token | `/oid4vci/status-lists/1` | `application/statuslist+jwt`, or `application/statuslist+cwt` (a COSE_Sign1) when `Accept` asks for it |
 | Status List Aggregation | `/oid4vci/status-lists` | `application/json` |
+| An mdoc's Status List Token, signed by the document signer | `/oid4vci/status-lists/mdoc` | `application/statuslist+cwt` |
 | Bitstring Status List credentials | `/oid4vci/status-lists/bitstring/revocation` and `…/suspension` | `application/vc+jwt`, or JSON-LD with an `eddsa-rdfc-2022` proof when `Accept` asks for JSON-LD or JSON ([more](vc-api.md)) |
 
 The Token Status List uses two bits per credential and carries `ttl` and `exp`.
@@ -495,7 +497,7 @@ unverifiable, not invalid: it is somebody else's conforming document.
 | Claim values | What the entry lacks is invented from the username, deterministically, in fictional ranges | Nothing is invented; an attribute the entry does not hold is absent |
 | `/portal/wallet` (`POST /account-api/credentials/offers`) | A pre-authorized offer for the signed-in person, on their sign-on session | The same |
 | Wrong Transaction Codes | Not counted | Counted across the cluster; the `oid4vci.txCodeMaxAttempts`th spends the code |
-| The credential signing keys | Regenerated on every start; nothing is rotated | Kept in the store and rotated on a schedule — the BBS key and a credential-only JWS key on `signing.credentialRotationIntervalDays` |
+| The credential signing keys | Regenerated on every start; nothing is rotated | Kept in the store and rotated on a schedule — the BBS key on `signing.credentialRotationIntervalDays`, the credential-signing key on `keys.credentialSignerRotationIntervalDays` |
 
 A credential issued in development on an unverified token cannot sign anybody
 in, in either mode. See [What is not checked](what-is-not-checked.md).
@@ -574,10 +576,12 @@ See [Configuration](configuration.md) for how a value is resolved. Every
 * **In product the Transaction Code has a budget.** Five digits could otherwise
   be guessed at the token endpoint within the offer's lifetime, so the last
   allowed wrong code spends the pre-authorized code.
-* **An offer that authorizes something is gated in product.** A cross-device
-  or deferred offer carries a pre-authorized code, which is an authorization.
-  Minting one for a fixed user for anybody who loads the page is a test
-  control.
+* **An offer that authorizes something is made only for the person signed
+  in.** A cross-device or deferred offer carries a pre-authorized code, which
+  is an authorization, so the one door that makes one, in every mode, is
+  `/portal/wallet`, for the person signed in and on their sign-on session.
+  Until #594, development also had a page that minted one for a fixed user
+  (`oid4vci.offerUsername`) for anybody who loaded it.
 * **One status index per credential, and the bit is computed.** The same index
   in every list, and a status derived from the credential's own entry and its
   revocation mark, means `/admin/tokens`, Monitoring → Verifiable

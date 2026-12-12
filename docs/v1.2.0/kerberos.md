@@ -26,7 +26,7 @@ client cannot guess.
 * **The AS and TGS exchanges**, over TCP and UDP on `krb5.kdcPort` (88), and
   over HTTPS at **`/KdcProxy`** (MS-KKDCP). A UDP reply larger than
   `krb5.udpMaxReplyBytes` is answered `KRB_ERR_RESPONSE_TOO_BIG` so the client
-  retries over TCP, as a real KDC does.
+  retries over TCP.
 * **Pre-authentication**: `KDC_ERR_PREAUTH_REQUIRED` offers PA-ENC-TIMESTAMP
   and carries the salt in PA-ETYPE-INFO2. MIT Kerberos `kinit`, `klist`, `kvno`
   and `curl --negotiate` complete against it end to end.
@@ -559,12 +559,12 @@ sealed value (`stsKrb5Keys`, with the public `stsKrb5KeyInfo` beside it). So:
   their keys go onto their own entries there. A password set in a realm with no
   KDC derives nothing.
 * `krb5.personKeys` turns it off — the setting for a deployment whose Kerberos
-  is a real KDC elsewhere and which uses this service only as an acceptor.
+  is another KDC and which uses this service only as an acceptor.
 
 #### Previous key versions
 
 A rotation or a password change keeps the version it replaced, sealed in the
-same value as the current keys, as a real KDC keeps the previous kvno in its
+same value as the current keys, as a KDC keeps the previous kvno in its
 database and a service keeps it in its keytab — so a ticket issued under the old
 key an instant before the change is still accepted until it could have expired,
 and is refused `KRB_AP_ERR_BADKEYVER` after that.
@@ -777,8 +777,8 @@ and with a hybrid composite (RFC 10082, SHA-512) only when it is
 is verified: both halves must verify, the digest must be SHA-512, and a
 CMSAlgorithmProtection attribute must name the same algorithms
 ([#2636](https://github.com/rcbj/iya-sts/issues/2636)).
-The default stays `ec-p256`, so an ML-KEM exchange under it is
-confidentiality only: a client that follows the draft's downgrade rule
+The default is `ec-p384` (`ec-p256` on an install upgraded from 1.1), a
+classical key, so an ML-KEM exchange under it is confidentiality only: a client that follows the draft's downgrade rule
 rejects it. Classical Diffie-Hellman stays, and a client that takes the
 first offered group stays on ECDH P-256. Composite KEMs are refused. The
 PA-PK-AS-REQ hint is not sent. No shipping MIT, Heimdal or Windows client
@@ -1067,14 +1067,14 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.kdcPort` | `KRB5_KDC_PORT` | `88` | no | The KDC's TCP and UDP port; `0` asks for any free port. A failure to bind is recorded, not fatal. |
 | `krb5.servicePrincipal` | `KRB5_SERVICE_PRINCIPAL` | `HTTP/web.example.com` | no | The acceptor's SPN; a trust realm left at this default derives `HTTP/web.<its domain>`. `docker-compose.yml` sets `HTTP/localhost`. |
 | `krb5.servicePassword` | `KRB5_SERVICE_PASSWORD` | `service-account-password` | no | The acceptor account's password (the keytab equivalent); the default is refused in product mode, which keys the SPN at random instead. |
-| `krb5.serviceSalt` | `KRB5_SERVICE_SALT` | *(empty)* | no | The string-to-key salt for that account; set it to accept tickets from a real Active Directory KDC. |
+| `krb5.serviceSalt` | `KRB5_SERVICE_SALT` | *(empty)* | no | The string-to-key salt for that account; set it to accept tickets from an Active Directory KDC. |
 | `krb5.enctypes` | `KRB5_ENCTYPES` | `18,17,20,19,23` | no | The RFC 3961 encryption types used, strongest first; an unimplemented number stops startup. **Warning:** 23 (rc4-hmac) is deprecated by RFC 8429 and is used in development mode only — product reads the list without it and refuses a write naming it. Product drops 17 and 18 the same way unless `krb5.allowSha1Enctypes` is on. |
 | `krb5.allowSha1Enctypes` | `KRB5_ALLOW_SHA1_ENCTYPES` | `false` | no | Product mode only. On, the KDC may also use enctypes 17 and 18 (AES with HMAC-SHA1-96, RFC 3962); off, product uses 19 and 20 (RFC 8009) alone. **Warning:** ASVS 5.0.0 11.4.1 does not accept SHA-1 here; turn it on only for clients that speak nothing newer. |
 | `krb5.kvno` | `KRB5_KVNO` | `3` | no | The kvno of every account built from a configured password, and the starting kvno of stored keys. |
 | `krb5.ticketLifetimeSeconds` | `KRB5_TICKET_LIFETIME_S` | `36000` | yes | The longest a ticket is valid. |
 | `krb5.renewLifetimeSeconds` | `KRB5_RENEW_LIFETIME_S` | `604800` | yes | The maximum `renew-till`, from the ticket's start. A requested `rtime` shortens it; with none, the ticket takes this maximum. An `rtime` at or before endtime still marks the ticket renewable (MIT krb5). `RENEWABLE-OK` sets the flag only when the requested endtime was shortened and the resulting renew-till is later than the endtime issued. |
 | `krb5.logonServer` | `KRB5_LOGON_SERVER` | `DC01` | yes | The LogonServer name in every PAC. |
-| `krb5.pacClaims` | `KRB5_PAC_CLAIMS` | `false` | yes | Whether every ticket's PAC carries the client's claims (PAC_CLIENT_CLAIMS_INFO, [MS-PAC] 2.11): the realm's Kerberos PAC claims and the person's realm-wide roles in a TGT, and a service ticket's TGT claims with the claims of the application that registered its SPN added. Never compressed. See `docs/kerberos.md`, *PAC claims*. |
+| `krb5.pacClaims` | `KRB5_PAC_CLAIMS` | `false` | yes | Whether every ticket's PAC carries the client's claims (PAC_CLIENT_CLAIMS_INFO, [MS-PAC] 2.11): the realm's Kerberos PAC claims and the person's realm-wide roles in a TGT, and a service ticket's TGT claims with the claims of the application that registered its SPN added. Never compressed. See [PAC claims](#pac-claims). |
 | `krb5.maxRequestBytes` | `KRB5_MAX_REQUEST_BYTES` | `131072` | yes | The most a client may send on one TCP connection before it is closed. |
 | `krb5.udpMaxReplyBytes` | `KRB5_UDP_MAX_REPLY_BYTES` | `1465` | yes | A larger UDP reply is answered `KRB_ERR_RESPONSE_TOO_BIG`. |
 | `krb5.serviceMaxTokenBytes` | `KRB5_SERVICE_MAX_TOKEN_BYTES` | `65536` | yes | The largest token the SPNEGO sign-in's acceptor accepts. |
@@ -1105,7 +1105,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.pkinitRequireFreshness` | `KRB5_PKINIT_REQUIRE_FRESHNESS` | `true` | yes | Whether a PKINIT request must carry an RFC 8070 freshness token. **Warning:** off weakens PKINIT. |
 | `krb5.pkinitRequirePaChecksum2` | `KRB5_PKINIT_REQUIRE_PA_CHECKSUM2` | `false` | yes | Whether a PKINIT request must carry MS-PKCA's paChecksum2 (SHA-256 or better over the request body); off, one that is sent is still checked. On refuses MIT clients, which do not send it. |
 | `krb5.pkinitLegacyKdf` | `KRB5_PKINIT_LEGACY_KDF` | `false` | yes | Whether a client offering no RFC 8636 KDF may use RFC 4556's own key derivation; off, it is refused `KDC_ERR_NO_ACCEPTABLE_KDF`. **Warning:** on weakens PKINIT. |
-| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p384` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, and the RFC 10082 composites `mldsa87-ecdsa-p384-sha512` and `mldsa65-ecdsa-p384-sha512`, which sign only while `keys.postQuantumSigning` is on); takes effect when the KDC certificate is next made. The default stays `ec-p256`: no shipping client verifies an ML-DSA signature yet, and an ML-KEM exchange under it is confidentiality only. |
+| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p384` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, and the RFC 10082 composites `mldsa87-ecdsa-p384-sha512` and `mldsa65-ecdsa-p384-sha512`, which sign only while `keys.postQuantumSigning` is on); takes effect when the KDC certificate is next made. The default is `ec-p384` (`ec-p256` on an install upgraded from 1.1): no shipping client verifies an ML-DSA signature yet, and an ML-KEM exchange under it is confidentiality only. |
 | `krb5.anonymousPkinit` | `KRB5_ANONYMOUS_PKINIT` | `true` | yes | Whether the KDC issues RFC 8062 anonymous tickets (`kinit -n`) for FAST armor; needs `krb5.pkinit`. |
 | `krb5.s2kparams` | `KRB5_S2KPARAMS` | `omit` | yes | Whether PA-ETYPE-INFO2 carries s2kparams for a key made at its enctype's default count; `omit` matches Windows Server, `send` exercises a client that reads it. A key made at another count (`krb5.s2kIterations`) is always advertised with its count, under `omit` too, or the client would derive another key. |
 | `krb5.s2kIterations` | `KRB5_S2K_ITERATIONS` | *(0; 600000 in product)* | yes | The PBKDF2 iteration count a person's new keys for the RFC 8009 enctypes (19, 20) are derived with; 0 is RFC 8009's 32768 and product is 600000, OWASP's figure for PBKDF2-HMAC-SHA256, which enctype 19 uses. Enctype 20 uses the same count. Stored keys keep their count and are derived again, at the next kvno, at the next password set or verified sign-in here. The RFC 3962 enctypes keep 4096. See [Key management](key-management.md#kerberos-keys-derived-from-a-password). |
@@ -1208,7 +1208,7 @@ development mode's principal database unless it says otherwise.
 ### Two messages, and the salt
 
 **The two-message dance is the interesting part, not the ticket.** A client's
-first AS-REQ usually carries no pre-authentication, and a real KDC does not
+first AS-REQ usually carries no pre-authentication, and a KDC does not
 treat that as an error to be logged and forgotten: it answers
 `KDC_ERR_PREAUTH_REQUIRED` **carrying PA-ETYPE-INFO2**, which is where the
 client learns the **salt** and iteration count it needs to turn a password into
@@ -1326,7 +1326,7 @@ device info arriving across one is dropped.
 ### Two realms, one shared key, and a referral that looks like success
 
 In development this KDC answers for both `EXAMPLE.COM` and `PARTNER.COM`, which
-a real one never does — the simplification hides finding the other realm's KDC
+a single KDC in a deployment never does — the simplification hides finding the other realm's KDC
 (DNS and SRV records) and none of the protocol. A trust is not a setting: it is
 one key, `krbtgt/PARTNER.COM@EXAMPLE.COM`, which both realms hold — a trust
 record of the default realm, seeded in development (see

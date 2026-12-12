@@ -412,8 +412,9 @@ reacts to CAEP signals about them.
 
 ### Install
 
-The library is not published to a package manager yet. Include the
-repository's `library` module in the app's Gradle build, and name the
+The library is published on Maven Central as
+[`com.iyasec:oidc-caep-android`](https://central.sonatype.com/artifact/com.iyasec/oidc-caep-android),
+an Android library (AAR). Add it to the app's Gradle build, and name the
 redirect URI's scheme, which the library's manifest registers its redirect
 activity for:
 
@@ -422,7 +423,7 @@ activity for:
 android {
     defaultConfig { manifestPlaceholders["oidcRedirectScheme"] = "com.example.myapp" }
 }
-dependencies { implementation(project(":library")) }
+dependencies { implementation("com.iyasec:oidc-caep-android:0.1.0") }   // Maven Central
 ```
 
 ### A minimal sketch
@@ -598,7 +599,7 @@ on by default ([Several accounts](multiple-accounts.md)).
 |---|---|---|---|
 | Kind of application | Browser single-page application | Native macOS app (Linux desktops too) | Native Android app |
 | Language | JavaScript, with TypeScript declarations | Swift 5.9+ | Kotlin |
-| Distribution | npm (`latest`, and `next` from `develop`) | Swift Package Manager | The repository's Gradle module (not yet published) |
+| Distribution | npm (`latest`, and `next` from `develop`) | Swift Package Manager | Maven Central (`com.iyasec:oidc-caep-android`) |
 | Runtime requirement | A current browser; Node.js 24.22.1+ outside one | macOS 13+ (glibc 2.35 and GTK 4.6 for the Linux demo) | Android 9 (API 28)+ |
 | Dependency | `jose` | `swift-crypto` | OkHttp, kotlinx.coroutines, kotlinx.serialization, `androidx.browser` |
 | Client type | Public (`none`) | Public (`none`) | Public (`none`) |
