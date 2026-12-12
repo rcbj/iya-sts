@@ -5444,7 +5444,7 @@ presented.
   `id_token_hint` is a HINT, naming a person who is then asked, and it cannot
   carry a DPoP proof from a browser, so it is not held to the key.
 * **Post-quantum in DPoP**: `dpop.ts`'s `SIGNING_ALGS` is every asymmetric
-  JWS algorithm, so all eleven post-quantum ones. #150 took ML-DSA-44, -65
+  JWS algorithm, so all twelve post-quantum ones. #150 took ML-DSA-44, -65
   and -87 only, the three the JOSE registry names; **rcbj widened it to
   SLH-DSA and the composites on 2026-12-08** ("accept all PQC algorithms
   for DPoP proofs"). Each is an AKP key, whose thumbprint members RFC 9964

@@ -12,8 +12,8 @@
     "text": "Signerat av mellanliggande CA, och den enda nivå som signerar något som den här tjänsten delar ut. pathLen är 0 — den signerar LÖV och ingen ytterligare CA, vilket är det som gör \"ett applikationscertifikat kan inte användas för att prägla ett annat\" till en egenskap hos kodningen snarare än hos den här tjänstens hyfs."
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "Nycklarna som den här sfären signerar JWT:er med — RSA-nyckeln bakom RS256, de fyra ECDSA-kurvorna, båda Edwards-kurvorna och de elva postkvantnycklarna när de skapas. Det som en klient verifierar mot /oauth2/jwks."
+    "en": "d57d5f044edebd0e",
+    "text": "Nycklarna som den här sfären signerar JWT:er med — RSA-nyckeln bakom RS256, de fyra ECDSA-kurvorna, båda Edwards-kurvorna och de tolv postkvantnycklarna när de skapas. Det som en klient verifierar mot /oauth2/jwks."
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

@@ -237,8 +237,8 @@ This applies to every TLS listener: the main port, LDAPS 636 and the embedded de
 | **Weaker.** Wrong Transaction Codes (`tx_code`, five digits) are not counted, so a code can be guessed within the offer's 600-second lifetime. | OpenID4VCI 1.0, security considerations for the Pre-Authorized Code Flow: the Transaction Code protects against guessing, and attempts are to be limited. | The fifth wrong code (`oid4vci.txCodeMaxAttempts`) spends the pre-authorized code | `global.mode` |
 
 Development fills attributes a person's entry lacks with invented values before
-signing them into a credential; product omits them. Credentials are signed RS256
-(`oid4vci.credentialSigningAlgorithm`), and key attestation is not required
+signing them into a credential; product omits them. Credentials are signed ES384
+(`oid4vci.credentialSigningAlgorithm`; RS256 on an install upgraded from 1.1), and key attestation is not required
 (`oid4vci.keyAttestationRequired`, `false`). Both are allowed by OpenID4VCI and
 SD-JWT VC, but a realm meant to meet HAIP 1.0 must set an ES256 key. Credentials
 and their Status List Tokens carry their chain in `x5c` by default

@@ -48,7 +48,7 @@
 // bytes it was given, not over a re-encoding.
 //
 // **POST-QUANTUM.** COSE carries ML-DSA-44/65/87 as -48/-49/-50
-// (draft-ietf-cose-dilithium). The signature itself is `common/pq_jose.js`'s
+// (RFC 9964). The signature itself is `common/pq_jose.js`'s
 // — the same code, and the same key shape (the 32-byte seed of RFC 9964), the
 // JOSE side uses — with the `*Async` variants handing the work to the worker
 // pool exactly as `common/crypto.js`'s `signJwsAsync()` does.
@@ -110,10 +110,9 @@ const DEFAULT_MAX_INFLATED = 32 * 1024 * 1024;
 const CBOR_MAX_DEPTH = 64;
 
 // COSE algorithm identifiers (IANA "COSE Algorithms"), by JOSE name. The
-// ML-DSA rows are draft-ietf-cose-dilithium's.
+// ML-DSA rows are RFC 9964's (published from draft-ietf-cose-dilithium).
 /**
- * COSE algorithm identifiers by JOSE name, the ML-DSA rows from
- * draft-ietf-cose-dilithium.
+ * COSE algorithm identifiers by JOSE name, the ML-DSA rows from RFC 9964.
  */
 const COSE_ALGS: Record<string, number> =
   algorithmRegistry.coseIdsByName('cose.status');

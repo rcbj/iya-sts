@@ -374,8 +374,9 @@ Two consequences follow, and both are deliberate.
   Configuration. A cached copy outlives the key it describes.
 
 Every JWT this service issues is signed with the realm's key, so it verifies
-against the realm's advertised JWKS. Access tokens are RS256 by default
-(`oauth2.accessTokenSigningAlg`; PS256 under FAPI 1.0 Advanced), and
+against the realm's advertised JWKS. Access tokens are ES384 by default
+(`oauth2.accessTokenSigningAlg`; RS256 on an install upgraded from 1.1, PS256
+under FAPI 1.0 Advanced), and
 `keys.signingAlgorithms` narrows a realm to the algorithms you name.
 
 ## One crypto module

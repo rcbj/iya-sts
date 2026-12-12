@@ -4859,7 +4859,7 @@ const SETTINGS = [
     dflt: 'per-algorithm', runtime: true,
     description: 'How this realm\'s signing keys are divided. ' +
                  '`per-algorithm` — the default — is one key per JWS ' +
-                 'algorithm (an RSA key, six curve keys and eleven ' +
+                 'algorithm (an RSA key, six curve keys and twelve ' +
                  'post-quantum keys) shared by every JOSE use, and one RSA ' +
                  'key for every XML signature. `hybrid-groups` gives each of ' +
                  'five signer groups — OAuth/OIDC tokens, verifiable ' +
@@ -9552,7 +9552,7 @@ const SETTINGS = [
                  'under each for every use case — and every key pair this ' +
                  'service generates is certified under it. The key ' +
                  'generation itself is untouched: the same RSA key, the same ' +
-                 'six curve keys, the same eleven post-quantum keys made ' +
+                 'six curve keys, the same twelve post-quantum keys made ' +
                  'lazily, in the same order and at the same moment. What is ' +
                  'added happens afterwards and only ever adds a ' +
                  'certificate.\n\nWith it off, nothing is built until ' +
@@ -12794,7 +12794,7 @@ const SETTINGS = [
                  'partner here is USUALLY THIS PROCESS: a trust realm is a ' +
                  'logical copy of this service, and the first thing anybody ' +
                  'asks a brand-new realm for is its JWKS — which is what ' +
-                 'brings that realm\'s eleven post-quantum keys into being, ' +
+                 'brings that realm\'s twelve post-quantum keys into being, ' +
                  'one of which is an SLH-DSA-SHAKE-128s key generation of ' +
                  'about five seconds. 5000 was a budget that only ever ' +
                  'worked because this service USED TO BLOCK while it ' +

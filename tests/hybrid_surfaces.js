@@ -64,11 +64,11 @@ const ROOT = path.join(__dirname, '..');
 // `exempt`: the row must have NO spelling there, for the reason given.
 const SURFACE_RULES = {
   jose: { supported: 'JWS, DPoP, JWKS (draft-ietf-jose-pq-composite-sigs)' },
-  cose: { supported: 'verification and passkeys (#2630); COSE_Sign1 and ' +
-                     'CWT signing are #2635' },
+  cose: { supported: 'verification, passkeys (#2630) and the vc+cose ' +
+                     'COSE_Sign1 (#2635); a status-list CWT is exempt (E)' },
   x509: { supported: 'RFC 10073' },
   httpsig: { supported: 'RFC 9421 message signatures' },
-  cms: { pending: '#2636 (RFC 10082)' },
+  cms: { supported: 'RFC 10082 (#2636): PKINIT and passkey evidence' },
   xml: { exempt: 'no XML Signature identifier exists for a composite; ' +
                  'common/crypto_impl/xmldsig.js refuses to invent one' },
   di: { exempt: 'the W3C quantum-resistant cryptosuites define no hybrid ' +
@@ -87,9 +87,7 @@ const FILE_EXEMPTIONS = {
     'a hybrid and is not a member kind (rcbj, 2026-12-11)',
   'common/pq_native.js': 'the ML-DSA primitive over node\'s OpenSSL; the ' +
     'composites are built on it in pq_jose.js',
-  'common/crypto_impl/xmldsig.js': 'no XML identifier exists for a composite',
-  'common/crypto_impl/pkcs11.js': 'pending #2637: composite keys in a ' +
-    'hardware security module'
+  'common/crypto_impl/xmldsig.js': 'no XML identifier exists for a composite'
 };
 
 // The directories whose sources are this service's own code.

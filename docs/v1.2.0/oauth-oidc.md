@@ -1579,10 +1579,11 @@ minted at `localhost` is therefore refused at `127.0.0.1`. Set
 `global.publicBaseUrl` for a service reached under several names. Scopes naming
 two APIs, or an API the request did not address, are refused (section 3).
 
-Access and refresh tokens are signed **RS256** by default.
+Access and refresh tokens are signed **ES384** by default (#2529, the
+classical signature of CNSA 1.0); an install upgraded from 1.1 keeps RS256.
 `oauth2.accessTokenSigningAlg` chooses another algorithm this realm holds a key
-for (`PS256`, `ES256`, `EdDSA` and the rest of the RSA and elliptic-curve
-table), and a named authorization server can set its own
+for (`RS256`, `PS256`, `ES256`, `EdDSA` and the rest of the RSA and
+elliptic-curve table), and a named authorization server can set its own
 `access_token_signing_alg`. Under FAPI 1.0 Advanced the default is **PS256**,
 and anything other than PS256 or ES256 is replaced by it.
 

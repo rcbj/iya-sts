@@ -2598,7 +2598,7 @@ class CryptoMetadata {
                'SAME signer every other JWT here goes through, so ' +
                '`ssf.signingAlgorithm` reaches the whole table: RS256 by ' +
                'default, the PS and ES families, EdDSA, and the post-quantum ' +
-               'ones — ML-DSA at three sizes, SLH-DSA at two, and the six ' +
+               'ones — ML-DSA at three sizes, SLH-DSA at two, and the seven ' +
                'composite ML-DSA + traditional algorithms. An SLH-DSA ' +
                'signature takes up to a second and runs on libuv\'s thread ' +
                'pool, so this service answers throughout and the receiver ' +
