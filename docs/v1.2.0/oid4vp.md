@@ -324,6 +324,7 @@ verify at all is `STS-VC-0061`).
 | `dc+sd-jwt` | a Key Binding JWT: `nonce`, `aud`, `iat` within `oid4vp.kbMaxAgeS`, `sd_hash` |
 | `jwt_vc_json` | a VP JWT signed by the credential's `cnf` key, with `nonce`, `aud` and `iat` |
 | `ldp_vc` | a `VerifiablePresentation` with a Data Integrity proof by the `did:jwk` the credential names |
+| `mso_mdoc` | a device signature (`deviceAuth.deviceSignature`) by the MSO's `deviceKey`; only an mdoc this realm issued signs somebody in |
 
 The DCQL query carries one credential query per format in
 `oid4vp.signInFormats`, and a `credential_sets` entry that accepts any one. The

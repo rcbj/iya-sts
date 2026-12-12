@@ -9016,8 +9016,8 @@
     "text": "Limite d’opérations en bloc"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "Le nombre d’opérations que peut porter un POST /scim/v2/Bulk, publié comme bulk.maxOperations. Une requête qui en porte davantage est refusée avec 413 et le scimType payloadTooLarge, un cas négatif atteignable qu’il vaut la peine d’avoir."
+    "en": "6b931f759790b0e2",
+    "text": "Le nombre d’opérations que peut porter un POST /scim/v2/Bulk, publié comme bulk.maxOperations. Une requête qui en porte davantage est refusée avec 413 et sans scimType, un cas négatif atteignable qu’il vaut la peine d’avoir."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

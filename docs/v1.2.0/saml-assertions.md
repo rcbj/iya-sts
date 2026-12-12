@@ -148,7 +148,7 @@ All eleven items of §3, including the three most implementations get wrong.
 | 3 `<Subject>` | required; for client authentication the `<NameID>` MUST be the `client_id` |
 | 4 an expiry | from the `<Conditions>` `NotOnOrAfter` **or** a `<SubjectConfirmationData>` one. **Either satisfies it** — half the implementations in the world require the first |
 | 5 `<SubjectConfirmation>` | at least one `bearer` one; its `Recipient` is checked against the token endpoint; its `Address` is **read and reported and never enforced** (the item leaves it to the server, and a source address is a proxy's as often as a client's) |
-| 6 the instants | both with `oauth2.clientAssertionSkewS`. **An expired `<SubjectConfirmation>` is DISCARDED and the others still considered** — the item's own words, "MUST reject the `<SubjectConfirmation>` (but MAY still use the rest of the Assertion)" — where an expired `<Conditions>` makes the whole assertion invalid. And the `Issuer` and `ID` are remembered until the assertion expires, so a **replay is refused** — in the same used-assertion history the JWT profile uses: once, ever, across both sections, surviving a restart in the `ldif` and `postgres` stores, and spent only when the token request issues tokens (see [JWT assertions](jwt-assertions.md) for what "used" means) |
+| 6 the instants | both with `oauth2.clientAssertionSkewS`. **An expired `<SubjectConfirmation>` is DISCARDED and the others still considered** — the item's own words, "MUST reject the `<SubjectConfirmation>` (but MAY still use the rest of the Assertion)" — where an expired `<Conditions>` makes the whole assertion invalid. And the `Issuer` and `ID` are remembered until the assertion expires, so a **replay is refused** — in the same used-assertion history the JWT profile uses: once, ever, across both sections, surviving a restart in the `ldif`, `postgres` and `mariadb` stores, and spent only when the token request issues tokens (see [JWT assertions](jwt-assertions.md) for what "used" means) |
 | 7 `<AuthnStatement>` | carried and reported, never required. Its presence says the issuer authenticated the subject itself; its absence says the client is acting autonomously on their behalf, and the reports say which |
 | 8 `<AttributeStatement>` | carried onto the token, as above |
 | 9 the signature | **required**. An unsigned assertion is refused by name — it is this profile's `alg: "none"` |
@@ -213,8 +213,7 @@ realm's** certificate authority or at a self-signed root registered with it.
   self-signature and validity are checked, and a `cA=TRUE` on it is not refused.
 
 A refusal is `invalid_grant` (`invalid_client` for client authentication),
-recorded as `STS-PKI-0156` to `STS-PKI-0161`. Until that date the chain was
-checked when a certificate was registered and never again.
+recorded as `STS-PKI-0156` to `STS-PKI-0161`.
 
 ## Two key pairs, one application
 
@@ -350,10 +349,11 @@ changed — the console page, or `POST /admin-api/config/set`.
 
 ## What it still does not do
 
-* **Revocation is consulted**: the registered certificate that verified an assertion is checked
-  for revocation after its chain (`STS-PKI-0129`). *Take the key pair off* is a
-  third act again: it stops this service accepting what that key signs, puts
-  nothing on any list, and does not stop the certificate chaining. See
+* **Taking the key pair off revokes nothing.** *Take the key pair off* stops
+  this service accepting what that key signs, puts nothing on any list, and
+  does not stop the certificate chaining. Revoking is a separate act: the
+  registered certificate that verified an assertion is checked for revocation
+  after its chain (`STS-PKI-0129`). See
   [What is not checked](what-is-not-checked.md).
 * **The `Address` on a `<SubjectConfirmationData>` is not enforced**, for the
   reason in the table above.

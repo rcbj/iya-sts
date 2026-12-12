@@ -466,15 +466,16 @@ class ModelEmit {
   }
 
   /**
-   * A heading's kramdown id: lower case, spaces as hyphens, and no
-   * other punctuation. The same rule as `tests/doc_links.js`.
+   * A heading's kramdown id, as the GitHub Pages build (GFM input) makes
+   * it: lower case, spaces as hyphens, underscores KEPT, and no other
+   * punctuation. The same rule as `tests/doc_links.js`.
    *
    * @param title - the heading text
    * @returns the id
    */
   static headingId(title: string): string {
     log.debug("Entering ModelEmit.headingId().");
-    const id = String(title).toLowerCase().replace(/[^a-z0-9 -]/g, '').
+    const id = String(title).toLowerCase().replace(/[^a-z0-9 _-]/g, '').
       replace(/ /g, '-');
     log.debug("Leaving ModelEmit.headingId().");
     return id;

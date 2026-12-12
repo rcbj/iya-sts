@@ -403,7 +403,8 @@ The wallet's key proof must then name the DID in its `kid`
 (`did:jwk:…#0`, `did:key:z…#z…`) instead of carrying a `jwk`. Refusals are
 `invalid_proof`: a `jwk` proof (`STS-VC-0145`), a DID an administrator typed
 in (`STS-VC-0149`), somebody else's (`STS-VC-0150`), one enrolled for nobody
-(`STS-VC-0148`), and a `did:web` (`STS-VC-0142`), which is not offered.
+(`STS-VC-0148`), and a `did:web` this realm does not publish for the person
+(`STS-VC-0142`); see [Published DIDs](person-dids.md) for one it does.
 **Every copy then carries the same DID, so any two can be linked.** Neither
 wallet described below sends a `kid` proof, so neither can collect a
 DID-bound credential. See
@@ -1010,7 +1011,7 @@ runs, per realm, except the two marked *restart*.
 |---|---|---|---|
 | `oid4vp.signIn` | `OID4VP_SIGN_IN` | `true` | Offer **Sign in with a wallet** |
 | `oid4vp.signInSelfIssued` | `OID4VP_SIGN_IN_SELF_ISSUED` | `false` | Offer **Sign in with a self-issued ID** and the portal enrolment |
-| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc` | Formats a sign-in asks for |
+| `oid4vp.signInFormats` | `OID4VP_SIGN_IN_FORMATS` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | Formats a sign-in asks for |
 | `oid4vp.signInClientIdPrefix` | `OID4VP_SIGN_IN_CLIENT_ID_PREFIX` | `x509_hash` | How a sign-in's request names the Verifier |
 | `oid4vp.signInResponseMode` | `OID4VP_SIGN_IN_RESPONSE_MODE` | `direct_post.jwt` | Encrypted answer, or `direct_post` |
 | `oid4vp.signInDcApiResponseMode` | `OID4VP_SIGN_IN_DC_API_RESPONSE_MODE` | `dc_api.jwt` | Encrypted Digital Credentials API answer, or `dc_api` |
@@ -1100,7 +1101,7 @@ and the wallet sees the specification's error (`invalid_proof`,
 * **An mdoc through the Digital Credentials API** is not implemented, and a
   foreign mdoc does not sign anybody in. One this realm issued does.
 * **DIF Presentation Exchange** is not supported; requests are DCQL.
-* **The five credential configurations are fixed.** Only their claims, signing
+* **The six credential configurations are fixed.** Only their claims, signing
   algorithm and binding are configurable.
 * **No Management API operation makes a pre-authorized offer** for someone
   else.

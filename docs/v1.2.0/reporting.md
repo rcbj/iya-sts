@@ -16,11 +16,10 @@ Open `/report` — the front page links to it — and sign in. The browser uses 
 `report:read`. A refresh token from that grant lasts for the sign-on
 session. `report:use` and `report:admin` are asked only when a write needs
 them. `sts-report` holds delegated permission grants of
-`report:use` and
-`report:admin`, the two permissions the `sts-report-api` application defines
-(`urn:sts:report-api:report:use` and `…:report:admin`), the same way the
-admin console holds them of `admin:read` and `admin:write` on
-`sts-management-api`. The delegated permission grant is the client's half;
+`report:use`, `report:admin` and `report:read`, the three permissions the
+`sts-report-api` application defines (`urn:sts:report-api:report:use` and
+so on), the same way the admin console holds its grants of `admin:read`,
+`admin:write` and the rest on `sts-management-api`. The delegated permission grant is the client's half;
 who is issued the
 scopes is decided by two roles, below. The words on the page come from the signed-in user's
 language. The API stays language-free, and every error sentence is
@@ -90,7 +89,8 @@ asked for every definition and every job:
   is `{ "groups": ["cn=reporters,ou=groups,…"] }`: each value is a group
   DN in this realm.
 - **An application** (a `client_credentials` token for a client that is a
-  member of `REPORT_USE` or `REPORT_ADMIN` and declares the scope) reaches
+  member of `REPORT_USE` or `REPORT_ADMIN` and holds a delegated permission
+  grant of the scope) reaches
   only the definitions and jobs it defined itself, whichever role it
   holds. It may save definitions, run them, queue queries and download
   its own results.

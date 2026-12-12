@@ -102,7 +102,7 @@ A cell refuses to start when:
 * `global.publicBaseUrl` is not set;
 * it is in product mode and has no cell key.
 
-`docs/error-codes.md` lists every `STS-CELL-*` code.
+[Error codes](error-codes.md) lists every `STS-CELL-*` code.
 
 ## Seeing every cell from one console
 

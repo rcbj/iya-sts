@@ -56,8 +56,11 @@ What a program reads stays English: an API's `errors` (the page draws the
 `messages` beside them, see [the sign-in API](authn-api.md#what-an-act-answers)),
 a protocol's `error_description`, a log line and an error code. Text an
 operator wrote, such as a policy's advice or an application's configuration
-problem, is shown as it was written. The admin console's and the user
-portal's refusals are still English.
+problem, is shown as it was written. The admin console's refusals are
+still English. The user portal draws a refusal's `messages` the same way,
+but of `/account-api`'s refusals only the one for too many changes in a
+short time (`429`) carries them, so the portal's other refusals are still
+English.
 
 ## Which language a page is drawn in
 

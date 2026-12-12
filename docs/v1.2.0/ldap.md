@@ -185,7 +185,9 @@ store, so a subtree search from one base never returns another realm's entries.
 
 ### The containers
 
-Every realm's tree has the same containers under its base:
+Every realm's tree has the same containers under its base. The main ones are
+below; [LDAP schema → The tree](ldap-schema.md#the-tree) lists every one,
+with the policy, device, OpenID Federation and Kerberos trust containers:
 
 | Container | What it holds |
 |---|---|
@@ -201,6 +203,7 @@ Every realm's tree has the same containers under its base:
 | `ou=attributeDefinitions` | the realm's custom attributes (#396) |
 | `ou=spiffe` | SPIFFE registration entries (`ou=entries`) and attested agents (`ou=agents`) |
 | `ou=trustAnchors` | the client-certificate truststore, in the default realm only |
+| `ou=truststores` | the realm's named truststores and their use-case assignments (#2118) |
 
 `ou=crl` is created when a CRL is first published. The containers are seeded in
 both modes. **Nothing caches these registries.** An `ldapmodify` of an
@@ -269,7 +272,7 @@ attribute syntax is checked, and no `must`/`may` is consulted.
 
 * an add whose parent does not exist is `noSuchObject` (32) — a directory is a
   tree, and a client that has never seen this refusal will write its first
-  entry into a real directory and not understand the error;
+  entry into another directory and not understand the error;
 * a delete of an entry with children is `notAllowedOnNonLeaf` (66);
 * a modify `delete` of an absent attribute is `noSuchAttribute` (16);
 * deleting an attribute's last value deletes the attribute, since an LDAP
@@ -278,18 +281,18 @@ attribute syntax is checked, and no `must`/`may` is consulted.
 * an add under `ou=users` whose username is already taken is
   `entryAlreadyExists` (68). This rule is the service's own, not the protocol's.
 
-A real directory would refuse most of what this one accepts; where that matters
-it is a difference a client developer should be told about, rather than one
-hidden by an invented schema.
+A schema-enforcing directory would refuse most of what this one accepts;
+where that matters it is a difference a client developer should be told
+about, rather than one hidden by an invented schema.
 
-**Referential integrity is deliberately not enforced.** Deleting a person leaves
-their DN in every group that lists them. It is a feature of some directories and
-not of the protocol — OpenLDAP needs an overlay for it and Active Directory does
-it in the DSA — so the dangling member is the honest result, and it is what a
-`member`-based group search then shows. `/admin/groups` reports those dangling
-members separately from the ones that resolve, rather than one number that
-would make a group of seven whose members are five look untouched, and the
-audit row of the delete records how many memberships it left dangling.
+**A delete keeps the groups consistent** (#1612). Deleting an entry, over
+LDAP or any other door, takes its DN out of every group that lists it, so
+something created again at the same DN inherits no membership (see the design
+decisions below). A member that names no entry cannot be added either
+(`constraintViolation`, 19). A dangling member is therefore only what a store
+written before 1.0.0 holds; `/admin/groups` reports those separately from the
+members that resolve, rather than one number that would make a group of seven
+whose members are five look untouched.
 
 ### Search size limit
 
@@ -492,8 +495,8 @@ changes one, and a runtime setting can be set per trust realm. See
   password grant, WS-Trust and the WS-Federation sign-in screen follow.
 * **Schemaless, with the rules whose absence would teach something false.** A
   directory is still a tree, a leaf is still a leaf, and one person is still one
-  entry. Inventing a schema would hide the difference from a real directory
-  instead of stating it.
+  entry. Inventing a schema would hide the difference from a
+  schema-enforcing directory instead of stating it.
 * **A group lists only what is there.** Adding a group member that names no
   entry is refused, over LDAP with `constraintViolation` (19), and over SCIM,
   the console and `/admin-api` with a 400 naming the missing member. The
@@ -743,9 +746,9 @@ bind's row says it was verified.
   by: an add under `ou=users` is a `user.create`, and the identical add one level
   over is a `group.create`. Believing the `objectClass` the client sent would
   file both wrongly in a directory with no schema.
-* **A delete records how many memberships it left dangling.** Referential
-  integrity is not enforced, so this is the only record of *when* a dangling
-  member arrived; `/admin/groups` can show the state but not the moment.
+* **A delete records how many groups it took the entry out of**
+  (`detail.membershipsRemoved`), so the audit row says which memberships the
+  delete ended.
 * **The end of a bound connection is a row too** (#2603). A bind makes the
   connection that person's session, and its end is recorded once:
   `directory.unbind` when the client sent an Unbind, and

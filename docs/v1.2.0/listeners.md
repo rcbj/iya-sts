@@ -32,9 +32,9 @@ one, the paths it answers and where it is.
 | Application | What it is |
 |---|---|
 | `home` | `GET /`, the documentation, terms and policy pages, the realm list |
-| `authn` | The sign-in service, its second factors, the wallet, SPNEGO and certificate sign-ins (`/tls/sign-in`), and `/logout` |
+| `authn` | The sign-in service and `/authn-api`, its second factors, the wallet, SPNEGO and certificate sign-ins (`/tls/sign-in`), `/logout`, `/launch/{app}` and the YubiKey OTP validation server (`/wsapi`) |
 | `certificate-sign-in` | `/authn/certificate/continue`, the one request of a [certificate sign-in handoff](configure-tls.md#a-listener-of-its-own-for-the-card-the-handoff) that asks for a smart card or certificate. Map it to a listener whose `clientAuth` asks for one. It reads the sign-on session cookie, so the cookie rule below applies to it |
-| `portal` | The user portal |
+| `portal` | The user portal, and `/account-api` |
 | `report` | Reports at `/report`, and `/report-api` |
 | `admin-console` | The admin console, `/admin` |
 | `management-api` | `/admin-api` |
@@ -43,8 +43,9 @@ one, the paths it answers and where it is.
 | `federation`, `oidfed` | Federation relationships, and OpenID Federation |
 | `oid4vc` | OpenID4VCI, OpenID4VP, DIDs and the W3C VC API |
 | `scim`, `ssf`, `gnap`, `xacml` | SCIM, Shared Signals, GNAP, XACML |
-| `acme`, `est`, `scep`, `pki` | Certificate enrollment, and the certificate authority's public documents |
-| `kerberos`, `spiffe`, `tls`, `devices` | MS-KKDCP and SPNEGO pages, the SPIFFE bundle, the TLS views, the device test control |
+| `authzen`, `uma` | The AuthZEN Authorization API and its metadata; User-Managed Access 2.0 |
+| `acme`, `est`, `scep`, `pki` | Certificate enrollment, and the certificate authority's public documents (CRLs, OCSP, chains, the cryptographic metadata and the Web Key Directory) |
+| `kerberos`, `spiffe`, `tls` | MS-KKDCP, the SPIFFE bundle endpoint, the server certificate this service presents |
 
 `/healthcheck` is no application's: every listener answers it, for the load
 balancer in front of it.

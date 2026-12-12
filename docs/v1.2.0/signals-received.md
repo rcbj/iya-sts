@@ -80,9 +80,9 @@ In the order to check them:
 | Cause | What to do |
 |---|---|
 | `ssf.enabled` is off | this service is not a transmitter at all — nothing is built, queued or sent |
-| `ssf.internalReceivers` is off | the two streams are not seeded; everything else about Shared Signals is unaffected |
+| `ssf.internalReceivers` is off | the three streams are not seeded; everything else about Shared Signals is unaffected |
 | the stream was deleted | it is an **ordinary** stream: pause, narrow or delete it at `/admin/ssf` and it stays that way until a restart |
-| `ssf.internalPollMs` is 0 | the `ssf.internal-poll` job is off, so neither surface collects. Events queue on the stream and are visible at `/admin/ssf`, and reach neither page |
+| `ssf.internalPollMs` is 0 | the `ssf.internal-poll` job is off, so none of the three collects. Events queue on the streams and are visible at `/admin/ssf`, and reach none of them |
 | `caep.enabled` or `risc.enabled` is off | that vocabulary's types are not supported, so they are not delivered however the stream asked |
 
 The console's copy of this names the settings. The portal's does not — somebody

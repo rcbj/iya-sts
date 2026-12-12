@@ -58,7 +58,9 @@ its Entity Configuration is that identifier plus
   again after a restart.** A rotation by hand works in both modes.
 * **Fetching.** Every fetch a resolution or a crawl makes goes through the
   federation outbound policy (`federation.outbound`, `https`, no redirect, a
-  size cap and a timeout). Product mode dials a private address and pins it when `security.outboundAllowedHosts` admits it, and refuses a literal public IP address and a cloud metadata address.
+  size cap and a timeout). Product mode dials a private address and pins it
+  when `security.outboundAllowedHosts` admits it, and refuses a literal public
+  IP address and a cloud metadata address.
   Name a privately certified peer's CA in `federation.outboundCaFile`.
 * **Client registration through the federation is the same in both modes.**
   A relying party registered through a Trust Anchor you configured is a
@@ -273,8 +275,9 @@ api oidfed/revoke-key '{"kid":"<a retired key'"'"'s kid>","reason":"compromised"
 
 An emergency rotation without `confirm` is refused. A retired or revoked key
 is listed at `/oidfed/historical-keys`. The algorithm of new keys is
-`oidfed.signingAlg` (`ES384`; set `ES256` for a federation whose members verify nothing else); it takes effect at the next key made, so
-rotate by hand to change it at once.
+`oidfed.signingAlg` (`ES384`; set `ES256` for a federation whose members
+verify nothing else); it takes effect at the next key made, so rotate by hand
+to change it at once.
 
 ## Client registration through the federation
 
@@ -353,8 +356,9 @@ api federation/enable '{"id":"oidfed-rp"}'
 
 The realm's Entity Configuration then publishes `openid_relying_party`
 metadata: the relationship's assertion consumer service as a redirect URI,
-`private_key_jwt`, its key, and its `fedScope` as `scope`. Who the OP's people become here is the
-relationship's subject policy, as for any federation relationship
+`private_key_jwt`, its key, and its `fedScope` as `scope`. Who the OP's
+people become here is the relationship's subject policy, as for any
+federation relationship
 ([Configuring federation → Who a partner may sign in](configure-federation.md#who-a-partner-may-sign-in)).
 
 ## The Entity Collection
