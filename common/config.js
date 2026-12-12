@@ -7047,14 +7047,21 @@ const SETTINGS = [
   // THE ACCESS TOKEN'S SIGNING ALGORITHM (#139). It was RS256, hard-coded in
   // `helpers.signJwt()`. `default` keeps that, and signs PS256 under FAPI 1.0
   // Advanced (section 8.6); a named authorization server may carry its own
-  // (`access_token_signing_alg`). The list is the classical half of the JWS
-  // table: a post-quantum access token would need `accessToken()` to become
-  // asynchronous, which is rcbj's stated direction and not done here.
+  // (`access_token_signing_alg`). The list was the classical half of the
+  // JWS table until #2685, because a post-quantum access token needed
+  // `accessToken()` to become asynchronous. Every grant has minted through
+  // `accessTokenAsync()` and `refreshTokenAsync()` since #820, and
+  // `helpers.signJwtAsync()` signs a post-quantum algorithm with the key
+  // `signingKeyForAsync()` makes off the event loop (#657), so the list is
+  // every asymmetric JWS algorithm now: ML-DSA, SLH-DSA and the composites.
+  // The default is unchanged (what a client is SENT stays as it was), and
+  // `keys.postQuantumSigning` off still wins: `usableSigningAlg()` signs
+  // with the realm's default instead and says so once (STS-KEYS-0178).
   { key: 'oauth2.accessTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
     label: 'Access token signing algorithm',
     env: 'STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG', type: 'enum',
     enumValues: ['default'].concat(
-      algorithmRegistry.classicalAsymmetricJoseNames()),
+      algorithmRegistry.asymmetricJoseNames()),
     dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm access tokens (and refresh tokens) are ' +
                  'signed with, by this realm\'s key for it — every one is ' +
@@ -7063,7 +7070,11 @@ const SETTINGS = [
                  'keeps default). default is RS256, and PS256 under ' +
                  'FAPI 1.0 Advanced, which also refuses anything but PS256 ' +
                  'or ES256. A named authorization server may carry its own ' +
-                 '(access_token_signing_alg).' },
+                 '(access_token_signing_alg). The post-quantum choices ' +
+                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) ' +
+                 'need keys.postQuantumSigning on, and a resource server ' +
+                 'that verifies them; with it off the realm\'s default ' +
+                 'algorithm signs instead.' },
 
   // OPAQUE ACCESS TOKENS (#501). The default stays an RFC 9068 JWT. `opaque`
   // makes a NEW access token a 256-bit handle: the claims stay here, the
@@ -7973,9 +7984,16 @@ const SETTINGS = [
     // this `alg`, so a client that reads the key by its keyid also learns
     // the algorithm (RFC 9421 section 3.3.7 forbids the `alg` signature
     // parameter for a JWS name). The RSA key is published as RS256, which
-    // FAPI 2.0 does not allow, and SLH-DSA signs too slowly for a response.
+    // FAPI 2.0 does not allow, and SLH-DSA signs too slowly for a response:
+    // the response is signed on the event loop, and an SLH-DSA-128s
+    // signature is hundreds of milliseconds where an ML-DSA one is well
+    // under one. The composites (#2685) are an ML-DSA signature and a
+    // curve one, so they cost what the two cost and are offered; the
+    // realm holds a key for each (`pq_jose.PQ_ALGS`). ES256 stays the
+    // default: a choice here changes what every client is SENT.
     enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
+                 'ML-DSA-87']
+      .concat(algorithmRegistry.compositeJoseNames()),
     dflt: 'ES256', runtime: true,
     description: 'Which of the realm\'s signing keys signs a resource ' +
                  'response, by its JWS algorithm (RFC 9421 section 3.3.7). ' +
@@ -7984,7 +8002,11 @@ const SETTINGS = [
                  'the three FAPI 2.0 allows; EdDSA is its Ed25519 variant ' +
                  'only (oauth2.eddsaCurve must be Ed25519). The ML-DSA ' +
                  'choices are post-quantum, and a client must support RFC ' +
-                 '9964 to verify them.' },
+                 '9964 to verify them. The composite ML-DSA choices ' +
+                 '(draft-ietf-jose-pq-composite-sigs) are hybrids, and a ' +
+                 'client must support that draft. FAPI 2.0 allows none ' +
+                 'of the post-quantum choices, so a FAPI 2.0 client ' +
+                 'expects ES256 or EdDSA here.' },
   { key: 'oauth2.accessTokenRequireDpop', group: 'OAuth 2.0 / OIDC',
     label: 'Require DPoP for every access token',
     env: 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_DPOP', type: 'bool', dflt: false,
