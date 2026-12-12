@@ -7300,7 +7300,7 @@ Scope: `admin:write`.
 | `jwks.{key}` | any JSON |  |  |
 | `jwksUri` | string |  | A key set's jwks_uri, fetched under the outbound policy; not with `jwks`. |
 | `kind` | one of `x509`, `jwks`, `ssh`, `cosign`, `sigstore-root`, `tuf-root` |  | `x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152). |
-| `name` | string | yes | The truststore's name. |
+| `name` | string | yes | The truststore's name: once trimmed, 1 to 63 lower-case letters, digits and hyphens, starting with a letter or digit, and not one of the built-in names. A name this realm already holds is refused. |
 | `party` | string |  | A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>` or `oidfed-anchor:<entity id>`. Fixed once created. |
 | `sshKeys` | string |  | An `ssh` truststore's SSH CA public keys, in authorized_keys form, one per line (#2151). |
 

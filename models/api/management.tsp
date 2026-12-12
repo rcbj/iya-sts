@@ -34810,7 +34810,7 @@ op `showTruststore`(`requestBody/content/application~1json/schema`: {
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `createTruststore`(`requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The truststore's name.",`maxLength`:200}) `name`: string;
+    @js(#{`description`:"The truststore's name: once trimmed, 1 to 63 lower-case letters, digits and hyphens, starting with a letter or digit, and not one of the built-in names. A name this realm already holds is refused.",`maxLength`:200,`pattern`:"^\\s*[a-z0-9][a-z0-9-]{0,62}\\s*$",`x-handler-refuses`:#["pattern"]}) `name`: string;
     @js(#{`description`:"What it is for, for a reader."}) `description`?: string;
     @js(#{`description`:"`x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152).",`enum`:#["x509","jwks","ssh","cosign","sigstore-root","tuf-root"],`x-refused-by-handler`:true}) `kind`?: string;
     @js(#{`description`:"A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>` or `oidfed-anchor:<entity id>`. Fixed once created."}) `party`?: string;
