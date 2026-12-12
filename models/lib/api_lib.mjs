@@ -575,7 +575,9 @@ const QUERY_TEXT = '^[^\\u0000-\\u001F\\u007F]*$';
 function withQueryText(paths) {
   log.debug("Entering withQueryText().");
   const patterned = function (schema) {
+    log.debug("Entering patterned().");
     if (!schema || typeof schema !== 'object') {
+      log.debug("Leaving patterned(). No schema.");
       return;
     }
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -586,6 +588,7 @@ function withQueryText(paths) {
     if (types.indexOf('array') >= 0) {
       patterned(schema.items);
     }
+    log.debug("Leaving patterned().");
   };
   Object.keys(paths).forEach(function (path) {
     Object.keys(paths[path]).forEach(function (method) {

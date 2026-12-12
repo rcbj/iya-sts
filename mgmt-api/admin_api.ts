@@ -583,6 +583,9 @@ const NOT_ENFORCED_HERE = ['required'];
 // vendor extension (OpenAPI's `x-`), so the document says out loud which
 // sets are the handler's to refuse. A new use needs that argument made for
 // it — "the handler refuses it too" is not one; nearly every handler does.
+// #1394 made it for four sets the document had never stated at all, under
+// HANDLER_REFUSES's rule below: published so a caller can read them, and left
+// to the handler that already refused them in its own words.
 // ---------------------------------------------------------------------------
 const REFUSED_BY_HANDLER = 'x-refused-by-handler';
 
