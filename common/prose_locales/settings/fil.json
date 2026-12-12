@@ -9016,8 +9016,8 @@
     "text": "Limitasyon ng bulk operation"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "Ilang operation ang maaaring dalhin ng isang POST /scim/v2/Bulk, inilalathala bilang bulk.maxOperations. Tinatanggihan ng 413 at ng payloadTooLarge na scimType ang request na may dalang higit pa, na isang naaabot na negative na sulit magkaroon."
+    "en": "6b931f759790b0e2",
+    "text": "Ilang operation ang maaaring dalhin ng isang POST /scim/v2/Bulk, inilalathala bilang bulk.maxOperations. Tinatanggihan ng 413 nang walang scimType ang request na may dalang higit pa, na isang naaabot na negative na sulit magkaroon."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

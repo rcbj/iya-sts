@@ -9016,8 +9016,8 @@
     "text": "Bulk 作業上限"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "一次 POST /scim/v2/Bulk 可攜帶的作業數，以 bulk.maxOperations 發布。攜帶更多的要求會以 413 及 payloadTooLarge scimType 拒絕，這是值得具備的可觸及負面情境。"
+    "en": "6b931f759790b0e2",
+    "text": "一次 POST /scim/v2/Bulk 可攜帶的作業數，以 bulk.maxOperations 發布。攜帶更多的要求會以 413 拒絕，不附 scimType，這是值得具備的可觸及負面情境。"
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

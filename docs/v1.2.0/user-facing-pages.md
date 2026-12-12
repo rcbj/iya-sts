@@ -18,8 +18,9 @@ language ([Languages and regions](languages.md)):
 - **Yes, no chooser**: translated, but the page cannot carry a chooser. A
   page that submits itself has nothing to redraw.
 - **English**: deliberately not translated. A refusal on these pages is in
-  the page's language (#2006); the admin console's and the portal's refusals
-  are still English. The page that ends a browser flow follows the chosen
+  the page's language (#2006); the admin console's refusals are still
+  English, and so are the portal's except the one for too many changes
+  ([Languages and regions](languages.md)). The page that ends a browser flow follows the chosen
   language ([Languages and regions](languages.md)).
 
 ## Signing in
@@ -115,7 +116,9 @@ portal needs JavaScript; with scripts blocked it says so and shows nothing.
 Refresh and Sign out, and on the pages drawn for nobody (activation, a
 password reset, address verification). The Overview has a **Language and
 region** card: it sets the person's own `preferredLanguage`, or removes it
-to follow the browser. Error text stays English for now.
+to follow the browser. A refusal for too many changes in a short time is
+drawn in the page's language; every other refusal's text stays English for
+now.
 
 **On a smartphone** (a screen 640 CSS pixels wide or narrower; the width
 decides, never the browser's name) the column of pages folds behind a

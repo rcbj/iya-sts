@@ -143,7 +143,7 @@ The operation is `getConfigDump` in the
 {
   "format": "iya-sts-config-dump/1",
   "generatedAt": "2026-11-09T12:00:00.000Z",
-  "version": "1.2.0.20261109120000",
+  "version": "1.2.0.<build>",
   "scope": "service",
   "realm": "default",
   "configFile": "/usr/src/sts/env/local.js",

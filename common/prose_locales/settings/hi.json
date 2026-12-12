@@ -9016,8 +9016,8 @@
     "text": "थोक संक्रिया सीमा"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "एक POST /scim/v2/Bulk कितनी संक्रियाएँ ले जा सकता है, bulk.maxOperations के रूप में प्रकाशित। इससे अधिक ले जाने वाला अनुरोध 413 और payloadTooLarge scimType के साथ अस्वीकार किया जाता है, जो एक पहुँच योग्य नकारात्मक है जिसे रखना उचित है।"
+    "en": "6b931f759790b0e2",
+    "text": "एक POST /scim/v2/Bulk कितनी संक्रियाएँ ले जा सकता है, bulk.maxOperations के रूप में प्रकाशित। इससे अधिक ले जाने वाला अनुरोध 413 के साथ, बिना किसी scimType के, अस्वीकार किया जाता है, जो एक पहुँच योग्य नकारात्मक है जिसे रखना उचित है।"
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

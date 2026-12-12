@@ -2253,7 +2253,7 @@
   "scim.maxResults|label": "Maximum results per page",
   "scim.maxResults|description": "The largest page a list or a search will return, published as filter.maxResults in the ServiceProviderConfig and used as the page size when a client asks for none. A ?count larger than this is clamped rather than refused, which RFC 7644 section 3.4.2.4 permits — the ListResponse says what actually happened in itemsPerPage.",
   "scim.bulkMaxOperations|label": "Bulk operation limit",
-  "scim.bulkMaxOperations|description": "How many operations one POST /scim/v2/Bulk may carry, published as bulk.maxOperations. A request carrying more is refused with 413 and the payloadTooLarge scimType, which is a reachable negative worth having.",
+  "scim.bulkMaxOperations|description": "How many operations one POST /scim/v2/Bulk may carry, published as bulk.maxOperations. A request carrying more is refused with 413 and no scimType, which is a reachable negative worth having.",
   "scim.bulkMaxPayloadSize|label": "Bulk payload limit",
   "scim.bulkMaxPayloadSize|description": "The largest BulkRequest body in bytes, published as bulk.maxPayloadSize and CHECKED against that number rather than against the express body parser's service-wide 5 MB. A client reads a published limit as a promise, so a request refused at a different size than the document names would be the drift this arrangement exists to prevent.",
   "scim.authDiscovery|label": "Authenticate discovery too",

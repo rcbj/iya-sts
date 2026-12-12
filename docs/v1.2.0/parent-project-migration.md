@@ -16,7 +16,7 @@ subdirectories without complaint. If a document here still reads as though a
 reorganisation is pending, that document is the one that is wrong.
 
 **THE STANDING OBLIGATION ENDED WITH #1280 (2026-11-02).** This page used to
-say that what remained was a standing obligation — *The COPY set is a closure*
+say that what remained was a standing obligation — *The COPY set was a closure*
 below — to keep the parent's `tests/Dockerfile` able to load this repository's
 Kerberos modules. Nothing in this repository is vendored to or from the parent
 any more, so that is the parent's business now, and this page is history.
@@ -67,21 +67,22 @@ change at the line.
 
 ---
 
-## The COPY set is a closure, and it moves on THIS repository's schedule
+## The COPY set was a closure, and it moved on THIS repository's schedule
 
-This is the part that does not expire, and it is why bumping the pin is never
-purely a bump.
+Until #1280 this was the part that did not expire, and it was why bumping the
+pin was never purely a bump. Since #1280 it is the parent's business, and what
+follows is the record.
 
-The `sts/` lines in `tests/Dockerfile` are the **transitive closure** of what
+The `sts/` lines in `tests/Dockerfile` were the **transitive closure** of what
 `krb5_kdc.js`, `krb5_service.js` and `spnego.js` require — the modules the four
-in-process Kerberos jobs load directly. That set is computed from this
+in-process Kerberos jobs load directly. That set was computed from this
 repository's require graph, so **adding one `require()` to any module reachable
-from those three obliges that project to add a `COPY` line**, in the commit that
-bumps the pin across the change. Miss it and the job dies at load with
-`Cannot find module`, which names a file nobody edited and says nothing about a
+from those three obliged that project to add a `COPY` line**, in the commit that
+bumped the pin across the change. A missed one made the job die at load with
+`Cannot find module`, which named a file nobody edited and said nothing about a
 missing COPY line.
 
-The closure has grown four times so far, and each was invisible until it wasn't:
+The closure grew four times, and each was invisible until it wasn't:
 
 * `common/config_file.js`, when `CONFIG_FILE` began resolving against the
   package root;
@@ -99,20 +100,21 @@ And two changes that added NOTHING, which is worth as much: `admin-ui/`'s two
 diagram modules are required only by `admin.js`, which is not copied because no
 in-process job loads a console page — so `@dagrejs/dagre` needs no line either.
 
-**Rerun the walk after every bump.** Seed it with every `sts/**/*.js` the
-Dockerfile copies, follow each `require('./x')` and `require('../y/x')`, and
-require the result to be a subset of what is copied.
+**The walk was rerun after every bump**, until #1280: seeded with every
+`sts/**/*.js` the Dockerfile copied, it followed each `require('./x')` and
+`require('../y/x')`, and required the result to be a subset of what was
+copied.
 
 ---
 
-## What the next bump needs: nothing
+## The last walk: clean
 
-The walk is clean. Seeded from the three entry points against the pin the parent
-carries today — `c3b4294` on `feature/201` — the closure is **thirty files and
-every one of them is COPYd**.
+The last walk before #1280 was clean. Seeded from the three entry points
+against the pin the parent carried then — `c3b4294` on `feature/201` — the
+closure was **thirty files and every one of them was COPYd**.
 
-**`common/pq_jose.js` was the outstanding one and it is paid**, which is worth
-keeping here rather than deleting, because it is the live example of everything
+**`common/pq_jose.js` was the last outstanding one and it was paid**, which is
+worth keeping here rather than deleting, because it is the example of everything
 above and of the one rule that matters. `common/crypto.js` requires it for the
 post-quantum and composite signatures, and `crypto.js` is deep in the closure,
 so every in-process Kerberos job loads it. For a few days the parent's WORKING
@@ -128,9 +130,10 @@ all** — and they did, in the parent's `ab6b9cc`:
 COPY sts/common/pq_jose.js ./sts/common/
 ```
 
-**The obligation is the WALK, not any particular file.** Rerun it after every
-bump, and after any commit here that adds a require reachable from `krb5_kdc.js`,
-`krb5_service.js` or `spnego.js`.
+**The obligation was the WALK, not any particular file**: it was rerun after
+every bump, and after any commit here that added a require reachable from
+`krb5_kdc.js`, `krb5_service.js` or `spnego.js`. Since #1280 a require added
+here owes the parent nothing.
 
 ---
 

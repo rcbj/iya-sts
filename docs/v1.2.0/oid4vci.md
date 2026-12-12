@@ -576,10 +576,12 @@ See [Configuration](configuration.md) for how a value is resolved. Every
 * **In product the Transaction Code has a budget.** Five digits could otherwise
   be guessed at the token endpoint within the offer's lifetime, so the last
   allowed wrong code spends the pre-authorized code.
-* **An offer that authorizes something is gated in product.** A cross-device
-  or deferred offer carries a pre-authorized code, which is an authorization.
-  Minting one for a fixed user for anybody who loads the page is a test
-  control.
+* **An offer that authorizes something is made only for the person signed
+  in.** A cross-device or deferred offer carries a pre-authorized code, which
+  is an authorization, so the one door that makes one, in every mode, is
+  `/portal/wallet`, for the person signed in and on their sign-on session.
+  Until #594, development also had a page that minted one for a fixed user
+  (`oid4vci.offerUsername`) for anybody who loaded it.
 * **One status index per credential, and the bit is computed.** The same index
   in every list, and a status derived from the credential's own entry and its
   revocation mark, means `/admin/tokens`, Monitoring → Verifiable

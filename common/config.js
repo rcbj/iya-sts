@@ -17730,7 +17730,7 @@ const SETTINGS = [
     env: 'SCIM_BULK_MAX_OPERATIONS', type: 'int', dflt: 100, runtime: true,
     description: 'How many operations one POST /scim/v2/Bulk may carry, ' +
                  'published as bulk.maxOperations. A request carrying more ' +
-                 'is refused with 413 and the payloadTooLarge scimType, ' +
+                 'is refused with 413 and no scimType, ' +
                  'which is a reachable negative worth having.' },
 
   { key: 'scim.bulkMaxPayloadSize', group: 'SCIM', label: 'Bulk payload limit',
