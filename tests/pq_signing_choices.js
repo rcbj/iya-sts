@@ -449,12 +449,17 @@ function childMain() {
     config.clearOverride('oauth2.refreshTokenSigningAlg');
 
     // D6. The named server's member refuses a value outside the list.
-    const member = servers.setMember(servers.DEFAULT_ID,
+    servers.create({ id: 'pq-named' });
+    const member = servers.setMember('pq-named',
       'refresh_token_signing_alg', 'HS256');
+    const kept = servers.setMember('pq-named',
+      'refresh_token_signing_alg', 'ML-DSA-65');
     note(member && member.ok === false &&
-         errorCodes.codeOf(member) === 'STS-ADMIN-1120',
+         errorCodes.codeOf(member) === 'STS-ADMIN-1120' &&
+         kept && kept.ok === true,
          'D6. a named server\'s refresh_token_signing_alg outside the list ' +
-         'is refused STS-ADMIN-1120', JSON.stringify(member));
+         'is refused STS-ADMIN-1120, and ML-DSA-65 is kept',
+         JSON.stringify(member) + ' ' + JSON.stringify(kept));
 
     // D7. The access-token status list, both forms.
     set('oauth2.accessTokenStatusListSigningAlg', 'ML-DSA-65');
