@@ -373,9 +373,10 @@ async function body(t) {
   t.check(offRefusal && offRefusal.code === 'STS-VC-0195' &&
           offRefusal.credentialRequestDenied === true &&
           failedCheck(offVerified, 'Issuer signature') &&
-          offIssue === 'STS-VC-0187',
+          offIssue === 'STS-VC-0195',
           'C2. keys.postQuantumSigning off: the issuer refuses STS-VC-0195, ' +
-          'an AKP device key is refused, and the verifier refuses the MSO',
+          'an issue in ML-DSA-65 is refused before anything is signed, and ' +
+          'the verifier refuses the MSO',
           [offRefusal && offRefusal.code, offIssue,
            failedDetail(offVerified)].join(' '));
   // A wallet whose ML-DSA-44 key signs a DeviceAuth labelled ML-DSA-65.

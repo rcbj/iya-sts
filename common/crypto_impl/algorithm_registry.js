@@ -177,7 +177,8 @@ const RAW_SIGNATURE_FAMILIES = ['rsa-pkcs1', 'rsa-pss', 'ecdsa', 'eddsa',
 //
 // ADDING A NUMBER HERE WIDENS THE COSE SURFACES AND NOTHING ELSE: the
 // verifier's table, the passkey picker, `vc+cose`, the status-list
-// CWTs and, since #2687, an mdoc's MSO and DeviceAuth. The hybrids carried to X.509, CMS, EST, PKINIT and the HSM are
+// CWTs and, since #2687, an mdoc's MSO and DeviceAuth. The hybrids carried
+// to X.509, CMS, EST, PKINIT and the HSM are
 // `hybridNames()`'s own list below, which this table no longer is.
 const COMPOSITE_COSE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
 const PROVISIONAL_COSE = Object.freeze({
