@@ -561,7 +561,7 @@ class VcMdoc {
     result.issuerCertificateSource = 'an mdoc document signer certificate ' +
       'chaining to oid4vp.mdocTrustAnchors';
     const issuerProblem = this.coseVerifies(issuerAuth, issuerAuth.payload,
-                                            chained.leaf.x509.publicKey);
+                                            this.leafKey(chained.leaf));
     this.check(checks, 'Issuer signature', !issuerProblem,
                issuerProblem ? issuerProblem + '.'
                  : 'issuerAuth verifies against the document signer\'s key ' +
@@ -818,7 +818,26 @@ class VcMdoc {
         /^its /, ''));
     }
     log.debug("Leaving VcMdoc.statusListKey().");
-    return chained.leaf.x509.publicKey;
+    return this.leafKey(chained.leaf);
+  }
+
+  // A document signer's key as `verifyCoseSignature()` reads it. node reads
+  // no composite key out of a certificate (its `publicKey` getter throws),
+  // and an ML-DSA one only as a KeyObject the COSE table does not take, so a
+  // post-quantum certificate's key is `publicKeyFromSpki()`'s answer, whose
+  // algorithm the check compares with the signature's (#2687); a classical
+  // one is node's, as it always was.
+  private leafKey(leaf: any): any {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcMdoc.leafKey().");
+    const read = stsCrypto.publicKeyFromSpki(
+      stsCrypto.certificateSpkiDer(leaf.pem));
+    if (read && read.kind === 'pq') {
+      log.debug("Leaving VcMdoc.leafKey(). Post-quantum.");
+      return read;
+    }
+    log.debug("Leaving VcMdoc.leafKey(). Classical.");
+    return leaf.x509.publicKey;
   }
 }
 

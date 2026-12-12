@@ -4239,12 +4239,12 @@ class VcIssuer {
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
                   ((e && e.message) || e));
+        // Wallet compatibility mode (#657): a refusal of the request,
+        // section 8.3.1.2, logged with its code where it was found. And an
+        // mdoc's post-quantum algorithm this realm may not sign in now
+        // (#2687), under its own code.
         if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
-          // Wallet compatibility mode (#657): a refusal of the request,
-          // section 8.3.1.2, logged with its code where it was found. And
-          // an mdoc's post-quantum algorithm this realm may not sign in now
-          // (#2687), under its own code.
-          errorCodes.mark(res, String(e.code));
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI credential endpoint. Wallet " +
                     "compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);
@@ -4396,7 +4396,7 @@ class VcIssuer {
         if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
           // Wallet compatibility mode (#657), and an mdoc's refused
           // post-quantum algorithm (#2687), as at the credential endpoint.
-          errorCodes.mark(res, String(e.code));
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI deferred credential endpoint. " +
                     "Wallet compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);

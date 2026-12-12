@@ -58,7 +58,10 @@ const PINS = {
   // Status List Token is signed in the credentials' algorithm.
   // It was 'e9068b40e23af5709dfc807f2f637597'.
   coseStatus: 'ce643c2533164a123d754a71cc2d9002',
-  coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
+  // Moved on 2026-12-12 (#2687), deliberately: all five composites, since an
+  // mdoc's MSO and DeviceAuth may be signed in one.
+  // It was '1cbe09c75ffedeffcc47a0bc8e3bedfa'.
+  coseMdoc: 'b51cc185b4365d8ffa5682f3464d5fc3',
   xmlSignatureMethods: '682b1645360a11078960c86e44f21c74',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
@@ -207,7 +210,7 @@ module.exports = {
     t.check(views.coseMdoc.every(function (id) {
       return registry.bySpelling('cose', id).keyKind !== 'rsa';
     }), 'mdoc takes no RSA (ISO/IEC 18013-5)');
-    t.check(views.coseMdoc.length === 12 &&
+    t.check(views.coseMdoc.length === 17 &&
       Object.keys(views.coseStatus).length === 19 &&
       Object.keys(views.coseTable).length === 25,
     'the three COSE sets stay different sizes on purpose');

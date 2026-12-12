@@ -238,6 +238,8 @@ class VcMdocIssue {
       log.debug("Leaving VcMdocIssue.signingRefusal(). Signable.");
       return null;
     }
+    // Recorded under the cause's own code: STS-VC-0195 above, or the
+    // signature policy's (STS-KEYS-0282, a composite with post-quantum off).
     log.error(errorCodes.tag(cause.code) + 'vc_mdoc_issue: ' + cause.message);
     const err: any = new Error(cause.message);
     err.code = cause.code;

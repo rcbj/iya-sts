@@ -321,11 +321,17 @@ async function run(t) {
   [['SSH certificates',
     'the SSH drafts define ML-DSA with Ed25519 only, not P-384'],
    ['OpenPGP', 'draft-ietf-openpgp-pqc defines ML-DSA with Ed25519 and ' +
-    'Ed448, which common/crypto_impl/openpgp_pqc.js carries'],
-   ['mdoc', 'ISO 18013-5 fixes its algorithm list (#2687)']]
+    'Ed448, which common/crypto_impl/openpgp_pqc.js carries']]
     .forEach(function (one) {
     t.log.info('  · exempt: ' + one[0] + ' — ' + one[1]);
   });
+  // mdoc WAS EXEMPT until #2687 (rcbj, 2026-12-12): its MSO and DeviceAuth
+  // take every hybrid now, and tests/vc_mdoc_pq.js signs and verifies each.
+  t.check(HYBRIDS.every(function (name) {
+    return registry.coseIds('cose.mdoc')
+      .indexOf(registry.byId(name).cose) >= 0;
+  }), 'E2. an mdoc\'s COSE list names the hybrids (#2687; no longer ' +
+    'exempt)');
   log.debug("Leaving run().");
 }
 
