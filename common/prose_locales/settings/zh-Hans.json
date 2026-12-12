@@ -7604,8 +7604,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
+    "en": "9e3df7dd005ae7aa",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7654,6 +7654,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "签发机构 CA 通用名中的名称，也是每个 mdoc 的 issuing_authority 元素。钱包登录会请求此元素，它始终存在。"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc 签名算法"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "本领域签发的 mso_mdoc 的 Mobile Security Object 所用的 COSE 签名算法，因而也是其文档签名者持有的密钥。默认为 ES256（-7），即 ISO/IEC 18013-5 钱包验证的算法；要约仍可在同一密钥下选择 ESP256（-9）。可以选择 ML-DSA-44、-65 和 -87（RFC 9964，COSE -48 至 -50）以及组合算法 ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，临时 COSE -57、-56、-55、-54 和 -58）：ISO/IEC 18013-5 未列出其中任何一个，因此普通钱包不会验证这样的 mdoc。后量子选择由持有该密钥的文档签名者签名，该签名者隶属于第二个 ML-DSA-87 签发机构 CA（IACA），在 GET /oid4vci/mdoc-iaca 中列于第一个之后；元数据将其列在最前，位于 -7 和 -9 之前，mdoc 状态列表也用它签名。当 keys.postQuantumSigning 关闭或 oid4vc.walletCompatibility 开启时被拒绝，且不会以其他算法代签。"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",

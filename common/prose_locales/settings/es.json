@@ -7604,8 +7604,8 @@
     "text": "Algoritmo de firma de las credenciales"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "El algoritmo JWS con el que se firman las credenciales dc+sd-jwt y jwt_vc_json — incluidos los poscuánticos — y con el que se firman las listas de estado de este dominio, y el que usa la Domain Linkage Credential de la DID Configuration. El credential_signing_alg_values_supported de los metadatos lo nombra, /oauth2/jwks y /.well-known/did.json publican la clave, y el Verifier de este servicio comprueba contra él. ldp_vc es bbs-2023 y no se ve afectado. Una credencial ya emitida conserva el algoritmo con el que se firmó. oid4vc.walletCompatibility rechaza aquí uno poscuántico o compuesto. Un mso_mdoc se firma con COSE ES256 (-7) o ESP256 (-9), no con este algoritmo. ES384 por defecto (2026-12-08, #2529): CNSA 1.0 de la NSA designa ECDSA P-384 como la firma clásica; una instalación actualizada desde 1.1 conserva RS256, escrito por el script de actualización."
+    "en": "9e3df7dd005ae7aa",
+    "text": "El algoritmo JWS con el que se firman las credenciales dc+sd-jwt y jwt_vc_json — incluidos los poscuánticos — y con el que se firman las listas de estado de este dominio, y el que usa la Domain Linkage Credential de la DID Configuration. El credential_signing_alg_values_supported de los metadatos lo nombra, /oauth2/jwks y /.well-known/did.json publican la clave, y el Verifier de este servicio comprueba contra él. ldp_vc es bbs-2023 y no se ve afectado. Una credencial ya emitida conserva el algoritmo con el que se firmó. oid4vc.walletCompatibility rechaza aquí uno poscuántico o compuesto. Un mso_mdoc se firma con oid4vci.mdocSigningAlgorithm, no con este algoritmo. ES384 por defecto (2026-12-08, #2529): CNSA 1.0 de la NSA designa ECDSA P-384 como la firma clásica; una instalación actualizada desde 1.1 conserva RS256, escrito por el script de actualización."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7654,6 +7654,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "El nombre en el nombre común de la CA de la autoridad emisora y el elemento issuing_authority de cada mdoc. Un inicio de sesión con billetera pide este elemento, que siempre está presente."
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "Algoritmo de firma de mdoc"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "El algoritmo COSE con el que se firma el Mobile Security Object de un mso_mdoc que emite este dominio, y por tanto la clave que tiene su firmante del documento. ES256 (-7) por defecto, el algoritmo que verifican las billeteras ISO/IEC 18013-5; una oferta aún puede elegir ESP256 (-9) con la misma clave. Pueden elegirse ML-DSA-44, -65 y -87 (RFC 9964, COSE -48 a -50) y los compuestos ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 y ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, COSE provisionales -57, -56, -55, -54 y -58): ISO/IEC 18013-5 no enumera ninguno, así que una billetera estándar no verificará ese mdoc. Una elección poscuántica la firma un firmante del documento de esa clave bajo una segunda CA emisora (IACA) ML-DSA-87, publicada en GET /oid4vci/mdoc-iaca después de la primera; los metadatos la nombran primero, antes de -7 y -9, y la lista de estado de mdoc también se firma con ella. Se rechaza, sin firmar nada en su lugar, mientras keys.postQuantumSigning esté desactivado u oid4vc.walletCompatibility esté activado."
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
