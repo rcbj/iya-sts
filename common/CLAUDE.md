@@ -1109,7 +1109,7 @@ obvious:
   SAML assertion built for an RSTR is the WS-Trust surface's. Code on no
   surface (federation, the console, jobs) has no composite. A test calls
   `withXmlSurface()`. Each surface reads `<surface>.xmlComposites` (sign,
-  accept, encrypt, decrypt; `STS-KEYS-0295`) and `<surface>.signatureAlgorithm`
+  accept, encrypt, decrypt; `STS-KEYS-0296`) and `<surface>.signatureAlgorithm`
   (empty: `saml.signatureAlgorithm`); `helpers.xmlSignatureChoice()` reads
   the surface's, so `STS.xmlSigner` and `signatureOptions()` follow. The
   realm-wide `saml.signatureAlgorithms`/`acceptedSignatureAlgorithms` never

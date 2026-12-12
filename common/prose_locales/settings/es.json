@@ -6364,8 +6364,8 @@
     "text": "Algoritmos XML compuestos (provisionales)"
   },
   "wstrust.xmlComposites|description": {
-    "en": "784ef5837caca497",
-    "text": "Los algoritmos compuestos que usa WS-Trust (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Trust y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0295). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+    "en": "95b9bb70a70fb442",
+    "text": "Los algoritmos compuestos que usa WS-Trust (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Trust y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
   },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6380,8 +6380,8 @@
     "text": "Algoritmos XML compuestos (provisionales)"
   },
   "saml2.xmlComposites|description": {
-    "en": "3655f985fedb6c3d",
-    "text": "Los algoritmos compuestos que usa SAML 2.0 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 2.0 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0295). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+    "en": "629852e2e0430066",
+    "text": "Los algoritmos compuestos que usa SAML 2.0 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 2.0 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
   },
   "saml11.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6396,8 +6396,8 @@
     "text": "Algoritmos XML compuestos (provisionales)"
   },
   "saml11.xmlComposites|description": {
-    "en": "ec3b519402b1743f",
-    "text": "Los algoritmos compuestos que usa SAML 1.1 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 1.1 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0295). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+    "en": "adc978ce2f0afa49",
+    "text": "Los algoritmos compuestos que usa SAML 1.1 (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para SAML 1.1 y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
   },
   "wsfed.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6412,8 +6412,8 @@
     "text": "Algoritmos XML compuestos (provisionales)"
   },
   "wsfed.xmlComposites|description": {
-    "en": "075ca066eada5a2d",
-    "text": "Los algoritmos compuestos que usa WS-Federation (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Federation y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0295). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
+    "en": "e46faf31f2723a6f",
+    "text": "Los algoritmos compuestos que usa WS-Federation (#2696), ninguno por defecto: ML-DSA-65-ES384 y ML-DSA-87-ES384 (RFC 10073) para firmar y aceptar, y ml-kem-768-x25519, ml-kem-768-p256 y ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para cifrar hacia un certificado destinatario que tenga esa clave y descifrar con una. Se habilitan aquí para WS-Federation y en ningún otro sitio; una superficie que no lista uno lo rechaza (STS-KEYS-0296). ADVERTENCIA: todo identificador XML con el que se escriben es PROVISIONAL — propio de este servicio, en el espacio de nombres de draft-eastlake-rfc9231bis-xmlsec-uris, hasta que una norma nombre uno — y cambiará. Esta lista no afecta a los algoritmos clásicos ni a los puramente poscuánticos."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",

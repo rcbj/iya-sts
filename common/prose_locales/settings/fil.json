@@ -6364,8 +6364,8 @@
     "text": "Mga composite na XML algorithm (pansamantala)"
   },
   "wstrust.xmlComposites|description": {
-    "en": "784ef5837caca497",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0295). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+    "en": "95b9bb70a70fb442",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6380,8 +6380,8 @@
     "text": "Mga composite na XML algorithm (pansamantala)"
   },
   "saml2.xmlComposites|description": {
-    "en": "3655f985fedb6c3d",
-    "text": "Ang mga composite na algorithm na ginagamit ng SAML 2.0 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 2.0 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0295). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+    "en": "629852e2e0430066",
+    "text": "Ang mga composite na algorithm na ginagamit ng SAML 2.0 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 2.0 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "saml11.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6396,8 +6396,8 @@
     "text": "Mga composite na XML algorithm (pansamantala)"
   },
   "saml11.xmlComposites|description": {
-    "en": "ec3b519402b1743f",
-    "text": "Ang mga composite na algorithm na ginagamit ng SAML 1.1 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 1.1 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0295). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+    "en": "adc978ce2f0afa49",
+    "text": "Ang mga composite na algorithm na ginagamit ng SAML 1.1 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 1.1 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "wsfed.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6412,8 +6412,8 @@
     "text": "Mga composite na XML algorithm (pansamantala)"
   },
   "wsfed.xmlComposites|description": {
-    "en": "075ca066eada5a2d",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0295). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+    "en": "e46faf31f2723a6f",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",

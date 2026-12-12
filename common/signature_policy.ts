@@ -465,14 +465,14 @@ class SignaturePolicy {
   static xmlCompositeCause(name: string): Cause | null {
     const surface = SignaturePolicy.xmlSurface();
     if (!surface) {
-      return { code: 'STS-KEYS-0295',
+      return { code: 'STS-KEYS-0296',
                message: name + ' is a composite whose XML identifier is ' +
                  'provisional, and it is enabled per XML surface ' +
                  '(wstrust, saml2, saml11 or wsfed .xmlComposites); this is ' +
                  'none of them.' };
     }
     if (SignaturePolicy.xmlComposites(surface).indexOf(String(name)) < 0) {
-      return { code: 'STS-KEYS-0295',
+      return { code: 'STS-KEYS-0296',
                message: name + ' is a composite whose XML identifier is ' +
                  'provisional, and ' + XML_SURFACES[surface] + ' does not ' +
                  'use it: ' + surface + '.xmlComposites does not list it.' };

@@ -6364,8 +6364,8 @@
     "text": "Sammansatta XML-algoritmer (provisoriska)"
   },
   "wstrust.xmlComposites|description": {
-    "en": "784ef5837caca497",
-    "text": "De sammansatta algoritmer som WS-Trust använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Trust och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0295). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+    "en": "95b9bb70a70fb442",
+    "text": "De sammansatta algoritmer som WS-Trust använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Trust och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6380,8 +6380,8 @@
     "text": "Sammansatta XML-algoritmer (provisoriska)"
   },
   "saml2.xmlComposites|description": {
-    "en": "3655f985fedb6c3d",
-    "text": "De sammansatta algoritmer som SAML 2.0 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 2.0 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0295). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+    "en": "629852e2e0430066",
+    "text": "De sammansatta algoritmer som SAML 2.0 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 2.0 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "saml11.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6396,8 +6396,8 @@
     "text": "Sammansatta XML-algoritmer (provisoriska)"
   },
   "saml11.xmlComposites|description": {
-    "en": "ec3b519402b1743f",
-    "text": "De sammansatta algoritmer som SAML 1.1 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 1.1 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0295). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+    "en": "adc978ce2f0afa49",
+    "text": "De sammansatta algoritmer som SAML 1.1 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 1.1 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "wsfed.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6412,8 +6412,8 @@
     "text": "Sammansatta XML-algoritmer (provisoriska)"
   },
   "wsfed.xmlComposites|description": {
-    "en": "075ca066eada5a2d",
-    "text": "De sammansatta algoritmer som WS-Federation använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Federation och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0295). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+    "en": "e46faf31f2723a6f",
+    "text": "De sammansatta algoritmer som WS-Federation använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Federation och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",

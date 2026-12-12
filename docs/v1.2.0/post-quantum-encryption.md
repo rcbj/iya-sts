@@ -249,7 +249,7 @@ and its keyUsage is `keyEncipherment`.
 composites it uses in its own setting: `wstrust.xmlComposites`,
 `saml2.xmlComposites`, `saml11.xmlComposites` or `wsfed.xmlComposites`. A
 surface that does not list a composite neither encrypts to it nor decrypts
-with it, and reports `STS-KEYS-0295`.
+with it, and reports `STS-KEYS-0296`.
 
 **The identifiers are provisional, and will change.** No standard yet names
 an XML identifier for a composite KEM. These URIs belong to this service and

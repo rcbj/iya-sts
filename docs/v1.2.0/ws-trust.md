@@ -1113,7 +1113,7 @@ will change to the published ones, and the provisional ones will be kept as a
 legacy mode.
 
 If a surface does not list a composite, it refuses to sign with it, verify
-it, encrypt to it or decrypt with it, with code `STS-KEYS-0295`. Each of the
+it, encrypt to it or decrypt with it, with code `STS-KEYS-0296`. Each of the
 other XML surfaces has the same two settings: `saml2.*`, `saml11.*` and
 `wsfed.*`.
 

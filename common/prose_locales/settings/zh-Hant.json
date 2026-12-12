@@ -6364,8 +6364,8 @@
     "text": "組合 XML 演算法（暫定）"
   },
   "wstrust.xmlComposites|description": {
-    "en": "784ef5837caca497",
-    "text": "WS-Trust 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Trust 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0295）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+    "en": "95b9bb70a70fb442",
+    "text": "WS-Trust 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Trust 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
   },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6380,8 +6380,8 @@
     "text": "組合 XML 演算法（暫定）"
   },
   "saml2.xmlComposites|description": {
-    "en": "3655f985fedb6c3d",
-    "text": "SAML 2.0 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 2.0 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0295）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+    "en": "629852e2e0430066",
+    "text": "SAML 2.0 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 2.0 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
   },
   "saml11.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6396,8 +6396,8 @@
     "text": "組合 XML 演算法（暫定）"
   },
   "saml11.xmlComposites|description": {
-    "en": "ec3b519402b1743f",
-    "text": "SAML 1.1 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 1.1 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0295）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+    "en": "adc978ce2f0afa49",
+    "text": "SAML 1.1 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 SAML 1.1 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
   },
   "wsfed.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6412,8 +6412,8 @@
     "text": "組合 XML 演算法（暫定）"
   },
   "wsfed.xmlComposites|description": {
-    "en": "075ca066eada5a2d",
-    "text": "WS-Federation 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Federation 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0295）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
+    "en": "e46faf31f2723a6f",
+    "text": "WS-Federation 使用的組合演算法（#2696），預設不啟用：ML-DSA-65-ES384 與 ML-DSA-87-ES384（RFC 10073）用於簽章與接受簽章；ml-kem-768-x25519、ml-kem-768-p256 與 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用於對持有該金鑰的收件者憑證加密，以及以該金鑰解密。此處僅為 WS-Federation 啟用，其他地方不啟用；未列出某演算法的介面會拒絕它（STS-KEYS-0296）。警告：它們所使用的每個 XML 識別碼都是暫定的——在某項標準命名之前屬於本服務自有，位於 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空間中——且將會變更。傳統演算法與純後量子演算法不受此清單影響。"
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",

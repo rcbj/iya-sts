@@ -316,7 +316,7 @@ function xmlSurfaceCompositesDescription(surface) {
     'ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) to encrypt to a ' +
     'recipient certificate holding that key and to decrypt with one. ' +
     'Enabled here for ' + name + ' and nowhere else; a surface that does ' +
-    'not list one refuses it (STS-KEYS-0295). WARNING: every XML identifier ' +
+    'not list one refuses it (STS-KEYS-0296). WARNING: every XML identifier ' +
     'they are written under is PROVISIONAL — this service\'s own, in ' +
     'draft-eastlake-rfc9231bis-xmlsec-uris\' namespace, until a standard ' +
     'names one — and will change. Classical and pure post-quantum ' +

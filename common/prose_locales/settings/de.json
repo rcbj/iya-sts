@@ -6364,8 +6364,8 @@
     "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
   },
   "wstrust.xmlComposites|description": {
-    "en": "784ef5837caca497",
-    "text": "Die zusammengesetzten Algorithmen, die WS-Trust verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Trust aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+    "en": "95b9bb70a70fb442",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Trust verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Trust aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
   },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6380,8 +6380,8 @@
     "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
   },
   "saml2.xmlComposites|description": {
-    "en": "3655f985fedb6c3d",
-    "text": "Die zusammengesetzten Algorithmen, die SAML 2.0 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 2.0 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+    "en": "629852e2e0430066",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 2.0 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 2.0 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
   },
   "saml11.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6396,8 +6396,8 @@
     "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
   },
   "saml11.xmlComposites|description": {
-    "en": "ec3b519402b1743f",
-    "text": "Die zusammengesetzten Algorithmen, die SAML 1.1 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 1.1 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+    "en": "adc978ce2f0afa49",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 1.1 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 1.1 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
   },
   "wsfed.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
@@ -6412,8 +6412,8 @@
     "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
   },
   "wsfed.xmlComposites|description": {
-    "en": "075ca066eada5a2d",
-    "text": "Die zusammengesetzten Algorithmen, die WS-Federation verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Federation aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+    "en": "e46faf31f2723a6f",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Federation verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Federation aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0296). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",

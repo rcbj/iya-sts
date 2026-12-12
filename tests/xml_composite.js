@@ -18,7 +18,7 @@
 //
 //   A. off by default: every surface's `xmlComposites` and
 //      `signatureAlgorithm` are empty; a composite is refused outside every
-//      surface and on a surface that does not list it (STS-KEYS-0295), to
+//      surface and on a surface that does not list it (STS-KEYS-0296), to
 //      sign, verify, encrypt and decrypt; a surface that chose a composite
 //      it does not list signs with saml.signatureAlgorithm; the realm-wide
 //      lists never offer one;
@@ -212,16 +212,16 @@ async function childBody() {
             'surface signs with saml.signatureAlgorithm');
   });
   const outside = signaturePolicy.xmlCompositeCause('ML-DSA-65-ES384');
-  t.check(outside && outside.code === 'STS-KEYS-0295' &&
+  t.check(outside && outside.code === 'STS-KEYS-0296' &&
           signaturePolicy.xmlSurface() === '',
           'A2. outside every XML surface a composite is refused ' +
-          '(STS-KEYS-0295)', JSON.stringify(outside));
+          '(STS-KEYS-0296)', JSON.stringify(outside));
   const notListed = on('saml2', function () {
     return [signaturePolicy.signCause('xml', URIS['ML-DSA-87-ES384']),
             signaturePolicy.acceptCause('xml', URIS['ML-DSA-87-ES384'])];
   });
   t.check(notListed.every(function (one) {
-    return one && one.code === 'STS-KEYS-0295';
+    return one && one.code === 'STS-KEYS-0296';
   }), 'A3. a surface that does not list a composite neither signs with nor ' +
       'accepts it', JSON.stringify(notListed));
   enable('saml11', [], 'ml-dsa-65-es384');
@@ -256,7 +256,7 @@ async function childBody() {
                                           algorithm: 'aes256-gcm' });
     });
   });
-  t.check(kemCert.ok && sealOff === 'STS-KEYS-0295',
+  t.check(kemCert.ok && sealOff === 'STS-KEYS-0296',
           'A6. encrypting to a composite ML-KEM recipient is refused where ' +
           'the surface does not list it', sealOff + ' ' +
           JSON.stringify(kemCert.errors || ''));
@@ -354,7 +354,7 @@ async function childBody() {
               'certificate and a tampered document do not verify',
               JSON.stringify([wrongKey, tampered]).slice(0, 600));
       t.check(refused && !refused.ok &&
-              (errorCodes.codeOf(refused) === 'STS-KEYS-0295' ||
+              (errorCodes.codeOf(refused) === 'STS-KEYS-0296' ||
                /provisional/.test(String(refused.why || ''))),
               'C4. ' + s + ' / ' + alg + ': ' + elsewhere + ', which does ' +
               'not list it, refuses it', JSON.stringify(refused));
@@ -449,9 +449,9 @@ async function childBody() {
       }), pairs['ml-kem-1024-p384'].keyPem);
     });
     t.check(!decryptOff.ok &&
-            errorCodes.codeOf(decryptOff) === 'STS-KEYS-0295',
+            errorCodes.codeOf(decryptOff) === 'STS-KEYS-0296',
             'D5. ' + s + ', not listing it, refuses to decrypt a composite ' +
-            'ML-KEM (STS-KEYS-0295)', JSON.stringify(decryptOff));
+            'ML-KEM (STS-KEYS-0296)', JSON.stringify(decryptOff));
   }
   const handles = KEMS.every(function (kem) {
     const spki = stsCrypto.parseCertificate(pairs[kem].certPem).raw;

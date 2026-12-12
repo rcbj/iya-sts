@@ -4718,7 +4718,7 @@ const CODES = [
       'is made. Logged at error level where it could not be destroyed, ' +
       'naming its CKA_ID, an object no reference names (#2637).',
     spec: 'none — the key is made in software or the build is refused' },
-  { code: 'STS-KEYS-0295',
+  { code: 'STS-KEYS-0296',
     summary: 'A composite XML algorithm (ML-DSA-65-ES384 or ML-DSA-87-ES384 ' +
       'to sign or verify, ml-kem-768-x25519, ml-kem-768-p256 or ' +
       'ml-kem-1024-p384 to encrypt or decrypt) was asked for on an XML ' +
