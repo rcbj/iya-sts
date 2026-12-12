@@ -154,11 +154,11 @@ those are not, and each surface's row is read from the settings in force.
 Symmetric cryptography is a third category, where Grover costs a square root
 and the answer is key length — which makes **Kerberos the family least affected**,
 having no public-key cryptography in it at all. The most instructive row is
-DPoP, whose list takes ML-DSA-44, -65 and -87 and no other post-quantum
-algorithm: a proof is bound through a JWK thumbprint, which RFC 9964 defines
-for `AKP` keys, and those three are the post-quantum algorithms the JOSE
-registry names. SLH-DSA and the composites are signed here under draft names,
-so a proof in one would bind to a name no client could interoperate on.
+DPoP, whose list takes every post-quantum JWS algorithm: a proof is bound
+through a JWK thumbprint, which RFC 9964 defines for `AKP` keys, and every
+post-quantum key here is one. Only ML-DSA-44, -65 and -87 are in the JOSE
+registry; SLH-DSA and the composites are signed under draft names, so a proof
+in one binds to a name a later revision of its draft may change.
 
 **It publishes no private key and no secret** — key types, key identifiers,
 curve names, certificate fingerprints and validity dates, all already readable

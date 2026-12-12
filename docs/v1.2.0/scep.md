@@ -373,6 +373,15 @@ changed — the console page, or `POST /admin-api/config/set`.
 * **The CA, OCSP-responder and KDC profiles are never issued.** A challenge for
   one cannot even be created.
 
+
+## Post-quantum support
+
+**No.** SCEP issues for RSA keys only, because its reply is encrypted to the
+requester with RSA key transport. Use [EST](est.md#post-quantum-support) or
+[ACME](acme.md#post-quantum-support) for a post-quantum key.
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [PKI](pki.md) — the realm's certificate authority, its profiles, CRLs and

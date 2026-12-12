@@ -349,6 +349,19 @@ changed on `/admin/saml11` or `/admin/saml-assertions`, or with
   them. Failures are recorded under `STS-SAML-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes, for signatures.** SAML 1.1 assertions are signed and verified through
+the same XML Signature code and settings as SAML 2.0's: ML-DSA-44, ML-DSA-65,
+ML-DSA-87 and SLH-DSA are verified, and a realm signs with one when
+`saml.signatureAlgorithm` names it and it holds a post-quantum XML signing key
+(`keys.signerModel` `hybrid-groups`). The default is RSA-SHA256. There is no
+composite XML Signature identifier. [SAML 2.0](saml2-sso.md#post-quantum-support)
+has the details.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [SAML 2.0 Web Browser SSO](saml2-sso.md), including the assertion settings

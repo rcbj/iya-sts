@@ -1021,6 +1021,18 @@ the domain; the list stays until the removal is processed.
 * Failures are recorded under `STS-TLS-NNNN`, `STS-PKI-NNNN` and
   `STS-PROXY-NNNN` codes — see [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** Every listener offers the hybrid ML-KEM groups `X25519MLKEM768`,
+`SecP256r1MLKEM768` and `SecP384r1MLKEM1024` first, by default (`tls.groups`;
+`tls.pqcOnly` refuses a classical handshake). A listener can present an
+ML-DSA certificate beside its RSA one (`tls.certificateAlgorithms`) and sign
+the handshake with ML-DSA. Composite TLS certificates are not possible until
+OpenSSL can use a composite key on a chain.
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [OAuth security profiles](oauth-security.md) — RFC 8705 client

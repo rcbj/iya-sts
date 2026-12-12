@@ -1028,6 +1028,16 @@ HTTP route. `GET /spiffe` and `/admin/cert-issuance#cert-spiffe-overview` report
 is recorded under an `STS-SPIFFE-NNNN` code on the audit row and the log line,
 and never sent to a client. See [error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Partly.** `x509pop` node attestation accepts an agent certificate with an
+ML-DSA, SLH-DSA or composite key, and docker sigstore attestation accepts
+post-quantum cosign keys. Workload API connections are protected by TLS, whose
+key exchange is hybrid ML-KEM by default.
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [TLS](supported-algorithms.md#tls) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [PKI](pki.md): the Root, the realm Intermediate and the SPIFFE Issuing CA

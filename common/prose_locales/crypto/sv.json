@@ -272,8 +272,8 @@
     "text": "Anspråksuppsättningen inuti JWS. `oauth2.clockSkewS` tillämpas överallt där den här tjänsten läser tillbaka en token den signerat, på ETT ställe sedan 2026-08-27 — fyra av de tio anropsställen som tidigare gjorde det hade i tysthet slutat."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full för RSA, EC, OKP och oct, vilket är varje nyckeltyp som RFC:n definierar medlemmar för. DET FINNS INGET TUMAVTRYCK FÖR `AKP`, postkvantnyckeltypen, och det är därför PQ-algoritmerna är undantagna från DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full för RSA, EC, OKP och oct, vilket är varje nyckeltyp som RFC:n definierar medlemmar för, och för `AKP`, postkvantnyckeltypen, vars medlemmar RFC 9964 definierar (`alg`, `kty`, `pub`). DPoP binder varje postkvantalgoritm genom det."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

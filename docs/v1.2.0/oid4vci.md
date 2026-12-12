@@ -631,6 +631,18 @@ See [Configuration](configuration.md) for how a value is resolved. Every
 * Every failure is recorded under an `STS-VC-NNNN` code; see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** `dc+sd-jwt` and `jwt_vc_json` credentials can be signed with any
+asymmetric JWS algorithm, ML-DSA (RFC 9964), SLH-DSA and composite ML-DSA
+included (`oid4vci.credentialSigningAlgorithm`, ES384 by default), and proofs
+of possession verify under them. `mso_mdoc` credentials are ES256, because
+ISO/IEC 18013-5 lists no ML-DSA algorithm yet. Wallet compatibility mode turns
+all of it off.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Verifiable credentials and wallets (OID4VC)](verifiable-credentials.md):

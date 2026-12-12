@@ -973,6 +973,16 @@ a log line. The most common:
 
 [Error codes](error-codes.md) lists all of them.
 
+
+## Post-quantum support
+
+**Through TLS and tokens.** SCIM rides on the service's TLS listener (hybrid
+ML-KEM key exchange by default) and on its credentials: an OAuth access token
+from this service, verified like any other, may be signed with ML-DSA
+([OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support)).
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [LDAP](ldap.md): the directory SCIM writes into

@@ -272,8 +272,8 @@
     "text": "JWS 内部的声明集。只要本服务读回自己签名的令牌，就会应用 `oauth2.clockSkewS`，自 2026-08-27 起只在一个地方应用——以前这样做的十个调用点中，有四个已悄然停止应用。"
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full：适用于 RSA、EC、OKP 和 oct，这涵盖了该 RFC 为之定义成员的所有密钥类型。后量子密钥类型 `AKP` 没有指纹，这正是 PQ 算法被排除在 DPoP 之外的原因。"
+    "en": "2aeec8b127bca5d7",
+    "text": "full：适用于 RSA、EC、OKP 和 oct，这涵盖了该 RFC 为之定义成员的所有密钥类型；也适用于后量子密钥类型 `AKP`，其成员由 RFC 9964 定义（`alg`、`kty`、`pub`）。DPoP 通过它绑定每一种后量子算法。"
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

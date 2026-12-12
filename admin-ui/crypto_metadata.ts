@@ -389,9 +389,9 @@ const STANDARDS = [
   { key: 'thumbprint', name: 'JWK Thumbprint',
     specs: ['RFC 7638'],
     coverage: 'full for RSA, EC, OKP and oct, which is every key type the ' +
-              'RFC defines members for. THERE IS NO THUMBPRINT FOR `AKP`, ' +
-              'the post-quantum key type, and that is why the PQ algorithms ' +
-              'are excluded from DPoP.',
+              'RFC defines members for, and for `AKP`, the post-quantum key ' +
+              'type, whose members RFC 9964 defines (`alg`, `kty`, `pub`). ' +
+              'DPoP binds every post-quantum algorithm through it.',
     what: 'One canonicalization, one SHA-256, one place — there were two ' +
           'implementations of it here before 2026-08-27.' },
   { key: 'dpop', name: 'DPoP — Demonstrating Proof of Possession',

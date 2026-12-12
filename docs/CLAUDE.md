@@ -200,6 +200,21 @@ form is `openapi/`, above. `postgres-schema.md` stays the explanation of
 the tables and is not regenerated. `ldap-schema.md` stays the explanation
 of the names.
 
+**AND `supported-algorithms.md` IS THE FIFTH (#2684, rcbj 2026-12-12).**
+Every signature algorithm in `common/crypto_impl/algorithm_registry.js`, by
+surface, written between two markers by
+`node common/crypto_impl/algorithm_docs.js --docs` and held by
+`tests/supported_algorithms_page.js`. It copies what `GET /crypto/metadata`
+publishes, which the rule above refuses. rcbj asked for it because a reader of
+the site (or a search engine, or a language model) has no running service, and
+could not find that this service signs with ML-DSA at all. A registry row owes a
+regeneration in the same commit. **Every protocol page's
+`## Post-quantum support` section links to one of its surface anchors and to
+`post-quantum.md`.** The test holds each link to a heading. A new protocol page
+owes such a section. `post-quantum.md` itself is written by hand, one row per
+use case. A change that moves a use case's post-quantum support changes its
+row and the protocol page's section in the same commit.
+
 Adding a page: write the markdown in the latest version's folder, add it
 to the right section of that version's `_data/navigation/<nav>.yml` so it
 appears in the sidebar, and link it from

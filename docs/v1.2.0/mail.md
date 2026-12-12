@@ -529,6 +529,16 @@ read it, and `/admin/mode` reports ASVS 5.0.0 11.3.3 as not met while it is
 set in product mode. See [OpenPGP keys and encrypted
 mail](openpgp.md#encrypted-mail).
 
+
+## Post-quantum support
+
+**Yes for encryption, not for DKIM.** S/MIME encrypts to an ML-KEM
+certificate, and OpenPGP signs and encrypts with its post-quantum and
+composite algorithms ([OpenPGP](openpgp.md)). DKIM has no post-quantum
+algorithm registered yet.
+
+**Every algorithm, by name:** [DKIM](supported-algorithms.md#dkim) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Where to look
 
 | | |

@@ -762,6 +762,19 @@ see [OpenID4VCI](oid4vci.md#configuration). See
   Failures are recorded under `STS-VC-NNNN` codes; see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** The verifier accepts the twelve post-quantum and composite JWS
+algorithms on credentials, status lists, Key Binding JWTs, VP JWTs, and can sign
+the Request Object with them ([Post-quantum algorithms](#post-quantum-algorithms),
+above). An mdoc's `issuerAuth` and `DeviceAuth` verify with ML-DSA-44, ML-DSA-65
+and ML-DSA-87. Responses can be encrypted with ML-KEM through HPKE (X-Wing
+first, by default). Wallet compatibility mode turns the post-quantum algorithms
+off.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Verifiable credentials and wallets (OID4VC)](verifiable-credentials.md):

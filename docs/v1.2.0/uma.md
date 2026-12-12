@@ -312,6 +312,15 @@ withdrawn share finds the tokens that carried it) and the approvals waiting
 for an owner. A ticket and a PCT are stored by digest: a dump of the store
 holds no working handle. A ticket is spent once across the cluster.
 
+
+## Post-quantum support
+
+**Through the authorization server.** UMA's tokens are this service's OAuth
+tokens, so they are signed as [OAuth and OpenID Connect](oauth-oidc.md#post-quantum-support)
+says, ML-DSA included.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Error codes
 
 `STS-UMA-*`, listed on [Error codes](error-codes.md).

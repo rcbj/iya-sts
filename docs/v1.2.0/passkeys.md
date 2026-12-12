@@ -2374,6 +2374,20 @@ way, because the browser refuses the ceremony before the service sees it.
   party is covered by this project's own ceremony and attestation tests
   ([Conformance suites](conformance.md)).
 
+
+## Post-quantum support
+
+**Yes: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964, COSE -48, -49, -50),
+requested first by default.** Registration and every sign-in verify them,
+`webauthn.pqcOnly` requests nothing else, and a passkey policy profile's
+`postQuantumRequired` can require one. The hybrids ML-DSA-87-ES384 and
+ML-DSA-65-ES384 (provisional COSE -57 and -56) are offered unticked
+([Hybrid passkeys](#hybrid-composite-passkeys)). The service's tests make
+ML-DSA passkeys with a software authenticator; no hardware authenticator has
+been tested.
+
+**Every algorithm, by name:** [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Phishing-resistant sign-in](phishing-resistance.md): every defence against

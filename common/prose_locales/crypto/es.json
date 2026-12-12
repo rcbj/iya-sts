@@ -272,8 +272,8 @@
     "text": "El conjunto de claims dentro del JWS. `oauth2.clockSkewS` se aplica dondequiera que este servicio vuelve a leer un token que firmó, en UN SOLO lugar desde el 2026-08-27 — cuatro de los diez puntos de llamada que lo hacían habían dejado de hacerlo sin que nadie lo notara."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full para RSA, EC, OKP y oct, que son todos los tipos de clave para los que el RFC define miembros. NO HAY HUELLA PARA `AKP`, el tipo de clave poscuántico, y por eso los algoritmos PQ están excluidos de DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full para RSA, EC, OKP y oct, que son todos los tipos de clave para los que el RFC define miembros, y para `AKP`, el tipo de clave poscuántico, cuyos miembros define RFC 9964 (`alg`, `kty`, `pub`). DPoP vincula mediante ella todos los algoritmos poscuánticos."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

@@ -1459,6 +1459,21 @@ decoded and never produced.
   hand. Failures are recorded under `STS-KRB-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes, in PKINIT.** The reply key may be agreed with ML-KEM-512, ML-KEM-768
+or ML-KEM-1024 (draft-ietf-kitten-pkinit-pqc), and the KDC signs its reply
+with ML-DSA (RFC 9882) when `krb5.pkinitKdcKeyAlgorithm` names an ML-DSA
+key, or with the composite ML-DSA-87-ES384 or ML-DSA-65-ES384 (RFC 10082).
+The default KDC key is classical, because no shipping PKINIT client verifies
+ML-DSA yet. Tickets themselves are symmetric (AES-256), which a quantum
+computer weakens only to about 128-bit strength.
+[PKINIT](#a-certificate-as-the-pre-authentication-pkinit-179), above, has the
+details.
+
+**Every algorithm, by name:** [CMS](supported-algorithms.md#cms) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Authentication](authentication.md) — the sign-in screen and its Kerberos

@@ -1106,6 +1106,22 @@ is named on the page and the relationship refuses until it is filled.
   audit row and in the log, never sent to the client — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Partly.**
+
+* **Encryption to this service:** an OpenID Connect partner may encrypt to
+  a post-quantum key, `fedEncryptionKeyType` `x-wing` (ML-KEM-768 and X25519)
+  or `ml-kem-768`. SAML 2.0 and WS-Federation partners encrypt to RSA or EC.
+* **A SAML 2.0 or WS-Federation partner's signature** with ML-DSA or SLH-DSA
+  verifies, as on [SAML 2.0](saml2-sso.md#post-quantum-support).
+* **An OpenID Connect partner's ID Token** is verified with RSA and EC keys
+  only today (`federation.jwtAlgorithms`). Post-quantum partner keys are
+  tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Sessions](sessions.md) — the session a federated sign-in starts

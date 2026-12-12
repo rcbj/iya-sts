@@ -58,6 +58,8 @@
 
 - section: Key management
   items:
+    - { title: Post-quantum cryptography support, url: /post-quantum.html }
+    - { title: Supported algorithms, url: /supported-algorithms.html }
     - { title: Key management, url: /key-management.html }
     - { title: Cryptographic inventory, url: /crypto-inventory.html }
     - { title: Keys in a hardware security module, url: /hsm.html }

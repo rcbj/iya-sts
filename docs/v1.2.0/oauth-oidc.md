@@ -2783,6 +2783,45 @@ Live, self-describing endpoints: the two discovery documents,
 `GET /oauth2/rfc9700` and `GET /oauth2/oauth21` (the compliance models), and
 `GET /admin/sts-metadata` for every endpoint this service registers.
 
+
+## Post-quantum support
+
+**Yes: ML-DSA, SLH-DSA and composite ML-DSA, signed and verified.** The
+OAuth 2.0 authorization server and OpenID provider sign and verify with
+ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204) under the JOSE identifiers of
+RFC 9964, with SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s (FIPS 205), and with
+the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
+
+* **Keys and the JWKS.** Every realm holds a key for each of them and
+  publishes it in `/oauth2/jwks` as an RFC 9964 `AKP` JWK (`kty`, `alg`,
+  `pub`, `use`, `kid`). The private key is the 32-byte seed RFC 9964
+  defines, and is never published. With `kid` set to `jwk-thumbprint-uri`
+  ([PKI](pki.md)), a post-quantum key's `kid` is its RFC 9964 thumbprint
+  (members `alg`, `kty`, `pub`).
+* **Metadata.** Discovery lists them in `id_token_signing_alg_values_supported`,
+  `userinfo_signing_alg_values_supported`,
+  `request_object_signing_alg_values_supported`,
+  `token_endpoint_auth_signing_alg_values_supported`,
+  `introspection_signing_alg_values_supported`,
+  `authorization_signing_alg_values_supported` (JARM) and
+  `dpop_signing_alg_values_supported`.
+* **What the realm signs.** ID Tokens, UserInfo responses, JWT introspection
+  responses (RFC 9701), JARM responses and logout tokens use a client's
+  registered `*_signed_response_alg`, ML-DSA included. Access tokens and
+  everything else follow `keys.signingAlgorithms` (put an ML-DSA algorithm
+  first) or `keys.pqcOnly`. With nothing configured, access tokens are ES384
+  and ID Tokens RS256, because most client libraries cannot verify ML-DSA yet.
+* **What the realm accepts.** `private_key_jwt` client assertions, RFC 7523
+  grants, request objects (JAR and PAR) and DPoP proofs signed with any of
+  them.
+* **The switch.** `keys.postQuantumSigning` (on by default) publishes,
+  signs with and verifies them; off, nothing post-quantum is published.
+
+[Post-quantum JWT signatures](post-quantum-jwt-signatures.md) shows the two
+settings in a video, with the tokens verified on idptools.com.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [HTTP Message Signatures](supported-algorithms.md#http-message-signatures) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [OAuth security](oauth-security.md) — RFC 9700 mode, OAuth 2.1 mode, DPoP,
