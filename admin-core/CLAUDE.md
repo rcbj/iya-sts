@@ -743,7 +743,11 @@ file's header argues each point. What a maintainer needs quickly:
   off) and an `alsoIn(body)` where another realm's own setting also holds it
   (a realm removed, a realm's setting written from outside). Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
-  POST that mirrors a console page.
+  POST that mirrors a console page. **And one name in the model (#2671)**:
+  a held body and an approved answer are held to the model of the operation
+  they name, keyed by the list in `$byOperation` on `DualControlRequest`
+  and `DualControlDecision` (`models/api/management.tsp`; how, in
+  `models/CLAUDE.md`), and K4 fails when that list is not `HELD`'s.
 * **The choke point is `mgmt-api/admin_api.ts`'s POST wrapper**
   (`holdForSecondAdministrator()`), after the gate and the request schema and
   before the handler. The static console sends every form there, so parity
