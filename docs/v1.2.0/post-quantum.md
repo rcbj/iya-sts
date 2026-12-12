@@ -107,7 +107,7 @@ post-quantum signature side by side.
 
 | Use case | Post-quantum | Hybrid | Default | Standards | Settings | More |
 |---|---|---|---|---|---|---|
-| Passkeys (WebAuthn) | ML-DSA-44/65/87 | ML-DSA-87-ES384, ML-DSA-65-ES384 (provisional COSE -57/-56), when ticked | **ML-DSA requested first** | RFC 9964; draft-ietf-jose-pq-composite-sigs | `webauthn.algorithms`, `webauthn.pqcOnly`, `postQuantumRequired` | [Passkeys](passkeys.md#post-quantum-support) |
+| Passkeys (WebAuthn) | ML-DSA-44/65/87 | the five COSE composites: ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256, ML-DSA-44-Ed25519 (provisional COSE -57 to -54 and -58), offered unticked | **ML-DSA requested first** | RFC 9964; draft-ietf-jose-pq-composite-sigs | `webauthn.algorithms`, `webauthn.pqcOnly`, `postQuantumRequired` | [Passkeys](passkeys.md#post-quantum-support) |
 | Kerberos PKINIT | ML-KEM-512/768/1024; ML-DSA replies | composite CMS | DH/ECDH; the KDC key EC P-384 | draft-ietf-kitten-pkinit-pqc, RFC 9882, RFC 10082 | `krb5.pkinitKdcKeyAlgorithm` | [Kerberos](kerberos.md#post-quantum-support) |
 | Kerberos tickets | symmetric (AES-256) | — | **AES-256** | Grover: about 128-bit | `krb5.enctypes` | [Kerberos](kerberos.md) |
 | PIV smart cards | ML-DSA, SLH-DSA rekey in the signature slots | — | Off (a post-login activity) | FIPS 204/205 | `pivTarget` | [PIV smart cards](smart-cards-piv.md) |
@@ -120,10 +120,10 @@ post-quantum signature side by side.
 |---|---|---|---|---|---|---|
 | OpenID4VCI: `dc+sd-jwt` and `jwt_vc_json` | every asymmetric JWS algorithm: ML-DSA, SLH-DSA | the seven JOSE composites | ES384 | RFC 9964 | `oid4vci.credentialSigningAlgorithm` | [OpenID4VCI](oid4vci.md#post-quantum-support) |
 | Data Integrity credentials (VC API, status lists, zcap) | `mldsa44-jcs-2024`, `slhdsa128-jcs-2024` | — (no hybrid cryptosuite exists) | ECDSA | W3C Quantum-Resistant Cryptosuites (draft) | `vc.cryptosuites` | [Verifiable credentials](verifiable-credentials.md) |
-| `vc+cose` credentials | — | ML-DSA-87-ES384, ML-DSA-65-ES384 | classical | draft-ietf-jose-pq-composite-sigs | `cose.algorithms` | [Verifiable credentials](verifiable-credentials.md) |
+| `vc+cose` credentials | ML-DSA-44/65/87: verified while post-quantum signing is on; the VC API issues only where `cose.algorithms` names one | the five COSE composites, the same way | classical | RFC 9964; draft-ietf-jose-pq-composite-sigs-07 | `cose.algorithms`, `keys.postQuantumSigning` | [Verifiable credentials](verifiable-credentials.md) |
 | OpenID4VP verifier | the twelve post-quantum and composite JWS algorithms, on credentials, status lists, Key Binding JWTs, VP JWTs and the Request Object | the seven JOSE composites | Accepted (except in wallet compatibility mode) | RFC 9964 | `oid4vp.requestObjectSigningAlgorithm`, `oid4vp.x509SigningAlgorithm` | [OpenID4VP](oid4vp.md#post-quantum-algorithms) |
 | OpenID4VP responses | ML-KEM via HPKE | X-Wing (HPKE-10-KE) | **On, X-Wing then ECDH-ES** | HPKE drafts; HAIP | `oid4vp.responseEncryptionKeyAlgs` | [OpenID4VP](oid4vp.md) |
-| Status lists in CWT form | ML-DSA-44/65/87 | — | as the status-list key | RFC 9964 | `cose.algorithms` | [Verifiable credentials](verifiable-credentials.md) |
+| Status lists in CWT form | ML-DSA-44/65/87 | the five COSE composites, signed when the credentials are; SLH-DSA and the two -03 composites have no COSE number, so the list is JWT only there | as the credentials' algorithm | RFC 9964; draft-ietf-jose-pq-composite-sigs-07 | `oid4vci.credentialSigningAlgorithm`, `cose.algorithms` | [Verifiable credentials](verifiable-credentials.md) |
 | DID documents | ML-DSA application keys | ML-DSA-87-ES384, ML-DSA-65-ES384 | person keys ES384 | RFC 9964 | `did.personKeyAlgorithm` | [Applications](applications.md), [Person DIDs](person-dids.md) |
 | mdoc (ISO/IEC 18013-5) | verified: ML-DSA-44/65/87 on `issuerAuth` and `DeviceAuth`; issued: none | — | ES256 | ISO/IEC 18013-5 lists no ML-DSA algorithm yet | — | [Verifiable credentials](verifiable-credentials.md) |
 

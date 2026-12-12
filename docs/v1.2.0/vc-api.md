@@ -84,7 +84,8 @@ and the curve:
 | `ecdsa-rdfc-2019-p256`, `ecdsa-rdfc-2019-p384`, `ecdsa-jcs-2019-p256`, `ecdsa-jcs-2019-p384` | the same, by its P-256 or P-384 key |
 | `ecdsa-sd-2023-p256` | a selective disclosure base proof; `options.mandatoryPointers` names what every disclosure must reveal |
 | `jose-p256`, `sd-jwt-p256`, `cose-p256` | a VC-JOSE-COSE envelope; `options.disclosurePaths` names what an SD-JWT makes disclosable |
-| `cose-ml-dsa-87-es384`, `cose-ml-dsa-65-es384` | a `vc+cose` envelope signed with a hybrid ML-DSA and ECDSA P-384 key; off until `cose.algorithms` names the algorithm ([Hybrid COSE signatures](crypto.md#hybrid-cose-signatures)) |
+| `cose-ml-dsa-87-es384`, `cose-ml-dsa-65-es384`, `cose-ml-dsa-65-es256`, `cose-ml-dsa-44-es256`, `cose-ml-dsa-44-ed25519` | a `vc+cose` envelope signed with a hybrid key: ML-DSA and ECDSA P-384, ECDSA P-256 or Ed25519; off until `cose.algorithms` names the algorithm ([Hybrid COSE signatures](crypto.md#hybrid-cose-signatures)) |
+| `cose-ml-dsa-87`, `cose-ml-dsa-65`, `cose-ml-dsa-44` | a `vc+cose` envelope signed with an ML-DSA key (RFC 9964); off until `cose.algorithms` names the algorithm |
 
 Each key is named by its `did:key`, which is what the credential's `issuer`
 must be: this service never signs as somebody else. A hybrid issuer's key is
@@ -206,9 +207,14 @@ Verifiable Credentials page lists them among its realm's endpoints.
 ## Post-quantum support
 
 **Partly.** Data Integrity credentials can use `mldsa44-jcs-2024` and
-`slhdsa128-jcs-2024`, and `vc+cose` the hybrids ML-DSA-87-ES384 and
-ML-DSA-65-ES384. `vc+jwt` and `vc+sd-jwt` are classical today; that is
-tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+`slhdsa128-jcs-2024`, and `vc+cose` ML-DSA-44, ML-DSA-65 and ML-DSA-87 and
+the five composites with a COSE identifier (ML-DSA-87-ES384,
+ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256, ML-DSA-44-Ed25519). Each
+post-quantum `vc+cose` issuer is offered only where `cose.algorithms` names
+its algorithm, and a `vc+cose` credential in one verifies while
+`keys.postQuantumSigning` is on. `vc+jwt` and `vc+sd-jwt` are classical
+today; that is tracked in
+[#2685](https://github.com/rcbj/iya-sts/issues/2685).
 
 **Every algorithm, by name:** [Data Integrity](supported-algorithms.md#data-integrity), [COSE](supported-algorithms.md#cose), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

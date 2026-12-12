@@ -389,6 +389,9 @@ async function run(t) {
         'algorithm', refusals.join(','));
     set('cose.algorithms', 'ES256');
     const listedOut = vcStatus.cwtRefusal('ML-DSA-87-ES384');
+    // The list is asked first, so the switch is turned off under an empty
+    // one, where the choice alone would admit the composite.
+    config.clearOverride('cose.algorithms');
     set('keys.postQuantumSigning', false);
     const pqOffCwt = vcStatus.cwtRefusal('ML-DSA-87-ES384');
     const acceptedOff = vcStatus.cwtAlgorithmsAccepted();

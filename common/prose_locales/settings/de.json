@@ -1616,8 +1616,8 @@
     "text": "Angebotene Algorithmen"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die hybriden Komposita `ML-DSA-87-ES384` und `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 und -56) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre Hälfte in ECDSA P-384 gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`, in der Reihenfolge der Bevorzugung — die COSE-Algorithmen, in denen dieser Dienst Anmeldedaten annimmt. Die Namen sind JOSE-Schreibweisen und werden über die eigene Tabelle von `authn/webauthn.js` auf COSE-Bezeichner abgebildet; das ist das Modul, das die Signatur prüft: die Post-Quantum-Algorithmen `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964; die vollständig spezifizierten `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) und `Ed448` (-53) aus RFC 9864, deren Kurve am Schlüssel geprüft wird; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); `ES256K` aus RFC 8812 (-47, secp256k1); sowie `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) und `RS512` (-259). Anmeldedaten, deren Algorithmus nicht auf dieser Liste steht, werden abgelehnt (WebAuthn Level 3 section 7.1). Ein Name außerhalb dieser Tabelle wird mit einer Warnung verworfen statt gesendet, weil das Anbieten eines Algorithmus, den dieser Dienst nicht prüfen kann, Anmeldedaten erzeugt, die sich einrichten und danach nie funktionieren. **Der Standard fordert sieben an, in dieser Reihenfolge: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; ein Authentifikator nimmt den ersten, den er unterstützt, die Reihenfolge ist also eine Bevorzugung, und jeder andere Algorithmus darf angekreuzt werden. Bestimmte Browser unter Windows sind mit `ES384` nicht vereinbar; wo sie im Einsatz sind, entfernen Sie das Häkchen. `RS1` (-65535) von SHA-1 darf genannt werden, wird aber nur angeboten und angenommen, solange `webauthn.insecureAlgorithms` eingeschaltet ist (nur Entwicklung); `webauthn.pqcOnly` engt die Liste auf ihre Post-Quantum-Algorithmen ein. **Die fünf hybriden Komposita `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) und `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) werden standardmäßig nie angefordert und dürfen angekreuzt werden: eine Signatur gilt nur dann als geprüft, wenn sowohl ihre ML-DSA-Hälfte als auch ihre klassische Hälfte (ECDSA P-384, ECDSA P-256 oder Ed25519) gültig ist. Ihre COSE-Bezeichner sind die Anfrage des Entwurfs und von der IANA noch nicht vergeben, und bislang erzeugen erst wenige Authentifikatoren einen solchen Passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1707,6 +1707,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (vorläufig) · hybrides Post-Quantum: ML-DSA-65 und ECDSA P-384, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (vorläufig) · hybrides Post-Quantum: ML-DSA-65 und ECDSA P-256, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (vorläufig) · hybrides Post-Quantum: ML-DSA-44 und ECDSA P-256, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (vorläufig) · hybrides Post-Quantum: ML-DSA-44 und Ed25519, beide geprüft (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Unsichere Algorithmen verwenden (nur Entwicklung)"
@@ -1720,8 +1732,8 @@
     "text": "Nur Post-Quantum-Algorithmen anfordern"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "Eingeschaltet werden NUR die Post-Quantum-Passkey-Algorithmen angefordert — `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964 sowie die hybriden Komposita `ML-DSA-87-ES384` und `ML-DSA-65-ES384` —, und zwar diejenigen davon, die `webauthn.algorithms` nennt, und die drei ML-DSA, wo es keinen nennt. Ein neuer Passkey muss dann Post-Quantum sein: einer mit einem anderen Algorithmus wird bei der Registrierung abgelehnt (WebAuthn section 7.1). Es verengt das, was ANGEFORDERT wird: ein schon eingerichteter klassischer Schlüssel dient weiter zur Anmeldung. Die meisten Authentifikatoren unterstützen noch kein ML-DSA und können nicht registrieren, solange dies eingeschaltet ist."
+    "en": "b3a8ae4631520d83",
+    "text": "Eingeschaltet werden NUR die Post-Quantum-Passkey-Algorithmen angefordert — `ML-DSA-44` (-48), `ML-DSA-65` (-49) und `ML-DSA-87` (-50) aus RFC 9964 sowie die fünf hybriden Komposita (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` und `ML-DSA-44-Ed25519`) —, und zwar diejenigen davon, die `webauthn.algorithms` nennt, und die drei ML-DSA, wo es keinen nennt. Ein neuer Passkey muss dann Post-Quantum sein: einer mit einem anderen Algorithmus wird bei der Registrierung abgelehnt (WebAuthn section 7.1). Es verengt das, was ANGEFORDERT wird: ein schon eingerichteter klassischer Schlüssel dient weiter zur Anmeldung. Die meisten Authentifikatoren unterstützen noch kein ML-DSA und können nicht registrieren, solange dies eingeschaltet ist."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2104,8 +2116,8 @@
     "text": "COSE-Algorithmen, mit denen signiert wird"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) wird nur signiert, wo diese Liste ihn nennt und `keys.postQuantumSigning` eingeschaltet ist, und nur von den hybriden `vc+cose`-Ausstellern der VC API: mdoc und die Statuslisten-CWTs verwenden nie einen. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "Die COSE-Algorithmen, mit denen dieser Vertrauensbereich Statuslisten-CWTs und Credentials `vc+cose` signiert, der Reihe nach. **Leer, der Standard, belässt, was jeder Anwendungsfall heute tut.** Mit einem hybriden Algorithmus (den fünf Komposita aus draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) wird nur signiert, wo `keys.postQuantumSigning` eingeschaltet ist, und nur, wo diese Liste ihn nennt oder, für einen Statuslisten-CWT, wo `oid4vci.credentialSigningAlgorithm` es tut: der CWT wird im Algorithmus der Credentials signiert. Die Post-Quantum-Aussteller `vc+cose` der VC API (ML-DSA und die fünf Komposita) werden nur angeboten, wo diese Liste ihren Algorithmus nennt. mdoc verwendet nie ein Kompositum. Passkeys werden hier nicht geregelt: siehe `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",

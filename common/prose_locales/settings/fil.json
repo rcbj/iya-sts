@@ -1616,8 +1616,8 @@
     "text": "Mga iniaalok na algorithm"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa mga post-quantum algorithm nito. **Ang mga hybrid composite na `ML-DSA-87-ES384` at `ML-DSA-65-ES384`** (draft-ietf-jose-pq-composite-sigs-07, COSE -57 at -56) ay hindi kailanman hinihiling bilang default at puwedeng i-tsek: nave-verify lang ang isang signature kapag parehong nave-verify ang kalahati nitong ML-DSA at ang kalahati nitong ECDSA P-384. Ang mga COSE identifier nila ay hiling pa lang ng draft at hindi pa itinatalaga ng IANA, at kakaunti pa ang authenticator na gumagawa ng ganitong passkey."
+    "en": "76eceec573347508",
+    "text": "Ang `pubKeyCredParams`, ayon sa pagkakasunod ng preference — ang mga COSE algorithm kung saan tatanggap ang serbisyong ito ng credential. Mga baybay ng JOSE ang mga pangalan at mina-map sa mga COSE identifier ng sariling table ng `authn/webauthn.js`, na siyang module na nagve-verify ng signature: ang post-quantum ng RFC 9964 na `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50); ang fully specified ng RFC 9864 na `ESP256` (-9), `ESP384` (-51), `ESP512` (-52), `Ed25519` (-19) at `Ed448` (-53), na ang curve ay sinusuri laban sa key; `ES256` (-7), `ES384` (-35), `ES512` (-36), `EdDSA` (-8); ang `ES256K` ng RFC 8812 (-47, secp256k1); at `PS256` (-37), `PS384` (-38), `PS512` (-39), `RS256` (-257), `RS384` (-258) at `RS512` (-259). Tinatanggihan ang credential na ang algorithm ay wala sa listahang ito (WebAuthn Level 3 section 7.1). Ang pangalang wala sa table na iyon ay inaalis nang may warning sa halip na ipadala, dahil ang pag-aalok ng algorithm na hindi kayang i-verify ng serbisyong ito ay gumagawa ng credential na nag-e-enrol at saka hindi na kailanman gumagana. **Pito ang hinihiling ng default, sa ganitong pagkakasunod: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**; kinukuha ng authenticator ang una nitong sinusuportahan, kaya preference ang pagkakasunod, at puwedeng i-tsek ang anumang ibang algorithm. Hindi tugma ang ilang browser sa Windows sa `ES384`; alisin ang tsek nito kung saan ginagamit ang mga iyon. Puwedeng pangalanan ang `RS1` ng SHA-1 (-65535) pero iniaalok at tinatanggap lang habang naka-on ang `webauthn.insecureAlgorithms` (development lang); pinapakitid ng `webauthn.pqcOnly` ang listahan sa mga post-quantum algorithm nito. **Ang limang hybrid composite na `ML-DSA-87-ES384` (-57), `ML-DSA-65-ES384` (-56), `ML-DSA-65-ES256` (-55), `ML-DSA-44-ES256` (-54) at `ML-DSA-44-Ed25519` (-58)** (draft-ietf-jose-pq-composite-sigs-07) ay hindi kailanman hinihiling bilang default at puwedeng i-tsek: nave-verify lang ang isang signature kapag parehong nave-verify ang kalahati nitong ML-DSA at ang klasikong kalahati nito (ECDSA P-384, ECDSA P-256 o Ed25519). Ang mga COSE identifier nila ay hiling pa lang ng draft at hindi pa itinatalaga ng IANA, at kakaunti pa ang authenticator na gumagawa ng ganitong passkey."
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1707,6 +1707,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56 (pansamantala) · hybrid na post-quantum: ML-DSA-65 at ECDSA P-384, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55 (pansamantala) · hybrid na post-quantum: ML-DSA-65 at ECDSA P-256, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54 (pansamantala) · hybrid na post-quantum: ML-DSA-44 at ECDSA P-256, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58 (pansamantala) · hybrid na post-quantum: ML-DSA-44 at Ed25519, parehong vine-verify (draft-ietf-jose-pq-composite-sigs-07)"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "Gumamit ng mga hindi ligtas na algorithm (development lang)"
@@ -1720,8 +1732,8 @@
     "text": "Humiling lang ng mga post-quantum algorithm"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "Kapag naka-on, hinihiling LAMANG ang mga post-quantum passkey algorithm — ang `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50) ng RFC 9964, at ang mga hybrid composite na `ML-DSA-87-ES384` at `ML-DSA-65-ES384` — alinman sa mga ito ang pinangangalanan ng `webauthn.algorithms`, at ang tatlong ML-DSA kung wala itong pinangangalanan. Kailangang post-quantum na ang bagong passkey: ang ginawa gamit ang ibang algorithm ay tinatanggihan sa registration (WebAuthn section 7.1). Pinapakitid nito ang HINIHILING: ang classical na key na na-enrol na ay patuloy na nakakapag-sign in. Karamihan ng authenticator ay wala pang suporta sa ML-DSA at hindi makakapag-register habang naka-on ito."
+    "en": "b3a8ae4631520d83",
+    "text": "Kapag naka-on, hinihiling LAMANG ang mga post-quantum passkey algorithm — ang `ML-DSA-44` (-48), `ML-DSA-65` (-49) at `ML-DSA-87` (-50) ng RFC 9964, at ang limang hybrid composite (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256` at `ML-DSA-44-Ed25519`) — alinman sa mga ito ang pinangangalanan ng `webauthn.algorithms`, at ang tatlong ML-DSA kung wala itong pinangangalanan. Kailangang post-quantum na ang bagong passkey: ang ginawa gamit ang ibang algorithm ay tinatanggihan sa registration (WebAuthn section 7.1). Pinapakitid nito ang HINIHILING: ang classical na key na na-enrol na ay patuloy na nakakapag-sign in. Karamihan ng authenticator ay wala pang suporta sa ML-DSA at hindi makakapag-register habang naka-on ito."
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -2104,8 +2116,8 @@
     "text": "Mga COSE algorithm sa pagpirma"
   },
   "cose.algorithms|description": {
-    "en": "40c6afcedd54d024",
-    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Ang isang hybrid (`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) ay ipinapampirma lamang kung saan ito pinangangalanan ng listahang ito at naka-on ang `keys.postQuantumSigning`, at ng mga hybrid na `vc+cose` issuer ng VC API lamang: hindi kailanman gumagamit nito ang mdoc at ang mga status-list CWT. Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
+    "en": "dac80132fe715a07",
+    "text": "Ang mga COSE algorithm na ipinapampirma ng realm na ito sa mga status-list CWT at `vc+cose` credential, ayon sa pagkakasunod-sunod. **Ang walang laman, ang default, ay iniiwan ang ginagawa ngayon ng bawat use case.** Ang isang hybrid (ang limang composite ng draft-ietf-jose-pq-composite-sigs-07, `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519`) ay ipinapampirma lamang kung naka-on ang `keys.postQuantumSigning`, at kung saan lamang ito pinangangalanan ng listahang ito o, para sa isang status-list CWT, kung saan ito pinangangalanan ng `oid4vci.credentialSigningAlgorithm`: pinipirmahan ang CWT sa algorithm ng mga credential. Iniaalok lamang ang mga post-quantum na `vc+cose` issuer ng VC API (ML-DSA at ang limang composite) kung saan pinangangalanan ng listahang ito ang kanilang algorithm. Hindi kailanman gumagamit ng composite ang mdoc. Hindi saklaw dito ang mga passkey: tingnan ang `webauthn.algorithms`."
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
