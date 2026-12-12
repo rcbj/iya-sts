@@ -1763,7 +1763,7 @@ Scope: `admin:write`.
 | `altKeyAlg` | one of `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `none` |  | The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`. |
 | `keyAlg` | one of `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `mldsa44-rsa2048-pss-sha256`, `mldsa44-rsa2048-pkcs15-sha256`, `mldsa44-ed25519-sha512`, `mldsa44-ecdsa-p256-sha256`, `mldsa65-rsa3072-pss-sha512`, `mldsa65-rsa3072-pkcs15-sha512`, `mldsa65-rsa4096-pss-sha512`, `mldsa65-rsa4096-pkcs15-sha512`, `mldsa65-ecdsa-p256-sha512`, `mldsa65-ecdsa-p384-sha512`, `mldsa65-ecdsa-brainpoolp256r1-sha512`, `mldsa65-ed25519-sha512`, `mldsa87-ecdsa-p384-sha512`, `mldsa87-ecdsa-brainpoolp384r1-sha512`, `mldsa87-ed448-shake256`, `mldsa87-rsa3072-pss-sha512`, `mldsa87-rsa4096-pss-sha512`, `mldsa87-ecdsa-p521-sha512`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` |  | The key algorithm every CA in this branch is generated with. |
 | `replaceImported` | boolean |  | Replace an imported authority too. Default false. |
-| `scope` | string |  | A realm id, `*process`, or omitted for the realm this request arrived in. |
+| `scope` | string |  | A realm id, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 
 **200**: The branch, and how many certificates were re-minted under it.
 
@@ -2848,7 +2848,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `certificatePem` | string | yes | The CA certificate. |
 | `privateKeyPem` | string | yes | Its private key. |
-| `scope` | string |  | `*service` for the Root, otherwise a realm id or `*process`. |
+| `scope` | string |  | `*service` for the Root, otherwise a realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `root`, `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | `root`, or one of the use cases. |
 
 **200**: The authority as it was read, and what has to happen next.
@@ -3843,7 +3843,7 @@ Scope: `admin:write`.
 | `certificatePem` | string |  | Optional. Omit it and this service issues one from its own authority. |
 | `chainPem` | string |  | Optional, with `certificatePem`: the certificates above it, the one that issued it first. A pinned signing key publishes them as its `x5c`; each must have issued the one before (STS-PKI-0209). |
 | `privateKeyPem` | string | yes | Your private key. |
-| `scope` | string |  | A realm id or `*process`. |
+| `scope` | string |  | A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `slot` | string | yes | The algorithm, as it appears in that use case’s certified list — `RS256`, `ES256:P-256`, `EdDSA:Ed25519`. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | The use case. |
 
@@ -4139,7 +4139,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `scope` | string |  | A realm id or `*process`. |
+| `scope` | string |  | A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | The use case to renew. |
 
 **200**: How many certificates were renewed.
@@ -4403,7 +4403,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `scope` | string |  | A realm id or `*process`. |
+| `scope` | string |  | A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | One of `jose`, `xml`, `assertions`, `spiffe`, `pep-tls` (a realm) or `tls` (the process). Asking for one in the wrong scope is refused and the refusal says which scope it belongs to. |
 
 **200**: How many certificates were re-minted under the new authority.
@@ -4694,7 +4694,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `scope` | string |  | A realm id or `*process`; empty for this realm. Ignored for the Root. |
+| `scope` | string |  | A realm id or `*process`; empty for this realm. Ignored for the Root. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `tier` | one of `root`, `intermediate`, `issuing` | yes | Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` |  | The Issuing CA's use case, for `issuing`. |
 
@@ -4989,7 +4989,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ca` | string | yes | The issuing authority the hold is on. It has to be the same one that took it — a serial is only unique within an issuer. |
-| `scope` | string |  | As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in. |
+| `scope` | string |  | As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `serialHex` | string | yes | The held certificate's serial, spelt however you like. |
 
 **200**: The sentence saying the hold is lifted, and that a validator which cached the earlier list still has it.
@@ -5812,7 +5812,7 @@ Scope: `admin:write`.
 | `ca` | string | yes | The issuing authority, as `GET /admin-api/pki` names it in `revocation`: `root`, `intermediate`, or a use case id for an Issuing CA. **A revocation is made BY AN ISSUER** — a serial is only unique within one, which is why there is a list per CA and not one per realm. |
 | `note` | string |  | Optional. Why, in your own words, for the same reader. |
 | `reason` | one of `unspecified`, `keyCompromise`, `cACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold`, `privilegeWithdrawn`, `aACompromise` |  | RFC 5280 section 5.3.1. Defaults to `superseded`, which is what this service uses when it rotates or reissues something itself. `certificateHold` is the only one `release-hold` can undo; `unspecified` writes no reason code at all, which is what that value means on the wire. |
-| `scope` | string |  | Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in. |
+| `scope` | string |  | Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `serialHex` | string | yes | The certificate's serial number in hex. Case, leading zeros and separators are all ignored: a CRL carries a DER integer and an OCSP request carries a string somebody typed, and two spellings of one serial is a certificate that is revoked and reports as good. |
 | `subject` | string |  | Optional. The subject DN, kept for the operator reading the list — it is not on the CRL, which carries serials. |
 
@@ -6494,7 +6494,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `scope` | string |  | A realm id; empty for this realm. |
+| `scope` | string |  | A realm id; empty for this realm. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `slot` | string | yes | The slot the key was pinned in. |
 | `useCase` | one of `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | The use case. |
 
