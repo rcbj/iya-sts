@@ -392,8 +392,9 @@ class FapiClient {
     const alg = String((key && key.alg) || 'ES256');
     log.debug("Leaving FapiClient.proofKeyOf(). " + alg);
     return { alg: alg,
-             signing: key && key.priv ? { priv: String(key.priv) }
-                                      : key.pem };
+             // `signJws()` takes a post-quantum key as its raw bytes.
+             signing: key && key.priv
+               ? Buffer.from(String(key.priv), 'base64url') : key.pem };
   }
 
   /**

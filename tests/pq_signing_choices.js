@@ -217,7 +217,8 @@ function checkDidKeys(t, stsCrypto) {
     try {
       const pair = stsCrypto.generateSigningJwkPair(alg);
       const jws = stsCrypto.signJws({ sub: 'c' },
-                                    { priv: pair.privateJwk.priv },
+                                    Buffer.from(pair.privateJwk.priv,
+                                                'base64url'),
                                     { algorithm: alg });
       const ok = ML_DSA.indexOf(alg) >= 0
         ? nobleVerifies(alg, jws, pair.publicJwk.pub)
