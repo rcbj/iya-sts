@@ -23,7 +23,9 @@
 //   * `freeForm('why')`: the service relays something whose shape is not its
 //     own to state (an OpenAPI document, a token's claims as a person
 //     configured them). The reason is required and is published as
-//     `x-free-form`, so `tests/openapi_response_models.js` can list every one.
+//     `x-free-form`, so `tests/openapi_response_models.js` can list every one
+//     and hold the list (`tests/free_form_models.json`, #2669): a new reason
+//     fails that test until the list is rebuilt in the same change.
 //     **It is the exception and it is argued each time.**
 //
 // **A MEMBER IS `required` ONLY WHERE EVERY BRANCH SENDS IT.** The management
