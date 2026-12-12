@@ -44,8 +44,8 @@ committed, because several corpora carry published test private keys.
 
 ## Summary
 
-Every suite below passed in the full run of `develop` on 2026-12-10
-(commit 4c5c19e08), the two OpenID Foundation conformance jobs included.
+Every suite below passed in the full run of `develop` on 2026-12-10, the two
+OpenID Foundation conformance jobs included.
 That run failed elsewhere: one of the service's own jobs in each of two
 modes, neither of them a suite on this page.
 
