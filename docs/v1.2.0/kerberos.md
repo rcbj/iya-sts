@@ -777,8 +777,8 @@ and with a hybrid composite (RFC 10082, SHA-512) only when it is
 is verified: both halves must verify, the digest must be SHA-512, and a
 CMSAlgorithmProtection attribute must name the same algorithms
 ([#2636](https://github.com/rcbj/iya-sts/issues/2636)).
-The default stays `ec-p256`, so an ML-KEM exchange under it is
-confidentiality only: a client that follows the draft's downgrade rule
+The default is `ec-p384` (`ec-p256` on an install upgraded from 1.1), a
+classical key, so an ML-KEM exchange under it is confidentiality only: a client that follows the draft's downgrade rule
 rejects it. Classical Diffie-Hellman stays, and a client that takes the
 first offered group stays on ECDH P-256. Composite KEMs are refused. The
 PA-PK-AS-REQ hint is not sent. No shipping MIT, Heimdal or Windows client
@@ -1105,7 +1105,7 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.pkinitRequireFreshness` | `KRB5_PKINIT_REQUIRE_FRESHNESS` | `true` | yes | Whether a PKINIT request must carry an RFC 8070 freshness token. **Warning:** off weakens PKINIT. |
 | `krb5.pkinitRequirePaChecksum2` | `KRB5_PKINIT_REQUIRE_PA_CHECKSUM2` | `false` | yes | Whether a PKINIT request must carry MS-PKCA's paChecksum2 (SHA-256 or better over the request body); off, one that is sent is still checked. On refuses MIT clients, which do not send it. |
 | `krb5.pkinitLegacyKdf` | `KRB5_PKINIT_LEGACY_KDF` | `false` | yes | Whether a client offering no RFC 8636 KDF may use RFC 4556's own key derivation; off, it is refused `KDC_ERR_NO_ACCEPTABLE_KDF`. **Warning:** on weakens PKINIT. |
-| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p384` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, and the RFC 10082 composites `mldsa87-ecdsa-p384-sha512` and `mldsa65-ecdsa-p384-sha512`, which sign only while `keys.postQuantumSigning` is on); takes effect when the KDC certificate is next made. The default stays `ec-p256`: no shipping client verifies an ML-DSA signature yet, and an ML-KEM exchange under it is confidentiality only. |
+| `krb5.pkinitKdcKeyAlgorithm` | `KRB5_PKINIT_KDC_KEY_ALGORITHM` | `ec-p384` | yes | The key the KDC signs PKINIT replies with (`ec-p256`, `ec-p384`, `rsa-2048`, `rsa-3072`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, and the RFC 10082 composites `mldsa87-ecdsa-p384-sha512` and `mldsa65-ecdsa-p384-sha512`, which sign only while `keys.postQuantumSigning` is on); takes effect when the KDC certificate is next made. The default is `ec-p384` (`ec-p256` on an install upgraded from 1.1): no shipping client verifies an ML-DSA signature yet, and an ML-KEM exchange under it is confidentiality only. |
 | `krb5.anonymousPkinit` | `KRB5_ANONYMOUS_PKINIT` | `true` | yes | Whether the KDC issues RFC 8062 anonymous tickets (`kinit -n`) for FAST armor; needs `krb5.pkinit`. |
 | `krb5.s2kparams` | `KRB5_S2KPARAMS` | `omit` | yes | Whether PA-ETYPE-INFO2 carries s2kparams for a key made at its enctype's default count; `omit` matches Windows Server, `send` exercises a client that reads it. A key made at another count (`krb5.s2kIterations`) is always advertised with its count, under `omit` too, or the client would derive another key. |
 | `krb5.s2kIterations` | `KRB5_S2K_ITERATIONS` | *(0; 600000 in product)* | yes | The PBKDF2 iteration count a person's new keys for the RFC 8009 enctypes (19, 20) are derived with; 0 is RFC 8009's 32768 and product is 600000, OWASP's figure for PBKDF2-HMAC-SHA256, which enctype 19 uses. Enctype 20 uses the same count. Stored keys keep their count and are derived again, at the next kvno, at the next password set or verified sign-in here. The RFC 3962 enctypes keep 4096. See [Key management](key-management.md#kerberos-keys-derived-from-a-password). |

@@ -12,8 +12,8 @@
     "text": "Signée par l’intermédiaire, et seul niveau qui signe quoi que ce soit de ce que ce service délivre. pathLen vaut 0 — elle signe des certificats FEUILLES et aucune autre AC, ce qui fait de « un certificat d’application ne peut pas servir à en produire un autre » une propriété de l’encodage plutôt que des bonnes manières de ce service."
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "Les clés avec lesquelles ce domaine signe les JWT — la clé RSA derrière RS256, les quatre courbes ECDSA, les deux courbes d’Edwards, et les onze clés post-quantiques lorsqu’elles sont créées. Ce qu’un client vérifie au moyen de /oauth2/jwks."
+    "en": "d57d5f044edebd0e",
+    "text": "Les clés avec lesquelles ce domaine signe les JWT — la clé RSA derrière RS256, les quatre courbes ECDSA, les deux courbes d’Edwards, et les douze clés post-quantiques lorsqu’elles sont créées. Ce qu’un client vérifie au moyen de /oauth2/jwks."
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

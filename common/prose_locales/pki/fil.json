@@ -12,8 +12,8 @@
     "text": "Pinirmahan ng Intermediate, at ang tanging tier na pumipirma ng anumang ibinibigay ng serbisyong ito. 0 ang pathLen — pumipirma ito ng mga LEAF at walang ibang CA, kaya ang \"hindi magagamit ang application certificate para gumawa ng isa pa\" ay katangian ng encoding sa halip na ng magandang asal ng serbisyong ito."
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "Ang mga key na ginagamit ng realm na ito para pumirma ng mga JWT — ang RSA key sa likod ng RS256, ang apat na ECDSA curve, ang parehong Edwards curve, at ang labing-isang post-quantum key kapag ginawa ang mga ito. Ang vine-verify ng client laban sa /oauth2/jwks."
+    "en": "d57d5f044edebd0e",
+    "text": "Ang mga key na ginagamit ng realm na ito para pumirma ng mga JWT — ang RSA key sa likod ng RS256, ang apat na ECDSA curve, ang parehong Edwards curve, at ang labindalawang post-quantum key kapag ginawa ang mga ito. Ang vine-verify ng client laban sa /oauth2/jwks."
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

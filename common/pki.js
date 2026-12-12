@@ -281,7 +281,7 @@ const USE_CASES = [
   { id: 'jose', scope: 'realm', label: 'JOSE signing',
     cn: 'JOSE Signing CA',
     what: 'The keys this realm signs JWTs with — the RSA key behind RS256, ' +
-          'the four ECDSA curves, both Edwards curves, and the eleven ' +
+          'the four ECDSA curves, both Edwards curves, and the twelve ' +
           'post-quantum keys when they are made. What a client verifies ' +
           'against /oauth2/jwks.' },
   { id: 'xml', scope: 'realm', label: 'XML signing',

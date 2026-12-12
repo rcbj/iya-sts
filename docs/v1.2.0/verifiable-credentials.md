@@ -1130,7 +1130,7 @@ and the wallet sees the specification's error (`invalid_proof`,
 
 In development mode the credential endpoints read an access token without
 verifying it, and wrong Transaction Codes are not counted. Credentials are
-signed RS256 unless you choose otherwise, key attestation is not required, and
+signed ES384 unless you choose otherwise, key attestation is not required, and
 the Verifier refuses a credential that names no status although the status
 reference is optional in SD-JWT VC. Each is listed, with the setting that
 changes it, under

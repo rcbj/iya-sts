@@ -1984,8 +1984,8 @@
     "text": "Signerarmodell"
   },
   "keys.signerModel|description": {
-    "en": "2cfc3f704d76eaf9",
-    "text": "Hur den här sfärens signeringsnycklar är uppdelade. `per-algorithm` — standardvärdet — är en nyckel per JWS-algoritm (en RSA-nyckel, sex kurvnycklar och elva postkvantsäkra nycklar) som delas av varje JOSE-användning, och en RSA-nyckel för varje XML-signatur. `hybrid-groups` ger var och en av fem signerargrupper — OAuth/OIDC-tokener, verifierbara intyg, Security Event Tokens, WS-Trust och GNAP, XML — EGNA nycklar, i en vald uppsättning algoritmer: RSA-3072, P-256 och P-384, var och en certifierad tillsammans med en ML-DSA-nyckel (65, 44 och 87) i ett hybridcertifikat (ITU-T X.509 klausul 9.8), och SLH-DSA-SHA2-128s ensam. En signatur inom en grupps användning signerar med gruppens nyckel för sin algoritm; en algoritm utanför uppsättningen signerar fortfarande med nyckeln per algoritm. Varje nyckel är ett eget nyckelpar; det som hybridcertifikatet delar är certifikatet."
+    "en": "b61c6dc1dabf15dc",
+    "text": "Hur den här sfärens signeringsnycklar är uppdelade. `per-algorithm` — standardvärdet — är en nyckel per JWS-algoritm (en RSA-nyckel, sex kurvnycklar och tolv postkvantsäkra nycklar) som delas av varje JOSE-användning, och en RSA-nyckel för varje XML-signatur. `hybrid-groups` ger var och en av fem signerargrupper — OAuth/OIDC-tokener, verifierbara intyg, Security Event Tokens, WS-Trust och GNAP, XML — EGNA nycklar, i en vald uppsättning algoritmer: RSA-3072, P-256 och P-384, var och en certifierad tillsammans med en ML-DSA-nyckel (65, 44 och 87) i ett hybridcertifikat (ITU-T X.509 klausul 9.8), och SLH-DSA-SHA2-128s ensam. En signatur inom en grupps användning signerar med gruppens nyckel för sin algoritm; en algoritm utanför uppsättningen signerar fortfarande med nyckeln per algoritm. Varje nyckel är ett eget nyckelpar; det som hybridcertifikatet delar är certifikatet."
   },
   "keys.credentialSigner|label": {
     "en": "550ef73b0777ea78",
@@ -4476,8 +4476,8 @@
     "text": "Bygg certifikatutfärdaren vid start"
   },
   "pki.autoBuild|description": {
-    "en": "70b348436d2d77fc",
-    "text": "PÅSLAGET som standard, och att stänga av det är hur den här tjänsten beter sig som den gjorde före 2026-09-11.\n\nPåslaget byggs en rot-CA för TJÄNSTEN vid start, en mellanliggande CA för processen och en per förtroendesfär, och en utfärdande CA under var och en för varje användningsfall — och varje nyckelpar som den här tjänsten genererar certifieras under den. Själva nyckelgenereringen påverkas inte: samma RSA-nyckel, samma sex kurvnycklar, samma elva postkvantnycklar som skapas vid behov, i samma ordning och i samma ögonblick. Det som tillkommer sker efteråt och lägger bara någonsin till ett certifikat.\n\nAvstängt byggs ingenting förrän någon trycker på Bygg på /admin/pki, och den här tjänstens egna nycklar bär de självsignerade certifikat de föddes med."
+    "en": "2ca79ead441eb2d3",
+    "text": "PÅSLAGET som standard, och att stänga av det är hur den här tjänsten beter sig som den gjorde före 2026-09-11.\n\nPåslaget byggs en rot-CA för TJÄNSTEN vid start, en mellanliggande CA för processen och en per förtroendesfär, och en utfärdande CA under var och en för varje användningsfall — och varje nyckelpar som den här tjänsten genererar certifieras under den. Själva nyckelgenereringen påverkas inte: samma RSA-nyckel, samma sex kurvnycklar, samma tolv postkvantnycklar som skapas vid behov, i samma ordning och i samma ögonblick. Det som tillkommer sker efteråt och lägger bara någonsin till ett certifikat.\n\nAvstängt byggs ingenting förrän någon trycker på Bygg på /admin/pki, och den här tjänstens egna nycklar bär de självsignerade certifikat de föddes med."
   },
   "pki.autoBuild|restartReason": {
     "en": "6b7b314d17045ea7",
@@ -6180,8 +6180,8 @@
     "text": "Tidsgräns för bakkanal (ms)"
   },
   "federation.outboundTimeoutMs|description": {
-    "en": "6a4ac147d740738b",
-    "text": "Hur länge man väntar på att en partner ska svara innan man ger upp. Den spelar större roll än en tidsgräns brukar eftersom webbläsaren VÄNTAR på den — en federerad inloggning är en person som tittar på en tom flik medan den här tjänsten löser in en kod — så den är kort nog för att en död partner ska ge en felsida i stället för att hänga, och felet anger tidsgränsen. Den var 5000 fram till 2026-08-30, och det som ändrades är att partnern här OFTAST ÄR DEN HÄR PROCESSEN: en förtroendesfär är en logisk kopia av den här tjänsten, och det första någon begär av en helt ny sfär är dess JWKS — vilket är det som skapar sfärens elva postkvantnycklar, varav en är en SLH-DSA-SHAKE-128s-nyckelgenerering på ungefär fem sekunder. 5000 var en budget som bara fungerade eftersom den här tjänsten FÖRR BLOCKERADE medan den svarade: med händelseloopen stoppad kunde timern som upprätthöll budgeten inte utlösas förrän svaret redan var klart. Nycklarna genereras nu på libuvs trådpool (common/pq_native.js) och förvärms när en sfär skapas, så den vanliga hämtningen tar millisekunder — detta är budgeten för den som kommer medan en sfär fortfarande håller på att födas."
+    "en": "58b726bbc03dbc85",
+    "text": "Hur länge man väntar på att en partner ska svara innan man ger upp. Den spelar större roll än en tidsgräns brukar eftersom webbläsaren VÄNTAR på den — en federerad inloggning är en person som tittar på en tom flik medan den här tjänsten löser in en kod — så den är kort nog för att en död partner ska ge en felsida i stället för att hänga, och felet anger tidsgränsen. Den var 5000 fram till 2026-08-30, och det som ändrades är att partnern här OFTAST ÄR DEN HÄR PROCESSEN: en förtroendesfär är en logisk kopia av den här tjänsten, och det första någon begär av en helt ny sfär är dess JWKS — vilket är det som skapar sfärens tolv postkvantnycklar, varav en är en SLH-DSA-SHAKE-128s-nyckelgenerering på ungefär fem sekunder. 5000 var en budget som bara fungerade eftersom den här tjänsten FÖRR BLOCKERADE medan den svarade: med händelseloopen stoppad kunde timern som upprätthöll budgeten inte utlösas förrän svaret redan var klart. Nycklarna genereras nu på libuvs trådpool (common/pq_native.js) och förvärms när en sfär skapas, så den vanliga hämtningen tar millisekunder — detta är budgeten för den som kommer medan en sfär fortfarande håller på att födas."
   },
   "federation.outboundMaxSockets|label": {
     "en": "4d988a6f41b26e78",
