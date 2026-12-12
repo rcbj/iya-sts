@@ -50,7 +50,7 @@ recorded under `STS-KEYS-0295`.
 * **Find one.** Look for `"kty": "AKP"` with no `"alg"` in the key sets you
   have stored: an application's `jwks` on `/admin/applications`, a
   federation relationship's `fedJwks` on `/admin/federation`, and any key set
-  pasted into a truststore on `/admin/truststores`
+  pasted into a truststore (**Protocols → PKI trust**, `/admin/pki/trust`, the **Truststores** tab)
   ([Truststores](truststores.md)). After the upgrade, search the log and the
   audit log for `STS-KEYS-0272` and `STS-KEYS-0295`.
 * **Fix it.** Add `"alg"` naming the key's one algorithm. For pure ML-DSA,
