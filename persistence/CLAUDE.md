@@ -1686,7 +1686,17 @@ node is the store's business, as before.
   site (STS-STORE-0193); it is what `afterCommit()` is for.
 * **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
   `app.js`'s call log): an attempt is a fact, and its sequence number and
-  chain head would be reused by a rollback. The rest of the inventory
+  chain head would be reused by a rollback. **So are an accepted
+  credential's record** (`admin_stats.recordAuthentication()`: the
+  person's row, the family's and the application's counts — every
+  authenticated request wrote them, so two at once in one realm closed a
+  cycle and one answered 503 for a counter; full run 48882837985),
+  **the SCIM monitor's row and a federation relationship's `lastError`**.
+  A WS-Trust SOAP fault answered 500 for a refused request is marked a
+  refusal (`clusterBarrier.noteRefusal()`) and commits as a 4xx does.
+  **The barrier runs once per request**: a handler that calls it again
+  (the certificate sign-in) stays in the request's unit, where a second
+  unit waited on the first for ever. The rest of the inventory
   (replay sets, DPoP `jti`s, lockouts) is #1590 P2's; until it lands, a
   failed request's consumed one-time value is put back with the rest.
 * **WHAT THE FAULT INJECTOR FOUND, AND WHAT CHANGED FOR IT.** A SCIM write

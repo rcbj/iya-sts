@@ -1532,6 +1532,20 @@ function middleware() {
   log.debug("Leaving middleware().");
   return function clusterBarrier(req, res, next) {
     log.debug("Entering clusterBarrier().");
+    // ONCE PER REQUEST (#1590 P1, full run 48882837985). A handler that
+    // runs this middleware again — `tls_server.js`'s certificate sign-in
+    // has since #46, from before it was installed above every route — is
+    // already inside the request's unit and its hold. A second unit of the
+    // same request then wrote a key the first one owned, waited for the
+    // first to end, and the first could not end until the second
+    // answered: POST /tls/sign-in waited 5000 ms on itself, STS-STORE-0196.
+    // With units off and rule 2 not holding nothing was set, and a second
+    // pass did nothing then either.
+    if (res[WRITES]) {
+      log.debug("Leaving clusterBarrier(). This request is already in.");
+      next();
+      return;
+    }
     const units = writeScope.atomicUnits();
     if (!holds()) {
       if (!units) {

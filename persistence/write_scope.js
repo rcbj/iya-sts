@@ -502,11 +502,17 @@ function describe(u, kind) {
   return text;
 }
 
-// The kind of a key (`kind\u0000id`).
+// The kind of a key (`kind\u0000id`). A minted row's kind names its store
+// as well (`m admin_stats.users`): the store's declared handle, a name in
+// the source and never a value, where the realm and the row's own key
+// that follow it are left out. "over m" was every refusal of full run
+// 48882837985, and said nothing about which store two operations shared.
 function kindOf(key) {
   log.debug("Entering kindOf().");
+  const parts = String(key).split('\u0000');
   log.debug("Leaving kindOf().");
-  return String(key).split('\u0000')[0];
+  return parts[0] === 'm' && parts.length > 1 && parts[1]
+    ? 'm ' + parts[1] : parts[0];
 }
 
 /**

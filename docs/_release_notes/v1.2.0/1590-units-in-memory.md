@@ -10,7 +10,10 @@ LDAP `operationsError`, `busy`, `unavailable` or `other`, or a KDC
 `KRB_ERR_GENERIC` — everything it changed in memory is put back, and the
 store is brought back to match at the next flush. A refusal the operation
 chose (a 4xx, or an LDAP refusal such as `noSuchObject`) keeps what it wrote,
-as before. The audit log and the call metrics are never rolled back.
+as before. The audit log, the call metrics, the record of an accepted
+credential (the console's users and sign-in counts) and a federation
+relationship's last error are never rolled back. A WS-Trust SOAP fault
+answered `500` for a refused request is a refusal, and keeps what it wrote.
 
 An operation that changed something another, still running operation had
 changed waits for that one before it is answered. If that one fails, the

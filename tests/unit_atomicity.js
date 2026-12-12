@@ -58,7 +58,13 @@
 //    of the test's own behind the barrier. C1 a 500 rolls back; C2 a 500
 //    marked a refusal (`noteRefusal()`, WS-Trust's SOAP Sender faults)
 //    commits; C3 a 502 rolls back while a write made `independent()` (a
-//    relationship's lastError) stays; C4 a 4xx commits.
+//    relationship's lastError) stays; C4 a 4xx commits. From full run
+//    48882837985: C5 a handler that runs the barrier again (the
+//    certificate sign-in) stays in its request's one unit; C6 one
+//    principal's two requests at once both commit, because an accepted
+//    credential's record is written outside the unit; C7 the internal SSF
+//    poll beside an operation emitting to its stream both commit, because
+//    the stream's counts and log are.
 // ===========================================================================
 
 const fs = require('fs');
@@ -729,6 +735,126 @@ function childMain() {
          'C4. a 4xx commits',
          got.status + ' ' + JSON.stringify(Array.from(kept.entries())));
 
+    // C5. THE BARRIER RUN AGAIN BY A HANDLER (full run 48882837985):
+    // `tls_server.js`'s certificate sign-in calls the middleware itself. A
+    // second unit of the same request wrote the key the first one owned
+    // and waited for it, which waited for its answer: 503 after
+    // unitDependencyWaitMs. Shortened here so a regression costs a second.
+    config.setOverride('persistence.unitDependencyWaitMs', '1000');
+    app.post('/ua-test/again', function (req, res) {
+      put('c5', 'outer');
+      barrier.middleware()(req, res, function () {
+        put('c5', 'inner');
+        res.status(200).json({ answered: 200 });
+      });
+    });
+    const begunBefore = writeScope.unitStats().begun;
+    got = await call(port, 'POST', '/ua-test/again', {}, {});
+    await settle();
+    const begun = writeScope.unitStats().begun - begunBefore;
+    note(got.status === 200 && kept.get('c5') === 'inner' && begun === 1,
+         'C5. a handler that runs the barrier again stays in its ' +
+         'request\'s one unit — the certificate sign-in (STS-STORE-0196)',
+         got.status + ' ' + kept.get('c5') + ', units begun ' + begun);
+
+    // C6. ONE PRINCIPAL'S TWO REQUESTS AT ONCE (full run 48882837985):
+    // each records an accepted credential, waits, writes its own key and
+    // records again, so the two interleave around the writes
+    // `recordAuthentication()` makes. While those were the operation's,
+    // the second request's record wrote on top of the first's and the
+    // first's then on top of the second's: a cycle, one of them 503
+    // (STS-STORE-0195) — the console's GET /admin-api/me beside GET
+    // /admin-api/console, a SCIM client's GET beside its PUT.
+    const adminStats = require(ROOT_DIR + '/common/admin_stats');
+    app.post('/ua-test/auth', function (req, res) {
+      const q = req.query || {};
+      const who = String(q.who);
+      adminStats.recordAuthentication({ presented: who,
+                                        protocol: 'unit atomicity',
+                                        method: 'test' });
+      setTimeout(function () {
+        put(String(q.key), 'written');
+        adminStats.recordAuthentication({ presented: who,
+                                          protocol: 'unit atomicity',
+                                          method: 'test' });
+        res.status(200).json({ answered: 200 });
+      }, Number(q.wait) || 0);
+    });
+    const both = async function (first, second) {
+      const answers = await Promise.all([
+        call(port, 'POST', '/ua-test/auth?' + first, {}, {}),
+        call(port, 'POST', '/ua-test/auth?' + second, {}, {})
+      ]);
+      await settle();
+      return answers;
+    };
+    const statuses = function (pair) {
+      return pair.map(function (p) { return p.status; }).join(',');
+    };
+    let pair = await both('who=ua-carol&key=c6a&wait=80',
+                          'who=ua-carol&key=c6b&wait=10');
+    note(pair[0].status === 200 && pair[1].status === 200 &&
+         kept.get('c6a') === 'written' && kept.get('c6b') === 'written',
+         'C6. one principal\'s two requests at once both commit: an ' +
+         'accepted credential\'s record is no operation\'s',
+         statuses(pair) + ' ' + kept.get('c6a') + ' ' + kept.get('c6b'));
+
+    // C7. THE INTERNAL SSF POLL BESIDE AN OPERATION THAT EMITS (full run
+    // 48882837985: POST /ssf/poll from 127.0.0.1 refused 0195 about 150
+    // times a run). The emitter queues an event to a poll stream, waits,
+    // and queues another; the poll, between them, delivers the first.
+    // Both write the stream's record — its counts, its log — and while
+    // those writes were the operations', the emitter's second wrote on
+    // top of the poll's: a cycle, and the poll, begun last, was 503.
+    const streams = require(ROOT_DIR + '/ssf/ssf_streams');
+    const made = streams.createStream(
+      { delivery: { method: 'urn:ietf:rfc:8936' } },
+      { issuer: 'https://sts.test', principal: 'ua-receiver',
+        audience: 'https://receiver.test/ua' });
+    const streamId = made.ok ? made.stream.stream_id : '';
+    let jtis = 0;
+    const emit = function () {
+      const record = streams.getStream(streamId);
+      const jti = 'ua-set-' + (jtis += 1);
+      streams.countEvent(record, 'https://ua.test/event');
+      return streams.enqueue(record, { jti: jti, token: 'ua.' + jti,
+        claims: { jti: jti }, queuedAt: new Date().toISOString(),
+        deliveredAt: '', counted: false });
+    };
+    app.post('/ua-test/emit', function (req, res) {
+      emit();
+      setTimeout(function () {
+        put('c7-emit', 'written');
+        emit();
+        res.status(200).json({ answered: 200 });
+      }, 80);
+    });
+    app.post('/ua-test/poll', function (req, res) {
+      setTimeout(function () {
+        const out = streams.poll(streams.getStream(streamId),
+                                 { maxEvents: 10 });
+        put('c7-poll', 'written');
+        res.status(200).json({ sets: Object.keys(out.sets || {}) });
+      }, 20);
+    });
+    pair = await Promise.all([
+      call(port, 'POST', '/ua-test/emit', {}, {}),
+      call(port, 'POST', '/ua-test/poll', {}, {})
+    ]);
+    await settle();
+    note(made.ok && pair[0].status === 200 && pair[1].status === 200 &&
+         kept.get('c7-emit') === 'written' &&
+         kept.get('c7-poll') === 'written' &&
+         (pair[1].json.sets || []).length === 1,
+         'C7. the internal SSF poll beside an operation emitting to its ' +
+         'stream: both commit, the first event delivered',
+         JSON.stringify(made.errors || []) + ' ' + statuses(pair) + ' ' +
+         JSON.stringify(pair[1].json));
+    if (streamId) {
+      streams.removeStream(streamId);
+    }
+    config.clearOverride('persistence.unitDependencyWaitMs');
+
     note(writeScope.unitStats().open === 0,
          'B. no unit is left open', JSON.stringify(writeScope.unitStats()));
     server.close();
@@ -787,7 +913,7 @@ function inAChild(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 14, 'B. every assertion ran',
+  t.check(findings.length >= 17, 'B. every assertion ran',
           String(findings.length));
   log.debug("Leaving inAChild().");
 }

@@ -4164,17 +4164,35 @@ function noteSignInForReview(username, subject) {
  *   and `sub`
  * @returns the record, or null for an empty identity
  */
+// AN ACCEPTED CREDENTIAL IS A FACT (#1590 P1, full run 48882837985): its
+// record is written outside the request's unit of work, as the call log's
+// and the SCIM monitor's are. Every authenticated request writes this
+// person's row, the family's counters and the application's, so two
+// requests at once — the console's GET /admin-api/me beside GET
+// /admin-api/console on one token, a SCIM client's GET beside its PUT,
+// the internal SSF poll beside anybody's sign-in in its realm — each wrote
+// on top of the other between two awaits and closed a cycle: one of them
+// answered 503 (STS-STORE-0195) for a counter. A request rolled back
+// still had its credential accepted, and the row says so.
 function recordAuthentication(detail) {
   log.debug("Entering recordAuthentication().");
+  log.debug("Leaving recordAuthentication().");
+  return writeScope.independent(function () {
+    return recordAuthenticationNow(detail);
+  });
+}
+
+function recordAuthenticationNow(detail) {
+  log.debug("Entering recordAuthenticationNow().");
   const info = detail || {};
-  log.debug("Entering recordAuthentication(). protocol=" +
+  log.debug("Entering recordAuthenticationNow(). protocol=" +
             (info.protocol || '?') +
             ", presented=" + (info.presented || '?'));
   const identity = identityOf(info.presented);
   if (!identity.key) {
-    log.debug("Leaving recordAuthentication(). There was no identity to " +
+    log.debug("Leaving recordAuthenticationNow(). There was no identity to " +
               "record.");
-    log.debug("Leaving recordAuthentication().");
+    log.debug("Leaving recordAuthenticationNow().");
     return null;
   }
   // A NAMESPACED FEDERATED UID KEEPS ITS '@' (#358). identityOf() splits on
@@ -4223,7 +4241,7 @@ function recordAuthentication(detail) {
   } catch (e) {
     // The authentication stands on the fold. A directory that cannot be
     // asked is the same outcome as a name it does not hold.
-    log.debug('Caught in recordAuthentication(): ' +
+    log.debug('Caught in recordAuthenticationNow(): ' +
               ((e && e.message) || e));
   }
   const now = Date.now();
@@ -4460,9 +4478,9 @@ function recordAuthentication(detail) {
               'the application registry threw and was ignored; the ' +
               'authentication itself stands: ' + e.message);
   }
-  log.debug("Leaving recordAuthentication(). " + users.size +
+  log.debug("Leaving recordAuthenticationNow(). " + users.size +
             " user(s) known.");
-  log.debug("Leaving recordAuthentication().");
+  log.debug("Leaving recordAuthenticationNow().");
   return record;
 }
 
