@@ -62,6 +62,11 @@ can see every console page and change only the things above.
 4. If you want the bootstrap administrator out of the role, revoke it there
    too, once somebody else holds it.
 
+Where [two-person approval](admin-console.md#two-person-approval)
+(`admin.dualControl`) is on in the realm, a grant of the role, and a revoke
+that would leave fewer than two holders, waits for a second, different
+administrator with the same authority to approve it.
+
 The same with the management API:
 
 ```bash

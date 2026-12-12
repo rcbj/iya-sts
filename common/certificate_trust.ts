@@ -2806,6 +2806,15 @@ class CertificateTrust {
       '[Paranoid PKI mode](pki.md#paranoid-pki-mode) for when they apply. The ' +
       'last column is the phase of the rollout that held that use case\'s ' +
       'sites to the row; all six are wired.\n\n' +
+      'These ids name the checks a certificate is held to. ' +
+      '[Truststores](truststores.md#the-use-cases) lists use cases of its ' +
+      'own, which name where a truststore is assigned, that is which ' +
+      'anchors and keys a check may reach. Many ids are the same in both ' +
+      'lists; the other splits some rows here by source or format ' +
+      '(`tls-server-outbound` is one `outbound-` row per kind of ' +
+      'destination, `device-attestation` is `device-attestation-android`, ' +
+      '`-apple` and `-tpm`) and adds the ones that check no certificate, ' +
+      'such as key sets.\n\n' +
       '| Use case | What it covers | Anchors it may reach | What paranoid ' +
       'adds | keyUsage | extendedKeyUsage | Specification exemption | ' +
       'Setting | Phase |\n|---|---|---|---|---|---|---|---|---|\n' +

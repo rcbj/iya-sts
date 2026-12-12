@@ -2844,9 +2844,11 @@ const SECTIONS = [
                'service does not do — and it reports drift against that ' +
                'page\'s own family list in both directions. It carries a ' +
                'POST-QUANTUM section whose headline is not the flattering ' +
-               'one: the signatures are partly post-quantum and the key ' +
-               'establishment is entirely classical. It publishes no private ' +
-               'key and no secret.' }
+               'one: the signatures are partly post-quantum, and the key ' +
+               'establishment is post-quantum only where it is in force — ' +
+               'TLS\'s ML-KEM hybrid groups by default, JWE and XML ' +
+               'Encryption only where a party opts in — and classical ' +
+               'elsewhere. It publishes no private key and no secret.' }
     ] }
 ];
 

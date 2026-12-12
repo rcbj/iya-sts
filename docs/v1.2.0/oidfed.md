@@ -105,9 +105,9 @@ be used in other protocols).
 
 **Algorithm.** Set by `oidfed.signingAlg`:
 
-- **ES256** is the default, because every federation implementation verifies
-  it.
-- ES384, ES512 and EdDSA are also offered.
+- **ES384** is the default.
+- ES256, ES512 and EdDSA are also offered. ES256 is the one every federation
+  implementation verifies.
 - ML-DSA-44, ML-DSA-65 and ML-DSA-87 are post-quantum. Use them in a
   federation whose members can verify them.
 - ML-DSA-87-ES384 and ML-DSA-65-ES384 are hybrids
@@ -337,7 +337,9 @@ starts one:
 
 A crawl fetches a list only from an entity whose chain has already validated,
 through the outbound policy (https, a verified certificate, no redirect, a
-size cap; in product a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused). It collects at most
+size cap; in product a private address is dialled and pinned when
+`security.outboundAllowedHosts` admits it, and a literal public IP or cloud
+metadata address is refused). It collects at most
 `oidfed.collectionMaxEntities` entities and fetches at most
 `oidfed.collectionMaxFetches` lists. The realm keeps the crawl in its
 directory, so every node answers from the same one, for up to
@@ -360,7 +362,7 @@ All are per realm and changeable while running. They are listed in
 
 | Setting | Default | What it does |
 |---|---|---|
-| `oidfed.signingAlg` | `ES256` | The algorithm new Federation Entity Keys are made for. |
+| `oidfed.signingAlg` | `ES384` | The algorithm new Federation Entity Keys are made for. |
 | `oidfed.keyRotationDays` | 180 | How long a key signs before the schedule rotates it (product mode). |
 | `oidfed.keyOverlapDays` | 14 | How long a next key is published before it signs, and a retired key after it stops. |
 | `oidfed.statementLifetimeS` | 86400 | The `exp` of the Entity Configuration and every Subordinate Statement. |

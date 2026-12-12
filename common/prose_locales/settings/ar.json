@@ -9016,8 +9016,8 @@
     "text": "حد عمليات الجملة"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "كم عملية يجوز أن يحملها POST /scim/v2/Bulk واحد، وتُنشر كـ bulk.maxOperations. الطلب الذي يحمل أكثر يُرفض بـ 413 ونوع scimType وهو payloadTooLarge، وهو سلب يمكن بلوغه ويستحق وجوده."
+    "en": "6b931f759790b0e2",
+    "text": "كم عملية يجوز أن يحملها POST /scim/v2/Bulk واحد، وتُنشر كـ bulk.maxOperations. الطلب الذي يحمل أكثر يُرفض بـ 413 دون scimType، وهو سلب يمكن بلوغه ويستحق وجوده."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

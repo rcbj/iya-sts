@@ -18,8 +18,9 @@ language ([Languages and regions](languages.md)):
 - **Yes, no chooser**: translated, but the page cannot carry a chooser. A
   page that submits itself has nothing to redraw.
 - **English**: deliberately not translated. A refusal on these pages is in
-  the page's language (#2006); the admin console's and the portal's refusals
-  are still English. The page that ends a browser flow follows the chosen
+  the page's language (#2006); the admin console's refusals are still
+  English, and so are the portal's except the one for too many changes
+  ([Languages and regions](languages.md)). The page that ends a browser flow follows the chosen
   language ([Languages and regions](languages.md)).
 
 ## Signing in
@@ -37,8 +38,8 @@ started the sign-in.
 | Passkey step | `/authn/webauthn` | Uses or registers a passkey (WebAuthn) | Yes |
 | One-time code step | `/authn/totp` | Types the code from an authenticator app | Yes |
 | Recovery code step | `/authn/backup-code` | Types one recovery code instead of the usual second factor | Yes |
-| Password as the second factor | `/authn/password-factor` | Types a password after a passkey or wallet first factor | Yes |
-| Post-login activity | `/authn/post-login` | After signing in, registers a post-quantum passkey the realm asks for, or skips it while allowed ([Post-login activities](post-login-activities.md)) | Yes |
+| Password as the second factor | `/authn/password-factor` | Types a password after a wallet, or an emailed code or link, as the first factor | Yes |
+| Post-login activity | `/authn/post-login` | After signing in, does what the realm asks — registers a post-quantum passkey, moves mail encryption to a post-quantum key, or enrols new PIV certificates — or skips it while allowed ([Post-login activities](post-login-activities.md)) | Yes |
 | Emailed code | `/authn/email-code` | Types the code that was mailed | Yes |
 | Emailed sign-in link | `/authn/email-link`, `/authn/email-link/open` | Waits for the link, then opens it | Yes |
 | Wallet sign-in | `/authn/wallet`, `/authn/wallet/wait` | Presents a credential from a wallet, on this device or by QR code | Yes |
@@ -115,7 +116,9 @@ portal needs JavaScript; with scripts blocked it says so and shows nothing.
 Refresh and Sign out, and on the pages drawn for nobody (activation, a
 password reset, address verification). The Overview has a **Language and
 region** card: it sets the person's own `preferredLanguage`, or removes it
-to follow the browser. Error text stays English for now.
+to follow the browser. A refusal for too many changes in a short time is
+drawn in the page's language; every other refusal's text stays English for
+now.
 
 **On a smartphone** (a screen 640 CSS pixels wide or narrower; the width
 decides, never the browser's name) the column of pages folds behind a
@@ -331,6 +334,7 @@ that an API caller which sends no `Accept-Language` still reads English.
 | Activation and other administrator links | An administrator sends one | Yes |
 | Emailed sign-in code or link | The sign-in uses one | Yes |
 | Security notices | A credential, address or session changes | Yes |
+| Notifications | A report finishes, an access request waits for the person, or a started post-login activity sends its reminder | Yes |
 
 A message is written in the recipient's language: the built-in wording ships
 in every catalog language, and a realm's own wording on `/admin/mail` wins

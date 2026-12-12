@@ -9016,8 +9016,8 @@
     "text": "Límite de operaciones masivas"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "Cuántas operaciones puede llevar un POST /scim/v2/Bulk, publicado como bulk.maxOperations. Una solicitud que lleve más se rechaza con 413 y el scimType payloadTooLarge, que es un caso negativo alcanzable que vale la pena tener."
+    "en": "6b931f759790b0e2",
+    "text": "Cuántas operaciones puede llevar un POST /scim/v2/Bulk, publicado como bulk.maxOperations. Una solicitud que lleve más se rechaza con 413 y sin scimType, que es un caso negativo alcanzable que vale la pena tener."
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",

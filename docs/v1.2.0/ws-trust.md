@@ -75,7 +75,8 @@ schema. Its policy assertions are in WS-SecurityPolicy 1.2's namespace,
 `http://docs.oasis-open.org/ws-sx/ws-securitypolicy/200702`.
 
 Each version has a SOAP 1.1 and a SOAP 1.2 binding and port, eight ports in
-all, and every one gives the RequestSecurityToken address as `{base}/sts`:
+all (and eight more for this service's own algorithm suite, below), and every
+one gives the RequestSecurityToken address as `{base}/sts`:
 the service reads the version from the request's own namespace. The
 document's own URL is not that address. A SOAP 1.1 binding's `soapAction` is
 the input action, but the service dispatches on `wst:RequestType`, not on
