@@ -4396,8 +4396,9 @@ async function issueSigningKeyPair(realmId, opts) {
   // OpenSSL has no decoder for these OIDs, and `createPublicKey` throws
   // `error:03000072`, which left this call as an uncaught 500 on
   // `POST /admin-api/pki/issue` (#1418). `pubToJwk()` is the AKP conversion
-  // already used everywhere else, and it refuses a composite ML-DSA key on
-  // purpose — the X.509 bytes and the JOSE bytes are not the same key.
+  // already used everywhere else. A composite ML-DSA key converts under its
+  // JOSE name since #2685 — the RFC 10073 octets are the JOSE composite's —
+  // and only a composite JOSE has no name for (RSA, brainpool) is refused.
   let publicJwk;
   try {
     if (keyDesc.kind === 'pqc') {
@@ -4406,9 +4407,9 @@ async function issueSigningKeyPair(realmId, opts) {
       publicJwk = publicJwkOf(pair.publicPem);
     }
   } catch (e) {
-    // The composite refusal, or a PEM this build cannot read. The sentence
-    // the caller sees names neither the key nor the OpenSSL text: both are
-    // an operator's, and the code is recorded rather than sent.
+    // A composite JOSE has no name for, or a PEM this build cannot read. The
+    // sentence the caller sees names neither the key nor the OpenSSL text:
+    // both are an operator's, and the code is recorded rather than sent.
     log.debug('Caught in issueSigningKeyPair(): ' +
               ((e && e.message) || e));
     log.debug('Leaving issueSigningKeyPair(). No JWK.');
@@ -7947,7 +7948,8 @@ function unpublishedJwk(identifier, why) {
   log.debug('Leaving unpublishedJwk().');
   return errorCodes.mark({ ok: false,
            errors: ['That key cannot be published as a JWK. A composite ' +
-                    'ML-DSA key is kept as PEM, and a key-establishment ' +
+                    'ML-DSA key JOSE has no name for (an RSA or brainpool ' +
+                    'one) is kept as PEM, and a key-establishment ' +
                     'algorithm is not a signing key.'] },
                          'STS-PKI-0269');
 }
@@ -7991,9 +7993,9 @@ function jwsAlgFor(keyDesc, sigAlgId) {
   // for it (#1368). The name is the SUBJECT's, not the issuer's signature:
   // a classical Issuing CA can certify an ML-DSA leaf, and the JWK's `alg`
   // is the leaf's (#1418). `null` for a parameter set JOSE has none for, and
-  // for a KEM, which signs nothing. A composite ML-DSA key never reaches
-  // here with a JWK: `pubToJwk()` refuses it, because the X.509 bytes and
-  // the JOSE bytes are not the same key.
+  // for a KEM, which signs nothing — and for a composite JOSE has no name
+  // for, which `pubToJwk()` has already refused. A composite JOSE names
+  // (#2685) gets that name: its X.509 and JOSE octets are the same key.
   if (keyDesc.kind === 'pqc') {
     const subject = algorithmRegistry.byId(keyDesc.pqc);
     log.debug('Leaving jwsAlgFor(). ' +

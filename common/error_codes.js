@@ -6069,9 +6069,10 @@ const CODES = [
       'errors}' },
   { code: 'STS-PKI-0269',
     summary: 'A signing key pair was asked for a subject key that has no ' +
-      'JWK this service can publish: a composite ML-DSA key, whose X.509 ' +
-      'bytes are not the JOSE composite, or a key-establishment algorithm ' +
-      'asked to sign. The certificate was not recorded (#1418).',
+      'JWK this service can publish: a composite ML-DSA key JOSE has no ' +
+      'algorithm for (an RSA or brainpool composite; the seven JOSE names ' +
+      'are published since #2685), or a key-establishment algorithm asked ' +
+      'to sign. The certificate was not recorded (#1418).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
   { code: 'STS-PKI-0270',
