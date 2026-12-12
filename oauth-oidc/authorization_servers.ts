@@ -350,6 +350,26 @@ const MEMBERS: MemberRow[] = [
           'anything but PS256 or ES256 is replaced by PS256, and with ' +
           'keys.postQuantumSigning off a post-quantum one by the realm\'s ' +
           'default.' },
+  // THE ALGORITHM OF THE JWS INSIDE THIS SERVER'S REFRESH TOKENS (#2694),
+  // the member beside the one above and for the same reasons: published in
+  // no document (no specification names one; a refresh token is opaque to
+  // its client) and read by `oauth2.ts`'s `refreshTokenAlg()`. Absent
+  // follows oauth2.refreshTokenSigningAlg, whose default is the access
+  // token's algorithm.
+  { name: 'refresh_token_signing_alg', group: 'Security capabilities',
+    kind: 'string', document: 'server',
+    enforces: 'the JWS algorithm of the signed JWT inside the refresh ' +
+              'tokens it issues',
+    what: 'The JWS algorithm of the signed JWT inside every refresh token ' +
+          'this authorization server issues — RS256, PS256, ES256 and the ' +
+          'rest of the classical table, ML-DSA, SLH-DSA or a composite ' +
+          'ML-DSA algorithm, by this realm\'s key for it. The JWE around ' +
+          'it is the realm\'s oauth2.refreshTokenEncryptionAlg and Enc. ' +
+          'Absent, it follows oauth2.refreshTokenSigningAlg (by default the ' +
+          'access token\'s algorithm). Under FAPI 1.0 Advanced anything ' +
+          'but PS256 or ES256 is replaced by PS256, and with ' +
+          'keys.postQuantumSigning off a post-quantum one by the realm\'s ' +
+          'default.' },
   // RFC 9126 (2026-09-13). /oauth2/authorize READS it for the authorization
   // server a request selected — see `pushedRequestPolicyRefusal()` in
   // `oauth2.ts`. A removed member means the check does not run.
@@ -1086,6 +1106,17 @@ class AuthorizationServers {
     }
     // So is the access-token algorithm (#139): one this realm holds no key
     // for would fail every token request on this server.
+    // The refresh token's (#2694) is held to the same list, and refused
+    // under its own code, so an audit row says which member it was.
+    if (name === 'refresh_token_signing_alg' &&
+        ACCESS_TOKEN_ALGS.indexOf(String(value)) < 0) {
+      log.debug("Leaving AuthorizationServers.setMember(). Not an " +
+                "algorithm refresh tokens are signed with.");
+      return errorCodes.mark({ ok: false, errors: [JSON.stringify(value) +
+        ' is not an algorithm this service signs refresh tokens with: it ' +
+        'is one of ' + ACCESS_TOKEN_ALGS.join(', ') + '.'] },
+        'STS-ADMIN-1120');
+    }
     if (name === 'access_token_signing_alg' &&
         ACCESS_TOKEN_ALGS.indexOf(String(value)) < 0) {
       log.debug("Leaving AuthorizationServers.setMember(). Not an " +
