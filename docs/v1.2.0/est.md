@@ -53,8 +53,9 @@ estclient is one such client):
 The two forms reach the same server with the same settings, CA and
 certificates. The rules:
 
-* **A realm may not be called by a label's name** — any of the nine profiles
-  above or the five never issued. Creating one is refused (`STS-CORE-0107`), so
+* **A realm may not be called by a label's name** — any of the profiles
+  above, `device` among them, or the five never issued. Creating one is
+  refused (`STS-CORE-0107`), so
   one segment always means one thing. (A realm created with such a name before
   2026-09-26 keeps it, is reached by its prefix only, and the segment still
   means the profile.)
