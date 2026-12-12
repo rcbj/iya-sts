@@ -6915,11 +6915,13 @@ async function mintStandbyKey(unitRow, role, realmId) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 are
-// offered since #2634: `pq_jose.js` makes and signs them as it does ML-DSA,
-// and a Federation Entity Key published as an AKP JWK names its one alg, so
-// a member that verifies only ML-DSA refuses the statement rather than
-// misreading it.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 were
+// offered since #2634, and every JOSE composite since #2685
+// (`compositeJoseNames()`): `pq_jose.js` makes and signs them as it does
+// ML-DSA, and a Federation Entity Key published as an AKP JWK names its one
+// alg, so a member that verifies only ML-DSA refuses the statement rather
+// than misreading it. A statement is SENT with one only when an
+// administrator chooses it in `oidfed.signingAlg`, whose default is ES384.
 // ---------------------------------------------------------------------------
 /**
  * The algorithms an OpenID Federation Entity Key is made for: the curve,
@@ -6928,7 +6930,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
                                            'ML-DSA-87']
-  .concat(algorithmRegistry.hybridNames()));
+  .concat(algorithmRegistry.compositeJoseNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638

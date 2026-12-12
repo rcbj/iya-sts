@@ -1012,11 +1012,11 @@ const DID_KEY_ALGS = {
 
 /**
  * The algorithms an AKP key may name: the ML-DSA parameter sets and, since
- * #2634, the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384, whose `pub` is the
- * concatenation draft-ietf-jose-pq-composite-sigs section 4 defines.
+ * #2685, every JOSE composite (the two hybrids since #2634), whose `pub` is
+ * the concatenation draft-ietf-jose-pq-composite-sigs section 4 defines.
  */
 const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
-  .concat(algorithmRegistry.hybridNames());
+  .concat(algorithmRegistry.compositeJoseNames());
 
 // An absolute http(s) URL with a host, parsed rather than matched; null when
 // it is not one.

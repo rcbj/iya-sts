@@ -12981,7 +12981,7 @@ const PINNED_CURVE_SLOTS = {
 };
 const PINNED_PQ_SLOTS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87',
                          'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s']
-  .concat(algorithmRegistry.hybridNames());
+  .concat(algorithmRegistry.compositeJoseNames());
 const PINNED_RSA_MIN_BITS = 2048;
 
 // Is the setting on in the realm this scope names? Read INSIDE that realm,
@@ -13038,9 +13038,8 @@ function pinnedSlotSpec(useCaseId, slot) {
                         Object.keys(PINNED_CURVE_SLOTS).join(', ') + ', ' +
                         PINNED_PQ_SLOTS.join(', ') + '. A signer-group ' +
                         'slot is one half of a hybrid certificate, so it ' +
-                        'cannot be pinned, and nor can a composite other ' +
-                        'than ' + algorithmRegistry.hybridNames()
-                          .join(' or ') + '.')] },
+                        'cannot be pinned, and nor can a composite JOSE ' +
+                        'has no name for.')] },
                          'STS-PKI-0208');
 }
 
