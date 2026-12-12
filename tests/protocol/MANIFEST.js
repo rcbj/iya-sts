@@ -3482,6 +3482,9 @@ const LOCAL_HELPERS = [
   // every URL in it rather than searching for a substring (CodeQL
   // js/incomplete-url-substring-sanitization, 2026-11-20).
   'url_match.js',
+  // #2654: a recorded `<random>` accepting any random value in its place,
+  // for every `*_model_wire` test's firstDifference().
+  'wire_random.js',
   // The sign-in screen over `/authn-api` (#571): the shell, the view and
   // the act, with the CSRF binding — what every job that signs somebody in
   // at /authn/login goes through since the screen became a static surface.
