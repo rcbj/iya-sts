@@ -547,6 +547,116 @@ function withEveryOperation(paths, everyOperation) {
   return paths;
 }
 
+// ---------------------------------------------------------------------------
+// TWO RULES EVERY OPERATION'S DOOR HOLDS, WRITTEN WHERE A CALLER READS THEM
+// (#1394). Both were enforced and published nowhere, so a body or a query
+// that conformed to the document was refused: the fuzz gate's measurement
+// counted about 450 such refusals in one cell.
+//
+//   * A QUERY VALUE HOLDS NO CONTROL CHARACTER. `common/validation.js`'s guard
+//     refuses one in any query parameter of any path (STS-HTTP-0011), before
+//     an endpoint sees it, in every mode. Every string query parameter of
+//     every document is given the pattern, unless it states one of its own.
+//   * A MANAGEMENT REQUEST INTEGER IS WITHIN ±Number.MAX_SAFE_INTEGER.
+//     `AdminApi.structureOnly()` bounds every request integer that names no
+//     tighter bound (#1347); this writes the same bound into the management
+//     document's request bodies and the components they reach. The other
+//     documents' doors add no such bound, so theirs get none.
+// ---------------------------------------------------------------------------
+const QUERY_TEXT = '^[^\\u0000-\\u001F\\u007F]*$';
+
+/**
+ * Gives every string query parameter the control-character pattern the
+ * validation guard holds it to.
+ *
+ * @param paths - the OpenAPI `paths` object, changed in place
+ * @returns the same object
+ */
+function withQueryText(paths) {
+  log.debug("Entering withQueryText().");
+  const patterned = function (schema) {
+    if (!schema || typeof schema !== 'object') {
+      return;
+    }
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (types.indexOf('string') >= 0 && schema.enum === undefined &&
+        schema.pattern === undefined) {
+      schema.pattern = QUERY_TEXT;
+    }
+    if (types.indexOf('array') >= 0) {
+      patterned(schema.items);
+    }
+  };
+  Object.keys(paths).forEach(function (path) {
+    Object.keys(paths[path]).forEach(function (method) {
+      (paths[path][method].parameters || []).forEach(function (one) {
+        if (one && one.in === 'query') {
+          patterned(one.schema);
+        }
+      });
+    });
+  });
+  log.debug("Leaving withQueryText().");
+  return paths;
+}
+
+/**
+ * Writes the request-integer bound into every request body of a document and
+ * every component one reaches.
+ *
+ * @param paths - the OpenAPI `paths` object, changed in place
+ * @param schemas - the document's components, changed in place
+ * @returns the same paths
+ */
+function withIntegerBounds(paths, schemas) {
+  log.debug("Entering withIntegerBounds().");
+  const seen = {};
+  const pending = [];
+  Object.keys(paths).forEach(function (path) {
+    Object.keys(paths[path]).forEach(function (method) {
+      const body = paths[path][method].requestBody;
+      const content = (body && body.content) || {};
+      Object.keys(content).forEach(function (type) {
+        pending.push(content[type].schema);
+      });
+    });
+  });
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') {
+      continue;
+    }
+    if (typeof node.$ref === 'string') {
+      const name = node.$ref.split('/').pop();
+      if (!seen[name] && schemas[name]) {
+        seen[name] = true;
+        pending.push(schemas[name]);
+      }
+    }
+    if (!Array.isArray(node)) {
+      const types = Array.isArray(node.type) ? node.type : [node.type];
+      if (types.indexOf('integer') >= 0) {
+        if (typeof node.maximum !== 'number' &&
+            typeof node.exclusiveMaximum !== 'number') {
+          node.maximum = Number.MAX_SAFE_INTEGER;
+        }
+        if (typeof node.minimum !== 'number' &&
+            typeof node.exclusiveMinimum !== 'number') {
+          node.minimum = -Number.MAX_SAFE_INTEGER;
+        }
+      }
+    }
+    Object.keys(node).forEach(function (key) {
+      // An example holds values, not schemas.
+      if (key !== 'example' && key !== 'examples') {
+        pending.push(node[key]);
+      }
+    });
+  }
+  log.debug("Leaving withIntegerBounds().");
+  return paths;
+}
+
 /**
  * The OpenAPI documents of a compiled program.
  *
@@ -563,10 +673,13 @@ export function documents(program) {
     delete document['x-iya-doc'];
     const everyOperation = document['x-iya-every-operation'];
     delete document['x-iya-every-operation'];
-    document.paths = withEveryOperation(pathsIn(program, namespace),
-      everyOperation);
+    document.paths = withEveryOperation(
+      withQueryText(pathsIn(program, namespace)), everyOperation);
     const schemas = withSharedComponents(program, document.paths,
       componentsIn(program, namespace), shared);
+    if (name === 'management') {
+      withIntegerBounds(document.paths, schemas);
+    }
     if (top.components !== undefined || Object.keys(schemas).length > 0) {
       document.components = Object.assign({}, top.components || {});
       if (Object.keys(schemas).length > 0) {
