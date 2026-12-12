@@ -123,19 +123,24 @@ const DEVICE_PROFILE = 'device';
  */
 const CHALLENGE_PROFILE_IDS = PROFILE_IDS.concat([DEVICE_PROFILE]);
 
-// Every name `est/est.ts` reads as a LABEL — an issued profile, or a refused
-// one it answers 403 for rather than 404. A trust realm may not be called
-// any of these (`realms.validateId()`, STS-CORE-0107), and a realm that was
-// is never reached through the label position: the label reading wins.
+// Every name `est/est.ts` reads as a LABEL — an issued profile, the
+// device's (`/.well-known/est/device/...`, #164), or a refused one it
+// answers 403 for rather than 404. A trust realm may not be called any of
+// these (`realms.validateId()`, STS-CORE-0107), and a realm that was is
+// never reached through the label position: the label reading wins.
+// `device` was left out until #2662, so a realm could be created with that
+// name and the segment meant two things; `tests/est_handlers.js` now holds
+// this list to every name est.ts's own test accepts.
 /**
- * Every name EST reads as a label: the issued profiles and the refused
- * ones. A trust realm may not be called any of these.
+ * Every name EST reads as a label: the issued profiles, the device's and
+ * the refused ones. A trust realm may not be called any of these.
  *
  * @type {string[]}
  */
-const EST_LABELS = PROFILE_IDS.concat(REFUSED_PROFILES.map(function (one) {
-  return one.id;
-}));
+const EST_LABELS = PROFILE_IDS.concat([DEVICE_PROFILE]).concat(
+  REFUSED_PROFILES.map(function (one) {
+    return one.id;
+  }));
 
 module.exports = {
   PROFILE_IDS: PROFILE_IDS,

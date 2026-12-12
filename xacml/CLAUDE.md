@@ -345,28 +345,33 @@ this family needs to know:
 
 ### This service's own policies are never pushed
 
-`GET /xacml/pep/policies` withholds the documents named by `xacml.accessPolicy`
-and `xacml.issuancePolicy`, and names them in a `withheld` field rather than
-dropping them silently.
+`GET /xacml/pep/policies` withholds the documents named by `xacml.accessPolicy`,
+`xacml.issuancePolicy`, `xacml.riskResponsePolicy` and
+`xacml.signalResponsePolicy`, and names them in a `withheld` field rather than
+dropping them silently. **The last two joined on #2662**: they are built in
+and overridable per realm like the first two (#62), but the filter named only
+the first two, so a realm's override of either was sent to every remote PEP.
+The bound pull (`boundPull()`), a route's policy choice (`withheldNames()`)
+and AuthZEN's repository (`FgaPep`'s `pepRepository`) withhold the same four.
 
 **THE REASON IS NOT SECRECY, IT IS THAT THEY WOULD BREAK THE PEP THAT PULLED
-THEM.** Those two decide THIS service's questions against attributes only this
+THEM.** Those four decide THIS service's questions against attributes only this
 process can supply — a required role off an application entry, a resource owner
-off a portal session. Evaluated in a remote PEP against its own requests they
+off a portal session, a change of risk, a received event. Evaluated in a remote PEP against its own requests they
 answer NotApplicable to everything, and a deny-biased PEP turns NotApplicable
 into a refusal: shipping them would silently make every remote decision a Deny,
 which is the exact shape of the defect `xacml-pep/CLAUDE.md` records having cost
 a run already. They stay readable at `GET /xacml/policies`, where a PERSON reads
 the repository.
 
-Filtered BY NAME and not by a flag on the entry, because those two names are
+Filtered BY NAME and not by a flag on the entry, because those four names are
 settings: an operator who points `xacml.accessPolicy` at a document of their own
 has made THAT one internal, and a stored flag would still be on the old one.
 
 **Every policy an application owns is withheld too (#564), and BY ITS FLAG**
 (`xacmlApplication`) — the opposite choice, for the opposite reason:
 ownership is not a setting that can be pointed elsewhere but a fact written
-with the policy. It is named in `withheld` like the two above. The filter is
+with the policy. It is named in `withheld` like the four above. The filter is
 `XacmlSurface.pepPull()`, the route's body as a method so a test can hold it
 without the mutual-TLS gate. See *Application-scoped fine-grained
 authorization* below. What the container is sent instead is the list of
@@ -1549,11 +1554,11 @@ other scope is 400 `STS-XACML-0346`.
   (`decideAccess()`, #564 P4): a local PEP holding the policy the service
   does not use would decide differently from a central one. Then the
   REFERENCE CLOSURE, transitively, among the enabled policies nobody owns:
-  never another application's or a role's policy, never the access or
-  issuance policy (by name, the repository pull's rule). A reference to
+  never another application's or a role's policy, never one of this
+  service's own four (by name, the repository pull's rule). A reference to
   anything else is left unresolved, which is Indeterminate at the PEP as
   here. **`decideAccess()` resolves a reference against the same set**
-  (every enabled policy nobody owns, less the access and issuance policies;
+  (every enabled policy nobody owns, less this service's own four;
   `XacmlStore.repository(withhold)`, `FgaPep`'s `pepRepository`), so a
   reference inside an application's own policy decides the same at the
   service and at a local PEP holding the closure (#1206; until then it was

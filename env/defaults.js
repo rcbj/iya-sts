@@ -86,6 +86,7 @@ var config = {
   security: {
     fileRoots: "/etc/ssl,/etc/pki,/usr/share/ca-certificates,/usr/local/share/ca-certificates,/run/secrets,/var/run/secrets,/etc/sts", // Directories a named file may be read from; restart to apply
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
+    freeFormCredentials: "block",                                                                                                      // A credential in a relayed value
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial

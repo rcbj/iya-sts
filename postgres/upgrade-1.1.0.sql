@@ -6,7 +6,7 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 33. This file does four
+-- Release 1.1.x is schema version 32; 1.2.0 is 34. This file does these
 -- things, each idempotent:
 --
 --   * ONE DATA STEP, which keeps a 1.1.x deployment's OAuth clients
@@ -23,7 +23,7 @@
 --   * THE APPEND-ONLY AUDIT LOG (#1616, schema version 33): the table
 --     `sts_audit`, its index, the two SECURITY DEFINER functions rows leave
 --     it through, the application role's INSERT and SELECT on it and
---     nothing more, and the version row — THE AUDIT LOG, at the end. The
+--     nothing more, and the version row 33 — THE AUDIT LOG, below. The
 --     rows already held move into it when the 1.2.0 service first starts:
 --     they are sealed, and this file cannot open them. Neither function
 --     deletes a row younger than `sts_audit_floor_age_ms()`, thirty days
@@ -32,7 +32,13 @@
 --     `sts_realms` writes with the server's clock (#2585), so a store that
 --     ran an earlier copy of this file takes both by running it again. A
 --     realm already removed when it runs has no row there, and its audit
---     rows stay until the table owner deletes them.
+--     rows stay until the table owner deletes them;
+--   * THE TRANSACTION REGISTRY (#2447, #2482): `sts_transactions` and its
+--     indexes;
+--   * THE ASKED-NAMES INDEX (#1328, #2662; schema version 34):
+--     `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims`
+--     among the asked names, where its definition lacks it, and the
+--     version row 34 — THE ASKED-NAMES INDEX, at the end.
 --
 -- THIS FILE IS HAND-WRITTEN. regenerate-model-docs.sh does not emit it.
 -- tests/postgres_schema.js holds it to the step below.
@@ -619,4 +625,47 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON sts_transactions
 
 INSERT INTO sts_schema (version) VALUES (33) ON CONFLICT (version) DO NOTHING;
 
-\echo 'upgrade-1.1.0: done. sts_audit and sts_transactions are in place (schema version 33) and the application role may only add to it and read it. schema.sql was not run. The 1.2.0 image can start.'
+-- ---------------------------------------------------------------------------
+-- THE ASKED-NAMES INDEX (#1328, schema version 34; #2662).
+--
+-- 1.2.0 asks the directory who holds `stslocalizedclaims` (a person's
+-- language documents) through `sts_ldap_entries_asked_names`, whose
+-- expression and predicate spell every asked name. A 1.1.x store's index
+-- predates that name, so through it the question answers "nobody". The
+-- driver's step for it, `sts_ldap_entries_asked_names_v31`, is ADVISORY —
+-- the application role does not own the table and only logs STS-STORE-0083
+-- — so until #2662 a store upgraded with this file kept the old index, and
+-- said version 33 where 1.2.0 is 34, until somebody ran schema.sql.
+--
+-- WHAT IS READ: the index's definition in pg_indexes, in this schema. It is
+-- rebuilt only when it is missing or lacks one of the names the driver's
+-- step looks for, so a second run (or a store schema.sql already brought
+-- to 34) builds nothing. The DROP and the CREATE are schema.sql's, and
+-- tests/postgres_schema.js holds the CREATE to that file's. Outside a
+-- transaction, deliberately: the CREATE holds directory WRITES off while it
+-- reads the whole table (reads go on), where a transaction around both would
+-- hold the DROP's exclusive lock, and so every read, for the build. Between
+-- the two a holder question reads the table without the index: slower, the
+-- same answer. On a large store run this at a quiet time.
+-- ---------------------------------------------------------------------------
+SELECT (NOT EXISTS (
+          SELECT 1 FROM pg_indexes
+           WHERE schemaname = :'sts_schema'
+             AND indexname = 'sts_ldap_entries_asked_names'
+             AND position('stsbackupcodes' in indexdef) > 0
+             AND position('pwdaccountlockedtime' in indexdef) > 0
+             AND position('stsassertionkeypair' in indexdef) > 0
+             AND position('stslocalizedclaims' in indexdef) > 0
+       ))::int AS asked_names_owed
+\gset
+\if :asked_names_owed
+\echo 'upgrade-1.1.0: rebuilding sts_ldap_entries_asked_names with stslocalizedclaims among the asked names (#1328). Directory writes wait until it is built.'
+DROP INDEX IF EXISTS sts_ldap_entries_asked_names;
+CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USING gin ((jsonb_path_query_array(attr_names, '$[*] ? (@ == "federationlink" || @ == "hobapublickey" || @ == "memberof" || @ == "oauthconsent" || @ == "pwdaccountlockedtime" || @ == "stsacmeeabkey" || @ == "stsandroidattestedcredential" || @ == "stsassertionissuer" || @ == "stsassertionkeypair" || @ == "stsbackupcodes" || @ == "stscertificatehostname" || @ == "stsclaimsourcetokens" || @ == "stsdefaultdelegationsemantics" || @ == "stsdelegationsemantics" || @ == "stsdeviceandroidkey" || @ == "stsdevicekey" || @ == "stsenrolledcertificate" || @ == "stsenrolledprivatekey" || @ == "stskrb5keyinfo" || @ == "stskrb5keys" || @ == "stslocalizedclaims" || @ == "stsmailfactor" || @ == "stsmayact" || @ == "stsnotdelegated" || @ == "stssamlassertionissuer" || @ == "stssamlassertionkeypair" || @ == "stsscepchallenge" || @ == "stsselfissuedsubject" || @ == "stsserviceaccount" || @ == "ststotpcredential" || @ == "stswebauthncredential" || @ == "stswebauthnuserhandle")'))) WITH (fastupdate = off) WHERE attr_names ?| ARRAY['federationlink', 'hobapublickey', 'memberof', 'oauthconsent', 'pwdaccountlockedtime', 'stsacmeeabkey', 'stsandroidattestedcredential', 'stsassertionissuer', 'stsassertionkeypair', 'stsbackupcodes', 'stscertificatehostname', 'stsclaimsourcetokens', 'stsdefaultdelegationsemantics', 'stsdelegationsemantics', 'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate', 'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stslocalizedclaims', 'stsmailfactor', 'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer', 'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject', 'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential', 'stswebauthnuserhandle'];
+\else
+\echo 'upgrade-1.1.0: sts_ldap_entries_asked_names already asks for stslocalizedclaims; not rebuilt.'
+\endif
+
+INSERT INTO sts_schema (version) VALUES (34) ON CONFLICT (version) DO NOTHING;
+
+\echo 'upgrade-1.1.0: done. sts_audit and sts_transactions are in place and the application role may only add to the audit log and read it; sts_ldap_entries_asked_names asks for stslocalizedclaims (schema version 34). schema.sql was not run. The 1.2.0 image can start.'

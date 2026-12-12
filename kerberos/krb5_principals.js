@@ -4242,15 +4242,47 @@ function delegationPolicy() {
     return (listOf(raw)[0] || '').toUpperCase() === 'TRUE';
   };
   const suffix = '@' + ctx.REALM;
-  const services = (applications.list() || []).filter(function (row) {
-    return row && String(row.identifier || '').endsWith(suffix) &&
-      /\//.test(String(row.identifier || ''));
-  });
+  // A SERVICE IS ITS APPLICATION (#2668): the entry named `SPN@REALM`, or an
+  // application that lists an SPN of this realm on `krb5ServicePrincipalName`
+  // and that the registry's one resolution says IS that service.
+  const isService = function (row) {
+    log.debug("Entering isService().");
+    const id = String((row && row.identifier) || '');
+    if (id.endsWith(suffix) && /\//.test(id)) {
+      log.debug("Leaving isService(). Its own entry.");
+      return true;
+    }
+    const kdc = DomainClasses.KerberosService.fromEntry(
+      (row && row.fields) || {});
+    const out = listOf(kdc.servicePrincipalName).some(function (spn) {
+      return /\//.test(spn) && (spn.indexOf('@') < 0 ||
+                                spn.endsWith(suffix)) &&
+        applications.kerberosServiceOf(spn, ctx.REALM).identifier === id;
+    });
+    log.debug("Leaving isService(). " + out);
+    return out;
+  };
+  const services = (applications.list() || []).filter(isService);
+  // Whether a value names a service this KDC can issue a ticket for: a
+  // principal it holds, or (#2668) an application that IS one of its
+  // services — by its identifier or by any SPN it lists.
   const known = function (identifier) {
     log.debug("Entering known().");
+    const value = String(identifier);
+    if (find(value.replace(/@[^@]*$/, '').split('/'), ctx.REALM)) {
+      log.debug("Leaving known(). A principal.");
+      return true;
+    }
+    const row = /\//.test(value) ? null : applications.get(value);
     log.debug("Leaving known().");
-    return !!find(String(identifier).replace(/@[^@]*$/, '').split('/'),
-                  ctx.REALM);
+    return !!row && isService(row);
+  };
+  // How a pair names a party: an application's identifier as it is, an SPN
+  // with the realm it was given or this one.
+  const named = function (value) {
+    log.debug("Entering named().");
+    log.debug("Leaving named().");
+    return /@/.test(value) || !/\//.test(value) ? value : value + suffix;
   };
   services.forEach(function (row) {
     const id = String(row.identifier);
@@ -4282,7 +4314,7 @@ function delegationPolicy() {
         mechanism: 'classic',
         type: 'krb5-s4u2proxy-classic',
         frontEnd: id,
-        target: /@/.test(target) ? target : target + suffix,
+        target: named(target),
         realm: ctx.REALM,
         attribute: 'appAllowedToDelegateTo',
         setOn: id,
@@ -4299,7 +4331,8 @@ function delegationPolicy() {
     // act on its behalf, so the pair is built the other way round.
     listOf(app.allowedToActOnBehalfOf).forEach(function (requester) {
       const warnings = [];
-      if (/\//.test(requester) && !known(requester)) {
+      if (!known(requester) && (/\//.test(requester) ||
+                                 !!applications.get(requester))) {
         warnings.push('This KDC has no principal called ' + requester + '. ' +
           'Whoever the attribute meant to authorize cannot present a ticket ' +
           'here under that name.');
@@ -4307,7 +4340,7 @@ function delegationPolicy() {
       pairs.push({
         mechanism: 'rbcd',
         type: 'krb5-s4u2proxy-rbcd',
-        frontEnd: /@/.test(requester) ? requester : requester + suffix,
+        frontEnd: named(requester),
         target: id,
         realm: ctx.REALM,
         attribute: 'appAllowedToActOnBehalfOf',

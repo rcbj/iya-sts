@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Nur im Produktmodus. Aus, der Standard, wird das für den ersten Administrator erzeugte Passwort in die Datei bootstrap-admin-password in persistence.dataDir geschrieben, lesbar nur für diesen Dienst, und das Protokoll nennt den Ort. An wird es stattdessen in das Dienstprotokoll geschrieben. WARNUNG: an ist ASVS 5.0.0 Anforderung 16.2.5 nicht erfüllt, weil Anmeldedaten das Protokoll erreichen. Die Datei eines Vertrauensbereichs hängt an diesen Namen einen Bindestrich und die ID des Vertrauensbereichs an. Ein späterer Start löscht eine Datei, sobald das Passwort darin sein Konto nicht mehr öffnet."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Ein Geheimnis in einem weitergereichten Wert"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Was die Verwaltungs-, Konto-, Anmelde- und Berichts-APIs mit einer Antwort tun, die einen Wert weiterreicht, dessen Form nicht die dieses Dienstes ist, etwa die Metadaten eines Partners oder ein JWK Set, wenn dieser Wert ein Mitglied enthält, das wie ein Anmeldegeheimnis heißt, oder ein privates JWK-Mitglied. block, die Voreinstellung: Die Antwort wird nicht gesendet, der Aufrufer erhält 500, und das Protokoll verzeichnet STS-API-0149 mit dem Namen des Mitglieds, nie mit seinem Wert. log: Die Antwort wird gesendet und dieselbe Zeile protokolliert. In beiden Fällen trägt die Audit-Zeile der Anfrage den Code."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Einem vertraulichen Client erlauben, PKCE wegzulassen"

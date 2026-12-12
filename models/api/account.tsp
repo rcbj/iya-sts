@@ -321,10 +321,12 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `tags`?: ({`name`?: string})[];
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `components`?: unknown
   },

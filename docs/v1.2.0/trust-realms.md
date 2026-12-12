@@ -53,7 +53,7 @@ with a letter or a digit, at most 31 characters. It may not be `default`, and it
 may not be the first segment of a path this service already serves —
 `GET /admin-api/realms` lists those in `reserved`, read off the live router, so
 the list cannot go stale. **Nor may it be an EST label** — a certificate
-profile id such as `tls-server` or `kdc` — because a realm is also reached at
+profile id such as `tls-server` or `kdc`, or `device` — because a realm is also reached at
 `/.well-known/est/<id>/…`, the path position EST gives its labels (see
 [EST](est.md), *Reaching a realm through the label*).
 

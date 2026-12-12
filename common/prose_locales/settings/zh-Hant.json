@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "僅限產品模式。預設關閉時，為首位管理員產生的密碼寫入 persistence.dataDir 中僅此服務可讀的 bootstrap-admin-password 檔案，日誌說明位置。開啟時寫入服務日誌。警告：開啟後不符合 ASVS 5.0.0 要求 16.2.5，因為憑證進入了日誌。 信任領域的檔案在該名稱後加上連字號與領域 ID。之後的啟動會在檔案中的密碼不再能開啟其帳戶時刪除該檔案。"
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "轉送值中的憑證"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "當管理、帳戶、登入和報告 API 的回應轉送一個形狀不屬於本服務的值（例如合作方的中繼資料或 JWK Set），而該值包含以憑證命名的成員或 JWK 的私密成員時，如何處理該回應。block（預設）：不傳送該回應，呼叫方收到 500，日誌記錄 STS-API-0149 及該成員的名稱，絕不記錄其值。log：傳送該回應並記錄同一行日誌。無論哪種情況，該請求的稽核記錄都帶有此代碼。"
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "允許機密用戶端省略 PKCE"

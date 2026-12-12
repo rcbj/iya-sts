@@ -27053,8 +27053,9 @@ const CODES = [
   { code: 'STS-XACML-0265',
     summary: 'A reverse-proxy route chooses an existing policy that this ' +
       'realm\'s repository does not hold, holds disabled, or never sends to ' +
-      'a remote PEP (this service\'s own access and issuance policies, an ' +
-      'application\'s fine-grained policy) (#1760).',
+      'a remote PEP (this service\'s own access, issuance, risk-response ' +
+      'and signal-response policies, an application\'s fine-grained ' +
+      'policy) (#1760, #2662).',
     spec: 'HTTP 400 on /admin-api' },
   { code: 'STS-XACML-0266',
     summary: 'A reverse-proxy route\'s simple policy names a role that is ' +
@@ -31326,7 +31327,26 @@ const CODES = [
       'at a certificate sign-in and on a signed WS-Trust request, and ' +
       'keys.storedCertificateRsaFloor is on (#2602).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
-  // 1103-1119 are left for the branches numbering from the next free code
+  { code: 'STS-ADMIN-1103',
+    summary: 'A Kerberos service principal\'s key was not created, ' +
+      'rotated, deleted or dropped: the SPN is claimed by two entries — ' +
+      'an entry named SPN@REALM and an application listing the SPN on ' +
+      'krb5ServicePrincipalName, or two applications listing it (#2668). ' +
+      'One principal is one service; delete the entry or remove the SPN ' +
+      'from all but one application.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1104',
+    summary: 'A Kerberos service principal was not created: the ' +
+      'application listing its SPN already holds the stored key of ' +
+      'another SPN it lists, and one entry holds one service key (#2668).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1105',
+    summary: 'A Kerberos service principal\'s key was created or rotated ' +
+      'by another request worker or node at the same moment, and the ' +
+      'store kept that key (#2503, #2668); no keytab was handed over, ' +
+      'because it would hold a key nothing accepts.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  // 1106-1119 are left for the branches numbering from the next free code
   // in parallel (#2694).
   { code: 'STS-ADMIN-1120',
     summary: 'A named authorization server\'s refresh_token_signing_alg was ' +
@@ -31830,6 +31850,37 @@ const CODES = [
       'an adminApi.burstWindowS window, refused for the seconds left of ' +
       'it; a program\'s token has no burst bound.',
     spec: 'HTTP 429 {ok:false, errors} with Retry-After' },
+  { code: 'STS-API-0149',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for met its model, but a value its model leaves free-form ' +
+      '(a partner\'s document, a JWK Set, a relayed claim set) holds a ' +
+      'member named like a credential with a string in it, or a private ' +
+      'JWK member (d, p, q, dp, dq, qi, oth, priv, or k of an oct key) in ' +
+      'an object carrying kty (#2670). Under security.freeFormCredentials = ' +
+      'block, the default, it was not sent and the caller was answered ' +
+      '500; under log it was sent. The log line names the operation, the ' +
+      'status, the place and the member, never the value.',
+    spec: 'HTTP 500 (block), or the answer as it was (log)' },
+  { code: 'STS-API-0150',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for carries a free-form value nested deeper or holding ' +
+      'more members and elements than the bounds the response check ' +
+      'expects (#2670). Logged once per operation and place, and the ' +
+      'answer was sent: a bound says something unusual arrived, not that ' +
+      'it is wrong.',
+    spec: 'none: the answer is sent' },
+  { code: 'STS-API-0151',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for relays a free-form value that does not meet its ' +
+      'specification\'s own schema (#2672): a JWK (an object carrying ' +
+      'kty) that is not an RFC 7517 public key of a registered type, or a ' +
+      'piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned ' +
+      'meta-schema. Logged once per operation, status and place, naming ' +
+      'the keys and schema keywords and never a value, and the answer was ' +
+      'sent: a partner\'s odd value must not turn a page into a failure. ' +
+      'Also said once if one of those schemas would not compile, after ' +
+      'which the process does not hold values to it.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +
@@ -33658,6 +33709,18 @@ const CODES = [
     spec: 'HTTP 400 {error: invalid_client_metadata} at registration; a ' +
       'console or management API refusal otherwise. The sentence does ' +
       'not quote the value' },
+  { code: 'STS-REG-0378',
+    summary: 'A Kerberos SPN has an entry of its own (SPN@REALM) and an ' +
+      'application also lists it on krb5ServicePrincipalName; the entry ' +
+      'of its own is the service and the application is not (#2668). ' +
+      'Said once per process.',
+    spec: '' },
+  { code: 'STS-REG-0379',
+    summary: 'Two or more applications list one Kerberos SPN on ' +
+      'krb5ServicePrincipalName and none is named after it, so the SPN is ' +
+      'none of them: the KDC holds no key for it and the delegation ' +
+      'policy knows no such service (#2668). Said once per process.',
+    spec: '' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

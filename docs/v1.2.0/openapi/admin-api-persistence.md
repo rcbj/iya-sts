@@ -574,11 +574,34 @@ Scope: `admin:read`.
 | `status (shape 2).otherCells.askedAt` | number |  |  |
 | `status (shape 2).otherCells.cells` | list |  |  |
 | `status (shape 2).otherCells.cells[].answeredMs` | number |  |  |
+| `status (shape 2).otherCells.cells[].build` | string |  | The build the other cell answered with, `M.N.O.<build>`, or '' when it named none. Where it is not this one's, `summary` is absent and the page says why (#2671). |
 | `status (shape 2).otherCells.cells[].cell` | string |  |  |
 | `status (shape 2).otherCells.cells[].error` | string |  |  |
 | `status (shape 2).otherCells.cells[].jurisdiction` | string, or null |  |  |
 | `status (shape 2).otherCells.cells[].reachable` | boolean |  |  |
-| `status (shape 2).otherCells.cells[].summary` | any JSON |  | Another cell's own cluster summary, relayed: that cell may run another build, so this one does not narrow it. Another cell's own cluster summary, relayed: that cell may run another build, so this one does not narrow it. |
+| `status (shape 2).otherCells.cells[].summary` | object |  | The other cell's own cluster summary (`cluster-summary`), relayed only when that cell runs this very build, so this build's model of it is that cell's too (#2671). Names, never addresses. |
+| `status (shape 2).otherCells.cells[].summary.at` | number |  |  |
+| `status (shape 2).otherCells.cells[].summary.build` | string | yes | The other cell's build, `M.N.O.<build>`: the same as this one's, or the summary would not be relayed. |
+| `status (shape 2).otherCells.cells[].summary.cell` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.clustered` | boolean |  |  |
+| `status (shape 2).otherCells.cells[].summary.jurisdiction` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.leases` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.leases[].expiresAt` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.leases[].holder` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.leases[].name` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members` | object |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.gone` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.gone[]` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members.live` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.live[]` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members.restarts` | map |  | By node name: how many earlier lives it had, and when the last ended. |
+| `status (shape 2).otherCells.cells[].summary.members.restarts.{key}` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.mode` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.pools` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.pools[].name` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.pools[].pools` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.pools[].state` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.poolsError` | string |  |  |
 | `status (shape 2).otherCells.error` | string, or null |  |  |
 | `status (shape 2).secrets` | object |  | Where each shared secret's value came from, never the value. |
 | `status (shape 2).secrets.secrets` | list |  |  |
