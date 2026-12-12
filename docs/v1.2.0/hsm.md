@@ -12,9 +12,10 @@ through PKCS#11:
   encryption key, so every sealed value at rest depends on it. The key is an
   AES-256 object in the HSM. It cannot be extracted, and every wrap and unwrap
   happens inside the HSM.
-* **A realm's classical signing keys** (`keys.signingKeyStore=pkcs11`, off by
+* **A realm's signing keys** (`keys.signingKeyStore=pkcs11`, off by
   default). The RSA key that signs JWTs, the XML signing key, and the
-  elliptic-curve keys are generated in the HSM and cannot be extracted. Every
+  elliptic-curve keys are generated in the HSM and cannot be extracted, and
+  so are the ML-DSA and SLH-DSA keys where the module offers them. Every
   signature is a PKCS#11 call, made without blocking the event loop.
 
 **The certificate authority's keys go in the same token by default.** Once

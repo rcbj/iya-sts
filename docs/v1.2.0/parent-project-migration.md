@@ -152,10 +152,11 @@ bump, and after any commit here that adds a require reachable from `krb5_kdc.js`
 
 ## `sts_persistence_postgres.js` asserts a claim this tree reverses
 
-**The next bump of the `sts/` gitlink across this change turns that job red, and
-the fix is over there.**
+**Resolved.** The job has since moved into this repository
+(`tests/protocol/sts_persistence_postgres.js`) and asserts what the store
+reports about coordination. What follows is the record of what had to change.
 
-It starts two instances of the service against one database and asserts `coordinates: false`,
+It started two instances of the service against one database and asserted `coordinates: false`,
 demonstrating that neither sees the other's writes. `persistence_replication.js`
 makes that false: every change is written to a monotonic log inside the
 transaction that made it, and each process applies what the others committed.

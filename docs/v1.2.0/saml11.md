@@ -45,8 +45,8 @@ A browser arrives at `/saml11/sso` with:
 | `shire` | Shibboleth's name for the assertion consumer URL, the only thing in the protocol that carries one |
 | `providerId` | who the assertion is **for** — its audience |
 | `time` | read and logged, not enforced |
-| `profile` | **non-spec**: `post` or `artifact`; without it, the binding the relying party registered for its `shire` decides |
-| `format` | **non-spec**: the NameIdentifier format to answer with |
+| `authnContextClassRef` | **non-spec**: an OpenID Connect EAP class URI; the sign-in is held to that class |
+| `forceAuthn` | **non-spec**: `true` asks for a fresh sign-in even when a session exists |
 
 **Shibboleth's request profile** (`shire`, `target`, `providerId`, `time`,
 identified as `urn:mace:shibboleth:1.0:profiles:AuthnRequest`) is supported and
@@ -163,8 +163,7 @@ on hardest; once the endpoint exists for the artifact profile, an
 protected by its twenty random bytes and the one-shot rule; an
 `AttributeQuery` is protected by nothing — anybody who can reach the port can
 ask for an assertion about anybody, by name, with no credential and no
-attribute release policy. A real attribute authority uses mutual TLS and a
-policy. Every query is logged saying so. **Product mode answers a query only
+attribute release policy. Every query is logged saying so. **Product mode answers a query only
 under a release policy**: from a registered relying party (its `Resource`, or
 the responder's path segment), authenticated as it — a signed Request or its
 registered certificate at the TLS handshake — about a person it is signed in
@@ -327,11 +326,12 @@ changed on `/admin/saml11` or `/admin/saml-assertions`, or with
 * **Queries sign nothing that did not happen.** An `AuthenticationQuery` about
   somebody with no session gets no assertion, and an `AttributeQuery` answer
   carries no invented `AuthenticationStatement`.
-* **No release policy, so product refuses queries rather than gating them.**
+* **Product answers a query only under a release policy**, so a certificate
+  alone never opens the attribute authority.
 * **The metadata is a SAML 2.0 document**, because that is what every SAML 1.1
   relying party consumes.
-* **A separate providerID from the SAML 2.0 entityID.** A relying party that
-  trusts this service for 1.1 and not for 2.0 is the ordinary case.
+* **One providerID for both versions.** The providerID is the realm's
+  OAuth 2.0 issuer, the same name SAML 2.0 uses as its entityID (#523).
 * **No POST-to-GET step.** A SAML 1.1 flow arrives as a top-level GET, which
   carries the `SameSite=Lax` session cookie, so there is nothing to hold.
 

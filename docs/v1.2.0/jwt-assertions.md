@@ -42,8 +42,9 @@ What "used" means, precisely:
 * **It is remembered until the assertion would have expired** — its `exp` plus
   `oauth2.clientAssertionSkewS` — and not longer. A later document may reuse a
   `jti` once the first has expired.
-* **It survives a restart** in the `ldif` and `postgres` stores, in both modes,
-  and on `postgres` two processes cannot both accept one assertion. In the
+* **It survives a restart** in the `ldif`, `postgres` and `mariadb` stores, in
+  both modes, and on a database store two processes cannot both accept one
+  assertion. In the
   default `memory` mode it lives as long as the process.
 * **It is listed** at `/admin/used-assertions` and `GET /admin-api/used-assertions`,
   per trust realm. No assertion is stored, only its issuer and identifier.
@@ -269,12 +270,14 @@ signed in for.
 That puts this feature in the same category as [federation](what-is-not-checked.md)
 rather than in the category everything else here is in: **there is no permissive
 answer available.** `oauth2.jwtBearerRequireRegisteredIssuer` is ON by default,
-and those two refusals are the only ones in this service that are.
+in both modes.
 
-**What is still permissive is everything around it.** The `sub` need not be
-anybody this service has heard of — an assertion for a name nobody has ever used
-mints that person exactly as typing the name at the sign-in screen does — and
-the scope is not checked against anything. What is real is that somebody holding
+**What is still permissive, in development mode, is everything around it.** The
+`sub` need not be anybody this service has heard of — an assertion for a name
+nobody has ever used mints that person exactly as typing the name at the
+sign-in screen does — and the scope is not checked against anything. In
+product mode an assertion naming nobody is refused, and the scope is held to
+what the client may be issued. What is real in both is that somebody holding
 a private key this service was told to trust signed the document.
 
 **Turning the requirement off does not make the grant credulous.** Without it
@@ -323,8 +326,8 @@ moment**:
   decision, and nothing is fetched to complete a chain. A self-signed
   certificate is its own whole chain.
 
-Until that date a registered chain was checked when it was registered and never
-again, so an expired certificate or a replaced Root went on verifying
+Before this check, a registered chain was checked when it was registered and
+never again, so an expired certificate or a replaced Root went on verifying
 assertions; and the `x5c` header's path check looked at signatures but not at
 who was entitled to make them, so an issued leaf — a person's included — could
 sign a certificate of its own and present it. A refusal is `invalid_grant` (or
@@ -364,7 +367,7 @@ the token** — `iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`, `scope`, `cnf`,
 `typ`, `azp` and `client_id`. An `exp` copied off an assertion would be a token
 lifetime chosen by whoever signed it.
 
-**Every JWS algorithm this service verifies is accepted**, the eleven
+**Every JWS algorithm this service verifies is accepted**, the twelve
 post-quantum ones included; `assertion_signing_alg_values_supported` in the
 metadata is that table read from the module that performs the algorithms.
 `alg: "none"` is refused **by name**, citing claim 9 — it is the forgery every

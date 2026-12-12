@@ -17,17 +17,24 @@ common/crypto_impl/  the crypto engines common/crypto.js rests on (X.509,
                      keys, JWE, XML Signature, bbs-2023), and the contexts
 oauth-oidc/          the authorization server, RFC 9700 mode, DPoP, mTLS,
                      client authentication, the multi-AS profiles
-authn/               the sign-in screen and the WebAuthn relying party
-saml/                the two assertion builders
+authn/               the sign-in service, which owns the session: the
+                     screens, /authn-api and the WebAuthn relying party
+logout/, launch/     /logout, and /launch/{app}
+saml/                SAML 2.0 and SAML 1.1, each its own identity provider
 ws-trust/            WS-Trust 1.0-1.4
 ws-federation/       WS-Federation 1.2
 kerberos/            the KDC, the acceptor, SPNEGO, and the codec
+federation/          federation relationships, in either direction
+oidfed/              OpenID Federation 1.1
 ldap/                the embedded directory
-models/              the common-model overlay, and where an emit writes
-                     TypeSpec. See docs/data-model.md. The directory still
-                     enforces nothing
+models/              the abstract model in TypeSpec: directory objects,
+                     database tables and every API's bodies; the image
+                     build generates what the service reads from it.
+                     See docs/v1.2.0/data-model.md
 persistence/         the only place this service writes anything down:
-                     memory | ldif (RFC 2849) | postgres
+                     memory | ldif (RFC 2849) | postgres | mariadb
+cluster/             several containers against one store, and the
+                     scheduler every periodic job runs on
 scim/                /scim/v2, its authentication, its attribute mapping
 ssf/                 Shared Signals: the transmitter, the RFC 9493 subject
                      grammar, the RFC 8417 envelope, the streams, the gate,
@@ -36,11 +43,27 @@ spiffe/              six libraries, one server module, the vendored protos
 tls/                 the certificate the sockets share, the client
                      truststore, and GET /tls/sign-in
 oid4vc/              OpenID4VCI, OpenID4VP, DID Core
+pki/                 the certificate authority's public surface: CRLs,
+                     OCSP, chains
+acme/, est/, scep/   certificate enrollment
+xacml/, authzen/     XACML 3.0 and ALFA, and AuthZEN over the same engine
+gnap/, uma/          GNAP, and User-Managed Access
+risk/                risk scoring and its datasets
+attribute-sources/   operators' SQL databases a realm reads attributes from
+admin-core/          what both admin surfaces do
 admin-ui/            the console at /admin
 mgmt-api/            /admin-api and its generated OpenAPI document
-home/                the front door: GET / and the logo on it
+portal/, account-api/  the user portal and /account-api, its only door
+report/              /report and /report-api
+home/                the front door: GET / and /home-api
+debugger/            the embedded protocol debugger, on its own listener
+tests/               every test: in-process files, and the protocol jobs
+                     in tests/protocol/
 
 env/                 the appconfig files; CONFIG_FILE selects one
+postgres/, mariadb/  the database schema and upgrade scripts
+openbao/, xacml-pep/ the secret store's and the remote PEP's containers
+deploy/              Terraform for a cluster on AWS, Google Cloud, Azure
 docs/                this site
 node-ldapjs/         a git SUBMODULE
 ```
@@ -83,8 +106,10 @@ first by `server.js`, `common/config.js` and `common/helpers.js`.
 
 Costs one entry in `sts_metadata.ts`. That page reads the endpoint list off the
 live router so it cannot go stale by omission, but it reports two kinds of drift
-and the parent project's test fails on both: a route registered and undescribed,
-and a description whose path is not registered (what a rename produces).
+and this repository's `tests/protocol/sts_metadata.js` fails on both: a route
+registered and undescribed, and a description whose path is not registered
+(what a rename produces). A module written in TypeScript also needs its
+`register()` line in `common/protocol_stack.ts`, or its routes do not exist.
 
 Coverage notes there must start `full`, `partial` or `minimal` and say what is
 missing. A list of fifty specifications that did not mention that in development
@@ -112,8 +137,8 @@ the *service* rather than off a list in the test.
 
 ## Tests
 
-**There are none in this repository yet, and that is the main gap.** The tests
-that cover this service live in the parent project. The root `CLAUDE.md` lists
-which ones should be ported and what each covers, and names the two surfaces with
-no test in either repository — SCIM, which would be the cheapest to write, and
-SPIFFE, which is the largest untested surface here.
+**Every test is in `tests/`.** The in-process files run in the tests image
+(`./docker-npm-test.sh`); the protocol jobs in `tests/protocol/` run over HTTP
+against a running service, and `./run-tests.sh` runs every job in every mode
+in containers, which is what CI runs. `tests/CLAUDE.md` has the job table and
+where a new test goes.

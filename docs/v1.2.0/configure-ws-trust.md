@@ -165,9 +165,11 @@ The operation is the last path segment of `wst:RequestType`, so
 present an app password scoped to `wstrust` instead; see
 [Authentication → The password-only doors, and app passwords](authentication.md#the-password-only-doors-and-app-passwords).
 
-**Every token is a bearer token.** The RSTR repeats the `wst:KeyType` the
-request named, or `…/Bearer` when it named none. No proof key is issued, and
-the assertion's subject confirmation is always `bearer`.
+**Every SAML and JWT token is a bearer token.** The RSTR repeats the
+`wst:KeyType` the request named, or `…/Bearer` when it named none. No proof
+key is issued, and the assertion's subject confirmation is always `bearer`.
+The one exception is an issued Kerberos token, whose session key is returned
+as a symmetric proof key; see [WS-Trust → Kerberos tokens](ws-trust.md#kerberos-tokens).
 
 ## Choose the token type
 
@@ -178,6 +180,7 @@ the assertion's subject confirmation is always `bearer`.
 | none, or any value not below | SAML 2.0 assertion |
 | `http://docs.oasis-open.org/wss/oasis-wss-saml-token-profile-1.1#SAMLV1.1`, or `urn:oasis:names:tc:SAML:1.0:assertion` | SAML 1.1 assertion |
 | `urn:ietf:params:oauth:token-type:jwt` | JWT, returned in a `wsse:BinarySecurityToken` with that `ValueType` |
+| one of the Kerberos Token Profile 1.1's six `ValueType`s | a Kerberos AP-REQ, only while `wstrust.issueKerberos` is on (off by default); see [WS-Trust → Kerberos tokens](ws-trust.md#kerberos-tokens) |
 
 The chain jobs ask for SAML 2.0 with
 `http://docs.oasis-open.org/wss/oasis-wss-saml-token-profile-1.1#SAMLV2.0`.
@@ -266,7 +269,7 @@ These are the settings on **Protocols → WS-Trust**:
 |---|---|---|
 | `wstrust.tokenLifetimeMin` | `60` | The lifetime when the request carries no `wst:Lifetime`. |
 | `wstrust.maxTokenLifetimeMin` | `1440` | A longer requested lifetime is cut to this, in both modes. |
-| `wstrust.jwtAlgorithm` | `RS256` | The JWT's `alg`: `RS256`–`RS512`, `PS256`–`PS512`, `ES256`–`ES512` or `EdDSA`. |
+| `wstrust.jwtAlgorithm` | `ES384` | The JWT's `alg`: `RS256`–`RS512`, `PS256`–`PS512`, `ES256`–`ES512` or `EdDSA`. |
 | `wstrust.jwtCertificateHeader` | `x5u` | Whether a JWT names its signing chain: `x5u`, `x5c`, `both` or `none`. |
 
 **Console:** change the value on **Protocols → WS-Trust** and click

@@ -378,7 +378,7 @@ for a wallet that needs it:
 | Setting | Default | Why you would change it |
 |---|---|---|
 | `oid4vp.signIn` | `true` | `false` removes the wallet from the screen; `/authn/wallet` then answers 403. |
-| `oid4vp.signInFormats` | `dc+sd-jwt,jwt_vc_json,ldp_vc` | The formats asked for, in order. `oid4vp_sign_in_formats.js` narrows it to `jwt_vc_json`. |
+| `oid4vp.signInFormats` | `dc+sd-jwt,jwt_vc_json,ldp_vc,mso_mdoc` | The formats asked for, in order. `tests/oid4vp_sign_in_formats.js` narrows it to `jwt_vc_json`. |
 | `oid4vp.signInResponseMode` | `direct_post.jwt` | `direct_post` for a wallet that cannot encrypt. |
 | `oid4vp.signInClientIdPrefix` | `x509_hash` | `pre-registered` for a wallet that knows `oid4vp.clientId` out of band. |
 | `oid4vp.signInDcApiResponseMode` | `dc_api.jwt` | `dc_api` for a Digital Credentials API answer in the clear. |
@@ -501,7 +501,7 @@ else is told to ask an administrator to turn that setting on.
   Credentials API. Each row is one line; hover over a value for all of it.
 * **An administrator**: on the person's page under **Directory → Users**,
   section **Self-issued IDs**, enter the **Subject** (a `did:jwk`, a
-  `did:web`, or the JWK thumbprint) and a **Label**, then click **Enrol**.
+  `did:key`, a `did:web`, or the JWK thumbprint) and a **Label**, then click **Enrol**.
   The row's **How** says **By value, unproven**. A `did:web`'s document is
   fetched as you enrol it and its authentication keys are pinned; if it
   cannot be fetched the enrolment is refused. Through the API:

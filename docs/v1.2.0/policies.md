@@ -170,8 +170,8 @@ either. Saving the form writes this realm's own profile, which then applies
 here only. Removing it puts the realm back to following.
 
 The **password policy does not follow another realm.** Until this realm
-saves one, the built-in defaults are in force (minimum length 12, one
-symbol, an uppercase letter, a digit, and none of the last five).
+saves one, the built-in defaults are in force (minimum length 12 and none
+of the last five; no composition rule).
 
 Named policies are never part of that fallback. A realm that has not created
 `admins` does not see another realm's `admins`.
@@ -350,9 +350,10 @@ Issuing CA is a use case of its own on [the PKI page](pki.md). The protected
 header carries `typ` `policy-export+json` and the whole chain in `x5c`: the
 signing certificate, the Policy Export Signing CA, the realm's Intermediate
 and the service Root. The service keeps no copy of the private key.
-`pki.policyExportAlgorithm` chooses the algorithm: ES384 by default, or RS256 (the
-algorithm of the realm's own JOSE signing key), PS256, ES256,
-ES512, EdDSA, ML-DSA-44, ML-DSA-65 or ML-DSA-87.
+`pki.policyExportAlgorithm` chooses the algorithm: ES384 by default (an
+install upgraded from 1.1.x keeps RS256), or RS256, PS256, ES256, ES512,
+EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, or the hybrids ML-DSA-65-ES384 and
+ML-DSA-87-ES384.
 
 **What an import trusts.** **Check the signer** verifies the signature with
 the key in `x5c` and holds the chain to full PKI validation, whatever the

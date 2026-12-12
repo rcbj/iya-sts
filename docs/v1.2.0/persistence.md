@@ -185,6 +185,9 @@ coordination tables and risk scoring's datasets and history.
 schema change only ever adds; running `postgres/schema.sql` again upgrades an
 older database. A release 1.0.0 database (schema version 31) is upgraded by
 `postgres/upgrade-1.0.0.sql` instead, so the asked-names index is not rebuilt.
+A release 1.1.x database (schema version 32) is upgraded by
+`postgres/upgrade-1.1.0.sql`, as the table owner, before the 1.2.0 image
+starts ([PostgreSQL schema](postgres-schema.md#there-are-no-migrations-only-additions)).
 
 #### Building it, and the role that cannot rebuild it
 

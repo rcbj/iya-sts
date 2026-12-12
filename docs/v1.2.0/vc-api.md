@@ -90,8 +90,8 @@ Each key is named by its `did:key`, which is what the credential's `issuer`
 must be: this service never signs as somebody else. A hybrid issuer's key is
 named by its `did:jwk`, because no `did:key` encoding exists for a hybrid
 key. Until its algorithm is turned on, a hybrid issuer is left out of
-`GET /vc-api/issuers`, and an issue or a proof with it is refused. `GET /vc-api/issuers`
-lists them with their endpoints. Before anything is signed the credential is
+`GET /vc-api/issuers`, and an issue or a proof with it is refused.
+`GET /vc-api/issuers` lists them with their endpoints. Before anything is signed the credential is
 held to the data model and to JSON-LD safe mode over the contexts this
 service ships — a context it does not ship is refused, never fetched.
 `options.credentialStatus` (`{ "type": "BitstringStatusListEntry",

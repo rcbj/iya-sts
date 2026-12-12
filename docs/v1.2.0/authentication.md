@@ -182,12 +182,13 @@ requires an authenticated user. It is not Cancel: the flow continues.
 ### Post-login activities: a sign-in held until something is done
 
 A realm can ask a person to do something after they sign in, before they
-are sent back to the application: a **post-login activity**. The one today
-asks for a post-quantum (ML-DSA) passkey. It is a policy on **Directory →
-Policies** (**Post-login activity policy**), off by default and targeted by
-group. A person it is due for gets `/authn/post-login` in place of a
-started session: they register the passkey, or skip it while the profile
-allows, and the session they signed in for then starts with the `amr` and
+are sent back to the application: a **post-login activity**. There are
+three: register a post-quantum (ML-DSA) passkey, move mail encryption to a
+post-quantum key, and re-issue PIV slot certificates. It is a policy on
+**Directory → Policies** (**Post-login activity policy**), off by default
+and targeted by group. A person it is due for gets `/authn/post-login` in
+place of a started session: they do what is asked, or skip it while the
+profile allows, and the session they signed in for then starts with the `amr` and
 `acr` of that sign-in. A door that cannot show the page (federation, a
 wallet, Kerberos, a client certificate) is not interrupted for an optional
 activity and is refused for a required one (`STS-AUTHN-0473`).
@@ -1623,7 +1624,8 @@ be changed with `POST /admin-api/config/set`.
   because Web Crypto will not take DER.)
 * **The ceremony runs in the sign-in page's own script** (`/authn/signin.js`)
   since #572, armed by `POST /authn-api/mfa/{id}/webauthn/options`; the page's
-  policy allows only `'self'` scripts, never an inline one. Whether a step
+  policy admits that script by its hash and the response's nonce, never an
+  inline one. Whether a step
   registers a passkey or asks for one is the step's, never the browser's to
   choose.
 * **Settings that turn a mechanism off do not remove what people already
