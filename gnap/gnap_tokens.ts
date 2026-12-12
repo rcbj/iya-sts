@@ -720,8 +720,9 @@ class GnapTokens {
       // is signed by `signJwtAsync()`, which makes the realm's post-quantum
       // key on libuv's thread pool; any other by `signJwtOffLoop()`.
       const alg = this.jwtSigningAlg();
-      const signOptions: any = { certificateHeader: 'gnap-access-token',
-                                 header: { typ: JWT_HEADER_TYP } };
+      // The use case is named at each call below, where
+      // tests/jose_certificate_header.js reads it.
+      const signOptions: any = { header: { typ: JWT_HEADER_TYP } };
       if (alg) {
         signOptions.algorithm = alg;
       }
@@ -729,8 +730,10 @@ class GnapTokens {
                          sessionId: context.sessionId || null };
       const claims = this.claimsOf(valid.model, statusRef, context);
       const signed = alg && stsCrypto.isPqJwsAlg(alg)
-        ? await helpers.signJwtAsync(claims, recorded, signOptions)
-        : await helpers.signJwtOffLoop(claims, recorded, signOptions);
+        ? await helpers.signJwtAsync(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions))
+        : await helpers.signJwtOffLoop(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions));
       if (typeof signed !== 'string' || signed.split('.').length !== 3) {
         log.debug("Leaving GnapTokens.mint(). The signer produced no JWS.");
         throw new Error('the ' + format + ' access token could not be ' +

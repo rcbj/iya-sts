@@ -1,6 +1,6 @@
 ---
 title: "An algorithm choice for every token and assertion the service signs"
-kind: feature
+kind: behaviour-change
 issue: 2694
 ---
 Everything the service signs now has an algorithm you can choose, drawn and

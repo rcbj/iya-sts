@@ -967,14 +967,18 @@ class SoftwareStatement {
     const { identifier, claims, options } = planned;
     let statement;
     try {
-      // certificate-header: none — as in issue().
       // A post-quantum algorithm on libuv's thread pool (#2694); any other
       // off the event loop for an HSM key, as before.
       const alg = this.signingAlg();
-      statement = stsCrypto.isPqJwsAlg(alg)
-        ? await signJwtAsAsync(claims, alg, null, { header: { typ: TYPE } })
-        : await signJwtAsOffLoop(claims, alg, null,
-                                 { header: { typ: TYPE } });
+      if (stsCrypto.isPqJwsAlg(alg)) {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsAsync(claims, alg, null,
+                                         { header: { typ: TYPE } });
+      } else {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsOffLoop(claims, alg, null,
+                                           { header: { typ: TYPE } });
+      }
     } catch (e) {
       log.debug("Caught in SoftwareStatement.issueAsync(): " +
                 ((e && e.message) || e));

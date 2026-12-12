@@ -145,10 +145,10 @@ class AtprotoClient {
       claims.nonce = nonce;
     }
     log.debug("Leaving AtprotoClient.proof().");
+    const held = FapiClient.proofKeyOf(key);
     // certificate-header: none — a DPoP proof is verified against the `jwk` in
     // its own header (RFC 9449 section 4.2), a key made for one sign-in that no
     // certificate was ever issued for.
-    const held = FapiClient.proofKeyOf(key);
     return stsCrypto.signJws(claims, held.signing, {
       algorithm: held.alg, header: { typ: 'dpop+jwt', jwk: key.jwk } });
   }

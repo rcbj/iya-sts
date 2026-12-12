@@ -428,10 +428,10 @@ class FapiClient {
                                     'base64url');
     }
     log.debug("Leaving FapiClient.proof().");
+    const held = FapiClient.proofKeyOf(key);
     // certificate-header: none — a DPoP proof is verified against the
     // `jwk` in its own header (RFC 9449 section 4.2), a key made for one
     // sign-in that no certificate was ever issued for.
-    const held = FapiClient.proofKeyOf(key);
     return stsCrypto.signJws(claims, held.signing, {
       algorithm: held.alg, header: { typ: 'dpop+jwt', jwk: key.jwk } });
   }
@@ -549,12 +549,15 @@ class FapiClient {
   private static signOffLoop(claims: Json, alg: string,
                              opts: Json): Promise<string> {
     log.debug("Entering FapiClient.signOffLoop(). " + alg);
+    if (stsCrypto.isPqJwsAlg(alg)) {
+      log.debug("Leaving FapiClient.signOffLoop(). Post-quantum.");
+      // certificate-header: none — as in clientAssertion() and
+      // requestObject(); the caller's options are handed on whole.
+      return helpers.signJwtAsAsync(claims, alg, null, opts);
+    }
     log.debug("Leaving FapiClient.signOffLoop().");
-    // certificate-header: none — as in clientAssertion() and
-    // requestObject(); the caller's options are handed on whole.
-    return stsCrypto.isPqJwsAlg(alg)
-      ? helpers.signJwtAsAsync(claims, alg, null, opts)
-      : helpers.signJwtAsOffLoop(claims, alg, null, opts);
+    // certificate-header: none — as above.
+    return helpers.signJwtAsOffLoop(claims, alg, null, opts);
   }
 
   /**
