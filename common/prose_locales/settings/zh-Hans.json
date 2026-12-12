@@ -623,6 +623,14 @@
     "en": "4c24e750f8d05ea3",
     "text": "在没有更具体的因素决定时签发的 RFC 9767 令牌格式。按顺序，起决定作用的是：指明其资源服务器接受哪些格式的已注册资源集、资源服务器的 gnapAccessTokenFormat、客户端的 gnapAccessTokenFormat，最后是此项。"
   },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "JWT 访问令牌签名算法"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "jwt-signed 和 jwt-encrypted 访问令牌（RFC 9767）所用的 JWS 算法，使用本领域对应该算法的密钥；GET /gnap/keys 给出 alg 和 kid，密钥位于 /oauth2/jwks 中。default 为本领域的默认算法（RS256，或在 keys.pqcOnly 下为后量子算法），与以前相同。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。已签发的令牌按其指明的算法验证。"
+  },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
     "text": "提供的令牌格式"
@@ -3064,8 +3072,8 @@
     "text": "访问令牌签名算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，使用本领域对应该算法的密钥——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，且该模式还拒绝 PS256 或 ES256 以外的任何算法。具名授权服务器可以有自己的设置（access_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。"
+    "en": "d4a144d325a65d54",
+    "text": "访问令牌（以及在 oauth2.refreshTokenSigningAlg 为 access-token 时的刷新令牌）签名所用的 JWS 算法，使用本领域对应该算法的密钥——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，且该模式还拒绝 PS256 或 ES256 以外的任何算法。具名授权服务器可以有自己的设置（access_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3483,6 +3491,14 @@
     "en": "c94aa6306d1eaa03",
     "text": "此领域签发的软件声明的有效时长——其 `exp`，以签发后的秒数表示——除非签发请求指定了自己的有效期。默认为一年，因为声明随软件的某个版本一起发布，而不是每次注册时获取。零签发完全不带 `exp` 的声明，这是 RFC 7591 所允许的。更改此项不会改变已签发的声明；其 `exp` 在其签名之内。"
   },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "签发的软件声明签名算法"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "本领域签发的软件声明（RFC 7591 第 2.3 节）所用的 JWS 签名算法，使用本领域对应该算法的密钥。默认为 RS256，与以前相同。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。只有本服务会验证它签发的声明，并按声明指明的算法验证，因此更改不会使任何已签发的声明失效。"
+  },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
     "text": "轮换后的客户端密钥继续有效时长（秒）"
@@ -3624,8 +3640,8 @@
     "text": "signed_metadata 签名算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87；不提供 SLH-DSA 和组合算法，因为部分签名元数据在请求线程上签名。此领域不能用来签名的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87 以及七种复合 ML-DSA 算法；不提供 SLH-DSA，因为部分签名元数据在请求线程上签名。后量子值需要开启 keys.postQuantumSigning。此领域不能用来签名的值（keys.pqcOnly 下的 RS256、keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -5431,6 +5447,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "访问令牌状态列表在签名后声明自己有效的时长（其 exp）。资源服务器不得在此之后使用该列表。"
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "访问令牌状态列表签名算法"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "6cbbe23648183891",
+    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。不提供 SLH-DSA 和复合 ML-DSA 算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "每个领域保留的最多已吊销令牌 id 数"
@@ -5462,6 +5486,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "在 RFC 9700 模式下，允许已注册的环回重定向 URI（127.0.0.1、[::1] 或 localhost）在任意端口上匹配——依据 RFC 8252 第 7.3 节，因为原生应用无法预留端口。URI 的其他部分仍必须精确匹配，且主机必须是相同的字面值。默认打开，因为 RFC 9700 规定授权服务器必须（MUST）允许这样做；关闭它会使本服务器故意不合规，借此可以向原生应用客户端展示它遇到在这一点上出错的服务器时会发生什么。"
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "刷新令牌签名：算法（alg）"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "每个刷新令牌内部已签名 JWT 的 JWS 算法，使用本领域对应该算法的密钥；其外层 JWE 由 oauth2.refreshTokenEncryptionAlg 和 oauth2.refreshTokenEncryptionEnc 决定。默认值 access-token 使用访问令牌的算法签名，与以前相同。具名授权服务器可以有自己的设置（refresh_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning；关闭时改用本领域的默认算法签名。在 FAPI 1.0 Advanced 下，PS256 或 ES256 以外的任何算法都会被替换为 PS256。已签发的刷新令牌无论此处如何设置都可兑换。"
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -8360,8 +8392,8 @@
     "text": "本领域生成的 DID 密钥算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 ES256，由升级脚本写入。"
+    "en": "2e492d80e3cda756",
+    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519），或者 ML-DSA-44、ML-DSA-65、ML-DSA-87 或七种复合 ML-DSA 算法之一，即 AKP 密钥（RFC 9964），它需要开启 keys.postQuantumSigning，关闭期间为 ES384。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 ES256，由升级脚本写入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
