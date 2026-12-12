@@ -416,6 +416,14 @@ itself are not read, because they are written with its models. A
 free-form value nested more than 64 levels deep or holding
 more than 250000 members and elements is sent and logged as `STS-API-0150`.
 
+Two kinds of free-form value are also held to their specification's own
+schema, and a mismatch is only logged: the answer is sent as it was, and the
+operator gets `STS-API-0151` once per operation and place. A JWK (an object
+with `kty`) is held to an RFC 7517 public-key schema for its key type: RSA,
+EC, OKP, and AKP, which covers ML-DSA and the composite ML-DSA keys. A piece
+of an OpenAPI document is held to the OpenAPI 3.1 meta-schema
+(iteration 2025-09-15).
+
 A federation act's `relationship` carries no credential and no directory entry:
 `GET /admin-api/federation?relationship=` says whether each credential is set.
 
