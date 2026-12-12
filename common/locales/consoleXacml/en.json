@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Put the application's suggestion in the resource box. Nothing is saved until the form's button.",
   "authz.appUrlMismatch": "Its origin differs from the resource's: either the home page does not point at this proxy, or the proxy's public base URL is not the address people use.",
   "authz.policy": "Existing policy",
-  "tip.authz.policy": "The policy of this realm's repository that decides every request on the route. Only an enabled policy a remote PEP is sent may be chosen: not this service's own access or issuance policy, and not an application's fine-grained policy.",
+  "tip.authz.policy": "The policy of this realm's repository that decides every request on the route. Only an enabled policy a remote PEP is sent may be chosen: not one of this service's own policies (access, issuance, risk response or signal response), and not an application's fine-grained policy.",
   "authz.noPolicy": "none chosen",
   "authz.policyFindPlaceholder": "Find a policy by name, PolicyId or description",
   "tip.authz.policyFind": "Search this realm's policies a route may choose, {n} to a page.",

@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Ilagay ang mungkahi ng application sa kahon ng resource. Walang nase-save hanggang sa button ng form.",
   "authz.appUrlMismatch": "Iba ang origin nito sa origin ng resource: hindi tumuturo ang home page sa proxy na ito, o hindi ang public base URL ng proxy ang address na ginagamit.",
   "authz.policy": "Umiiral na policy",
-  "tip.authz.policy": "Ang policy ng repository ng realm na ito na nagpapasya sa bawat kahilingan sa ruta. Tanging naka-enable na policy na ipinapadala sa remote PEP ang mapipili: hindi ang sariling access o issuance policy ng serbisyong ito, at hindi ang fine-grained policy ng isang application.",
+  "tip.authz.policy": "Ang policy ng repository ng realm na ito na nagpapasya sa bawat kahilingan sa ruta. Tanging naka-enable na policy na ipinapadala sa remote PEP ang mapipili: hindi ang alinman sa sariling mga policy ng serbisyong ito (access, issuance, risk response o signal response), at hindi ang fine-grained policy ng isang application.",
   "authz.noPolicy": "walang napili",
   "authz.policyFindPlaceholder": "Maghanap ng policy ayon sa pangalan, PolicyId o paglalarawan",
   "tip.authz.policyFind": "Hanapin ang mga policy ng realm na ito na mapipili ng ruta, {n} bawat pahina.",
