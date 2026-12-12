@@ -26,6 +26,18 @@ protocol's documentation page before relying on it.
 **The documentation is at [`docs/`](docs/index.md)** (published as a GitHub
 Pages site): configuration, architecture, and a page per protocol family.
 
+**Post-quantum cryptography.** iya-sts signs and verifies with **ML-DSA**
+(FIPS 204; RFC 9964 in JOSE and COSE) at all three parameter sets,
+**SLH-DSA** (FIPS 205) and **composite ML-DSA** (RFC 10073, RFC 10082,
+draft-ietf-jose-pq-composite-sigs), and establishes keys with **ML-KEM**
+(FIPS 203). It does so across OAuth 2.0 and OpenID Connect (ID Tokens, access
+tokens, JWKS, DPoP), SAML and WS-*, passkeys, the certificate authority,
+TLS, Kerberos PKINIT, verifiable credentials, OpenPGP and S/MIME. Every TLS
+listener offers hybrid ML-KEM key exchange first by default.
+[Post-quantum cryptography support](docs/v1.2.0/post-quantum.md) covers each
+use case; [Supported algorithms](docs/v1.2.0/supported-algorithms.md) lists
+every algorithm on every surface.
+
 ## iya-sts — Flexible, Secure Identity Integration for the AI Era
 
 Identity infrastructure shouldn't become the bottleneck for the next generation of applications.
@@ -117,6 +129,7 @@ the modules in it.
 
 | Family | Major specifications | What it is |
 |---|---|---|
+| [Post-quantum cryptography](docs/v1.2.0/post-quantum.md) | FIPS 203, FIPS 204, FIPS 205, RFC 9964, RFC 10073, RFC 10082, RFC 9881, RFC 9882 | ML-DSA, SLH-DSA and composite ML-DSA signatures, and ML-KEM key establishment, across every protocol family; [every algorithm](docs/v1.2.0/supported-algorithms.md). |
 | [OAuth 2.0 / OpenID Connect](docs/v1.2.0/oauth-oidc.md) | RFC 6749, OIDC Core 1.0, RFC 8414, RFC 7636, RFC 8693, RFC 9101, RFC 9126, RFC 9396, RFC 9068, RFC 7662/9701 | A full authorization server and OpenID provider, with discovery, registration, logout and CIBA. |
 | [OAuth security profiles](docs/v1.2.0/oauth-security.md) | RFC 9700, OAuth 2.1, RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9470, FAPI 1.0 / 2.0, JARM | Switchable compliance modes and sender-constrained tokens. |
 | [Assertion grants](docs/v1.2.0/jwt-assertions.md) | RFC 7521, RFC 7523, RFC 7522 | JWT and SAML assertions as client credentials and as authorization grants. |

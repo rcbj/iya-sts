@@ -1067,6 +1067,18 @@ Every GNAP failure is recorded under an `STS-GNAP-NNNN` code on the audit row
 and at the front of the log line. The code is never sent to a client. See
 [error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** GNAP's JOSE artifacts (access tokens, key proofs) follow the realm's
+JOSE settings, ML-DSA, SLH-DSA and composite ML-DSA included. Authorization
+capabilities (zcap) can be signed with the W3C Quantum-Resistant Cryptosuites
+`mldsa44-jcs-2024` and `slhdsa128-jcs-2024` through `gnap.zcapCryptosuite`
+(EdDSA by default). HTTP Message Signatures from a client verify under every
+post-quantum JWS algorithm.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [HTTP Message Signatures](supported-algorithms.md#http-message-signatures), [Data Integrity](supported-algorithms.md#data-integrity) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [OAuth 2.0 and OpenID Connect](oauth-oidc.md) — the other authorization

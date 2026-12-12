@@ -684,6 +684,15 @@ an enforcement.
 * Every endpoint is listed live on `/admin/sts-metadata`. Every failure is
   recorded under an `STS-XACML-NNNN` code; see [error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Through TLS.** The remote PEPs and PIPs authenticate with client
+certificates over the service's TLS listener, whose key exchange is hybrid
+ML-KEM by default ([TLS](tls.md#post-quantum-support)).
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Authorization overview](authorization.md): every authorization decision

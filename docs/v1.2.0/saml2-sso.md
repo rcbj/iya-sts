@@ -784,6 +784,26 @@ changed on those pages or with `POST /admin-api/config/set`.
   Failures are recorded under `STS-SAML-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes: ML-DSA and SLH-DSA signatures, and ML-KEM encryption.**
+
+* **Verified:** a service provider's request or metadata signed with
+  ML-DSA-44, ML-DSA-65, ML-DSA-87 or SLH-DSA (the XML Signature identifiers of
+  draft-eastlake-rfc9231bis-xmlsec-uris).
+* **Signed:** RSA-SHA256 by default. A realm signs assertions, responses and
+  metadata with ML-DSA or SLH-DSA when `saml.signatureAlgorithm` names one and
+  it holds a post-quantum XML signing key, which a realm in the
+  `hybrid-groups` signer model (`keys.signerModel`) does.
+* **Encrypted:** to a service provider whose encryption certificate holds an
+  ML-KEM key, with ML-KEM key encapsulation, automatically
+  ([XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)).
+* **Not available:** composite ML-DSA, because XML Signature has no
+  identifier for it.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [SAML 1.1 browser profiles](saml11.md)

@@ -272,8 +272,8 @@
     "text": "Ang claim set sa loob ng JWS. Inilalapat ang `oauth2.clockSkewS` saanman binabasa pabalik ng serbisyong ito ang isang token na pinirmahan nito, sa IISANG lugar mula 2026-08-27 — apat sa sampung call site na dating gumagawa nito ang tahimik na tumigil."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member. WALANG THUMBPRINT PARA SA `AKP`, ang post-quantum key type, at iyon ang dahilan kung bakit hindi kasama sa DPoP ang mga PQ algorithm."
+    "en": "2aeec8b127bca5d7",
+    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member, at para sa `AKP`, ang post-quantum key type, na ang mga member ay dine-define ng RFC 9964 (`alg`, `kty`, `pub`). Sa pamamagitan nito ibinibigkis ng DPoP ang bawat post-quantum algorithm."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

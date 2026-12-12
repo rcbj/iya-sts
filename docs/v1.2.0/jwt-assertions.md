@@ -497,6 +497,17 @@ changed — the console page, or `POST /admin-api/config/set`.
   the assertion and the act is visible — see
   [above](#it-is-recorded-as-a-delegation).
 
+
+## Post-quantum support
+
+**Yes.** An RFC 7523 assertion, as a grant or as client authentication, may
+be signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9964), SLH-DSA or a
+composite ML-DSA algorithm, and the issuer's key published as an `AKP` JWK.
+`assertion_signing_alg_values_supported` lists them while
+`keys.postQuantumSigning` is on.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [SAML assertions](saml-assertions.md) — the RFC 7522 profile of the same

@@ -1238,6 +1238,18 @@ changed on `/admin/wstrust` or with `POST /admin-api/config/set`.
   are recorded under `STS-WSTRUST-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes: every leg of an exchange can be post-quantum**: ML-DSA or SLH-DSA
+signatures on the request, the response and the issued SAML assertion, and
+ML-KEM encryption of the request and the response. Each leg turns
+post-quantum only when a key in it is post-quantum, and the defaults are
+classical. [Post-quantum algorithms](#post-quantum-algorithms), above, has
+the table.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [SAML 2.0 Web Browser SSO](saml2-sso.md) — the assertion builder, assertion

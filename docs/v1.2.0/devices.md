@@ -768,6 +768,16 @@ Drawn on **Protocols → Device registration**; the live source is that page and
 
 Every operation is in the OpenAPI document at `GET /admin-api/openapi.json`.
 
+
+## Post-quantum support
+
+**Partly.** A device registers with a proof signed by its own key under any
+asymmetric JWS algorithm, ML-DSA included. The device token is signed ES256;
+in the `hybrid-groups` signer model that key's certificate carries an
+ML-DSA-44 partner signature.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 [LDAP schema](ldap-schema.md) · [OAuth 2.0 and OpenID Connect](oauth-oidc.md) ·

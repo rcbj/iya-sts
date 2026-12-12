@@ -879,6 +879,15 @@ no HTTP route. `/admin/ldap/service` is where they are reported.
 Every LDAP failure is recorded under an `STS-LDAP-NNNN` code on the audit row
 and the log line, and never sent to a client. See [error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Through TLS.** LDAPS on 636 uses the service's TLS listener settings, so
+its key exchange is hybrid ML-KEM by default and its certificate may be
+ML-DSA ([TLS](tls.md#post-quantum-support)). Plain 389 has no encryption.
+
+**Every algorithm, by name:** [TLS](supported-algorithms.md#tls), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [LDAP over LDAPS, in one video](ldap-video.md): binds, adds, searches, modifies and unbinds with the protocol debugger, and the audit rows

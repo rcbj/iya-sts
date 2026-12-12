@@ -1821,9 +1821,10 @@ algorithm, ML-KEM included, but an ML-KEM key cannot sign, so a hierarchy built
 with one is refused (`STS-PKI-0004`), and so is a process branch whose
 signatures would not fit the listener's handshake (see
 [hybrid authorities](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default)). A leaf issued with a
-pure ML-DSA or SLH-DSA key is published as an AKP JWK (RFC 9964). A composite
-ML-DSA key has no JWK, because its X.509 bytes are not a JOSE key, so issuing a
-signing key pair with one is refused (`STS-PKI-0269`) and nothing is recorded.
+pure ML-DSA or SLH-DSA key is published as an AKP JWK (RFC 9964). Issuing a
+signing key pair with a composite ML-DSA key is refused (`STS-PKI-0269`) and
+nothing is recorded; publishing one as an AKP JWK is tracked in
+[#2685](https://github.com/rcbj/iya-sts/issues/2685).
 The Certificate Workbench is where a certificate nothing can read is the point.
 
 **Leave the signature algorithm empty unless you mean it.** Empty means "the
@@ -2318,6 +2319,21 @@ changed — `/admin/pki`, or `POST /admin-api/config/set`.
   an application's certificate cap, and the per-entry enrollment cap each
   refuse the next request instead of discarding something somebody may still
   be using.
+
+
+## Post-quantum support
+
+**Yes.** The certificate authority can be built with ML-DSA (FIPS 204, RFC
+9881) or SLH-DSA (FIPS 205, RFC 9909) keys, or as a hybrid authority whose
+certificates carry a second, post-quantum signature (X.509 clause 9.8). It
+issues leaves for ML-DSA, SLH-DSA, ML-KEM and the eighteen composite ML-DSA
+key types of RFC 10073. A pure post-quantum authority signs its CRLs and OCSP
+responses post-quantum; a hybrid one signs them classically. The SSH user
+certificate authority signs ML-DSA-65 first (`ssh-mldsa-65`, this service's
+own wire name, which stock OpenSSH cannot verify). Policy exports sign with
+ML-DSA or the two P-384 hybrids. The defaults are classical (EC P-384).
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [CMS](supported-algorithms.md#cms), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

@@ -9992,11 +9992,12 @@ function stripPem(pem) {
 // **`AKP` JOINED ON 2026-09-13**, for the RFC 9278 `kid` (see
 // `common/jose_kid.js`): RFC 9964 names `alg`, `kty` and `pub` as the
 // required members of an ML-DSA key's thumbprint, which is what the
-// eleven post-quantum and composite keys here are. `alg` is a member for AKP
+// twelve post-quantum and composite keys here are. `alg` is a member for AKP
 // where it is not for the other four, because the key bytes alone do not say
-// which algorithm they are for. DPoP binds an ML-DSA-44, -65 or -87 key with
-// it since #150 (`oauth-oidc/dpop.ts`, `DPOP_PQ_ALGS`); ACME still refuses a
-// post-quantum algorithm by NAME before a thumbprint is asked for.
+// which algorithm they are for. DPoP binds every post-quantum key with it
+// (`oauth-oidc/dpop.ts`, `SIGNING_ALGS`: the three ML-DSA sets since #150,
+// all twelve since 2026-12-08); ACME still refuses a post-quantum algorithm
+// by NAME before a thumbprint is asked for (#2685).
 // ---------------------------------------------------------------------------
 const THUMBPRINT_MEMBERS = {
   AKP: ['alg', 'kty', 'pub'],

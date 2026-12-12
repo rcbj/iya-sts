@@ -391,6 +391,19 @@ changed on those pages or with `POST /admin-api/config/set`.
   profile) and recorded under `STS-WSFED-NNNN` codes — see
   [Error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes, for signatures.** The token is a SAML assertion, signed by the SAML
+code with the SAML settings: ML-DSA-44, ML-DSA-65, ML-DSA-87 or SLH-DSA when
+`saml.signatureAlgorithm` names one and the realm holds a post-quantum XML
+signing key (`keys.signerModel` `hybrid-groups`), RSA-SHA256 otherwise.
+Federation metadata is signed the same way. There is no composite XML
+Signature identifier. [SAML 2.0](saml2-sso.md#post-quantum-support) has the
+details.
+
+**Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [SAML 1.1 browser profiles](saml11.md) and

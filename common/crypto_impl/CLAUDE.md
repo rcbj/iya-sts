@@ -102,6 +102,16 @@ The PKI modules are read from `door_pki.js` (for `common/pki.js`,
 
 ---
 
+## `algorithm_docs.js`: the registry as a page (#2684)
+
+**`algorithm_docs.js` writes `docs/v1.2.0/supported-algorithms.md` from
+`algorithm_registry.js`** (`--docs`), and `tests/supported_algorithms_page.js`
+fails when the page and the registry differ. A row added, renamed or given a
+new spelling there owes a regeneration in the same commit. The page claims
+only what a row claims, that the service has a name for the algorithm on a
+surface. Whether a realm signs with it or accepts it is the live
+`/crypto/metadata`'s answer. `docs/CLAUDE.md` says why a copy is kept at all.
+
 ## `xmldsig.js` NEEDS TWO GLOBALS AND WILL NOT SAY SO
 
 It is the parent project's BROWSER code, where `DOMParser` and `XMLSerializer`

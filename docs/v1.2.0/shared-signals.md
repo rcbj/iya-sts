@@ -948,6 +948,17 @@ changed with `POST /admin-api/config/set`.
 Every failure is recorded under an `STS-SSF-NNNN` code. See
 [error codes](error-codes.md).
 
+
+## Post-quantum support
+
+**Yes.** Security Event Tokens can be signed with ML-DSA, SLH-DSA or a
+composite ML-DSA algorithm through `ssf.signingAlgorithm` (RS256 by default,
+the CAEP interoperability profile's). A SET received from a transmitter
+verifies under any JOSE algorithm the realm accepts, post-quantum ones
+included.
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [CAEP events](caep-events.md): what triggers each of the eight CAEP events

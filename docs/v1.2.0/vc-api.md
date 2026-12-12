@@ -202,6 +202,16 @@ a commit, in a throwaway realm that turns the VC API on:
 with what it does and the specifications it answers to, and the
 Verifiable Credentials page lists them among its realm's endpoints.
 
+
+## Post-quantum support
+
+**Partly.** Data Integrity credentials can use `mldsa44-jcs-2024` and
+`slhdsa128-jcs-2024`, and `vc+cose` the hybrids ML-DSA-87-ES384 and
+ML-DSA-65-ES384. `vc+jwt` and `vc+sd-jwt` are classical today; that is
+tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+
+**Every algorithm, by name:** [Data Integrity](supported-algorithms.md#data-integrity), [COSE](supported-algorithms.md#cose), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [OpenID4VCI and status lists](oid4vci.md)

@@ -272,8 +272,8 @@
     "text": "Die Claim-Menge im JWS. `oauth2.clockSkewS` wird überall angewendet, wo dieser Dienst ein Token zurückliest, das er signiert hat, an EINER Stelle seit dem 2026-08-27 — vier der zehn Aufrufstellen, die das früher taten, hatten leise aufgehört."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full für RSA, EC, OKP und oct, und das ist jeder Schlüsseltyp, für den das RFC Member definiert. ES GIBT KEINEN FINGERABDRUCK FÜR `AKP`, den Post-Quanten-Schlüsseltyp, und deshalb sind die PQ-Algorithmen von DPoP ausgeschlossen."
+    "en": "2aeec8b127bca5d7",
+    "text": "full für RSA, EC, OKP und oct, und das ist jeder Schlüsseltyp, für den das RFC Member definiert, und für `AKP`, den Post-Quanten-Schlüsseltyp, dessen Member RFC 9964 definiert (`alg`, `kty`, `pub`). DPoP bindet jeden Post-Quanten-Algorithmus darüber."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

@@ -458,6 +458,15 @@ value resolves and where it is changed — the console page, or
 Refusals are recorded under `STS-EST-*` and `STS-ENROLL-*` codes on the audit
 log (see [error codes](error-codes.md)); a client never sees a code.
 
+
+## Post-quantum support
+
+**Yes.** EST enrolls ML-DSA-44, ML-DSA-65 and ML-DSA-87 keys, the hybrids
+ML-DSA-87-ES384 and ML-DSA-65-ES384 (named in `/csrattrs`), and returns
+server-generated ML-KEM keys (certified for key encipherment only).
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [PKI](pki.md) — the realm's certificate authority, its profiles, CRLs and

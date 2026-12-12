@@ -272,8 +272,8 @@
     "text": "Le jeu de claims à l’intérieur du JWS. `oauth2.clockSkewS` est appliqué partout où ce service relit un jeton qu’il a signé, à UN SEUL endroit depuis le 2026-08-27 — quatre des dix sites d’appel qui le faisaient auparavant avaient discrètement cessé de le faire."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres. IL N’Y A PAS D’EMPREINTE POUR `AKP`, le type de clé post-quantique, et c’est pourquoi les algorithmes PQ sont exclus de DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres, et pour `AKP`, le type de clé post-quantique, dont la RFC 9964 définit les membres (`alg`, `kty`, `pub`). DPoP lie par elle chaque algorithme post-quantique."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",

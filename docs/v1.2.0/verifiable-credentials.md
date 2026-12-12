@@ -1137,6 +1137,24 @@ reference is optional in SD-JWT VC. Each is listed, with the setting that
 changes it, under
 [OpenID4VCI, OpenID4VP and verifiable credentials](spec-departures.md#openid4vci-openid4vp-and-verifiable-credentials).
 
+
+## Post-quantum support
+
+**Yes, in most formats.**
+
+* **JOSE formats** (`dc+sd-jwt`, `jwt_vc_json`): ML-DSA, SLH-DSA and
+  composite ML-DSA ([OpenID4VCI](oid4vci.md#post-quantum-support)).
+* **Data Integrity**: `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`.
+* **`vc+cose`**: the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384; pure ML-DSA
+  is tracked in [#2686](https://github.com/rcbj/iya-sts/issues/2686).
+* **Status lists**: JWT status lists as JOSE; CWT status lists ML-DSA-44,
+  ML-DSA-65 and ML-DSA-87.
+* **mdoc**: issued ES256 (ISO/IEC 18013-5 lists no ML-DSA algorithm);
+  verified with ML-DSA too. Post-quantum issuance is tracked in
+  [#2687](https://github.com/rcbj/iya-sts/issues/2687).
+
+**Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose), [Data Integrity](supported-algorithms.md#data-integrity) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
+
 ## Related
 
 * [Verifiable credentials with idptools.com](verifiable-credential-videos.md): two videos, issuance and presentation

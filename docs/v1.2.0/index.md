@@ -11,6 +11,19 @@ the sidebar lists, about two protocol-independent objects. A
 application. The protocols name that pair.
 [Directory](directory.md).
 
+## Post-quantum cryptography
+
+**iya-sts signs and verifies with ML-DSA** (FIPS 204) at all three
+parameter sets, under RFC 9964's identifiers in JOSE and COSE, **with
+SLH-DSA** (FIPS 205) **and with composite ML-DSA** (RFC 10073, RFC 10082,
+draft-ietf-jose-pq-composite-sigs), and **establishes keys with ML-KEM**
+(FIPS 203). Every TLS listener offers hybrid ML-KEM key exchange first, every
+realm publishes ML-DSA keys in its JWKS and verifies them, and passkey
+registration asks for ML-DSA first, all by default.
+[Post-quantum cryptography support](post-quantum.md) goes through each use
+case; [Supported algorithms](supported-algorithms.md) lists every algorithm
+on every surface. Each protocol's page has a *Post-quantum support* section.
+
 ## Two operating modes
 
 **Development mode, the default, exists to exercise *clients*:** it checks no
@@ -143,6 +156,8 @@ each. The box in the header searches this version.
 
 **Key management** —
 [Key management](key-management.md) ·
+[Post-quantum cryptography support](post-quantum.md) ·
+[Supported algorithms](supported-algorithms.md) ·
 [Cryptographic inventory](crypto-inventory.md) ·
 [Keys in a hardware security module](hsm.md) ·
 [Post-quantum migration plan](post-quantum-migration.md)
