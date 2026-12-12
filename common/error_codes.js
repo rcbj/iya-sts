@@ -31307,6 +31307,25 @@ const CODES = [
       'at a certificate sign-in and on a signed WS-Trust request, and ' +
       'keys.storedCertificateRsaFloor is on (#2602).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1103',
+    summary: 'A Kerberos service principal\'s key was not created, ' +
+      'rotated, deleted or dropped: the SPN is claimed by two entries — ' +
+      'an entry named SPN@REALM and an application listing the SPN on ' +
+      'krb5ServicePrincipalName, or two applications listing it (#2668). ' +
+      'One principal is one service; delete the entry or remove the SPN ' +
+      'from all but one application.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1104',
+    summary: 'A Kerberos service principal was not created: the ' +
+      'application listing its SPN already holds the stored key of ' +
+      'another SPN it lists, and one entry holds one service key (#2668).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1105',
+    summary: 'A Kerberos service principal\'s key was created or rotated ' +
+      'by another request worker or node at the same moment, and the ' +
+      'store kept that key (#2503, #2668); no keytab was handed over, ' +
+      'because it would hold a key nothing accepts.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -33663,6 +33682,18 @@ const CODES = [
     spec: 'HTTP 400 {error: invalid_client_metadata} at registration; a ' +
       'console or management API refusal otherwise. The sentence does ' +
       'not quote the value' },
+  { code: 'STS-REG-0378',
+    summary: 'A Kerberos SPN has an entry of its own (SPN@REALM) and an ' +
+      'application also lists it on krb5ServicePrincipalName; the entry ' +
+      'of its own is the service and the application is not (#2668). ' +
+      'Said once per process.',
+    spec: '' },
+  { code: 'STS-REG-0379',
+    summary: 'Two or more applications list one Kerberos SPN on ' +
+      'krb5ServicePrincipalName and none is named after it, so the SPN is ' +
+      'none of them: the KDC holds no key for it and the delegation ' +
+      'policy knows no such service (#2668). Said once per process.',
+    spec: '' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

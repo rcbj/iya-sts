@@ -101,8 +101,10 @@ needs `PA-PAC-OPTIONS`), and a **forwarded ticket-granting ticket**.
 **Who may do what is the one delegation policy (#186)** that also decides
 WS-Trust's `OnBehalfOf` / `ActAs` and the OAuth 2.0 token exchange, from the
 same controls on the same directory entries — see
-[Delegation and impersonation](delegation.md). A Kerberos service is the
-application entry whose identifier is its `SPN@REALM` — not a
+[Delegation and impersonation](delegation.md). A Kerberos service is ONE
+application entry (#2668): the application that lists its SPN on
+`krb5ServicePrincipalName`, or, where there is an entry whose identifier is
+its `SPN@REALM`, that entry — and in either case not a
 [service account](service-accounts.md#a-service-account-is-not-a-kerberos-service-principal),
 which in iya-sts is a person entry that can only be a Kerberos client:
 
@@ -468,7 +470,9 @@ refused.
   [How a person's keys are derived](#how-a-persons-keys-are-derived) below.
 * **Service principals** created at `/admin/kerberos/principals` (or
   `POST /admin-api/kerberos/principals/create-service`) get a random key per
-  enctype, stored sealed on the application entry for `<spn>@<realm>`, and
+  enctype, stored sealed on the application entry that is the service (the
+  application listing the SPN, else `<spn>@<realm>`; see
+  [configure-kerberos.md](configure-kerberos.md#a-service-principal-and-its-keytab)), and
   handed over **once** as an MIT keytab. Rotate replaces the key at the next
   kvno; Delete removes it. The KDC issues tickets for that SPN under the stored
   key in both modes, and the acceptor prefers a stored key for its own SPN over

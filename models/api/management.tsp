@@ -8577,6 +8577,9 @@ namespace IyaSts.Api.Management {
     `act`?: string;
     `spn`?: string;
     `principal`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `kvno`?: numeric;
     `etypes`?: (integer)[];
     `sealed`?: boolean;
@@ -8593,6 +8596,9 @@ namespace IyaSts.Api.Management {
     `errors`?: (string)[];
     `spn`?: string;
     `principal`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `trustRealm`?: NullableString
   }
 
@@ -8615,6 +8621,9 @@ namespace IyaSts.Api.Management {
     `currentKvno`?: numeric;
     `username`?: string;
     `spn`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `trustRealm`?: NullableString
   }
 
@@ -36641,6 +36650,9 @@ op `getKerberosPrincipals`(@js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `p
     `services`?: ({
       `retained`?: `WithAdditionalPropertiesPropertiesPrincipal`;
       `principal`?: string;
+      @js(#{
+        `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or the principal itself."
+      }) `application`?: string;
       `spn`?: string;
       `kvno`?: NullableNumber;
       `etypes`?: (WithEtypeName)[];
@@ -36685,7 +36697,7 @@ op `getKerberosPrincipals`(@js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `p
   #{
     `operationId`:"createKerberosServicePrincipal",
     `summary`:"Create a service principal with a random key, and get its keytab once",
-    `description`:"Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry for `<spn>@<realm>` (creating that entry if it is not there), and answers with an MIT keytab (format 0x502) in `keytab`, base64.\n\n**THE KEYTAB IS IN THIS REPLY AND NOWHERE ELSE**: it cannot be downloaded again. A lost one is replaced by `rotate-service`.\n\nThe KDC issues tickets for that SPN under the stored key from the next request, in both modes, and this service's own acceptor prefers it when the SPN is `krb5.servicePrincipal`. Refused for an SPN that already holds a stored key, for `krbtgt/*`, for another realm, and for anything that is not two or more `/`-separated components.\n\n**Mirrors** `POST /admin/kerberos#kerberos-tab-principals, POST /admin/kerberos/principals` on the admin console.",
+    `description`:"Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry that IS that service (#2668): the one application that lists the SPN on `krb5ServicePrincipalName`, or else the entry `<spn>@<realm>` (created if it is not there). `application` in the answer names the entry. Refused when two entries claim the SPN (an entry `<spn>@<realm>` and an application listing it, or two applications listing it), and when the listing application already holds another SPN's key: one entry holds one service key. Answers with an MIT keytab (format 0x502) in `keytab`, base64.\n\n**THE KEYTAB IS IN THIS REPLY AND NOWHERE ELSE**: it cannot be downloaded again. A lost one is replaced by `rotate-service`.\n\nThe KDC issues tickets for that SPN under the stored key from the next request, in both modes, and this service's own acceptor prefers it when the SPN is `krb5.servicePrincipal`. Refused for an SPN that already holds a stored key, for `krbtgt/*`, for another realm, and for anything that is not two or more `/`-separated components.\n\n**Mirrors** `POST /admin/kerberos#kerberos-tab-principals, POST /admin/kerberos/principals` on the admin console.",
     `tags`:#["Kerberos"],
     `responses`:#{
       `200`:#{
