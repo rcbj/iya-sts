@@ -226,11 +226,19 @@ is `alreadyReplaced` (409), and nothing is revoked.
 ### Account keys
 
 RS256–RS512, PS256–PS512, ES256/384/512 (curve pinned to the algorithm) and
-EdDSA (Ed25519). RSA of at least 2048 bits. `none`, every HMAC, ES256K and the
-post-quantum algorithms are `badSignatureAlgorithm` with the list: **an account is
-found by its key's RFC 7638 thumbprint**, and `AKP` has no thumbprint. A `jwk`
-with a private member is `badPublicKey`, and only the required public members
-are stored.
+EdDSA (Ed25519). RSA of at least 2048 bits. `none`, every HMAC and ES256K are
+`badSignatureAlgorithm` with the list. **Every post-quantum JOSE algorithm is an
+account algorithm while `keys.postQuantumSigning` is on (#2685)**, read from the
+algorithm registry rather than the model's register: an account is found by its
+key's RFC 7638 thumbprint, and an `AKP` key HAS one, over `alg`, `kty` and `pub`
+(RFC 9964 section 3) — the old refusal said it had none, which was wrong. So an
+AKP account is a key for one algorithm: the header's `alg` must be the key's,
+and with the switch off an account opened with one can no longer sign. Its
+`pub` is held to its algorithm's length (`crypto.js`'s `akpPublicKeyProblem()`)
+before the thumbprint is taken, and a revoke-cert signed by a post-quantum
+certificate's own key is matched through the X.509 spelling of its JOSE name
+(`spkiOfJwk()`). A `jwk` with a private member (`priv` included) is
+`badPublicKey`, and only the required public members are stored.
 
 ### An empty payload needed one line in `common/crypto.js`
 
@@ -278,7 +286,6 @@ An account made before carries none and is answered by the name, as before
 | `kdc` | The holder could impersonate the realm's KDC over PKINIT |
 | A key-encapsulation key (ML-KEM) | It cannot sign, so it cannot make the CSR's proof of possession (RFC 9935 section 7) — `badPublicKey`. EST `/serverkeygen` is the route |
 | A server-generated key pair | ACME is CSR-only by decision; EST `/serverkeygen` |
-| A post-quantum ACCOUNT key | Its key type has no RFC 7638 thumbprint (the certificate KEY may still be ML-DSA or composite: the core verifies those CSRs) |
 | An X.509 attribute certificate, a CA-signed CSR template, arbitrary extensions | The certificate's content is decided by the profile and the entry, never the CSR (`core` ignores requested KU/EKU/BC) |
 
 ## Several nodes: the nonce, the finalize and the EAB binding (2026-09-14, #46)

@@ -5722,6 +5722,39 @@ function pqKeyShapeProblem(alg, key, pub) {
   return '';
 }
 
+// WHETHER A PUBLIC AKP JWK IS ONE THIS SERVICE CAN VERIFY WITH (#2685), for a
+// caller that keeps a key before any signature is checked — ACME's account
+// key, whose thumbprint names the account. '' when it is: `kty` AKP, an `alg`
+// that is a post-quantum JOSE algorithm, and a `pub` in canonical base64url
+// of a length a key of that algorithm has. The same rules the verifier holds
+// a key to (pqKeyKindProblem(), pqKeyShapeProblem()), asked up front.
+/**
+ * Says what is wrong with a public AKP JWK (RFC 9964 section 3), or ''.
+ *
+ * @param jwk - the key
+ * @returns the problem, as a phrase, or '' when the key is usable
+ */
+function akpPublicKeyProblem(jwk) {
+  log.debug('Entering akpPublicKeyProblem().');
+  if (!jwk || typeof jwk !== 'object' || jwk.kty !== 'AKP') {
+    log.debug('Leaving akpPublicKeyProblem(). Not an AKP key.');
+    return 'not an AKP key';
+  }
+  const alg = String(jwk.alg || '');
+  if (!alg || !JWS_ALGS[alg] || JWS_ALGS[alg].family !== 'pq') {
+    log.debug('Leaving akpPublicKeyProblem(). No post-quantum alg.');
+    return 'an AKP key whose "alg" names no post-quantum JOSE algorithm';
+  }
+  if (typeof jwk.pub !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jwk.pub) ||
+      Buffer.from(jwk.pub, 'base64url').toString('base64url') !== jwk.pub) {
+    log.debug('Leaving akpPublicKeyProblem(). No canonical pub.');
+    return 'an AKP key whose "pub" is not canonical base64url';
+  }
+  const shape = pqKeyShapeProblem(alg, jwk, Buffer.from(jwk.pub, 'base64url'));
+  log.debug('Leaving akpPublicKeyProblem(). ' + (shape || 'usable'));
+  return shape;
+}
+
 // Everything but post-quantum, which is every algorithm whose check is
 // microseconds and belongs in the process that is holding the request open.
 function verifyBytes(prepared, key) {
@@ -10032,8 +10065,7 @@ function stripPem(pem) {
 // where it is not for the other four, because the key bytes alone do not say
 // which algorithm they are for. DPoP binds every post-quantum key with it
 // (`oauth-oidc/dpop.ts`, `SIGNING_ALGS`: the three ML-DSA sets since #150,
-// all twelve since 2026-12-08); ACME still refuses a post-quantum algorithm
-// by NAME before a thumbprint is asked for (#2685).
+// all twelve since 2026-12-08), and so does ACME's account key since #2685.
 // ---------------------------------------------------------------------------
 const THUMBPRINT_MEMBERS = {
   AKP: ['alg', 'kty', 'pub'],
@@ -27455,6 +27487,7 @@ module.exports = {
   jwsSpec: jwsSpec,
   protectedHeaderFor: protectedHeaderFor,
   verifyCompactJws: verifyCompactJws,
+  akpPublicKeyProblem: akpPublicKeyProblem,
   postQuantumSigningOn: postQuantumSigningOn,
   isPqJwsAlg: isPqJwsAlg,
   // The byte-level halves of the JOSE doors (#202): what external test
