@@ -896,8 +896,10 @@ families and this service advertises a W3C DID for it:
   * `didPublicKeyJwk`: the public keys, each a JsonWebKey2020 method named
     `<did>#<kid>` under `authentication` and `assertionMethod`. A value with a
     private member is refused. A post-quantum key is an AKP JWK (RFC 9964)
-    naming ML-DSA-44, ML-DSA-65 or ML-DSA-87, or one of the hybrids
-    ML-DSA-87-ES384 and ML-DSA-65-ES384.
+    naming ML-DSA-44, ML-DSA-65 or ML-DSA-87, or one of the seven JOSE
+    composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384,
+    ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and
+    ML-DSA-87-Ed448, #2685); a post-quantum key is pasted, not generated.
   * `didService`: `<type>|<https URL>`, each a `service` entry.
   * `didAlsoKnownAs`: absolute URIs.
 * **Generate a key pair** on that tab (ES256, ES384 or EdDSA), or call
