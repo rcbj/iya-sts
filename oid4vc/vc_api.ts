@@ -95,7 +95,6 @@
 // ---------------------------------------------------------------------------
 
 import crypto = require('../common/crypto');
-import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import config = require('../common/config');
