@@ -5,7 +5,7 @@ nav_order: 20
 
 # Using the SAML workflow
 
-> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](https://github.com/rcbj/id-proto-debugger/blob/0.9.5/docs/v0.9.5/access.md) says how to reach, enable and disable it.
+> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](../access.md) says how to reach, enable and disable it.
 
 The debugger is a SAML service provider. It builds the request, sends it
 to an identity provider you choose, and shows the response that comes
@@ -117,7 +117,8 @@ different. The debugger's panes are the same.
 | Speak SAML 1.1 | [SAML 1.1](tutorials.md#saml-11) |
 
 An encrypted assertion is decrypted on the response page. iya-sts does
-not encrypt a Web Browser SSO assertion, so that walk is not pictured
+not encrypt a Web Browser SSO assertion unless `saml2EncryptAssertion` is
+turned on (it is off by default), so that walk is not pictured
 here. The field is in the [reference](reference.md#decrypting-an-assertion).
 
 ## Related pages

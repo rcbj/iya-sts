@@ -79,8 +79,8 @@ SHA-512 with a CMSAlgorithmProtection attribute, and only while
 ML-KEM-768 or ML-KEM-1024 (the editor's copy of
 draft-ietf-kitten-pkinit-pqc). The KDF is HKDF-SHA-512. The client's
 certificate stays the classical smart-card logon certificate; the KEM is
-the ephemeral public value. An exchange signed by the default EC P-256
-KDC key is confidentiality only.
+the ephemeral public value. An exchange signed by a classical KDC key (the
+default EC P-384 included) is confidentiality only.
 
 ## What it does not implement
 

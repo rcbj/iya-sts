@@ -33,9 +33,10 @@ configured to call it.
 
 The service seeds one such client in every realm, **`sts-api-client`**. It is
 a confidential OAuth client that can only use the client-credentials grant. It
-has no redirect URI, it authenticates with `client_secret_basic`, its
-registered scope is `admin:read admin:write report:use`, and it is a member of
-the `ADMIN_READ`, `ADMIN_WRITE` and `REPORT_USE` roles. Until 2026-10-29 this
+has no redirect URI, it authenticates with `client_secret_basic`, it holds
+delegated permission grants of `admin:read`, `admin:write`, `admin:security`
+and `report:use`, and it is a member of the `ADMIN_READ`, `ADMIN_WRITE`,
+`SECURITY_ADMIN` and `REPORT_USE` roles. Until 2026-10-29 this
 client was `sts-management-api` itself; a script that still authenticates as
 `sts-management-api` is now refused `invalid_client` and has to use
 `sts-api-client`.
@@ -44,6 +45,8 @@ client was `sts-management-api` itself; a script that still authenticates as
 |---|---|
 | `admin:read` | make any `GET` request |
 | `admin:write` | make anything else, meaning every `POST` that changes state |
+| `admin:security` | make the `POST`s that change security, which `admin:write` does not reach ([the Security Administrator](security-administrator.md)) |
+| `admin:console` | call the console's own operations under `/admin-api/console` ([below](#the-consoles-own-operations)) |
 
 A scope covers every object of the realm the call is made in: `admin:read`
 reads any of them, by id or in a list, and an object of another realm is never
@@ -194,8 +197,10 @@ api() {   # api <path under the API> '<json body>'
     -d "$2"
 }
 
-# 1. A random secret, made by the service. This call stores nothing.
-APP_SECRET=$(api applications/generate-secret '{}' | jq -r .clientSecret)
+# 1. A random secret of 32 bytes. (The console's Generate Secret button is
+#    POST /admin-api/console/applications/generate-secret, which only the
+#    console's own token may call.)
+APP_SECRET=$(openssl rand -hex 32)
 
 # 2. The application: an OAuth 2.0 client on client_credentials. The
 #    secret becomes its credential.
@@ -209,8 +214,8 @@ api applications/create '{
     "oauthTokenEndpointAuthMethod": "client_secret_basic"
   }}'
 
-# 3. Delegated permission grants of the two admin permissions the
-#    management API defines.
+# 3. Delegated permission grants of admin:read and admin:write, two of the
+#    permissions the management API defines.
 api permissions/grant-permission '{"client":"'"$APP"'","permission":"urn:sts:admin-api:admin:read"}'
 api permissions/grant-permission '{"client":"'"$APP"'","permission":"urn:sts:admin-api:admin:write"}'
 
@@ -244,7 +249,7 @@ place the act hands it out.
    (`/admin/applications/new`). Set **Identifier** to the client_id, tick
    **OAuth 2.0**, and click **Generate Secret** in **The client secret**.
    Copy the value before you create the application.
-2. On the application's page, in **Change what it is allowed to do**: tick
+2. On the application's **Configuration** tab: tick
    `client_secret_basic` under `oauthTokenEndpointAuthMethod` and nothing
    else, and add `client_credentials` to `oauthGrantType`.
 3. On the application's **Permissions** tab, give it delegated permission
@@ -522,8 +527,8 @@ cover:
   certificate enrollment (ACME, EST, SCEP).
 * **The PKI.** Certificate authorities, key pairs, certificates and the
   TLS truststore.
-* **Administration.** The two console roles (`/admin-api/rbac`) and the API
-  explorer's own report.
+* **Administration.** The three console roles (`/admin-api/rbac`) and the
+  API explorer's own report.
 
 For the full list, with request and response schemas and examples, see
 `GET /admin-api/openapi.json`. The index at `GET /admin-api` returns the
@@ -574,7 +579,8 @@ still told so; every other console operation needs `ADMIN_READ` too, or
 `sts-api-client`'s, is refused 403 (`STS-API-0127`).
 
 The console client, `sts-admin-console`, holds delegated permission grants of
-`urn:sts:admin-api:admin:read`, `…:admin:write` and `…:admin:console`; a
+`urn:sts:admin-api:admin:read`, `…:admin:write`, `…:admin:security` and
+`…:admin:console`; a
 client is never declared these scopes through `oauthAllowedScope`.
 
 ### Request bodies
@@ -694,13 +700,13 @@ proof by the console's own key, so it acts as the person signed in to the
 console, in the realm they signed in through, and it keeps working while
 `oauth2.accessTokenRequireDpop` is on.
 
-**The explorer's script is a file of this service's own.** The console runs
-under `script-src 'self'` and `connect-src 'self'`, never `'unsafe-inline'`,
-and the console's script loads the explorer's own script
-(`/admin/api-explorer/explorer.js`) when the page is drawn. Everything else,
-`default-src 'none'` included, stays as it is. The script is a **separate
-file** because `'self'` is enough for a file where an inline block would need
-`'unsafe-inline'`, the clause that would make the policy matter. It is served
+**The explorer's script is a file of this service's own.** The console's
+policy names its scripts by hash and by the response's nonce, with
+`connect-src 'self'`, never `'unsafe-inline'`, and the console's script loads
+the explorer's own script (`/admin/api-explorer/explorer.js`) with the page's
+nonce when the page is drawn. Everything else, `default-src 'none'`
+included, stays as it is. The script is a **separate file**, never an inline
+block, which would need `'unsafe-inline'`. It is served
 verbatim from disk, is not a node module, and
 builds every element with `createElement` rather than assigning `innerHTML`,
 because it renders response bodies that are not always this service's own.
@@ -725,16 +731,18 @@ calling a prefix that no longer exists.
 | The service token | the default realm's `/oauth2/token`, with `resource=<base>/admin-api` | `/admin-api` and every `/realm/<id>/admin-api` | everything its scopes allow |
 | A realm's own token | `/realm/<id>/oauth2/token` as that realm's `sts-api-client`, with `resource=<base>/realm/<id>/admin-api` | `/realm/<id>/admin-api` only | that realm's operations only |
 
-**Either token must have been issued to a client that declares the scope it
-uses** (#110). `admin:read` and `admin:write` are issued only to a
-client whose `oauthAllowedScope` lists them, in both modes — any other client is
-refused `invalid_scope` at the token endpoint — and the API asks again on every
+**Either token must have been issued to a client that holds the scope it
+uses** (#110, #1141). `admin:read` and `admin:write` are issued only to a
+client holding a delegated permission grant of that permission on
+`sts-management-api`, in both modes — any other client is refused
+`invalid_scope` at the token endpoint — and the API asks again on every
 call, in the realm that issued the token: a token whose client no longer
-declares the scope an operation needs is refused 403 (`STS-API-0123`), so
-withdrawing the declaration cuts off tokens already issued. The seeded
-`sts-api-client` and `sts-admin-console` declare both in every realm; an
-administrator may declare them on another client with
-`POST /admin-api/applications/add`. A dynamic registration may not.
+holds the grant an operation needs is refused 403 (`STS-API-0123`), so
+revoking the grant cuts off tokens already issued. The seeded
+`sts-api-client` and `sts-admin-console` hold both in every realm; an
+administrator grants them to another client with
+`POST /admin-api/permissions/grant-permission`. A dynamic registration may
+not.
 
 **The subject of a token must also hold the role the scope goes with**
 (#302, #303). `ADMIN_READ` and `ADMIN_WRITE` are roles on
@@ -750,8 +758,8 @@ member of both.
   sign-in), everybody gets both. The bootstrap administrator gets neither until
   that first sign-in to `/admin` with its password.
 * **An application** on `client_credentials` gets a scope only while it is a
-  member of the role. To let another client use the API, declare the scope on
-  it and add it to the role:
+  member of the role. To let another client use the API, grant it the
+  permission and add it to the role:
   `POST /admin-api/roles/add-member` with
   `{"role": "ADMIN_READ", "kind": "application", "member": "<client>"}`.
 
@@ -835,11 +843,12 @@ override them, because they decide who administers the service.
 | `adminApi.authRequired` | `ADMIN_API_AUTH_REQUIRED` | `true` | yes | Require an access token on every `/admin-api` call; off restores the open API. Off is honoured in development mode only: product refuses it and ignores it where it is stored. |
 | `adminApi.clientSecret` | `ADMIN_API_CLIENT_SECRET` | empty (generated per start) | no | The `client_secret` of the default realm's seeded client `sts-api-client`; set it so the secret survives a restart. Secret. `ADMIN_API_CLIENT_SECRET_FILE` names a file to read it from instead; the file is deleted once read. |
 | `adminApi.audience` | `ADMIN_API_AUDIENCE` | derived: `global.publicBaseUrl` + `/admin-api`, or this process's scheme, host and port + `/admin-api` | yes | The `aud` a token must carry. At its default, `/admin-api` under the host the request arrived on is accepted as well; any other value pins that one value. |
-| `admin.readGroup` | `ADMIN_READ_GROUP` | `admin-read` | yes | The directory group whose members hold Admin Read, which lets them read the console and, with the token gate off in product mode, `GET` the API. |
+| `admin.readGroup` | `ADMIN_READ_GROUP` | `admin-read` | yes | The directory group whose members hold Admin Read, which lets them read the console. |
 | `admin.writeGroup` | `ADMIN_WRITE_GROUP` | `admin-write` | yes | The directory group whose members hold Admin Write; write implies read. |
+| `admin.securityGroup` | `ADMIN_SECURITY_GROUP` | `security-admin` | yes | The directory group whose members are Security Administrators: only they may change a policy on Directory → Policies, name one on an application, group or person, or grant this role. Implies read and not write. |
 | `admin.openWhenEmpty` | `ADMIN_OPEN_WHEN_EMPTY` | `true` | yes | Keep the console open to every signed-in person until the bootstrap administrator first signs in. Development mode only: product never opens it. |
-| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | no | The administrator seeded at startup in every realm, a member of both roles, with a forced password change. |
-| `admin.bootstrapPassword` | `STS_ADMIN_BOOTSTRAP_PASSWORD` | empty | no | In product mode, the bootstrap administrator's password instead of a generated one that is logged once. Secret; held to the password policy. |
+| `admin.bootstrapUsername` | `STS_ADMIN_BOOTSTRAP_USERNAME` | `admin` | no | The administrator seeded at startup in every realm, a member of the console roles, with a forced password change. In product mode a default name (`admin` among them) is replaced by a generated one unless `admin.allowDefaultUsername` is on. |
+| `admin.bootstrapPassword` | `STS_ADMIN_BOOTSTRAP_PASSWORD` | empty | no | In product mode, the bootstrap administrator's password instead of a generated one, which is written to `bootstrap-admin-password` in `persistence.dataDir` ([Admin console](admin-console.md#the-bootstrap-administrator)). Secret; held to the password policy. |
 | `xacml.enforceAccess` | `STS_XACML_ENFORCE_ACCESS` | `true` | yes | Ask the XACML policy before letting a caller through; on the token path this is what checks the scope. |
 | `oauth2.accessTokenRequireDpop` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_DPOP` | `false` | yes | Refuse any access token that is not DPoP-bound and proved, here and at every other resource server; the explorer stops working. |
 | `oauth2.accessTokenRequireMtls` | `STS_OAUTH2_ACCESS_TOKEN_REQUIRE_MTLS` | `false` | yes | Refuse any access token that is not bound to the certificate the connection presents (RFC 8705). |
@@ -899,9 +908,9 @@ them on the console or with `POST /admin-api/config/set`.
   everything. A realm's own token is therefore believed only in that realm.
 * **`admin:*` is tied to the client, in both realms and both modes (#110).**
   Otherwise any client that could use `client_credentials` could mint Admin
-  Write. The token endpoint issues them only to a client whose `oauthAllowedScope` declares them, a registration
-  cannot declare them, and the gate asks the same question of every token
-  (`STS-API-0123`).
+  Write. The token endpoint issues them only to a client holding a
+  delegated permission grant of them, a registration cannot obtain one, and
+  the gate asks the same question of every token (`STS-API-0123`).
 * **The secret is a configuration setting, not an action.** A secret
   generated per start is readable only through the API it unlocks. That is a
   bootstrap hole, so `adminApi.clientSecret` pins it, and regenerating a
@@ -912,11 +921,11 @@ them on the console or with `POST /admin-api/config/set`.
   setting from anything on the console, so turning the API's gate off never
   opens the console.
 * **The policy layer cannot remove the recovery path.** With the token gate
-  off, the policy is asked only in product mode, where a session supplies the
-  subject.
-* **Where an API write records who acted, it records `via: api` and no
-  person.** The API authenticates a client, not a person, and has no session
-  to name one.
+  off, which only development allows, there is no subject and the policy is
+  not asked.
+* **Where an API write records who acted, it records `via: api` and the
+  token's subject** ([Who a call is recorded as](#who-a-call-is-recorded-as)),
+  never a name the caller chose.
 * **`POST /admin-api/logout/end` with an empty selection is refused.** Global
   logout is its own named operation, `global`, because an empty list arriving
   at `end` usually means a caller built a list and got nothing.
@@ -927,7 +936,7 @@ them on the console or with `POST /admin-api/config/set`.
   document, show what each operation can answer, fill a form, show the
   response — plus the equivalent `curl` line beside each operation, which is what an operator actually copies. It is one
   of the few pages allowed a script, and it loads the script as a file
-  (`script-src 'self'`), never inline.
+  under the page's nonce, never inline.
 * **The document declares the credential.** It carries `security`, two
   `securitySchemes`, and the scope on every operation. `security: []` would be
   OpenAPI for *no credential is needed*, and a client generated from it would
@@ -946,8 +955,8 @@ them on the console or with `POST /admin-api/config/set`.
 | `GET /admin-api/openapi.json` | The OpenAPI 3.1 document, with `servers[0].url` set to the address the request reached. Behind the gate like everything else |
 | `GET /admin-api/status` | The cheapest call, and the one to poll: the issuer, the start time and the running totals |
 | `GET /admin-api/me` | What the API decided about the caller: who, which authority, the roles in effect and the pages they may reach |
-| `/admin/api-explorer` | The explorer, on the console; `GET /admin-api/api-explorer` reports where the document is, how many operations it describes and what your roles would grant |
-| `/admin/rbac` | The two console roles, and the `adminApi.*` and `admin.*` settings; `GET /admin-api/rbac` and `POST /admin-api/rbac/{grant,revoke}` |
+| `/admin/api-explorer` | The explorer, on the console; `GET /admin-api/console/api-explorer` reports where the document is, how many operations it describes and what your roles would grant |
+| `/admin/rbac` | The three console roles, and the `adminApi.*` and `admin.*` settings; `GET /admin-api/rbac` and `POST /admin-api/rbac/{grant,revoke}` |
 | `/admin/applications?application=sts-api-client` | The seeded client in this realm, including its secret |
 | `/admin/applications?application=sts-management-api` | The management API's own application object in this realm: the audience a token must name. It is a resource, never a client |
 | `/admin/xacml` | The `access-control` policy the scope check runs through |

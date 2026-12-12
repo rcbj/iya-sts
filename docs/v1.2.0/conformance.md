@@ -107,8 +107,7 @@ profiles and third-party-initiated login) are what
 `oidcc-test-plan`, the run whose client authentication is mutual TLS,
 beside the other four client-authentication runs of that plan. It is not a
 tenth profile. Running `t-mtls` against `testidp`, where the certificate
-has to be presented at the direct name, is a follow-up run. This change
-adds no conformance job.
+has to be presented at the direct name, is a follow-up run.
 
 **The OpenID Federation relying-party plan is scheduled, and a suite run
 against it is outstanding.** `sts_oidfed_conformance` creates

@@ -62,7 +62,9 @@ rather than repeating them. Every setting in full is in
 **A token and the `api` helper.** The API examples below use the variables
 and the `api` shell function set up in
 [Configuring OAuth 2.0 grants → Before you start](configure-oauth2-grants.md#before-you-start).
-The token needs the `admin:write` scope.
+The token needs the `admin:write` scope, and `admin:security` to save or
+reset the passkey or authentication policy
+([Security Administrator](security-administrator.md)).
 
 **Everything is per [trust realm](trust-realms.md).** The settings, the
 passkey policy, the authentication policy and the people all belong to a
@@ -1094,8 +1096,8 @@ both on is refused (`STS-AUTHN-0353`). Turn `webauthn.pqcOnly` off first. If
 both reach the service another way (an environment variable or a file),
 `pqcOnly` wins and there is only one lane.
 
-The classical lane offers the classical algorithms `webauthn.algorithms`
-names. If it names only ML-DSA, the classical lane offers `ES256` and
+The primary lane offers the classical algorithms `webauthn.algorithms`
+names. If it names only ML-DSA, the primary lane offers `ES256` and
 `RS256`.
 
 ### What the person does

@@ -5,7 +5,8 @@ title: TLS and mutual TLS
 # TLS and mutual TLS
 
 iya-sts serves its **main port over TLS**
-([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), TLS 1.2 and 1.3) with a
+([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), TLS 1.3, and TLS 1.2 once
+`tls.disableTls12` is turned off) with a
 certificate issued by its own certificate authority, and **asks every connection
 for a client certificate while requiring none**. Presenting one is the client's
 decision: `GET /tls/sign-in` signs the holder of a verified certificate in, and

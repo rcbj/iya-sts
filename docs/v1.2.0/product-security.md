@@ -88,7 +88,7 @@ one when it is off:
 Use them only to get back in after a policy has locked you out, and turn them
 back on afterwards.
 
-Two more have a stricter default in product mode, and setting them back to the
+Five more have a stricter default in product mode, and setting them back to the
 development value weakens it: `oauth2.refreshTokenMaxChainS` (30 days; `0` is no
 limit), `oauth2.consentAlwaysForPublicClients` (on), and the three
 single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and

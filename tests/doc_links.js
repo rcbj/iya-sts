@@ -60,7 +60,10 @@ function kramdownIds(file) {
     if (!heading) {
       return;
     }
-    const id = heading[2].toLowerCase().replace(/[^a-z0-9 -]/g, '')
+    // GitHub Pages builds with kramdown's GFM input, whose ids KEEP an
+    // underscore (`sts_ldap_entries`, `form_post`); stripping it here
+    // passed fragments the published site does not have.
+    const id = heading[2].toLowerCase().replace(/[^a-z0-9 _-]/g, '')
       .replace(/ /g, '-');
     ids[id] = true;
   });
@@ -96,7 +99,7 @@ function quotedTargets(problems, cache) {
   log.debug("Entering quotedTargets().");
   const src = fs.readFileSync(path.join(ROOT, 'common',
                                          'web_doc_links.ts'), 'utf8');
-  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9-]+)?)'/g;
+  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9_-]+)?)'/g;
   const seen = {};
   let found;
   while ((found = re.exec(src)) !== null) {
@@ -129,7 +132,7 @@ function navigationTargets(problems, cache) {
   }
   const overview = fs.readFileSync(path.join(DOCS, 'authorization.md'),
                                    'utf8');
-  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9-]+)?)\)/g;
+  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9_-]+)?)\)/g;
   while ((found = link.exec(overview)) !== null) {
     checkTarget(found[1].replace(/\.md/, '.html'),
                 'authorization.md ' + found[1], problems, cache);

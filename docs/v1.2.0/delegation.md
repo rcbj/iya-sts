@@ -565,9 +565,9 @@ authority generated at each start ([TLS](tls.md)).
 ### 0. Provision the cast
 
 ```bash
-APIGW_SECRET=$(api applications/generate-secret '{}' | jq -r .clientSecret)
-ESB_SECRET=$(api applications/generate-secret '{}' | jq -r .clientSecret)
-SP_SECRET=$(api applications/generate-secret '{}' | jq -r .clientSecret)
+APIGW_SECRET=$(openssl rand -hex 32)
+ESB_SECRET=$(openssl rand -hex 32)
+SP_SECRET=$(openssl rand -hex 32)
 XCH=urn:ietf:params:oauth:grant-type:token-exchange
 
 api users/create '{"username":"bob","invent":false,"credential":"password",

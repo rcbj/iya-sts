@@ -92,13 +92,11 @@ is written in TypeScript and is compiled only while the image is built, so
 shown as an environment variable is passed with `-e`.
 
 `CONFIG_FILE` selects a file in `env/` — `local.js`, `test.js` or
-`docker-tests.js`. At the default `debug` level every endpoint call and every
-artifact before and after signing is logged. That is the point of development mode, so
-resist quietening it; `env/test.js` is the quiet one if you need it — and it is
-what the three test launchers select for themselves, since a suite that passes
-throws its log away and the level is about half of this service's CPU. Ask any
-of them for `--sts-log-level=debug` (or `STS_LOG_LEVEL=debug`) and the whole
-record comes back, appconfig file and all.
+`docker-tests.js`. Each logs at `info`. At `debug` every endpoint call and
+every artifact before and after signing is logged, along with the entry to
+and exit from every function: set `STS_LOG_LEVEL=debug` (or ask
+`./run-tests.sh` for `--sts-log-level=debug`) when you want the whole
+record.
 
 The path is relative to the repository root, wherever you run node from and
 whichever module reads it. That has been true since the modules moved into
@@ -106,12 +104,15 @@ subdirectories, and it is `common/config_file.js` that keeps it true.
 
 ## The ports
 
-Only the first is HTTP. The rest are separate listeners, and several of them
+The first is the HTTP port everything is reached on; 8082 and 8444 are two
+more HTTP listeners. The rest are separate listeners, and several of them
 will not bind on an ordinary user account.
 
 | Port | What | Setting | Environment |
 |---|---|---|---|
 | 8081 | The main service — every protocol endpoint, the console, the API. **HTTPS**, since every appconfig file here sets `global.https`; `STS_HTTPS=false` makes it plain HTTP. It asks every connection for a client certificate and requires none, so it is also where mutual TLS happens | `global.port` | `STS_PORT` |
+| 8082 | Plain HTTP for the certificate authority's revocation endpoints (CRLs, OCSP) under `/pki/` and SCEP under `/enroll/scep`; no pages | `pki.httpPort` | `PKI_HTTP_PORT` |
+| 8444 | The embedded protocol debugger, in the main port's scheme, for console administrators | `debugger.port` | `STS_DEBUGGER_PORT` |
 | 88 (TCP+UDP) | The Kerberos KDC | `krb5.kdcPort` | `KRB5_KDC_PORT` |
 | 389 | The LDAP directory | `ldap.port` | `LDAP_PORT` |
 | 636 | The same directory over TLS (LDAPS) | `ldap.tlsPort` | `LDAPS_PORT` |
@@ -127,7 +128,8 @@ is not" is the ordinary outcome and one flag could only report one of them:
 
 - `GET /admin/ldap/service` — `listening` / `listenError`, and a `tls` object with its own pair
   (an admin console page, so it needs a session; `GET
-  /admin-api/ldap/service` is the same object and is not gated)
+  /admin-api/ldap/service` is the same object, for a management API access
+  token)
 - `GET /spiffe` — all four SPIFFE sockets, separately
 - the KDC — its startup log line (`krb5: the KDC is reachable on TCP and UDP …`,
   or `STS-CORE-0029` naming why it could not bind)
@@ -229,8 +231,8 @@ points `SPIFFE_ENDPOINT_SOCKET` at that agent's Unix socket
 
 ## With PostgreSQL and OpenBao, from published images
 
-`docker compose up` in a checkout builds the image and starts the service the
-way a deployment runs it: **product mode**, its store in **PostgreSQL**, and
+`docker compose up` in a checkout starts the service (from the published
+image, or from the checkout with `--build`) the way a deployment runs it: **product mode**, its store in **PostgreSQL**, and
 its key-encryption key and database password in an **OpenBao** secret store.
 [The compose stack](docker-compose.md) describes that file: its services,
 ports, volumes and variables. The same stack can be run from published images
@@ -567,6 +569,11 @@ docker compose up -d --wait
   Every statement in it can be run again, so running it when nothing changed
   does no harm. A change to the database's server settings in this file takes
   effect when the `postgres` container is recreated, which `up -d` does.
+  **From 1.1.x to 1.2.0, run `postgres/upgrade-1.1.0.sql` instead, before the
+  1.2.0 service starts**: besides the audit table it stores the values that
+  keep an upgraded deployment behaving as before
+  ([PostgreSQL schema](postgres-schema.md#there-are-no-migrations-only-additions),
+  [Release notes](release-notes.md)).
 * **Stopping it.** `docker compose down` keeps everything in the named
   volumes, and the next `up` comes back with the same directory, signing keys
   and sessions. `docker compose down -v` deletes it all.

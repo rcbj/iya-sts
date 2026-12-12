@@ -26,7 +26,7 @@ client cannot guess.
 * **The AS and TGS exchanges**, over TCP and UDP on `krb5.kdcPort` (88), and
   over HTTPS at **`/KdcProxy`** (MS-KKDCP). A UDP reply larger than
   `krb5.udpMaxReplyBytes` is answered `KRB_ERR_RESPONSE_TOO_BIG` so the client
-  retries over TCP, as a real KDC does.
+  retries over TCP.
 * **Pre-authentication**: `KDC_ERR_PREAUTH_REQUIRED` offers PA-ENC-TIMESTAMP
   and carries the salt in PA-ETYPE-INFO2. MIT Kerberos `kinit`, `klist`, `kvno`
   and `curl --negotiate` complete against it end to end.
@@ -559,12 +559,12 @@ sealed value (`stsKrb5Keys`, with the public `stsKrb5KeyInfo` beside it). So:
   their keys go onto their own entries there. A password set in a realm with no
   KDC derives nothing.
 * `krb5.personKeys` turns it off — the setting for a deployment whose Kerberos
-  is a real KDC elsewhere and which uses this service only as an acceptor.
+  is another KDC and which uses this service only as an acceptor.
 
 #### Previous key versions
 
 A rotation or a password change keeps the version it replaced, sealed in the
-same value as the current keys, as a real KDC keeps the previous kvno in its
+same value as the current keys, as a KDC keeps the previous kvno in its
 database and a service keeps it in its keytab — so a ticket issued under the old
 key an instant before the change is still accepted until it could have expired,
 and is refused `KRB_AP_ERR_BADKEYVER` after that.
@@ -1067,14 +1067,14 @@ Under [paranoid PKI mode](pki.md#paranoid-pki-mode), on by default in product mo
 | `krb5.kdcPort` | `KRB5_KDC_PORT` | `88` | no | The KDC's TCP and UDP port; `0` asks for any free port. A failure to bind is recorded, not fatal. |
 | `krb5.servicePrincipal` | `KRB5_SERVICE_PRINCIPAL` | `HTTP/web.example.com` | no | The acceptor's SPN; a trust realm left at this default derives `HTTP/web.<its domain>`. `docker-compose.yml` sets `HTTP/localhost`. |
 | `krb5.servicePassword` | `KRB5_SERVICE_PASSWORD` | `service-account-password` | no | The acceptor account's password (the keytab equivalent); the default is refused in product mode, which keys the SPN at random instead. |
-| `krb5.serviceSalt` | `KRB5_SERVICE_SALT` | *(empty)* | no | The string-to-key salt for that account; set it to accept tickets from a real Active Directory KDC. |
+| `krb5.serviceSalt` | `KRB5_SERVICE_SALT` | *(empty)* | no | The string-to-key salt for that account; set it to accept tickets from an Active Directory KDC. |
 | `krb5.enctypes` | `KRB5_ENCTYPES` | `18,17,20,19,23` | no | The RFC 3961 encryption types used, strongest first; an unimplemented number stops startup. **Warning:** 23 (rc4-hmac) is deprecated by RFC 8429 and is used in development mode only — product reads the list without it and refuses a write naming it. Product drops 17 and 18 the same way unless `krb5.allowSha1Enctypes` is on. |
 | `krb5.allowSha1Enctypes` | `KRB5_ALLOW_SHA1_ENCTYPES` | `false` | no | Product mode only. On, the KDC may also use enctypes 17 and 18 (AES with HMAC-SHA1-96, RFC 3962); off, product uses 19 and 20 (RFC 8009) alone. **Warning:** ASVS 5.0.0 11.4.1 does not accept SHA-1 here; turn it on only for clients that speak nothing newer. |
 | `krb5.kvno` | `KRB5_KVNO` | `3` | no | The kvno of every account built from a configured password, and the starting kvno of stored keys. |
 | `krb5.ticketLifetimeSeconds` | `KRB5_TICKET_LIFETIME_S` | `36000` | yes | The longest a ticket is valid. |
 | `krb5.renewLifetimeSeconds` | `KRB5_RENEW_LIFETIME_S` | `604800` | yes | The maximum `renew-till`, from the ticket's start. A requested `rtime` shortens it; with none, the ticket takes this maximum. An `rtime` at or before endtime still marks the ticket renewable (MIT krb5). `RENEWABLE-OK` sets the flag only when the requested endtime was shortened and the resulting renew-till is later than the endtime issued. |
 | `krb5.logonServer` | `KRB5_LOGON_SERVER` | `DC01` | yes | The LogonServer name in every PAC. |
-| `krb5.pacClaims` | `KRB5_PAC_CLAIMS` | `false` | yes | Whether every ticket's PAC carries the client's claims (PAC_CLIENT_CLAIMS_INFO, [MS-PAC] 2.11): the realm's Kerberos PAC claims and the person's realm-wide roles in a TGT, and a service ticket's TGT claims with the claims of the application that registered its SPN added. Never compressed. See `docs/kerberos.md`, *PAC claims*. |
+| `krb5.pacClaims` | `KRB5_PAC_CLAIMS` | `false` | yes | Whether every ticket's PAC carries the client's claims (PAC_CLIENT_CLAIMS_INFO, [MS-PAC] 2.11): the realm's Kerberos PAC claims and the person's realm-wide roles in a TGT, and a service ticket's TGT claims with the claims of the application that registered its SPN added. Never compressed. See [PAC claims](#pac-claims). |
 | `krb5.maxRequestBytes` | `KRB5_MAX_REQUEST_BYTES` | `131072` | yes | The most a client may send on one TCP connection before it is closed. |
 | `krb5.udpMaxReplyBytes` | `KRB5_UDP_MAX_REPLY_BYTES` | `1465` | yes | A larger UDP reply is answered `KRB_ERR_RESPONSE_TOO_BIG`. |
 | `krb5.serviceMaxTokenBytes` | `KRB5_SERVICE_MAX_TOKEN_BYTES` | `65536` | yes | The largest token the SPNEGO sign-in's acceptor accepts. |
@@ -1208,7 +1208,7 @@ development mode's principal database unless it says otherwise.
 ### Two messages, and the salt
 
 **The two-message dance is the interesting part, not the ticket.** A client's
-first AS-REQ usually carries no pre-authentication, and a real KDC does not
+first AS-REQ usually carries no pre-authentication, and a KDC does not
 treat that as an error to be logged and forgotten: it answers
 `KDC_ERR_PREAUTH_REQUIRED` **carrying PA-ETYPE-INFO2**, which is where the
 client learns the **salt** and iteration count it needs to turn a password into
@@ -1326,7 +1326,7 @@ device info arriving across one is dropped.
 ### Two realms, one shared key, and a referral that looks like success
 
 In development this KDC answers for both `EXAMPLE.COM` and `PARTNER.COM`, which
-a real one never does — the simplification hides finding the other realm's KDC
+a single KDC in a deployment never does — the simplification hides finding the other realm's KDC
 (DNS and SRV records) and none of the protocol. A trust is not a setting: it is
 one key, `krbtgt/PARTNER.COM@EXAMPLE.COM`, which both realms hold — a trust
 record of the default realm, seeded in development (see

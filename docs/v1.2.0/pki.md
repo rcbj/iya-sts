@@ -989,7 +989,9 @@ signed-in person, from the realm's own **TLS Client Issuing CA**:
 * it carries `clientAuth`, `CN=<username>`, a `urn:sts:person:<username>`
   subjectAltName (`urn:sts:sa:<username>` for a
   [service account](service-accounts.md)) and, where the directory holds one, your email address;
-* you choose the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384);
+* you choose the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384;
+  RSA 3072 is the default, and RSA 2048 is not offered, where the realm's
+  `keys.peerRsaMinBits` is 3072, as in product);
   there is no file password;
 * the new certificate's row in the card's list then offers two downloads,
   **once**, scrolled into view: the private key as an unencrypted PKCS#8
@@ -1081,7 +1083,9 @@ only:
   application from the **Credentials** section of its `/admin/applications`
   page (drawn for a WS-Trust relying party, and for any application already
   holding one) — never the person on the user portal;
-* the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384), a label and a
+* the key (RSA 2048 by default, RSA 3072, ECDSA P-256 or P-384, or ML-DSA-44,
+  -65 or -87; RSA 3072 is the default, and RSA 2048 is not offered, under a
+  3072-bit RSA floor, as in product), a label and a
   **file password** typed twice are chosen there, and the page that comes back
   offers a `.p12`, an encrypted `-key.pem` and a `-chain.pem`, **once**.
   Nothing keeps the private key; lost, it is revoked and another issued.
@@ -1404,7 +1408,10 @@ While the master is in force, each `pki.paranoid<UseCase>` row, on by default,
 decides its own use case. **A row off, or every row while the master is not in
 force, restores exactly the behaviour that use case had before this mode existed,
 and nothing else changes.** There is no third state, and development mode with
-`auto` is that earlier behaviour, whole.
+`auto` is that earlier behaviour, whole. Which truststores a use case trusts
+does not depend on this mode: a use case consults the truststores it is
+assigned in every mode ([Truststores](truststores.md#in-every-mode)), and the
+mode decides only what is checked on the path.
 
 **No application can exempt a certificate, with one exception.** An application
 declared for WS-Trust may waive the `keyUsage` check, and only that check, on the
@@ -1784,16 +1791,15 @@ remembers to rotate. It is shared across the request-worker pool over the same
 channel the signing keys use, so a hierarchy built on one worker is the one every
 other worker issues from.
 
-## The encoder is the debugger's own, vendored byte-identical
+## One encoder, which began as the debugger's
 
-`common/crypto_impl/x509.js` — the same module behind the
-[OAuth2/OIDC Debugger](https://idptools.com)'s *PKI / X.509* workflow page, and
-what `spiffe/spiffe_ca.ts` already issues X509-SVIDs with. So a certificate
-issued here and one issued there are built by **one** encoder, and a difference
-between them is a difference in the arguments rather than in two implementations
-that drifted. The three tiers are that module's own `root-ca`, `intermediate-ca`
-and `issuing-ca` **profiles** rather than a second table, so a change to what an
-Intermediate CA *is* reaches both.
+`common/crypto_impl/x509.js` began as a byte-identical copy of the module
+behind the [OAuth2/OIDC Debugger](https://idptools.com)'s *PKI / X.509*
+workflow page, and is this service's own now. It is also
+what `spiffe/spiffe_ca.ts` issues X509-SVIDs with, so every certificate this
+service issues is built by **one** encoder. The three tiers are that module's
+own `root-ca`, `intermediate-ca` and `issuing-ca` **profiles** rather than a
+second table.
 
 The key and signature algorithm lists offered on the page are read from the
 modules that generate and perform them, which is the rule
@@ -1808,7 +1814,7 @@ encoder cannot produce would be a third entry that is a 500.
 
 **Choose a post-quantum hierarchy knowingly.** What the Issuing CA signs is a
 client assertion somebody else's OAuth library has to verify, and an ML-DSA
-signature is one almost nothing can read yet; the default is `rsa-2048`, and a
+signature is one almost nothing can read yet; the default is `ec-p384`, and a
 [hybrid authority](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default)
 adds post-quantum protection without that cost. The build form lists every key
 algorithm, ML-KEM included, but an ML-KEM key cannot sign, so a hierarchy built
@@ -2156,7 +2162,7 @@ rebuild the hierarchy.
 |---|---|---|---|---|
 | `pki.autoBuild` | `PKI_AUTO_BUILD` | `true` | no (restart) | Build the hierarchy at startup and certify every key this service generates under it. **Restart-only**: a key can only be issued by an authority that exists when the key is made, and the keys are made at startup. Off leaves every generated key uncertified. |
 | `pki.keyAlgorithm` | `STS_PKI_KEY_ALGORITHM` | `ec-p384` | yes | The key algorithm a build uses when the form names none. EC P-384 (CNSA 1.0) since 1.2.0; it was RSA 2048 (3072 in product), because the leaf signs a client assertion somebody else's OAuth library has to verify, and every such library reads ES384 too. |
-| `pki.signatureAlgorithm` | `STS_PKI_SIGNATURE_ALGORITHM` | *(empty)* | yes | Empty means "the right one for the key algorithm" — see [above](#the-encoder-is-the-debuggers-own-vendored-byte-identical). `sha1-rsa` and `sha1-ecdsa` are development mode only: product uses the key's default instead and refuses setting either, or a build naming one (#181). |
+| `pki.signatureAlgorithm` | `STS_PKI_SIGNATURE_ALGORITHM` | *(empty)* | yes | Empty means "the right one for the key algorithm" — see [above](#one-encoder-which-began-as-the-debuggers). `sha1-rsa` and `sha1-ecdsa` are development mode only: product uses the key's default instead and refuses setting either, or a build naming one (#181). |
 | `pki.alternativeKeyAlgorithm` | `STS_PKI_ALTERNATIVE_KEY_ALGORITHM` | `none` | yes | The post-quantum key every authority built holds beside its classical one, and signs everything it issues with a second time (ITU-T X.509 clause 9.8) — see [Hybrid authorities](#hybrid-authorities-a-second-post-quantum-key-and-signature-off-by-default). One of `ml-dsa-87` (the recommended value when it is turned on), `ml-dsa-65`, `ml-dsa-44`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-128s` or `none`. `none`, the default, builds classical-only authorities, because many relying parties refuse a hybrid certificate's size. **Warning:** SLH-DSA costs seconds per certificate issued. |
 | `pki.organisation` | `STS_PKI_ORGANISATION` | `iya-sts` | yes | The `O=` every tier and leaf carries, and what the tiers are named after when no common name is given. |
 | `pki.leafLifetimeDays` | `STS_PKI_LEAF_LIFETIME_DAYS` | `365` | yes | How long an issued signing certificate is good for, clamped to the Issuing CA's expiry. |
@@ -2302,9 +2308,9 @@ changed — `/admin/pki`, or `POST /admin-api/config/set`.
 * **The CA private keys follow the mode.** In memory in development, sealed in
   the persistence store in product, in the same place as the signing keys — see
   [above](#where-the-ca-private-keys-live).
-* **One encoder, the debugger's own, vendored byte-identical.** A certificate
-  issued here and one issued there are built by one implementation — see
-  [above](#the-encoder-is-the-debuggers-own-vendored-byte-identical).
+* **One encoder.** Every certificate this service issues is built by one
+  implementation, which began as the debugger's — see
+  [above](#one-encoder-which-began-as-the-debuggers).
 * **Keys are made on the server.** Generating keys and issuing certificates are
   things the process holding the CA keys should do, not a browser — see
   [above](#keys-are-made-on-the-server-not-in-your-browser).

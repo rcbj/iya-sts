@@ -40,6 +40,12 @@ themselves said `sts`, the product's old name. Which door accepts which token is
 [Accepted tokens](accepted-tokens.md); every endpoint is listed live at
 [`/admin/sts-metadata`](endpoints.md).
 
+**The samples predate 1.2.0's signing default (#2529).** An access token, a
+refresh token and the signed discovery metadata are signed **ES384** by
+default now (`oauth2.accessTokenSigningAlg`,
+`oauth2.signedMetadataAlgorithm`), where the samples below show `RS256`; an
+install upgraded from 1.1 keeps RS256.
+
 The person in every sample is `alice`, a seeded development user whose stable
 subject is `urn:uuid:016dc8f1-1bc4-55d9-9657-9b2ebb3cd4d2` (the
 `entryUUID` of the directory entry). Development mode checks no password,

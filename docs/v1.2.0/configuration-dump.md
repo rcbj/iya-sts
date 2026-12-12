@@ -143,12 +143,12 @@ The operation is `getConfigDump` in the
 {
   "format": "iya-sts-config-dump/1",
   "generatedAt": "2026-11-09T12:00:00.000Z",
-  "version": "1.0.0.20261109120000",
+  "version": "1.2.0.20261109120000",
   "scope": "service",
   "realm": "default",
   "configFile": "/usr/src/sts/env/local.js",
   "defaultsFile": "/usr/src/sts/env/defaults.js",
-  "settingCount": 1416,
+  "settingCount": 1727,
   "masking": { "mask": "********", "maskedValues": 9 },
   "settings": [
     { "key": "global.logLevel", "group": "Global", "type": "enum",

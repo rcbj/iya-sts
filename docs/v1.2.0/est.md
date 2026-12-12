@@ -53,11 +53,11 @@ estclient is one such client):
 The two forms reach the same server with the same settings, CA and
 certificates. The rules:
 
-* **A realm may not be called by a label's name** — any of the nine profiles
-  above or the five never issued. Creating one is refused (`STS-CORE-0107`), so
-  one segment always means one thing. (A realm created with such a name before
-  2026-09-26 keeps it, is reached by its prefix only, and the segment still
-  means the profile.)
+* **A realm may not be called by a label's name** — any of the nine leaf
+  profiles, the four PIV slot profiles, or the five never issued. Creating
+  one is refused (`STS-CORE-0107`), so one segment always means one thing.
+  (A realm created with such a name before 2026-09-26 keeps it, is reached
+  by its prefix only, and the segment still means the profile.)
 * **A request names its realm once.** A label that names a realm after the
   realm was already named — `/realm/a/.well-known/est/b/cacerts`, or
   `/.well-known/est/a/b/cacerts` — is refused 404 (`STS-EST-0022`), never
@@ -83,7 +83,7 @@ certificates. The rules:
 **Never issued over EST** (403): `root-ca`, `intermediate-ca`, `issuing-ca`,
 `ocsp-responder` and `kdc`. Each makes its holder an authority over everybody
 else in the realm; `/admin/cert-issuance#cert-tab-est` gives the reason for each. An unknown label is
-404. `est.allowedProfiles` narrows the nine further per realm.
+404. `est.allowedProfiles` narrows these further per realm.
 
 ## Configuring EST
 
@@ -388,7 +388,7 @@ Every `est.*` setting is runtime and per trust realm, on **Protocols → Cert is
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `est.enabled` | `STS_EST_ENABLED` | `true` | yes | Off makes every `/.well-known/est` endpoint answer 503 in this realm; certificates already issued are kept. |
-| `est.allowedProfiles` | `STS_EST_ALLOWED_PROFILES` | all nine leaf profiles | yes | The `/admin/pki` profiles a label may name; the five CA, OCSP and KDC profiles are never issued whatever this says. |
+| `est.allowedProfiles` | `STS_EST_ALLOWED_PROFILES` | the nine leaf profiles and `device` | yes | The `/admin/pki` profiles a label may name; the five CA, OCSP and KDC profiles are never issued whatever this says. |
 | `est.defaultProfile` | `STS_EST_DEFAULT_PROFILE` | `tls-client` | yes | What the unlabelled `/.well-known/est/simpleenroll` issues. |
 | `est.certificateLifetimeDays` | `STS_EST_CERTIFICATE_LIFETIME_DAYS` | `365` | yes | The validity of an EST certificate, shortened to the EST Issuing CA's own expiry. |
 | `est.maxRequestBytes` | `STS_EST_MAX_REQUEST_BYTES` | `65536` | yes | A PKCS#10 body larger than this is refused (413) before it is decoded. |
@@ -398,8 +398,8 @@ Every `est.*` setting is runtime and per trust realm, on **Protocols → Cert is
 | `est.certificateAuthentication` | `STS_EST_CERTIFICATE_AUTHENTICATION` | `true` | yes | Accepts a TLS client certificate this realm issued, mapped to its entry; required for `/simplereenroll` with no Basic credential. |
 | `est.serverKeyGeneration` | `STS_EST_SERVER_KEY_GENERATION` | `true` | yes | Whether `/serverkeygen` generates the key pair — the one enrollment path in which this service holds a private key, kept sealed on the entry. |
 
-The nine leaf profiles are those in the table under
-[The endpoints](#the-endpoints). How many certificates one entry may hold
+The nine leaf profiles are `tls-server` to `smartcard-logon` in the table
+under [The endpoints](#the-endpoints). How many certificates one entry may hold
 across ACME, EST and SCEP is `pki.enrollmentMaxCertificatesPerEntry`
 ([PKI](pki.md#configuration)). See [Configuration](configuration.md) for how a
 value resolves and where it is changed — the console page, or

@@ -283,7 +283,7 @@ certificate continues an authentication already recorded elsewhere.
 | use a HOBA signature that does not verify, or a repeated triple | `401` |
 | `GET /Me` with no credential, or any `POST /Me` | `501` — the alias is unavailable (an anonymous caller has no subject, and a POST would create one that already exists); a credential naming nobody here gets `404` |
 | POST to `.search` without the SearchRequest URN | `400 invalidSyntax` |
-| send a Bulk request over `scim.bulkMaxOperations` | `413 payloadTooLarge` |
+| send a Bulk request over `scim.bulkMaxOperations` | `413` |
 | send `If-Match` (other than `*`) on a PUT, PATCH or DELETE | `412` — there are no entity-tags, so no version can match; nothing is changed |
 | order a boolean in a filter (`active gt true`) | `400 invalidFilter` |
 | send an email of type `home` | `400 invalidValue` |
@@ -457,8 +457,9 @@ how a value is resolved.
 * **`active` omitted leaves the lock alone.** RFC 7643 gives `active` no
   default, and a client that never sends it must not undo an administrator's
   Disable by omission.
-* **A dangling group member is accepted.** Refusing it would make a state the
-  directory can reach impossible to reproduce through SCIM.
+* **A group member that names nothing is refused.** A group lists only what
+  exists, and a delete takes an entry out of every group that listed it, so
+  there is no dangling member for SCIM to reproduce.
 * **The `id` is `entryUUID`, not the DN.** RFC 7643 section 3.1's id must never
   be reassigned, and a rename reassigns a DN.
 * **ETag and `changePassword` are advertised as unsupported** rather than

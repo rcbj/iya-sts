@@ -277,7 +277,7 @@ PKIOperation as `application/octet-stream` — which the suite holds
 | `piv-auth`, `piv-sign`, `piv-key-management`, `piv-card-auth` | a person; the YubiKey's PIV slot profiles, issued only once an operator adds them to `scep.allowedProfiles`, with the card's attestation as evidence. See [Hardware tokens](hardware-tokens.md#piv-certificate-profiles) |
 | `device` | a DEVICE entry: the one the request's `urn:sts:device:<id>` names (its owner, or an administrator), or a new one owned by the requester; a TPM key attestation in product. See [Devices](devices.md) |
 
-`scep.allowedProfiles` narrows the nine per realm. **Never issued over any
+`scep.allowedProfiles` narrows these per realm. **Never issued over any
 enrollment protocol**: `root-ca`, `intermediate-ca`, `issuing-ca`,
 `ocsp-responder` and `kdc` — their holder could issue certificates, answer OCSP
 for this authority, or impersonate the KDC.
@@ -314,7 +314,7 @@ Every `scep.*` setting is runtime and per trust realm, on **Protocols → Cert i
 |---|---|---|---|---|
 | `scep.enabled` | `STS_SCEP_ENABLED` | `true` | yes | Off makes every `/enroll/scep` request answer 503 in this realm; certificates already issued are kept. |
 | `scep.allowInProduct` | `STS_SCEP_ALLOW_IN_PRODUCT` | `false` | yes | Product mode only. Off, every `/enroll/scep` request answers 503 (`STS-SCEP-0067`). On, SCEP answers in product. **Warning:** RFC 8894 requires RSAES-PKCS1-v1.5 and AES-CBC, which ASVS 5.0.0 11.3.1 and 11.3.2 do not accept. |
-| `scep.allowedProfiles` | `STS_SCEP_ALLOWED_PROFILES` | all nine leaf profiles | yes | The `/admin/pki` profiles a challenge password may be made for; the five CA, OCSP and KDC profiles never are. |
+| `scep.allowedProfiles` | `STS_SCEP_ALLOWED_PROFILES` | the nine leaf profiles and `device` | yes | The `/admin/pki` profiles a challenge password may be made for; the five CA, OCSP and KDC profiles never are. |
 | `scep.defaultProfile` | `STS_SCEP_DEFAULT_PROFILE` | `tls-client` | yes | The profile preselected when a challenge password is made. |
 | `scep.certificateLifetimeDays` | `STS_SCEP_CERTIFICATE_LIFETIME_DAYS` | `365` | yes | The validity of a SCEP certificate, shortened to the SCEP Issuing CA's own expiry. |
 | `scep.maxRequestBytes` | `STS_SCEP_MAX_REQUEST_BYTES` | `262144` | yes | A pkiMessage larger than this, POSTed or base64 in the GET `message` parameter, is refused before it is decoded. |
