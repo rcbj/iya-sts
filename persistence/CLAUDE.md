@@ -4410,7 +4410,10 @@ writes to:
   `sts_ldap_entries_asked_names_v31` rebuilds an index whose definition lacks
   the new name. **Schema version 34 (#1328, 2026-12-01)** added
   `stslocalizedclaims` to that list, and the same step rebuilds an index
-  whose definition lacks it.
+  whose definition lacks it. **`postgres/upgrade-1.1.0.sql` takes that step
+  too (#2662)**, gated on the same names, and records 34: the step is
+  advisory and the application role never takes it, so a 1.1.x store
+  upgraded with the script kept the old index until then.
 * **`userpassword` is not in the list**: nearly every person holds one. The
   two questions asked about it are the counters' — `countHolding()` already,
   and `anyWithAttribute()` (`anybodyHoldsACredential()`) now reads the
