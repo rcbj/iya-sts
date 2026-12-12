@@ -1024,6 +1024,8 @@ var config = {
 
   // --- SAML 2.0 assertions ---------------------------------------------
   saml2: {
+    signatureAlgorithm: "",                                                // XML signature algorithm
+    xmlComposites: "",                                                     // Composite XML algorithms (provisional)
     assertionLifetimeMin: 60,                                              // Assertion lifetime (minutes)
     publishAlgorithmSupport: true,                                         // Publish algorithm support in metadata
     signAssertion: true,                                                   // Sign the assertion
@@ -1052,6 +1054,8 @@ var config = {
 
   // --- SAML 1.1 assertions ---------------------------------------------
   saml11: {
+    signatureAlgorithm: "",                                                // XML signature algorithm
+    xmlComposites: "",                                                     // Composite XML algorithms (provisional)
     assertionLifetimeMin: 60,                                              // Assertion lifetime (minutes)
     signAssertion: true,                                                   // Sign the assertion
     signResponse: true,                                                    // Sign the response
@@ -1070,6 +1074,8 @@ var config = {
 
   // --- WS-Trust --------------------------------------------------------
   wstrust: {
+    signatureAlgorithm: "",                       // XML signature algorithm
+    xmlComposites: "",                            // Composite XML algorithms (provisional)
     tokenLifetimeMin: 60,                         // Token lifetime (minutes)
     maxTokenLifetimeMin: 1440,                    // Longest lifetime a request may ask for (minutes)
     jwtAlgorithm: "ES384",                        // JWT signature algorithm
@@ -1092,6 +1098,8 @@ var config = {
 
   // --- WS-Federation ---------------------------------------------------
   wsfed: {
+    signatureAlgorithm: "",   // XML signature algorithm
+    xmlComposites: "",        // Composite XML algorithms (provisional)
     idpInitiatedSso: false,   // Identity-provider-initiated sign-in
     spInitiatedSso: true,     // Relying-party-initiated sign-in
     assertionLifetimeMin: 60  // Assertion lifetime (minutes)

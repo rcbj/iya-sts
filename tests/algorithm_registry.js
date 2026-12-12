@@ -50,7 +50,10 @@ const PINS = {
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
   coseStatus: 'e9068b40e23af5709dfc807f2f637597',
   coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
-  xmlSignatureMethods: '682b1645360a11078960c86e44f21c74',
+  // Moved on 2026-12-12 (#2696), deliberately: ML-DSA-65-ES384 and
+  // ML-DSA-87-ES384 at their provisional XML identifiers.
+  // It was '682b1645360a11078960c86e44f21c74'.
+  xmlSignatureMethods: 'c0767e2ebc2b441ba2a494f39596a878',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
@@ -78,7 +81,11 @@ const PINS = {
   // Moved on 2026-12-08 (#2545), deliberately: RFC 10073's two brainpool
   // composites.
   // It was '8151f8f7dfd775d0dc9b55cfda36e3b8'.
-  pkiKeyAlgorithms: 'e0a667bc6d885226fc2ca46f7fda9832'
+  // Moved on 2026-12-12 (#2696), deliberately: the three composite ML-KEMs
+  // of draft-ietf-lamps-pq-composite-kem-24, an application's XML
+  // Encryption key.
+  // It was 'e0a667bc6d885226fc2ca46f7fda9832'.
+  pkiKeyAlgorithms: 'e3a45f81f72e7a065b5dadfcc097316b'
 };
 
 // The settings that name JOSE algorithms in a list of their own.

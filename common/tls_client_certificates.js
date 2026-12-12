@@ -139,8 +139,13 @@ const DEFAULT_KEY_ALG = 'rsa-2048';
  * The key algorithms a message-signing certificate is issued with: the
  * TLS client ones and ML-DSA's three parameter sets.
  */
+// AND RFC 10073'S TWO ML-DSA + ECDSA P-384 COMPOSITES SINCE #2696 (rcbj,
+// 2026-12-12): a request signed with one is verified only on an XML surface
+// that lists it (`wstrust.xmlComposites`), under a provisional identifier.
+// The Issuing CA that signs the certificate stays classical.
 const MESSAGE_SIGNING_KEY_ALGS = KEY_ALGS.concat(
-  ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87']);
+  ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87', 'mldsa65-ecdsa-p384-sha512',
+   'mldsa87-ecdsa-p384-sha512']);
 
 // The two RFC 5280 reasons a person can honestly give about their own
 // certificate. `cessationOfOperation` is "I stopped using it"; `keyCompromise`

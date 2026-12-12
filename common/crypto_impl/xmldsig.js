@@ -1877,10 +1877,13 @@ SIG_METHODS['http://www.w3.org/2001/04/xmldsig-more#hmac-sha512'] =
 // WHAT IS NOT HERE, AND WHY. The draft's HashML-DSA pre-hashed variants have no
 // identifiers in it — section 3.3.15 says the PURE variant is what these URIs
 // name — so there is nothing to add. The composite ML-DSA + traditional
-// algorithms of draft-ietf-jose-pq-composite-sigs have no XML identifiers
-// anywhere, so they are absent rather than invented: an identifier this project
-// made up would be a signature nothing else on earth can verify, which is the
-// opposite of what a debugger is for.
+// algorithms (RFC 10073) and the composite ML-KEMs have no XML identifiers
+// in any standard, so THIS TABLE does not hold them: since iya-sts #2696
+// (rcbj, 2026-12-12) they are this service's own PROVISIONAL identifiers in
+// this namespace, kept in ONE constant (`algorithm_registry.js`,
+// PROVISIONAL_XML) and registered into SIG_METHODS and KEM_METHODS by
+// `common/crypto.js`, marked `provisional`, to be changed there when the
+// standards catch up.
 //
 // THE CRYPTOGRAPHY IS INJECTED, exactly as it is for ECDSA and HMAC — see the
 // section header above. `opts.signer` / `opts.verifier` do the work;

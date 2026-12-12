@@ -6351,6 +6351,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Die SignatureMethod jeder umhüllten XML-Signatur, die dieser Dienst über eine Assertion oder Antwort von SAML 2.0 oder SAML 1.1, ein SAML-Metadatendokument, die Metadaten von WS-Federation und eine signierte föderierte AuthnRequest setzt — und der SigAlg der Query-String-Signatur der HTTP-Redirect-Bindung. Der Digest folgt dem Algorithmus. Die RSA-Werte signieren mit dem RSA-XML-Schlüssel dieses Vertrauensbereichs. Der Rest braucht keys.signerModel = hybrid-groups und signiert mit dem eigenen Schlüssel der XML-Signer-Gruppe: ecdsa-sha256 und ecdsa-sha384 ihre Schlüssel P-256 und P-384, und ml-dsa-44/65/87 und slh-dsa-sha2-128s ihre Post-Quantum-Schlüssel, unter den Kennungen aus W3C xmldsig-more DRAFT — WARNUNG: ein Entwurf, den bisher wenige Dienstanbieter prüfen. In einem Vertrauensbereich ohne diesen Schlüssel (oder bevor er zertifiziert ist) signiert der Vertrauensbereich stattdessen mit rsa-sha256 und sagt das einmal (#68). `rsa-sha1` ist GEBROCHEN und wird aus demselben Grund angeboten wie rsa-1_5: Bereitgestellte Dienstanbieter verlangen es noch, und eine Client-Bibliothek darf gegen sie getestet werden. WARNUNG: rsa-sha1 gilt NUR IM ENTWICKLUNGSMODUS — im Produktmodus wird es dort ignoriert, wo es gelesen wird (benutzt wird rsa-sha256, einmal protokolliert, STS-CORE-0106), und das Setzen wird abgelehnt (STS-CORE-0103)."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Die SignatureMethod jeder XML-Signatur, die WS-Trust erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn wstrust.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "784ef5837caca497",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Trust verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Trust aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "Die SignatureMethod jeder XML-Signatur, die SAML 2.0 erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn saml2.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "3655f985fedb6c3d",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 2.0 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 2.0 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "Die SignatureMethod jeder XML-Signatur, die SAML 1.1 erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn saml11.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "ec3b519402b1743f",
+    "text": "Die zusammengesetzten Algorithmen, die SAML 1.1 verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für SAML 1.1 aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-Signaturalgorithmus"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Die SignatureMethod jeder XML-Signatur, die WS-Federation erstellt. **Leer, der Standard, bedeutet saml.signatureAlgorithm**, das jede XML-Oberfläche ohne eigenen Algorithmus signiert. Jeder Wert, den saml.signatureAlgorithm annimmt, mit denselben Voraussetzungen, und zwei, die es nicht annimmt: ml-dsa-65-es384 und ml-dsa-87-es384, die ML-DSA + ECDSA P-384-Komposita aus RFC 10073 (#2696). WARNUNG: Ihre XML-Bezeichner (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sind VORLÄUFIG — Bezeichner dieses Dienstes, bis ein Standard einen festlegt, und sie werden sich ändern —, daher prüfen sie bisher nur dieser Dienst und der Debugger. Ein Kompositum signiert nur, wenn wsfed.xmlComposites es ebenfalls aufführt, mit einem Schlüssel, den der Realm aus seinem XML-Signaturschlüssel ableitet und bei der ersten Anfrage unter seiner XML-Issuing-CA zertifiziert; solange dieses Zertifikat nicht existiert oder das Kompositum nicht aufgeführt ist, signiert die Oberfläche mit saml.signatureAlgorithm und meldet dies einmal (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Zusammengesetzte XML-Algorithmen (vorläufig)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "075ca066eada5a2d",
+    "text": "Die zusammengesetzten Algorithmen, die WS-Federation verwendet (#2696), standardmäßig keine: ML-DSA-65-ES384 und ML-DSA-87-ES384 (RFC 10073) zum Signieren und Annehmen sowie ml-kem-768-x25519, ml-kem-768-p256 und ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) zum Verschlüsseln an ein Empfängerzertifikat mit diesem Schlüssel und zum Entschlüsseln mit einem solchen. Hier für WS-Federation aktiviert und nirgendwo sonst; eine Oberfläche, die eines nicht aufführt, lehnt es ab (STS-KEYS-0295). WARNUNG: Jeder XML-Bezeichner, unter dem sie geschrieben werden, ist VORLÄUFIG — ein Bezeichner dieses Dienstes im Namensraum von draft-eastlake-rfc9231bis-xmlsec-uris, bis ein Standard einen festlegt — und wird sich ändern. Klassische und rein post-quantenkryptografische Algorithmen sind von dieser Liste nicht betroffen."
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "XML-Kanonisierung"

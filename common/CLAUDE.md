@@ -1093,6 +1093,44 @@ whole set.
 rebuilds it from the draft's text. That makes it the construction most likely
 to disagree with another implementation.
 
+**Composite XML signatures and encryption, PER XML SURFACE (#2696, rcbj
+2026-12-12).** RFC 10073's ML-DSA-65-ES384 and ML-DSA-87-ES384 and
+draft-ietf-lamps-pq-composite-kem-24's three composite ML-KEMs, under XML
+URIs that are THIS SERVICE'S OWN and provisional: ONE constant,
+`algorithm_registry.js`'s PROVISIONAL_XML (`provisionalXmlIds()`), as
+PROVISIONAL_COSE is for #2630; change a URI there and nothing else, and add a
+legacy mode when a standard names one. `crypto.js` registers them into the
+engine's SIG_METHODS/KEM_METHODS (`provisional: true`). Things that are not
+obvious:
+
+* **The surface is AMBIENT** (`signature_policy.ts`, an AsyncLocalStorage):
+  each of WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation puts its routes on
+  its surface with `xmlSurfaceMiddleware()` in its `registerRoutes()`, so a
+  SAML assertion built for an RSTR is the WS-Trust surface's. Code on no
+  surface (federation, the console, jobs) has no composite. A test calls
+  `withXmlSurface()`. Each surface reads `<surface>.xmlComposites` (sign,
+  accept, encrypt, decrypt; `STS-KEYS-0295`) and `<surface>.signatureAlgorithm`
+  (empty: `saml.signatureAlgorithm`); `helpers.xmlSignatureChoice()` reads
+  the surface's, so `STS.xmlSigner` and `signatureOptions()` follow. The
+  realm-wide `saml.signatureAlgorithms`/`acceptedSignatureAlgorithms` never
+  offer a composite.
+* **The realm's composite signing key is DERIVED** from its XML RSA key
+  (`helpers.xmlCompositeKeyFor()`, `vcApiCompositeKeyFor()`'s pattern), so
+  every worker and node has the same one without coordination, and
+  certified on first use under the classical XML Issuing CA
+  (`pki.certifyXmlComposite()`, slot `xml/<alg>`, one in flight per
+  process); until then the surface signs with the realm-wide algorithm
+  (`STS-CORE-0190`). An HSM key has no composite.
+* **The composite KEMs are `pqc_x509.js`'s, at -24, NOT `pqc.js`'s
+  COMPOSITE_KEMS (draft -08)**, which JWE keeps: the OIDs, labels and the
+  ECPrivateKey in the private key differ, and they must match the
+  debugger's engine (rcbj/id-proto-debugger#683) byte for byte.
+  `tests/xml_composite.js` holds both to the RFC 10073 and -24 Appendix G
+  vectors (`tests/fixtures/composite_xml/`, the debugger's copy).
+* Node cannot read either composite's certificate key;
+  `compositeCertificateKey()` reads the SPKI, and `recipientPublicKey()` is
+  the door every recipient read goes through.
+
 **XML Encryption with ML-KEM (#2601, 2026-12-10).** XML Encryption 1.1 has
 no KEM, so `crypto.js` takes draft-eastlake-rfc9231bis-xmlsec-uris' (an
 INDIVIDUAL draft) `xmldsig-more#ml-kem-512|768|1024` from the engine

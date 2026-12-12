@@ -3926,8 +3926,15 @@ const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256', 'ec-p384'];
  * The key algorithms an application's WS-Trust decryption key is issued
  * with: `ENCRYPTION_KEY_ALGS` and ML-KEM's three parameter sets.
  */
+// AND THE THREE COMPOSITE ML-KEMS SINCE #2696 (rcbj, 2026-12-12):
+// draft-ietf-lamps-pq-composite-kem's MLKEM768-X25519, MLKEM768-ECDH-P256 and
+// MLKEM1024-ECDH-P384, keyEncipherment alone as for ML-KEM. Issuing one is
+// not using it: WS-Trust encrypts to it only where `wstrust.xmlComposites`
+// lists it (`signature_policy.ts`), under an XML identifier that is
+// provisional. The Issuing CA that signs it stays classical.
 const APPLICATION_ENCRYPTION_KEY_ALGS = ENCRYPTION_KEY_ALGS.concat(
-  ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024']);
+  ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024', 'ml-kem-768-x25519',
+   'ml-kem-768-p256', 'ml-kem-1024-p384']);
 
 /**
  * Generates and certifies a key pair this service decrypts with (a
@@ -10719,6 +10726,77 @@ async function certifyPqKeys(realmId, pqKeys, keepKids) {
   log.debug('Leaving certifyPqKeys(). ' + certified + ' certified, ' +
             unchanged + ' unchanged.');
   return failed.length ? errorCodes.mark(verdict, 'STS-PKI-0031') : verdict;
+}
+
+// ===========================================================================
+// A REALM'S COMPOSITE XML SIGNING KEY'S CERTIFICATE (#2696). An XML surface
+// that signs with ML-DSA-65-ES384 or ML-DSA-87-ES384 does so with a key the
+// realm derives from its XML signing key (`helpers.js`,
+// `xmlCompositeKeyFor()`), and its KeyInfo carries this certificate: an
+// RFC 10073 subject key under the realm's XML Issuing CA, which stays a
+// classical CA — a composite is a LEAF's key here and never an issuer's.
+// Slot `xml/<alg>`, apart from every group member and per-algorithm key.
+// Idempotent per key: a slot already over it is left alone, so two workers
+// asking at once cost a second certificate over the same key at worst.
+// ===========================================================================
+/**
+ * Certifies a realm's derived composite XML signing key (#2696).
+ *
+ * @param realmId - the realm
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @param publicJwk - the key's AKP JWK, with its kid
+ * @returns a promise of `{ ok, unchanged }` or a refusal
+ */
+async function certifyXmlComposite(realmId, alg, publicJwk) {
+  log.debug('Entering certifyXmlComposite(). ' + alg);
+  const id = realmIdOf(realmId);
+  const inX509 = PQ_JOSE_IN_X509[String(alg)];
+  if (!inX509 || !/ES384$/.test(String(alg))) {
+    log.debug('Leaving certifyXmlComposite(). Not an XML composite.');
+    return errorCodes.mark({ ok: false, errors: ['"' + alg + '" is not a ' +
+             'composite an XML surface signs with.'] }, 'STS-PKI-0330');
+  }
+  let spkiPem = '';
+  try {
+    spkiPem = pqSubjectPublicKeyPem(alg, publicJwk);
+  } catch (e) {
+    log.debug('Caught in certifyXmlComposite(): ' + ((e && e.message) || e));
+    log.debug('Leaving certifyXmlComposite(). The key does not encode.');
+    return errorCodes.mark({ ok: false, errors: ['The ' + alg + ' key ' +
+             'could not be encoded: ' + e.message] }, 'STS-PKI-0330');
+  }
+  const slot = 'xml/' + alg;
+  const kid = (publicJwk && publicJwk.kid) || '';
+  const fingerprint = thumbprintOf(spkiPem);
+  const held = certificateFor(id, 'xml', slot);
+  if (held && !held.pinned && held.subjectKeyFingerprint === fingerprint) {
+    log.debug('Leaving certifyXmlComposite(). Already certified.');
+    return { ok: true, unchanged: true };
+  }
+  const done = await certify(id, 'xml', {
+    slot: slot, alg: alg, kid: kid,
+    keyAlg: inX509.id.toLowerCase(),
+    label: alg + ' XML signing key (composite)',
+    commonName: 'XML signing (' + alg + ')',
+    publicKeyPem: spkiPem,
+    keyUsage: ['digitalSignature', 'nonRepudiation']
+  });
+  if (!done.ok) {
+    log.warn(errorCodes.tag('STS-PKI-0330') + 'pki: the "' + id + '" ' +
+             'realm\'s ' + alg + ' XML signing key could not be certified: ' +
+             (done.errors || []).join(' ') + ' The surfaces that chose it ' +
+             'sign with saml.signatureAlgorithm until it is.');
+    log.debug('Leaving certifyXmlComposite(). certify() refused.');
+    return done;
+  }
+  if (held && held.subjectKeyFingerprint !== fingerprint) {
+    supersede(id, 'xml', held, 'the ' + alg + ' XML key it certified was ' +
+              'derived again');
+  }
+  log.info('pki: the "' + id + '" realm\'s ' + alg + ' XML signing key ' +
+           'is certified under its XML Issuing CA (#2696).');
+  log.debug('Leaving certifyXmlComposite().');
+  return { ok: true, unchanged: false };
 }
 
 // ===========================================================================
@@ -18630,6 +18708,7 @@ module.exports = {
   // (2026-09-13) — and the one translation that makes that possible, exported
   // so the test can hold it against both readings.
   certifyPqKeys: certifyPqKeys,
+  certifyXmlComposite: certifyXmlComposite,
   PQ_JOSE_IN_X509: PQ_JOSE_IN_X509,
   pqSubjectPublicKeyPem: pqSubjectPublicKeyPem,
   pqJwkFromCertificate: pqJwkFromCertificate,

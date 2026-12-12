@@ -663,6 +663,8 @@ one-shot artifact are enforced in **both** modes. See
 |---|---|---|---|---|
 | `saml.clockSkewS` | `STS_SAML_CLOCK_SKEW_S` | `0` | yes | Seconds added to both ends of every issued assertion's validity window (at most 300). |
 | `saml.signatureAlgorithm` | `STS_SAML_SIGNATURE_ALGORITHM` | `rsa-sha256` | yes | The XML signature algorithm and Redirect `SigAlg`: `rsa-sha256`, `rsa-sha384`, `rsa-sha512`, or the broken `rsa-sha1`. `rsa-sha1` is development mode only: product signs with `rsa-sha256` instead and refuses setting it (#181). **In a realm with `keys.signerModel = hybrid-groups` (#68)** it may also be `ecdsa-sha256` or `ecdsa-sha384` (the XML signer group's P-256 or P-384 key) or `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` or `slh-dsa-sha2-128s` (the group's post-quantum keys, each with its own certificate, under the W3C xmldsig-more **draft** identifiers — few service providers verify them yet). Elsewhere, or before that key is certified, the realm signs `rsa-sha256` and says so once. |
+| `saml2.signatureAlgorithm`, `saml11.signatureAlgorithm`, `wsfed.signatureAlgorithm`, `wstrust.signatureAlgorithm` | `STS_SAML2_SIGNATURE_ALGORITHM` and so on | *(empty)* | yes | Each XML surface's own signature algorithm (#2696). Empty means `saml.signatureAlgorithm`. Each accepts every value that setting accepts, plus the composites `ml-dsa-65-es384` and `ml-dsa-87-es384`. A composite is used only when the same surface's `xmlComposites` lists it. |
+| `saml2.xmlComposites`, `saml11.xmlComposites`, `wsfed.xmlComposites`, `wstrust.xmlComposites` | `STS_SAML2_XML_COMPOSITES` and so on | *(none)* | yes | The composite algorithms each XML surface uses (#2696), off by default: `ML-DSA-65-ES384` and `ML-DSA-87-ES384` to sign and verify, and `ml-kem-768-x25519`, `ml-kem-768-p256` and `ml-kem-1024-p384` to encrypt and decrypt. Their XML identifiers are **provisional** and will change ([Composite algorithms](ws-trust.md#composite-hybrid-algorithms)). A surface that does not list one refuses it (`STS-KEYS-0295`). |
 | `saml.canonicalizationAlgorithm` | `STS_SAML_CANONICALIZATION_ALGORITHM` | `exclusive` | yes | `exclusive` or `exclusive-with-comments`; inclusive c14n is not offered. |
 | `saml.allowSha1Signatures` | `STS_SAML_ALLOW_SHA1_SIGNATURES` | `false` | yes | Whether an XML signature this service verifies may use SHA-1; if allowed it is recorded as weak. On is development mode only: product refuses SHA-1 whatever this says, and refuses turning it on (#181). |
 | `saml.xmlSignatureMinRsaBits` | `STS_SAML_XML_SIGNATURE_MIN_RSA_BITS` | *(0; 3072 in product)* | yes | The smallest RSA key a verified XML signature may be made with. A smaller one is refused (`STS-KEYS-0255`), and a certificate with one is refused where it is registered (`STS-KEYS-0256`). See [Key management](key-management.md#peers-rsa-keys). |
@@ -799,8 +801,13 @@ changed on those pages or with `POST /admin-api/config/set`.
 * **Encrypted:** to a service provider whose encryption certificate holds an
   ML-KEM key, with ML-KEM key encapsulation, automatically
   ([XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)).
-* **Not available:** composite ML-DSA, because XML Signature has no
-  identifier for it.
+* **Composite ML-DSA, provisionally (#2696):** ML-DSA-65-ES384 and
+  ML-DSA-87-ES384 (RFC 10073), and the composite ML-KEMs for encryption.
+  They are off by default, and are chosen with `saml2.signatureAlgorithm` and
+  enabled with `saml2.xmlComposites`. XML Signature has no standard
+  identifier for them, so the URIs are this service's own, are
+  **provisional**, and will change
+  ([WS-Trust → Composite algorithms](ws-trust.md#composite-hybrid-algorithms)).
 
 **Every algorithm, by name:** [XML Signature](supported-algorithms.md#xml-signature), [X.509](supported-algorithms.md#x509-certificates) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

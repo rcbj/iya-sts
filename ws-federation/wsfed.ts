@@ -121,6 +121,7 @@ import ScriptIntegrity = require('../common/script_integrity');
 import RedirectNotice = require('../common/redirect_notice');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 // #523: the one name this service issues under — the metadata's entityID
@@ -2862,6 +2863,13 @@ class WsFederation {
   registerRoutes(app: RouteApp): void {
     const { baseUrlOf, errorCodes, log, logArtifact, parseBody } = this.deps;
     log.debug("Entering WsFederation.registerRoutes().");
+    // EVERY WS-FEDERATION ROUTE IS ITS XML SURFACE (#2696): what it signs —
+    // the SAML assertion in a wresult and the metadata — follows wsfed.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([PASSIVE_PATH, '/FederationMetadata'],
+        signaturePolicy.xmlSurfaceMiddleware('wsfed'));
+    }
 
     app.get('/wsfed/autopost.js', (req, res) => {
       log.debug("Serving the WS-Federation sign-in response auto-post script.");

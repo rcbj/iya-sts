@@ -1242,8 +1242,9 @@ export = class WsEncryption {
     try {
       // Parsed by crypto.js, the one module that touches node's crypto
       // (tests/crypto_centralised.js).
-      const cert = stsCrypto.parseCertificate(body);
-      if (!cert.publicKey) {
+      // recipientPublicKey(), not the certificate's publicKey: node cannot
+      // read a composite ML-KEM's key, and its publicKey throws (#2696).
+      if (!stsCrypto.recipientPublicKey(body)) {
         log.debug("Leaving WsEncryption.pemOf(). No key.");
         return '';
       }

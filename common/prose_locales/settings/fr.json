@@ -6351,6 +6351,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Le SignatureMethod de chaque signature XML enveloppée que ce service produit sur une assertion ou une réponse SAML 2.0 ou SAML 1.1, un document de métadonnées SAML, les métadonnées WS-Federation et une AuthnRequest fédérée signée — et le SigAlg de la signature dans la chaîne de requête de la liaison HTTP Redirect. Le condensé suit l’algorithme. Les valeurs RSA signent avec la clé XML RSA de ce domaine. Les autres exigent keys.signerModel = hybrid-groups et signent avec la clé propre au groupe de signataires XML : ecdsa-sha256 et ecdsa-sha384 avec ses clés P-256 et P-384, et ml-dsa-44/65/87 et slh-dsa-sha2-128s avec ses clés post-quantiques, sous les identifiants DRAFT du W3C xmldsig-more — AVERTISSEMENT : un draft, que peu de fournisseurs de services vérifient encore. Dans un domaine sans cette clé (ou avant qu’elle ne soit certifiée), le domaine signe en rsa-sha256 à la place et l’indique une fois (#68). `rsa-sha1` est CASSÉ et proposé pour la même raison que rsa-1_5 : des fournisseurs de services déployés l’exigent encore et une bibliothèque cliente a le droit d’être testée face à eux. AVERTISSEMENT : rsa-sha1 est RÉSERVÉ AU MODE DÉVELOPPEMENT — en mode produit, il est ignoré là où il est lu (rsa-sha256 est utilisé, journalisé une fois, STS-CORE-0106) et le définir est refusé (STS-CORE-0103)."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Le SignatureMethod de chaque signature XML que WS-Trust produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wstrust.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "784ef5837caca497",
+    "text": "Les algorithmes composites que WS-Trust utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Trust et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0295). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "Le SignatureMethod de chaque signature XML que SAML 2.0 produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si saml2.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "3655f985fedb6c3d",
+    "text": "Les algorithmes composites que SAML 2.0 utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour SAML 2.0 et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0295). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "Le SignatureMethod de chaque signature XML que SAML 1.1 produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si saml11.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "ec3b519402b1743f",
+    "text": "Les algorithmes composites que SAML 1.1 utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour SAML 1.1 et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0295). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithme de signature XML"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Le SignatureMethod de chaque signature XML que WS-Federation produit. **Vide, la valeur par défaut, signifie saml.signatureAlgorithm**, qui signe chaque surface XML sans algorithme propre. Toute valeur acceptée par saml.signatureAlgorithm, avec les mêmes exigences, plus deux qu'il n'accepte pas : ml-dsa-65-es384 et ml-dsa-87-es384, les composites ML-DSA + ECDSA P-384 de la RFC 10073 (#2696). AVERTISSEMENT : leurs identifiants XML (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) sont PROVISOIRES — propres à ce service jusqu'à ce qu'une norme en désigne un, et ils changeront — si bien que seuls ce service et le débogueur les vérifient pour l'instant. Un composite ne signe que si wsfed.xmlComposites le liste aussi, avec une clé que le domaine dérive de sa clé de signature XML et certifie sous son AC émettrice XML à la première demande ; tant que ce certificat n'existe pas, ou si le composite n'est pas listé, la surface signe avec saml.signatureAlgorithm et le signale une fois (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Algorithmes XML composites (provisoires)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "075ca066eada5a2d",
+    "text": "Les algorithmes composites que WS-Federation utilise (#2696), aucun par défaut : ML-DSA-65-ES384 et ML-DSA-87-ES384 (RFC 10073) pour signer et accepter, et ml-kem-768-x25519, ml-kem-768-p256 et ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) pour chiffrer vers un certificat destinataire portant cette clé et déchiffrer avec une telle clé. Activés ici pour WS-Federation et nulle part ailleurs ; une surface qui n'en liste pas un le refuse (STS-KEYS-0295). AVERTISSEMENT : chaque identifiant XML sous lequel ils sont écrits est PROVISOIRE — propre à ce service, dans l'espace de noms de draft-eastlake-rfc9231bis-xmlsec-uris, jusqu'à ce qu'une norme en désigne un — et changera. Les algorithmes classiques et purement post-quantiques ne sont pas concernés par cette liste."
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "Canonicalisation XML"
