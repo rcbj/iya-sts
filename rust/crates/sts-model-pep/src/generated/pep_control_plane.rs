@@ -958,8 +958,9 @@ pub mod components {
         /// the application's own policy (or the realm root) marked isRoot, and its
         /// reference closure.
         pub policies: Vec<crate::pep_control_plane::components::PolicyRow>,
-        /// Names withheld from PEPs: the access and issuance policies and every
-        /// policy an application owns.
+        /// Names withheld from PEPs: this service's own policies (access, issuance,
+        /// risk response and signal response, each by its setting) and every policy
+        /// an application owns.
         pub withheld: Vec<String>,
         pub note: String,
     }
