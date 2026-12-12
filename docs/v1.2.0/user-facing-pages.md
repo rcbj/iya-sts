@@ -37,8 +37,8 @@ started the sign-in.
 | Passkey step | `/authn/webauthn` | Uses or registers a passkey (WebAuthn) | Yes |
 | One-time code step | `/authn/totp` | Types the code from an authenticator app | Yes |
 | Recovery code step | `/authn/backup-code` | Types one recovery code instead of the usual second factor | Yes |
-| Password as the second factor | `/authn/password-factor` | Types a password after a passkey or wallet first factor | Yes |
-| Post-login activity | `/authn/post-login` | After signing in, registers a post-quantum passkey the realm asks for, or skips it while allowed ([Post-login activities](post-login-activities.md)) | Yes |
+| Password as the second factor | `/authn/password-factor` | Types a password after a wallet, or an emailed code or link, as the first factor | Yes |
+| Post-login activity | `/authn/post-login` | After signing in, does what the realm asks — registers a post-quantum passkey, moves mail encryption to a post-quantum key, or enrols new PIV certificates — or skips it while allowed ([Post-login activities](post-login-activities.md)) | Yes |
 | Emailed code | `/authn/email-code` | Types the code that was mailed | Yes |
 | Emailed sign-in link | `/authn/email-link`, `/authn/email-link/open` | Waits for the link, then opens it | Yes |
 | Wallet sign-in | `/authn/wallet`, `/authn/wallet/wait` | Presents a credential from a wallet, on this device or by QR code | Yes |
@@ -331,6 +331,7 @@ that an API caller which sends no `Accept-Language` still reads English.
 | Activation and other administrator links | An administrator sends one | Yes |
 | Emailed sign-in code or link | The sign-in uses one | Yes |
 | Security notices | A credential, address or session changes | Yes |
+| Notifications | A report finishes, an access request waits for the person, or a started post-login activity sends its reminder | Yes |
 
 A message is written in the recipient's language: the built-in wording ships
 in every catalog language, and a realm's own wording on `/admin/mail` wins

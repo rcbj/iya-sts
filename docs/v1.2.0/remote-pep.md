@@ -1650,8 +1650,8 @@ application. It forwards it to the service.**
     application: "docs" } }    request, resolve the application
                             2. "docs" is on fgaApplications
                                ──▶ POST <PEP_PDP_URL>/access/v1/evaluation
-                                   (mutual TLS, the PEP's own     3. decided against
-                                    certificate)                     the application's
+                                   (the PEP's own access          3. decided against
+                                    token, authzen:evaluate)         the application's
                                                                      own policy
   { "decision": false } ◀── 4. the service's answer         ◀──
 ```
@@ -1704,8 +1704,8 @@ application. It forwards it to the service.**
   whole and the one it holds is kept.
 
 **What the operator must grant.** The PEP's own directory entry — the one its
-client certificate is stored on, which already holds `REMOTE_PEPS` — must
-also:
+access token names (or its client certificate is stored on), which already
+holds `REMOTE_PEPS` — must also:
 
 1. hold **`AUTHZEN_PEPS`** (be a member of `roles.authzenPepGroup`,
    `authzen-peps`, and be admitted by the access-control policy on
@@ -1962,10 +1962,6 @@ with the environment variable as the fallback where the page sets nothing.
 
 `PEP_CLIENT_ID` (default `sts-remote-pep`; `PEP_AUDIT_CLIENT_ID` is still read
 when it is unset) stays in the environment: it is how the PEP authenticates.
-
-The realm's `xacml.remotePepAudit` setting turns it off at the service, which
-then acknowledges and records nothing, so the PEP's queue drains and
-`audit.lastShipWhy` says why.
 
 ## Reading `GET /` when something is wrong
 
@@ -2941,6 +2937,7 @@ environment's, then the default.
 | `PEP_PORT` | `9090` | the decision API's plain-HTTP port, bound with `PEP_HTTP=true`, or for the CRLs alone with it off |
 | `PEP_HTTP` | `false` | `true` binds plain HTTP on `PEP_PORT` (*Plain HTTP is off by default*) |
 | `PEP_CRL_HTTP` | *(unset)* | with `PEP_HTTP` off, `GET /crl/<name>` alone on `PEP_PORT`: bound only with `true` since 1.1.0 (`STS-XPEP-0136` when a CRL directory exists and it is unset) |
+| `PEP_CRL_DIR` | the `crl` directory beside `PEP_TLS_CERT` | a path: the directory `GET /crl/<name>` serves `.crl` files from. Unset with no `PEP_TLS_CERT`, there is none |
 | `PEP_HTTPS_CERT` / `PEP_HTTPS_KEY` | — | the **listener's** pair, issued by the PEP's realm: the leaf followed by its chain, and the key. Both or neither. They may not exist yet when the container starts |
 | `PEP_HTTPS_PORT` | `9443` | published on 9444 by `docker-compose.yml` |
 | `PEP_HTTPS_RELOAD_INTERVAL_MS` | `5000` | how often the two files are re-read — *managed*: `httpsReloadIntervalMs` |

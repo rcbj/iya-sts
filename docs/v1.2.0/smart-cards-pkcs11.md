@@ -44,8 +44,10 @@ setup, not this service's.
 ## Where the service itself uses it: an HSM
 
 The service is a PKCS #11 client of a hardware security module, for its own
-keys: the key-encryption key (`keys.kekProvider=pkcs11`) and a realm's
-signing keys (`keys.signingKeyStore=pkcs11`, off by default). Those are the
+keys: the key-encryption key (`keys.kekProvider=pkcs11`), a realm's
+signing keys (`keys.signingKeyStore=pkcs11`, off by default) and, once a
+signing-key token is named, the certificate authorities' keys
+(`pki.caKeysInHsm`). Those are the
 classical keys and, when the module offers PKCS#11 3.2's `CKM_ML_DSA` and
 `CKM_SLH_DSA`, the ML-DSA-44, -65 and -87 and SLH-DSA keys too; the
 composite keys are always made in software. That is [Keys in a hardware

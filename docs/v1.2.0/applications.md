@@ -389,11 +389,16 @@ startup, under `ou=applications` with everything else:
 | Entry | What it is | Realms |
 |---|---|---|
 | `sts-admin-console` | The admin console at `/admin`: a PUBLIC client on the authorization code grant with PKCE, its tokens always DPoP-bound and audienced to the realm's `/admin-api`, redirect URI `/admin/callback` | every realm |
-| `sts-user-portal` | The user portal at `/portal`: a confidential OpenID Connect relying party on the authorization code grant, redirect URI `/portal/callback` | every realm |
-| `sts-api-client` | The client a program calls this service's own APIs as: a confidential OAuth client on `client_credentials`, with `client_secret_basic`, scope `admin:read admin:write report:use`, no redirect URI, and a member of the `ADMIN_READ`, `ADMIN_WRITE` and `REPORT_USE` roles. It calls the [management API](management-api.md#getting-a-token) and the [reports API](reporting.md#from-another-program) | every realm |
+| `sts-user-portal` | The user portal at `/portal`: a PUBLIC client on the authorization code grant with PKCE, its tokens DPoP-bound and audienced to the realm's `/account-api`, redirect URI `/portal/callback` | every realm |
+| `sts-report` | The reports application at `/report`: a PUBLIC client on the authorization code grant with PKCE, its tokens DPoP-bound and audienced to the realm's `/report-api` | every realm |
+| `sts-remote-pep` | The client a [remote XACML PEP](xacml.md) presents its RFC 7523 self-assertion through, for a token to push its decision records | every realm |
+| `sts-api-client` | The client a program calls this service's own APIs as: a confidential OAuth client on `client_credentials`, with `client_secret_basic`, no redirect URI, the delegated permission grants below, and a member of the `ADMIN_READ`, `ADMIN_WRITE`, `SECURITY_ADMIN` and `REPORT_USE` roles. It calls the [management API](management-api.md#getting-a-token) and the [reports API](reporting.md#from-another-program) | every realm |
 | `sts-management-api` | The [management API](management-api.md), `/admin-api`, as an OAuth 2.0 resource. Until 2026-10-29 this identifier was the client that `sts-api-client` is now | every realm |
 | `sts-account-api` | The [account API](account-api.md), `/account-api`, as an OAuth 2.0 resource: the user portal's only door | every realm |
 | `sts-report-api` | The [reports API](reporting.md), `/report-api`, as an OAuth 2.0 resource | every realm |
+| `sts-authzen-api` | The [AuthZEN Authorization API](authzen.md), `/access/v1`, as an OAuth 2.0 resource | every realm |
+| `sts-xacml-pep-api` | The remote PEP API, `/xacml/pep` and `POST /xacml/pip`, as an OAuth 2.0 resource | every realm |
+| `sts-uma-protection-api` | The UMA 2.0 protection API, `/uma`, as an OAuth 2.0 resource | every realm |
 | `sts-resource` | The default resource, `<issuer base>/resource`: the audience a token gets when its request names no `resource`, which UserInfo, SCIM, Shared Signals, OpenID4VCI and Grant Management accept | every realm |
 | `sts-debugger-ui` | The [embedded protocol debugger](admin-console.md#the-embedded-protocol-debugger) — its UI and its api, one confidential relying party. Until #1717 its api was a second entry, `sts-debugger-api`; a start removes a seeded copy of that entry from an older install | default realm, whether or not the debugger is embedded |
 
@@ -401,15 +406,17 @@ They are **full RFC 7591 registrations rather than labels**, and they are
 load-bearing. `/admin`, `/portal` and the debugger are relying parties of this
 service's own authorization server: an unauthenticated request is sent to
 `/oauth2/authorize` with the entry's `client_id`, comes back to its redirect
-URI with a code, and the code is redeemed at `/oauth2/token`. The three hosted
-surfaces authenticate there with `private_key_jwt`, using a key this service
-issued them; `sts-api-client` has a `client_secret`. Each client entry also
+URI with a code, and the code is redeemed at `/oauth2/token`. The console,
+the portal and the reports application sign in in the browser as public
+clients, with PKCE and DPoP-bound tokens; the debugger authenticates with
+`private_key_jwt`, using a key this service issued it; `sts-api-client` has a
+`client_secret`. Each client entry also
 carries a registration access token, so `GET /oauth2/register/sts-admin-console`
 returns the registration to whoever holds it. RFC 9700 mode checks these
 clients by the same rules as anybody else's.
 
-**`sts-management-api`, `sts-account-api`, `sts-report-api` and
-`sts-resource` are not clients.** Each represents one of this service's own
+**`sts-management-api`, `sts-account-api`, `sts-report-api`, the other
+`-api` entries above and `sts-resource` are not clients.** Each represents one of this service's own
 APIs as an OAuth 2.0 resource: it holds the audience a token for that API
 names, in `oauthAudience` (the realm's base address followed by the API's
 path; the default realm's management API also holds `adminApi.audience`).
@@ -424,10 +431,11 @@ as `sts-api-client`, or create one of your own.
 
 **The three APIs also define their scopes, and a client holds a delegated
 permission grant of each one it may ask for.**
-`sts-management-api` defines `admin:read`, `admin:write`, `admin:console`,
-`owner:read` and `owner:write`; `sts-account-api` defines `account:manage`
-and `account:read`; `sts-report-api` defines `report:use`, `report:admin`
-and `report:read`. Each is a delegated
+`sts-management-api` defines `admin:read`, `admin:write`,
+`admin:security`, `admin:console`, `owner:read`, `owner:write` and
+`xacml:pep-audit`; `sts-account-api` defines `account:manage`,
+`account:read` and `ssh:certificate`; `sts-report-api` defines
+`report:use`, `report:admin` and `report:read`. Each is a delegated
 permission under a fixed base, `urn:sts:admin-api:`, `urn:sts:account-api:`
 or `urn:sts:report-api:`, so the permission `admin:read` is
 `urn:sts:admin-api:admin:read` whatever host name the service is reached by.
@@ -444,10 +452,11 @@ they use:
 
 | Client | Delegated permission grants |
 |---|---|
-| `sts-admin-console` | `admin:read`, `admin:write`, `admin:console` |
+| `sts-admin-console` | `admin:read`, `admin:write`, `admin:security`, `admin:console` |
 | `sts-user-portal` | `account:manage`, `account:read`, `owner:read`, `owner:write` |
 | `sts-report` | `report:use`, `report:admin`, `report:read` |
-| `sts-api-client` | `admin:read`, `admin:write`, `report:use` |
+| `sts-remote-pep` | `xacml:pep-audit`, and `xacml:pep` and `authzen:evaluate` on their own APIs |
+| `sts-api-client` | `admin:read`, `admin:write`, `admin:security`, `report:use` |
 
 On the client's **Configuration → OAuth 2.0 / OpenID Connect** sub-tab, the
 `oauthAllowedScope` list also shows each scope a delegated permission grant
@@ -654,7 +663,8 @@ two routes, each visible to the other immediately.
   issuer, serial, validity, SHA-256 and `#ThumbprintSHA1` thumbprints and a
   **Download the certificate (PEM)** link; **Issue a key pair** from the
   realm's certificate authority (`CN=<application>-encrypt`, the
-  `key-encipherment` profile, `rsa-3072` or `ec-p256`); a box for a PEM
+  `key-encipherment` profile, `rsa-3072`, `ec-p256`, `ml-kem-512`,
+  `ml-kem-768` or `ml-kem-1024`); a box for a PEM
   certificate and its private key with **Upload the key pair**; and
   **Remove the key pair**. The private key is never shown or answered.
   `credentials.wstrustDecryption` of `GET /admin-api/applications?application=`
@@ -1525,7 +1535,7 @@ The live source for every setting is its console page and
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
 | `applications.max` | `STS_APPLICATIONS_MAX` | `500` | yes | How many entries may live under `ou=applications`. Past it a new application is refused and warned about rather than an old one evicted; separate from `ldap.maxEntries`. |
-| `applications.seedInternal` | `STS_APPLICATIONS_SEED_INTERNAL` | `true` | no | Seed this service's own surfaces (console, portal, management API, and the debugger's two clients) as applications at startup. |
+| `applications.seedInternal` | `STS_APPLICATIONS_SEED_INTERNAL` | `true` | no | Seed this service's own surfaces (console, portal, reports, its APIs as resources, and the debugger's client) as applications at startup. |
 | `portal.applicationScanLimit` | `STS_PORTAL_APPLICATION_SCAN_LIMIT` | `1000` | yes | How many registry entries `/portal/applications` asks the issuance policy about for one person before it stops. |
 | `global.corsOrigins` | `STS_CORS_ORIGINS` | empty | yes | Origins CORS treats as this deployment's own, beside its listen addresses, `global.publicBaseUrl` and the embedded debugger. A value that is not an origin is ignored and logged. |
 | `oauth2.softwareStatementRequireTrustedIssuer` | `STS_OAUTH2_SOFTWARE_STATEMENT_REQUIRE_TRUSTED_ISSUER` | `true` | yes | Refuse a software statement whose issuer nothing in the realm trusts (`unapproved_software_statement`). Off, it is accepted unverified and its claims lose to the JSON. |
@@ -1551,9 +1561,11 @@ client that calls the management API; it is on
   `POST /admin-api/applications/create` still accepts `kind`, because the
   SAML **Register** buttons pass one, and that is a protocol module's statement
   rather than a person's guess.
-* **Nothing refuses a protocol because a family was not declared** (bar the
-  SAML 2.0 product-mode case above). Refusing a protocol in development would
-  remove a test case rather than add one.
+* **Development refuses no protocol because a family was not declared.**
+  Refusing a protocol there would remove a test case rather than add one.
+  Product mode refuses an issuance through an undeclared family, and an
+  application declared for nothing is refused nothing in either mode
+  ([Declared families and recorded ones](#declared-families-and-recorded-ones)).
 * **One value per line, not per comma**, because a redirect URI may contain a
   comma and may not contain a newline.
 * **`entryDN` is computed, not stored**, so it cannot go stale when an entry

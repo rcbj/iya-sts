@@ -204,7 +204,7 @@ holds one. Instead the AuthZEN catalogue it pulls names the applications that
 enforce fine-grained authorization (`fgaApplications`), and an evaluation
 the edge PDP is asked about one of them is sent, as one single evaluation
 naming the application in `context.application`, to this realm's
-`POST /access/v1/evaluation` over mutual TLS with the PEP's own certificate.
+`POST /access/v1/evaluation` on the PEP's own `authzen:evaluate` access token.
 This service decides it against the application's policy, as above, and the
 edge passes the answer back. An error here — the `500` for a policy that
 cannot be used, a refusal of the PEP, no answer — is an error there, never

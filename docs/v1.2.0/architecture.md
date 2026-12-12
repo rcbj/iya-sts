@@ -26,7 +26,7 @@ worker pools are on. (In a cluster, one front process is also the scheduler's
 | 389, 636 | The embedded directory, over plain LDAP and over LDAPS |
 | 8081 HTTPS | The main port: every path-based protocol and every hosted application. It asks every connection for a client certificate and requires none; `GET /tls/sign-in` signs the holder of a verified one in. There are no separate 8443 and 9443 TLS ports any more |
 | Custom listeners | More HTTPS ports, each with its own address, certificate, TLS policy and client authentication, answering the hosted applications you map to it. [Listeners](listeners.md) |
-| 8082 HTTP | `/pki/` only: CRLs, OCSP and CA certificates, in plain HTTP as relying parties expect |
+| 8082 HTTP | `/pki/` (CRLs, OCSP and CA certificates) and SCEP at `/enroll/scep`, in plain HTTP as relying parties and devices expect; no pages |
 | 8444 HTTPS | The embedded protocol debugger, on an origin of its own |
 | 8092, 8181 gRPC | The SPIFFE Workload API (product mode binds 8092 only where the network authenticates source addresses; an AWS cluster does not publish it), and the SPIRE Server API (always mutual TLS) |
 | Domain sockets | The Workload API at `/tmp/spire-agent/public/api.sock` (on), and the SPIRE Server API's private socket at `/tmp/spire-server/private/api.sock` (off by default) |
@@ -147,7 +147,7 @@ a directory of its own in the repository.
 |---|---|
 | OAuth 2.0, OpenID Connect | The authorization server and OpenID provider: `/oauth2/*`. [OAuth 2.0 and OpenID Connect](oauth-oidc.md), [JWT assertions](jwt-assertions.md) |
 | SAML 2.0, SAML 1.1 | Each with its own identity provider. [SAML 2.0](saml2-sso.md), [SAML 1.1](saml11.md), [SAML assertions](saml-assertions.md) |
-| WS-Trust, WS-Federation | `/wstrust`, `/wsfed`. [WS-Trust](ws-trust.md), [WS-Federation](ws-federation.md) |
+| WS-Trust, WS-Federation | `/sts`, `/wsfed`. [WS-Trust](ws-trust.md), [WS-Federation](ws-federation.md) |
 | Federation | Either end of a relationship with a partner, in five protocols. [Federation](federation.md) |
 | OpenID Federation 1.1 | Entity statements and trust chains. [OpenID Federation](oidfed.md) |
 | Kerberos, SPNEGO | A KDC per trust realm on the shared port 88, told apart by the Kerberos realm name in each request, plus MS-KKDCP. SPNEGO signs a person in with a Kerberos ticket. [Kerberos](kerberos.md) |
@@ -212,7 +212,7 @@ defines the session.
 | Crypto | `common/crypto.js`, the one module that signs, verifies, encrypts, decrypts, hashes and imports keys. See [One crypto module](#one-crypto-module) |
 | Certificate trust | One validation door for every certificate the service is shown, with a signer truststore per realm and, in product mode, paranoid PKI checks. [Signer truststore](signer-truststore.md), [PKI](pki.md) |
 | Audit and logging | One audit log per trust realm, exportable to your own destinations ([Audit export](audit-export.md)). Every failure is recorded with an [error code](error-codes.md), which is never sent to a client. Logs are structured, `info` by default and `debug` for the full record |
-| Configuration | Five levels of configuration, many settings changeable at runtime and per realm. [Configuration](configuration.md) |
+| Configuration | Six levels of configuration ([How a value is resolved](configuration.md#how-a-value-is-resolved)), many settings changeable at runtime and per realm. [Configuration](configuration.md) |
 | Mail | Sending only, for codes, links and notices. [Mail](mail.md) |
 | Metadata and monitoring | `/admin/sts-metadata` and `/admin/crypto-metadata`, both generated from the running service, and the console's Monitoring section |
 

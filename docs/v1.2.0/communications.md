@@ -229,7 +229,9 @@ When a download is refused:
 | The FIDO MDS3 BLOB | The `risk.mds-refresh` run fails, and the active BLOB stays in force | A failed run on the Scheduler page, and `STS-RISK-0027` in the log |
 | The Pwned Passwords range API | The password is set unscreened: the check fails open | `STS-AUTHN-0224` in the log for each password, and the *unanswered* count on Monitoring → Risk |
 
-**Revocation hosts an operator names.** In product a private revocation
+#### Revocation hosts an operator names
+
+In product a private revocation
 address is dialled and pinned when `security.outboundAllowedHosts` admits it.
 A host in `pki.revocationInternalHosts` is dialled even when the list does not
 name it or admit its address, and the connection is pinned to the address
@@ -239,7 +241,9 @@ public IP listed there is dialled and pinned. One named only in
 `security.outboundAllowedHosts` is dialled and pinned. One named in neither is
 refused. `pki.revocationInternalHosts` is a separate list. See [PKI](pki.md).
 
-**Cloud metadata addresses.** In product these are refused whatever either
+#### Cloud metadata addresses
+
+In product these are refused whatever either
 list says, by name, by literal address and by the address a name resolves
 to. The connection then goes to the address that was checked, so a name
 cannot answer one of these at connect time after answering something else

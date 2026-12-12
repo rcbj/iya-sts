@@ -20,7 +20,7 @@ and explains the log line that measures each wait.
 |---|---|---|---|
 | 1 | The main port's listen backlog | The front process's event loop to accept the connection | The operating system's backlog |
 | 2 | The front process: **ticket** | Writes made by earlier requests through *other* workers to be announced as committed | 2 seconds, then the request is served without them |
-| 3 | The front process: **barrier** | The chosen worker to catch up with those writes | 5 seconds |
+| 3 | The front process: **barrier** | The chosen worker to catch up with those writes | `workers.readBarrierTimeoutMs` (default 30 seconds), asking again every five; past it the request is refused 503 with `Retry-After` (`STS-WORKER-0053`) |
 | 4 | The front process: the worker's connection pool | A free connection to that worker | `workers.maxSockets` connections per worker (default 64); requests past it wait their turn in the front process's memory |
 | 5 | The worker's socket backlog | The worker to accept the connection | A backlog of 1,024 on the worker's unix socket |
 | 6 | The worker's event loop | The worker's one thread to be free of the requests before it | Nothing; this is the real queue |
@@ -47,7 +47,8 @@ worker. A request carrying none of them, such as a token request from a
 client's server, goes to the worker with the fewest requests in flight.
 
 **Bulk traffic has its own lane.** Paths listed in `workers.batch` (by default
-`/scim` and the two Shared Signals receivers) are sent only to a share of the
+`/scim` and the Shared Signals receivers of the console, the portal and the
+reports application) are sent only to a share of the
 workers (`workers.batchWorkerShare`, default 50%), and only
 `workers.batchConcurrency` of them (default 8) are in flight at once. The rest
 wait in a list of at most `workers.batchQueueLimit` (default 5,000) for at most

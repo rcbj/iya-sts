@@ -242,9 +242,11 @@
 - section: Administration
   items:
     - { title: Admin console, url: /admin-console.html }
+    - { title: Security Administrator, url: /security-administrator.html }
     - { title: Audit export destinations, url: /audit-export.html }
     - { title: Management API, url: /management-api.html }
     - { title: Account API, url: /account-api.html }
+    - { title: Sign-in API, url: /authn-api.html }
     - { title: Transaction replay protection, url: /transactions.html }
 
 - section: Protocol debugger

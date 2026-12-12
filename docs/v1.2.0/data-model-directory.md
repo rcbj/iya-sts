@@ -677,7 +677,7 @@ No SCHEMA export. A group grants nothing by being a group.
 | `displayName` | one | RFC | `2.16.840.1.113730.3.1.241` | The name OpenID Provider Commands metadata shows for the group, where it differs from cn. |
 | `federationRelationship` | several | this service | `1.3.6.1.4.1.67607.1.1.172` | On a group a federation relationship's group provisioning created: that relationship's id. A later sign-in through the relationship may add people only to groups carrying its mark. |
 | `mail` | several | RFC | `0.9.2342.19200300.100.1.3` | The address a notice to the group is sent to (#989). The operator's to set; nothing verifies it. |
-| `member` | several | RFC | `2.5.4.31` | The group's members, one DN per value. Deleting a person leaves their DN here: the directory keeps no referential integrity. |
+| `member` | several | RFC | `2.5.4.31` | The group's members, one DN per value. A member that names no entry is refused, and deleting an entry takes its DN out of every group. |
 | `memberUid` | several | RFC | `1.3.6.1.1.1.1.12` | The members of a posixGroup (RFC 2307), one bare username per value, read beside member. |
 | `scimExternalId` | one | this service | `1.3.6.1.4.1.67607.1.1.417` | SCIM's externalId of a Group, which /scim/v2 stores verbatim (models/scim/scim.tsp). The People section names it on people and groups. |
 | `stsAttributePolicy` | one | this service | `1.3.6.1.4.1.67607.1.1.495` | The named attribute policy this group's members are held to, or `default`. Set on the group's page or with POST /admin-api/groups/set-policy, which accepts only a policy the realm holds. |
@@ -742,7 +742,7 @@ Returned or computed for an entry. Not a container.
 | `createTimestamp` | one | RFC | `2.5.18.1` | RFC 4512 generalized time. |
 | `entryDN` | one | RFC | `1.3.6.1.1.20` | RFC 5020. Computed at search time. |
 | `entryUUID` | one | RFC | `1.3.6.1.1.16.4` | RFC 4530. Assigned at creation and kept through a rename. |
-| `memberOf` | several | not stated |  | A person's groups, derived from member. Never stored. |
+| `memberOf` | several | not stated |  | A person's groups, as written on the person by a client. Nothing maintains it from member, so it can disagree with the groups. |
 | `modifyTimestamp` | one | RFC | `2.5.18.2` | RFC 4512 generalized time. |
 | `stsEntryUuidAlias` | several | this service | `1.3.6.1.4.1.67607.1.1.566` | The losing entryUUID of a two-process create race. |
 
