@@ -18574,7 +18574,14 @@ shape, in either mode (the credential check below has one).
   generated from `models/api/*.tsp`) leaves `example` and `examples` unread.
   The name list, and the false positives that shaped it (bare `secret` on
   the `application.secret-revealed` audit row, dual control's
-  `(withheld)`), are argued at `CREDENTIAL_NAMES`. **A new free-form site
+  `(withheld)`), are argued at `CREDENTIAL_NAMES`. **And held to its
+  specification's schema, logged only (#2672)**: every JWK (an object with
+  a string `kty`) against `JWK_PUBLIC`, an RFC 7517 public key per type, and
+  an `openapi` place against the OpenAPI 3.1 meta-schema pinned in
+  `specification_schemas/` (Apache-2.0, in `REUSE.toml`), its
+  `$dynamicRef: "#meta"` compiled as a `$ref`, which ajv 8 otherwise gets
+  wrong. A mismatch is `STS-API-0151`, once per operation, status and place,
+  and the answer is sent. **A new free-form site
   that relays a credential on purpose is a design problem, not a reason to
   widen the exemptions.**
 * **NO MEMBER IS `required` UNLESS EVERY BRANCH SENDS IT**: the management API

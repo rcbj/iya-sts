@@ -31823,6 +31823,18 @@ const CODES = [
       'answer was sent: a bound says something unusual arrived, not that ' +
       'it is wrong.',
     spec: 'none: the answer is sent' },
+  { code: 'STS-API-0151',
+    summary: 'An answer of an API this service publishes an OpenAPI ' +
+      'document for relays a free-form value that does not meet its ' +
+      'specification\'s own schema (#2672): a JWK (an object carrying ' +
+      'kty) that is not an RFC 7517 public key of a registered type, or a ' +
+      'piece of an OpenAPI document that is not OpenAPI 3.1 by the pinned ' +
+      'meta-schema. Logged once per operation, status and place, naming ' +
+      'the keys and schema keywords and never a value, and the answer was ' +
+      'sent: a partner\'s odd value must not turn a page into a failure. ' +
+      'Also said once if one of those schemas would not compile, after ' +
+      'which the process does not hold values to it.',
+    spec: 'none: the answer is sent' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +

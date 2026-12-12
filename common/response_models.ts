@@ -90,12 +90,34 @@
 //     which `problemOf()` takes before it returns. The check is synchronous,
 //     so no other answer's findings can be in that list.
 //
+// **AND A FREE-FORM VALUE IS HELD TO ITS SPECIFICATION'S OWN SCHEMA, AND A
+// MISMATCH IS LOGGED, NEVER REFUSED (#2672, rcbj's decision of 2026-12-12 on
+// #1367).** These are partners' and other specifications' documents, and a
+// partner's odd value must not turn an operator's page into a 500. Two
+// schemas, the only two worth pinning (DID Core, SET claims and FIDO MDS3
+// have none: the credential check is what guards them):
+//
+//   * **A PIECE OF AN OPENAPI DOCUMENT** (a place marked `x-free-form-kind:
+//     openapi`) against the OpenAPI 3.1 meta-schema, pinned as a copy in
+//     `specification_schemas/` (`OPENAPI_META`).
+//   * **EVERY JWK** — an object whose `kty` is a string, anywhere in a
+//     free-form value: a device's key, a JWK Set's keys, a federation
+//     statement's `jwks` — against an RFC 7517 public-key schema per key
+//     type (`JWK_PUBLIC`).
+//
+// A mismatch is `STS-API-0151`, logged once per operation, status and
+// place (not per answer, and not per way of failing), and the answer is
+// sent unchanged. The two validators are compiled on first use in an ajv of
+// their own (JSON Schema 2020-12, which the meta-schema is written in), so a
+// process that never relays such a value never compiles them.
+//
 // A LIBRARY (rule 3): it registers no route of its own, and requires
 // `helpers`, `error_codes` and `config`, all already loaded by anything that
 // installs it.
 // ---------------------------------------------------------------------------
 
 import AjvModule = require('ajv');
+import Ajv2020Module = require('ajv/dist/2020');
 import addFormatsModule = require('ajv-formats');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
@@ -106,6 +128,7 @@ type Json = any;
 // `any` for the type checker (#50): CommonJS modules whose declared types are
 // ES default exports, as `mgmt-api/admin_api.ts` says of the same two.
 const Ajv: any = AjvModule;
+const Ajv2020: any = Ajv2020Module;
 const addFormats: any = addFormatsModule;
 
 const CODE = 'STS-API-0139';
@@ -115,6 +138,71 @@ const POLLUTED = 'STS-API-0146';
 const CREDENTIAL = 'STS-API-0149';
 
 const BOUNDS = 'STS-API-0150';
+
+const SPECIFICATION = 'STS-API-0151';
+
+// THE OPENAPI 3.1 META-SCHEMA, as https://spec.openapis.org/oas/3.1/schema/
+// 2025-09-15 publishes it (the latest iteration of the 3.1 schema; the
+// OpenAPI Initiative's, Apache-2.0, declared in REUSE.toml and LICENSE.md),
+// copied byte for byte. It is the schema of 3.1 documents WITHOUT Schema
+// Object validation: a schema inside the document is only an object or a
+// boolean to it. A newer iteration is a new file and a changed line here.
+const OPENAPI_META: Json =
+  require('./specification_schemas/openapi-3.1-schema-2025-09-15.json');
+
+// The members an OpenAPI document has at its root (OpenAPI 3.1.1 section
+// 4.8.1). A free-form place named one of these holds that member's value.
+const OPENAPI_ROOT = ['openapi', 'info', 'jsonSchemaDialect', 'servers',
+  'paths', 'webhooks', 'components', 'security', 'tags', 'externalDocs'];
+
+// A base64url string with no padding (RFC 7515 section 2), which is how RFC
+// 7518 writes every key parameter.
+const B64U = { type: 'string', pattern: '^[A-Za-z0-9_-]+$' };
+
+// AN RFC 7517 PUBLIC KEY, PER `kty`. The members RFC 7517 section 4 gives
+// every key, typed; then each key type's required public parameters: RSA's
+// `n` and `e` (RFC 7518 section 6.3.1), EC's `crv`, `x` and `y` on the
+// curves JOSE registers (RFC 7518 section 6.2.1, and secp256k1 by RFC 8812),
+// OKP's `crv` and `x` (RFC 8037 section 2), and AKP's `alg` and `pub` (RFC
+// 9964 section 3), which is also how the ML-DSA composites this service
+// signs with are written (`ML-DSA-87-ES384` and the rest, at their
+// provisional names). `oct` is not a public key, so it does not match, and
+// neither does a type nobody registered. Other members are allowed: RFC
+// 7517 section 4 lets a key carry members it does not define. A private
+// member is not this schema's business, but the credential check's.
+const JWK_PUBLIC = {
+  type: 'object',
+  required: ['kty'],
+  properties: {
+    kty: { enum: ['RSA', 'EC', 'OKP', 'AKP'] },
+    use: { type: 'string' },
+    key_ops: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+    alg: { type: 'string' },
+    kid: { type: 'string' },
+    x5u: { type: 'string', format: 'uri' },
+    // RFC 7517 section 4.7: base64, not base64url, and padded.
+    x5c: { type: 'array', minItems: 1,
+           items: { type: 'string', pattern: '^[A-Za-z0-9+/]+={0,2}$' } },
+    x5t: B64U,
+    'x5t#S256': B64U
+  },
+  allOf: [
+    { if: { properties: { kty: { const: 'RSA' } } },
+      then: { required: ['n', 'e'], properties: { n: B64U, e: B64U } } },
+    { if: { properties: { kty: { const: 'EC' } } },
+      then: { required: ['crv', 'x', 'y'],
+              properties: { crv: { enum: ['P-256', 'P-384', 'P-521',
+                                          'secp256k1'] },
+                            x: B64U, y: B64U } } },
+    { if: { properties: { kty: { const: 'OKP' } } },
+      then: { required: ['crv', 'x'],
+              properties: { crv: { enum: ['Ed25519', 'Ed448', 'X25519',
+                                          'X448'] },
+                            x: B64U } } },
+    { if: { properties: { kty: { const: 'AKP' } } },
+      then: { required: ['alg', 'pub'], properties: { pub: B64U } } }
+  ]
+};
 
 // The setting choosing whether a credential in a free-form value is refused
 // (`block`, the default) or only logged (`log`).
@@ -147,12 +235,12 @@ interface Deps {
 
 // One thing the `x-free-form` keyword found in the answer being checked.
 interface Finding {
-  kind: 'credential' | 'bounds';
+  kind: 'credential' | 'bounds' | 'specification';
   // Where the free-form value is, as a JSON Pointer with every array index
   // written `*`, so one place in a list of rows is one place.
   place: string;
-  // The member's path inside it, by name (`/keys/*/d`), or what was
-  // exceeded (`depth 40`).
+  // The member's path inside it, by name (`/keys/*/d`), what was exceeded
+  // (`depth 40`), or how it does not meet its specification's schema.
   what: string;
 }
 
@@ -190,6 +278,14 @@ class ResponseModels {
   // checking, or null between answers. One list, because the check is
   // synchronous: nothing else validates while it is set.
   private findings: Finding[] | null = null;
+
+  // The specifications' validators (#2672), compiled on first use: `openapi`
+  // and `jwk`, each a function, or `null` once its compile failed, which
+  // is said once and stops that check in this process rather than failing
+  // an answer: the check only ever logs.
+  private readonly specValidators = new Map<string, Json>();
+
+  private specAjv: Json = null;
 
   // THE MEMBER NAMES A CREDENTIAL TRAVELS UNDER, compared after the name is
   // lowercased and every `_` and `-` removed (`client_secret`, `clientSecret`
@@ -294,7 +390,8 @@ class ResponseModels {
         if (self.findings) {
           self.inspect(data, String((cxt && cxt.instancePath) || ''),
                        self.findings,
-                       String((parent && parent['x-free-form-kind']) || ''));
+                       String((parent && parent['x-free-form-kind']) || ''),
+                       String((cxt && cxt.parentDataProperty) || ''));
         }
         return true;
       }
@@ -315,9 +412,13 @@ class ResponseModels {
    * @param out - where each finding is added
    * @param kind - the model's `x-free-form-kind`, or ''. `openapi` (a piece
    *   of an OpenAPI document this service generates from its own models)
-   *   leaves `example` and `examples` unread: see `ILLUSTRATIONS`.
+   *   leaves `example` and `examples` unread: see `ILLUSTRATIONS`. It is
+   *   also held to the OpenAPI 3.1 meta-schema (#2672).
+   * @param member - the member name the value is at, which says which part
+   *   of an OpenAPI document it is
    */
-  inspect(value: Json, at: string, out: Finding[], kind?: string): void {
+  inspect(value: Json, at: string, out: Finding[], kind?: string,
+          member?: string): void {
     const { log } = this.deps;
     log.debug("Entering ResponseModels.inspect().");
     const place = ResponseModels.normalised(at) || '/';
@@ -325,7 +426,10 @@ class ResponseModels {
     const jwk = ResponseModels.JWK_PRIVATE;
     const illustrations = kind === 'openapi';
     const seen = new Set<string>();
-    const add = function (kind: 'credential' | 'bounds', what: string) {
+    const self = this;
+    const keys: { v: Json; path: string }[] = [];
+    const add = function (kind: 'credential' | 'bounds' | 'specification',
+                          what: string) {
       log.debug("Entering ResponseModels.inspect() add().");
       const key = kind + ' ' + what;
       if (!seen.has(key)) {
@@ -356,28 +460,31 @@ class ResponseModels {
       }
       // Own members only: a walk of somebody else's value never reads what
       // a polluted prototype would add (`notePollution()`).
-      const keys = Object.keys(v);
-      nodes += keys.length;
+      const members = Object.keys(v);
+      nodes += members.length;
       const kty = typeof v.kty === 'string' ? v.kty : null;
-      for (const k of keys) {
-        const member = v[k];
+      if (kty !== null) {
+        keys.push({ v: v, path: one.path || '/' });
+      }
+      for (const k of members) {
+        const child = v[k];
         if (illustrations && ResponseModels.ILLUSTRATIONS.has(k)) {
           continue;
         }
-        const filled = typeof member === 'string' && member.length > 0 &&
-          !ResponseModels.MASK.test(member);
+        const filled = typeof child === 'string' && child.length > 0 &&
+          !ResponseModels.MASK.test(child);
         const path = one.path + '/' + ResponseModels.escaped(k);
         if (filled &&
             names.has(k.toLowerCase().replace(/[_-]/g, ''))) {
           add('credential', path);
         } else if (kty !== null && jwk.has(k) &&
-                   (filled || (k === 'oth' && Array.isArray(member) &&
-                               member.length > 0))) {
+                   (filled || (k === 'oth' && Array.isArray(child) &&
+                               child.length > 0))) {
           add('credential', path);
         } else if (kty === 'oct' && k === 'k' && filled) {
           add('credential', path);
         }
-        stack.push({ v: member, path: path, depth: one.depth + 1 });
+        stack.push({ v: child, path: path, depth: one.depth + 1 });
       }
     }
     if (deepest > ResponseModels.MAX_DEPTH) {
@@ -387,7 +494,126 @@ class ResponseModels {
       add('bounds', 'size ' + nodes + ' members and elements over ' +
           ResponseModels.MAX_NODES);
     }
+    // THE SPECIFICATIONS' SCHEMAS (#2672), after the walk that found the
+    // keys, so a value is read once for names and then validated where it
+    // claims to be something with a schema.
+    keys.forEach(function (key: { v: Json; path: string }) {
+      const wrong = self.specProblem('jwk', key.v);
+      if (wrong) {
+        add('specification', 'the JWK at ' + key.path + ' is not an RFC ' +
+            '7517 public key: ' + wrong);
+      }
+    });
+    if (kind === 'openapi' && member && OPENAPI_ROOT.indexOf(member) >= 0) {
+      const wrong = this.specProblem('openapi',
+                                     ResponseModels.asDocument(member, value));
+      if (wrong) {
+        add('specification', 'its OpenAPI document\'s ' + member + ' is not ' +
+            'OpenAPI 3.1: ' + wrong);
+      }
+    }
     log.debug("Leaving ResponseModels.inspect().");
+  }
+
+  /**
+   * A document the OpenAPI 3.1 meta-schema can be asked about, holding one
+   * root member's value: the place is a member of a document, and the
+   * meta-schema describes a whole one. What is filled in is the least the
+   * root requires (`openapi`, `info`, and one of `paths`, `components`,
+   * `webhooks`), so a mismatch is the value's.
+   *
+   * @param member - the root member the value is
+   * @param value - its value
+   * @returns the document
+   */
+  static asDocument(member: string, value: Json): Json {
+    helpers.log.debug("Entering ResponseModels.asDocument().");
+    const doc: Json = { openapi: '3.1.1', info: { title: '-', version: '-' } };
+    doc[member] = value;
+    if (!('paths' in doc) && !('components' in doc) && !('webhooks' in doc)) {
+      doc.paths = {};
+    }
+    helpers.log.debug("Leaving ResponseModels.asDocument().");
+    return doc;
+  }
+
+  /**
+   * How a value fails a specification's schema, or '' where it meets it:
+   * key names and schema keywords, never a value, as `describeErrors()`
+   * says. A validator that would not compile checks nothing (said once).
+   *
+   * @param which - `openapi` or `jwk`
+   * @param value - the value
+   * @returns the description, or ''
+   */
+  specProblem(which: string, value: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering ResponseModels.specProblem(). " + which);
+    const validate = this.specValidator(which);
+    if (!validate || validate(value)) {
+      log.debug("Leaving ResponseModels.specProblem(). Meets it.");
+      return '';
+    }
+    log.debug("Leaving ResponseModels.specProblem(). Does not.");
+    return this.describeErrors(validate.errors).split('; ').slice(0, 3)
+      .join('; ');
+  }
+
+  private specValidator(which: string): Json {
+    const { log, tag } = this.deps;
+    log.debug("Entering ResponseModels.specValidator(). " + which);
+    if (this.specValidators.has(which)) {
+      log.debug("Leaving ResponseModels.specValidator(). Compiled.");
+      return this.specValidators.get(which);
+    }
+    let validate: Json = null;
+    try {
+      if (!this.specAjv) {
+        // JSON Schema 2020-12, the meta-schema's dialect; the same options
+        // as the models' ajv: a validator never changes what it reads.
+        this.specAjv = new Ajv2020({ strict: false, allErrors: true,
+                                     coerceTypes: false, useDefaults: false });
+        addFormats(this.specAjv);
+        // The meta-schema's own format for a media type range (RFC 9110
+        // section 12.5.1). ajv has none, and an unknown format would be
+        // said on the console at every compile; it only names keys here.
+        this.specAjv.addFormat('media-range', true);
+      }
+      validate = this.specAjv.compile(which === 'openapi'
+        ? ResponseModels.openapiMeta() : JWK_PUBLIC);
+    } catch (e: Json) {
+      log.debug("Caught in ResponseModels.specValidator(): " +
+                ((e && e.message) || e));
+      (log.warn || log.error).call(log, tag('STS-API-0151') + 'The ' +
+        which + ' schema would not compile, so this process does not hold ' +
+        'free-form values to it: ' + String((e && e.message) || e));
+      validate = null;
+    }
+    this.specValidators.set(which, validate);
+    log.debug("Leaving ResponseModels.specValidator().");
+    return validate;
+  }
+
+  /**
+   * The pinned OpenAPI 3.1 meta-schema, as this process compiles it: the
+   * copy, with its four `$dynamicRef: "#meta"` written as `$ref` to its own
+   * `$defs/schema`. The dynamic reference exists so that the dialect's
+   * schema (`schema-base`) can extend what a Schema Object is; in this
+   * iteration nothing extends it, so it resolves to `$defs/schema`, and the
+   * two mean the same. ajv 8 resolved it otherwise: it applied the Media
+   * Type Object's `unevaluatedProperties: false` to the Schema Object
+   * inside it, and every one of this service's six documents failed on
+   * every schema's `type` and `$ref`. With the substitution all six meet
+   * it, which `tests/openapi_response_models.js` holds.
+   *
+   * @returns the schema to compile
+   */
+  static openapiMeta(): Json {
+    helpers.log.debug("Entering ResponseModels.openapiMeta().");
+    const text = JSON.stringify(OPENAPI_META)
+      .split('"$dynamicRef":"#meta"').join('"$ref":"#/$defs/schema"');
+    helpers.log.debug("Leaving ResponseModels.openapiMeta().");
+    return JSON.parse(text);
   }
 
   // A JSON Pointer with every array index written `*`: one place in a list of
@@ -693,6 +919,20 @@ class ResponseModels {
         leaks.push(where);
         return;
       }
+      if (f.kind === 'specification') {
+        // Once per operation, status and place (#2672): how a partner's
+        // value fails can vary by answer, and each way is not news.
+        const at = operation + ' answered ' + status + ': a free-form ' +
+          'value at ' + f.place;
+        if (!self.logged.has('specification ' + at) &&
+            self.logged.size < MAX_LOGGED) {
+          self.logged.add('specification ' + at);
+          (log.warn || log.error).call(log, tag('STS-API-0151') +
+            'An answer relays a value that does not meet its ' +
+            'specification\'s schema, and was sent: ' + at + ': ' + f.what);
+        }
+        return;
+      }
       const line = operation + ' answered ' + status + ': a free-form value ' +
         'at ' + f.place + ' is beyond its bound (' + f.what + ')';
       if (!self.logged.has(line) && self.logged.size < MAX_LOGGED) {
@@ -933,8 +1173,12 @@ class ResponseModels {
     (errors || []).slice().sort(function (a: Json, b: Json) {
       return depth(b) - depth(a);
     }).forEach(function (e: Json) {
+      // A member the answer has and the model lacks, or one the schema
+      // requires and the value lacks: a name either way, never a value.
       const member = e.params && e.params.additionalProperty
-        ? ' "' + e.params.additionalProperty + '"' : '';
+        ? ' "' + e.params.additionalProperty + '"'
+        : (e.params && e.params.missingProperty
+          ? ' "' + e.params.missingProperty + '"' : '');
       said.add((e.instancePath || '/') + ' ' + e.keyword + member);
     });
     log.debug("Leaving ResponseModels.describeErrors().");
@@ -982,6 +1226,7 @@ export = {
   POLLUTED: POLLUTED,
   CREDENTIAL: CREDENTIAL,
   BOUNDS: BOUNDS,
+  SPECIFICATION: SPECIFICATION,
   CREDENTIAL_SETTING: CREDENTIAL_SETTING,
   RETRY_MS: RETRY_MS,
   install: function (app: Json, prefix: string, documentOf: () => Json,
