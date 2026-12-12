@@ -222,8 +222,8 @@ class WsDecryptionKey {
    * writes it onto its entry, replacing the one it held.
    *
    * @param identifier - the application
-   * @param body - `keyAlg` (`rsa-3072` by default, `ec-p256`, or
-   *   `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`), `days`
+   * @param body - `keyAlg` (`rsa-3072` by default, `ec-p256`, `ec-p384`
+   *   (#2660), or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`), `days`
    * @param ctx - `actor`, `via`
    * @returns a promise of `{ ok: true, message, wstrustDecryption }`, or a
    *   refusal with its code marked

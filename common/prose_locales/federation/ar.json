@@ -464,8 +464,8 @@
     "text": "اشترط توقيع LogoutRequest وLogoutResponse في SAML لدى الشريك، كما يقول saml-profiles-2.0-os section 4.4.4.1 إنهما يجب أن يكونا موقّعين. مشغّل افتراضياً ومشغّل دائماً في وضع المنتج، حيث يُرفض إطفاؤه (STS-FED-0132). المطفأ — التطوير فقط — يقبل رسالة تسجيل خروج غير موقعة، فيتيح لمن يستطيع تسمية جلسة الشريك لشخص أن ينهيها: شريك قيد الاختبار لا يستطيع التوقيع بعد هو السبب الوحيد. توقيع موجود يُتحقق منه في الحالين."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "نوع المفتاح الذي يشفّر الشريك إليه: rsa-3072 (الافتراضي لـ SAML 2.0 وWS-Federation) أو ec-p256 (الافتراضي لـ OpenID Connect) — أو، لـ OpenID Connect فقط، مفتاح ما بعد الكم (#82): x-wing (HPKE-10-KE، ML-KEM-768 + X25519) أو ml-kem-768 (ML-KEM-768)، مفتاح AKP يُنشر في JWKS العلاقة بلا شهادة، من Internet-Drafts لا ينفّذها إلا قليل من الشركاء بعد. تغييره يصدر مفتاحاً جديداً من ذلك النوع فوراً ويبقي القديم لمدة federation.encryptionKeyGraceS، كما يفعل التدوير."
+    "en": "3c1a87044ac471e4",
+    "text": "نوع المفتاح الذي يشفّر الشريك إليه: rsa-3072 (الافتراضي لـ SAML 2.0 وWS-Federation) أو ec-p256 (الافتراضي لـ OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — أو، لـ OpenID Connect فقط، مفتاح ما بعد الكم (#82): x-wing (HPKE-10-KE، ML-KEM-768 + X25519) أو ml-kem-768 (ML-KEM-768)، مفتاح AKP يُنشر في JWKS العلاقة بلا شهادة، من Internet-Drafts لا ينفّذها إلا قليل من الشركاء بعد. تغييره يصدر مفتاحاً جديداً من ذلك النوع فوراً ويبقي القديم لمدة federation.encryptionKeyGraceS، كما يفعل التدوير."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

@@ -1056,8 +1056,8 @@
     "text": "Vad partnerns `DigestMethod` än namnger, ur den vendorerade tabellen nedan."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Ett krypteringsnyckelpar per SAML 2.0-, WS-Federation- eller OpenID Connect-relation, skapat när relationen skapas: RSA 3072 eller EC P-256 under sfärens Intermediate, eller för OpenID Connect X-Wing eller ML-KEM-768, som inte bär något certifikat. Dess privata halva förseglas under nyckelkrypteringsnyckeln överallt där nycklar är beständiga; en rotation behåller den nyckel den ersatte under `federation.encryptionKeyGraceS`, och bara den aktuella nyckeln publiceras. Det den signerar, signerar den med sfärens signeringsnyckel."
+    "en": "0bc95804de1d04eb",
+    "text": "Ett krypteringsnyckelpar per SAML 2.0-, WS-Federation- eller OpenID Connect-relation, skapat när relationen skapas: RSA 3072 eller EC P-256/P-384 under sfärens Intermediate, eller för OpenID Connect X-Wing eller ML-KEM-768, som inte bär något certifikat. Dess privata halva förseglas under nyckelkrypteringsnyckeln överallt där nycklar är beständiga; en rotation behåller den nyckel den ersatte under `federation.encryptionKeyGraceS`, och bara den aktuella nyckeln publiceras. Det den signerar, signerar den med sfärens signeringsnyckel."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

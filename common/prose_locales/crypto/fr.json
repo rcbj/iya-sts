@@ -1056,8 +1056,8 @@
     "text": "Ce que nomme le `DigestMethod` du partenaire, parmi la table vendorisée ci-dessous."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
+    "en": "0bc95804de1d04eb",
+    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256/P-384 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

@@ -464,8 +464,8 @@
     "text": "要求伙伴的 SAML LogoutRequest 和 LogoutResponse 已签名，正如 saml-profiles-2.0-os 第 4.4.4.1 节规定它们必须如此。默认开启，并且在产品模式中始终开启，在那里关闭它会被拒绝（STS-FED-0132）。关闭（仅限开发）则接受未签名的注销消息，这会让任何能叫出某人伙伴会话的人结束该会话：唯一的理由是正在测试的伙伴尚不能签名。无论如何，存在的签名都会被验证。"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "伙伴加密时使用的密钥种类：rsa-3072（SAML 2.0 和 WS-Federation 的默认值）或 ec-p256（OpenID Connect 的默认值）——或者，仅对 OpenID Connect，使用后量子密钥（#82）：x-wing（HPKE-10-KE，ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），即在关系的 JWKS 中发布、不带证书的 AKP 密钥，出自目前很少有伙伴实现的互联网草案。更改它会立即签发一个该种类的新密钥，并像轮换一样将旧密钥保留 federation.encryptionKeyGraceS。"
+    "en": "3c1a87044ac471e4",
+    "text": "伙伴加密时使用的密钥种类：rsa-3072（SAML 2.0 和 WS-Federation 的默认值）或 ec-p256（OpenID Connect 的默认值）、ec-p384（#2660，CNSA，P-384 上的 ECDH）——或者，仅对 OpenID Connect，使用后量子密钥（#82）：x-wing（HPKE-10-KE，ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），即在关系的 JWKS 中发布、不带证书的 AKP 密钥，出自目前很少有伙伴实现的互联网草案。更改它会立即签发一个该种类的新密钥，并像轮换一样将旧密钥保留 federation.encryptionKeyGraceS。"
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

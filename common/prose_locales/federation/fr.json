@@ -464,8 +464,8 @@
     "text": "EXIGER QUE LA LogoutRequest ET LA LogoutResponse SAML DU PARTENAIRE SOIENT SIGNÉES, comme saml-profiles-2.0-os section 4.4.4.1 dit qu’elles DOIVENT l’être. ACTIVÉ par défaut et TOUJOURS activé en mode produit, où le désactiver est refusé (STS-FED-0132). Désactivé — en développement uniquement — accepte un message de déconnexion NON SIGNÉ, ce qui permet à quiconque peut nommer la session partenaire d’une personne d’y mettre fin : un partenaire en test qui ne sait pas encore signer est la seule raison de le faire. Une signature PRÉSENTE est vérifiée dans tous les cas."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "LE TYPE DE CLÉ VERS LEQUEL CHIFFRE UN PARTENAIRE : rsa-3072 (la valeur par défaut pour SAML 2.0 et WS-Federation) ou ec-p256 (la valeur par défaut pour OpenID Connect) — ou, pour OpenID Connect uniquement, une clé post-quantique (#82) : x-wing (HPKE-10-KE, ML-KEM-768 + X25519) ou ml-kem-768 (ML-KEM-768), une clé AKP publiée dans le JWKS de la relation sans certificat, issue d’Internet-Drafts que peu de partenaires implémentent encore. La modifier émet immédiatement une nouvelle clé de ce type et conserve l’ancienne pendant federation.encryptionKeyGraceS, comme le fait un renouvellement."
+    "en": "3c1a87044ac471e4",
+    "text": "LE TYPE DE CLÉ VERS LEQUEL CHIFFRE UN PARTENAIRE : rsa-3072 (la valeur par défaut pour SAML 2.0 et WS-Federation) ou ec-p256 (la valeur par défaut pour OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — ou, pour OpenID Connect uniquement, une clé post-quantique (#82) : x-wing (HPKE-10-KE, ML-KEM-768 + X25519) ou ml-kem-768 (ML-KEM-768), une clé AKP publiée dans le JWKS de la relation sans certificat, issue d’Internet-Drafts que peu de partenaires implémentent encore. La modifier émet immédiatement une nouvelle clé de ce type et conserve l’ancienne pendant federation.encryptionKeyGraceS, comme le fait un renouvellement."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

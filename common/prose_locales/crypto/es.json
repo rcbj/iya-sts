@@ -1056,8 +1056,8 @@
     "text": "Lo que nombre el `DigestMethod` del socio, de la tabla incorporada de abajo."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Un par de claves de cifrado por relación SAML 2.0, WS-Federation u OpenID Connect, creado al crear la relación: RSA 3072 o EC P-256 bajo la Intermediate del dominio o, para OpenID Connect, X-Wing o ML-KEM-768, que no llevan certificado. Su mitad privada se sella bajo la clave de cifrado de claves dondequiera que las claves persistan; una rotación conserva la que reemplazó durante `federation.encryptionKeyGraceS`, y solo se publica la clave actual. Lo que firma, lo firma con la clave de firma del dominio."
+    "en": "0bc95804de1d04eb",
+    "text": "Un par de claves de cifrado por relación SAML 2.0, WS-Federation u OpenID Connect, creado al crear la relación: RSA 3072 o EC P-256/P-384 bajo la Intermediate del dominio o, para OpenID Connect, X-Wing o ML-KEM-768, que no llevan certificado. Su mitad privada se sella bajo la clave de cifrado de claves dondequiera que las claves persistan; una rotación conserva la que reemplazó durante `federation.encryptionKeyGraceS`, y solo se publica la clave actual. Lo que firma, lo firma con la clave de firma del dominio."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

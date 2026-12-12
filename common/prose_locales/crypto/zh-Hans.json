@@ -1056,8 +1056,8 @@
     "text": "合作方 `DigestMethod` 所指明的任何算法，取自下方的内置副本表。"
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "每个 SAML 2.0、WS-Federation 或 OpenID Connect 联合关系一个加密密钥对，在创建关系时生成：在领域中间 CA 之下的 RSA 3072 或 EC P-256，或者对于 OpenID Connect 为 X-Wing 或 ML-KEM-768，它们不带证书。凡是密钥持久化之处，其私钥部分都在密钥加密密钥下封存；轮换会将被替换的密钥保留 `federation.encryptionKeyGraceS`，且只发布当前密钥。它签名的内容，使用领域的签名密钥签名。"
+    "en": "0bc95804de1d04eb",
+    "text": "每个 SAML 2.0、WS-Federation 或 OpenID Connect 联合关系一个加密密钥对，在创建关系时生成：在领域中间 CA 之下的 RSA 3072 或 EC P-256/P-384，或者对于 OpenID Connect 为 X-Wing 或 ML-KEM-768，它们不带证书。凡是密钥持久化之处，其私钥部分都在密钥加密密钥下封存；轮换会将被替换的密钥保留 `federation.encryptionKeyGraceS`，且只发布当前密钥。它签名的内容，使用领域的签名密钥签名。"
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",

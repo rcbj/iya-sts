@@ -464,8 +464,8 @@
     "text": "KRÄV ATT PARTNERNS SAML LogoutRequest OCH LogoutResponse ÄR SIGNERADE, som saml-profiles-2.0-os avsnitt 4.4.4.1 säger att de MUST vara. PÅ som standard och ALLTID på i produktläge, där det avvisas att stänga av det (STS-FED-0132). Av — endast utveckling — godtar ett OSIGNERAT utloggningsmeddelande, vilket låter vem som helst som kan namnge en persons partnersession avsluta den: en partner under test som ännu inte kan signera är det enda skälet att göra det. En signatur som FINNS verifieras i båda fallen."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "DEN TYP AV NYCKEL SOM EN PARTNER KRYPTERAR TILL: rsa-3072 (standard för SAML 2.0 och WS-Federation) eller ec-p256 (standard för OpenID Connect) — eller, endast för OpenID Connect, en postkvantnyckel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) eller ml-kem-768 (ML-KEM-768), en AKP-nyckel som publiceras i relationens JWKS utan certifikat, från Internet-Drafts som få partner har implementerat än. Att ändra den utfärdar genast en ny nyckel av den typen och behåller den gamla i federation.encryptionKeyGraceS, som en rotation gör."
+    "en": "3c1a87044ac471e4",
+    "text": "DEN TYP AV NYCKEL SOM EN PARTNER KRYPTERAR TILL: rsa-3072 (standard för SAML 2.0 och WS-Federation) eller ec-p256 (standard för OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — eller, endast för OpenID Connect, en postkvantnyckel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) eller ml-kem-768 (ML-KEM-768), en AKP-nyckel som publiceras i relationens JWKS utan certifikat, från Internet-Drafts som få partner har implementerat än. Att ändra den utfärdar genast en ny nyckel av den typen och behåller den gamla i federation.encryptionKeyGraceS, som en rotation gör."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

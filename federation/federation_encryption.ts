@@ -227,24 +227,29 @@ class FederationEncryption {
     }
   }
 
-  // Which key type a management algorithm needs.
+  // WHICH KEYS A MANAGEMENT ALGORITHM CAN USE: those whose key type the
+  // model's `keyManagementForKeyType` pairs with it. It was one key type per
+  // algorithm (`keyTypeFor()`, ECDH meaning `ec-p256`) until #2660 added
+  // `ec-p384`, when a P-384 key would have been filtered out of its own
+  // relationship's decryption and every assertion to it refused as "no key"
+  // (STS-FED-0137). Read off the pairing, an EC key on either curve decrypts
+  // an ECDH-ES agreement — including a P-256 key still in its grace after a
+  // change of fedEncryptionKeyType to ec-p384, which is what the grace is
+  // for — and an RSA key never does.
   /**
-   * Returns the key type a key-management algorithm needs: `ec-p256` for ECDH,
-   * `rsa-3072` otherwise.
+   * Whether a key of this type can do a key-management algorithm, by the
+   * model's `keyManagementForKeyType` pairing.
    *
+   * @param keyType - the key row's type (`rsa-3072`, `ec-p256`, `ec-p384`,
+   *   `x-wing`, `ml-kem-768`)
    * @param management - the key-management algorithm
-   * @returns the key type
+   * @returns true when the pairing lists it
    */
-  static keyTypeFor(management: string): string {
-    log.debug("Entering FederationEncryption.keyTypeFor().");
-    log.debug("Leaving FederationEncryption.keyTypeFor().");
-    if (management === 'HPKE-10-KE') {
-      return 'x-wing';
-    }
-    if (management === 'ML-KEM-768') {
-      return 'ml-kem-768';
-    }
-    return /^ecdh/i.test(management) ? 'ec-p256' : 'rsa-3072';
+  static keyTypeFits(keyType: string, management: string): boolean {
+    log.debug("Entering FederationEncryption.keyTypeFits().");
+    const can = federation.MANAGEMENT_FOR_KEY[String(keyType)];
+    log.debug("Leaving FederationEncryption.keyTypeFits().");
+    return Array.isArray(can) && can.indexOf(String(management)) >= 0;
   }
 
   // -------------------------------------------------------------------------
@@ -270,8 +275,8 @@ class FederationEncryption {
     const policy = federation.encryptionPolicyOf(record);
     const keys = FederationEncryption.usableKeys(record, nowMs)
       .filter(function (row) {
-        return row.keyType === FederationEncryption.keyTypeFor(
-          policy.management);
+        return FederationEncryption.keyTypeFits(row.keyType,
+                                                policy.management);
       });
     if (!keys.length) {
       log.debug("Leaving FederationEncryption.decryptXml(). No key.");
@@ -395,10 +400,10 @@ class FederationEncryption {
                                ? alg : enc) + ' is refused in every mode.'
                       : '') };
     }
-    const wanted = FederationEncryption.keyTypeFor(policy.management);
     let keys = FederationEncryption.usableKeys(record, nowMs)
       .filter(function (row) {
-        return row.keyType === wanted;
+        return FederationEncryption.keyTypeFits(row.keyType,
+                                                policy.management);
       });
     // THE kid SELECTS, and never establishes (federation/CLAUDE.md, decision
     // 5): a kid naming a key this relationship does not hold, or no longer
@@ -415,8 +420,8 @@ class FederationEncryption {
                  ? 'it is encrypted to the key "' + header.kid + '", which ' +
                    'this relationship does not hold or no longer decrypts ' +
                    'with. The partner should fetch the JWKS again.'
-                 : 'this relationship holds no ' + wanted + ' encryption ' +
-                   'key. Rotate its encryption key.' };
+                 : 'this relationship holds no ' + policy.keyType + ' ' +
+                   'encryption key. Rotate its encryption key.' };
     }
     let last = '';
     for (let i = 0; i < keys.length; i++) {
