@@ -1978,7 +1978,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `format` | one of `pem`, `der`, `jwk`, `pkcs12` | yes | PKCS#12 is offered only for a key this service holds a certificate for — the signing key and the TLS key. |
 | `key` | string | yes | The `id` from GET /admin-api/keys. |
-| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. |
+| `password` | string |  | REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. Must be non-empty when `format` is `pkcs12`. |
 
 **200**: The exported files.
 
@@ -2485,7 +2485,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `confirm` | boolean, or one of `true`, `false`, `on` |  | Take the management API off the listener this call arrived on. |
-| `value` | string, or object | yes | The mapping: a JSON object, as text or as the object. |
+| `value` | string, or object | yes | As text it must be valid JSON. Each key is an application id or `*`, each value `{ listeners, advertised }`: `listeners` a non-empty array of listener ids that exist in this realm, `advertised` one of them (the first when absent). |
 
 **200**: That it is set.
 

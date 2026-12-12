@@ -2300,7 +2300,7 @@ Scope: `admin:write`.
 | `kind` | one of `passkey`, `security-key` |  | Which kind of authenticator to ask for; the realm's attachment setting decides either way. |
 | `lane` | one of `primary`, `pqc`, `classical` |  | The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical): `primary`, the person's own user handle, or `pqc`; `primary` otherwise. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered. |
 | `role` | string |  | Ignored since #1135: a passkey has no role. Accepted so that an older body is not refused. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: `enrolmentId`, `expiresAt`, `lane`, `kind` and `ceremony`, or why it was not begun.
@@ -2484,7 +2484,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `user` | string | yes |  |
+| `user` | string | yes | A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 
 **200**: Whether the pending upgrade was cancelled.
 
@@ -2593,8 +2593,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whose set was cleared. `sessionsEnded` counts the sessions a recovery code signed in, which were ended (#722); every other stays.
@@ -2652,8 +2652,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whether a factor was turned off. `sessionsEnded` counts the sessions the emailed second factor signed in, which were ended (#722); every other stays.
@@ -2701,8 +2701,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whose token was cleared, and the sessions its codes signed in, which were ended.
@@ -2763,8 +2763,8 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `credentialId` | string | yes | base64url, as WebAuthn produced it. |
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes |  |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whether the key was removed, or why it was not. `sessionsEnded` counts the sessions the key signed in, which were ended (#722); every other stays.
@@ -2826,8 +2826,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whose enrolment was cleared. `sessionsEnded` counts the sessions the app's codes signed in, which were ended (#722); every other stays.
@@ -2885,8 +2885,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whose credential was cleared, and the sessions its passwords signed in, which were ended.
@@ -2950,14 +2950,14 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `attributes` | object |  | What is known about them, as `{attribute: value}`. The names are the catalogue `GET /admin-api/users/new` publishes, in that document's own spelling, and they are the names the entry carries — so an `ldapsearch` shows exactly what was sent. **A NAME THAT IS NOT ON THE CATALOGUE IS REFUSED and the whole create fails**, rather than the value being ignored: silently dropping it would answer "created" to a request asking for something this did not do. `userPassword` is refused by that rule — use `credential` — and so is `uid`, which is `username`. An empty string is the same as sending nothing: the attribute is absent from the entry rather than present and empty. |
+| `attributes` | object |  | What is known about them, as `{attribute: value}`. The names are the catalogue `GET /admin-api/users/new` publishes, in that document's own spelling, and they are the names the entry carries — so an `ldapsearch` shows exactly what was sent. **A NAME THAT IS NOT ON THE CATALOGUE IS REFUSED and the whole create fails**, rather than the value being ignored: silently dropping it would answer "created" to a request asking for something this did not do. `userPassword` is refused by that rule — use `credential` — and so is `uid`, which is `username`. An empty string is the same as sending nothing: the attribute is absent from the entry rather than present and empty. In product mode nothing is invented whatever `invent` says, so `attributes` must supply every attribute the realm's attribute policy requires (by default cn, sn, givenName and mail; cn is derived from givenName and sn when absent), or the create is refused naming the missing ones. |
 | `credential` | one of `none`, `password`, `generate`, `activation` |  | How they first get in. **`generate` is the DEFAULT since 2026-09-12**: a password drawn to satisfy this realm's password policy (`GET /admin-api/policies`), set, and RETURNED ONCE in `password` — this service stores a scrypt hash and cannot produce it again. It costs one hash per create, about 70ms, so a bulk load that wants nobody holding anything sends `none`. `none` was the default before, and in development mode it is enough to sign in, since no password is checked there; `password`, hashing the `password` field onto the entry, and refused by the password policy in product mode when it does not meet it; `activation`, issuing a single-use link and returning it ONCE in `activationUrl` for you to send them, at which they choose a password, a security key or both. **A CREDENTIAL STEP THAT FAILS DOES NOT UNDO THE CREATE.** A password can only be written onto an entry that exists, so the person is there either way; the reply is `ok: true` with `credentialError` set and says so, because answering `ok: false` would send a caller to create them again and meet "that username is taken". |
 | `deliver` | one of `show`, `mail` |  | With `credential: activation`, `mail` (#63) sends the link to the address on the person's entry through the realm's mail transport and does NOT return it: the answer carries `mailedTo`. If it cannot be mailed the link is returned as with `show` (the default), with `mailError` saying why. |
 | `destination` | string |  | With `serviceAccount`: the DN of the push destination (an application entry) its rotated password is written to. |
 | `homeCell` | string |  | Only when this service is deployed as cells (#98): the id of the cell the person is homed in. Empty means the realm's `cells.homeCell`, or the cell that answers. Another cell's id makes the creation THERE; a cell the service does not have, or one in a jurisdiction the realm does not allow, is refused 400. Ignored in single-cell mode. |
 | `invent` | boolean |  | Whether to MAKE UP the attributes not sent. **Defaults to TRUE**, which is what this operation has always done and what its own description above promises: `vc_claims.js` invents a consistent person per username, so the entry and any credential issued for them agree from the start. Send `false` for an entry carrying ONLY what you sent — its object classes, its uid, a description and your attributes. That is what the console's form does. It is not a promise the entry stays that way: the Populate button on /admin/vc fills every missing SELECTED attribute on every person, and does not know which were typed. |
 | `note` | string |  | Optional. What the entry's `description` says about why it exists; the default says it was created by hand rather than by authenticating. An `attributes.description` wins over it, because an operator's own sentence about a person is the more useful one and two values would be the entry answering the question twice. |
-| `owners` | list |  | With `serviceAccount`: the people and groups answerable for it (#600) — each a DN, a username or a group's cn; an array, or a string of one per line. At least one while the policy's `requireOwner` is on (the default). |
+| `owners` | list |  | With `serviceAccount` true, at least one owner is required while the realm's service-account policy has requireOwner on (the default). |
 | `owners[]` | string |  |  |
 | `password` | string |  | Read only when `credential` is `password`. Hashed with scrypt by credentials.js and never stored or logged in the clear; nothing in this service can show it again. |
 | `passwordConfirm` | string |  | Optional, and CHECKED WHERE SENT: the console's form always sends it, because a mistyped password nobody can read back is a person who cannot sign in and nobody who can say why. An API caller with one value has nothing to mistype against and may omit it. |
@@ -3432,7 +3432,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `reason` | string |  | Recorded on the audit row. |
 | `riscReason` | one of `hijacking`, `bulk-account` |  | RISC account-disabled's `reason` (section 2.2), sent to receivers; omitted when not given (#146). |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: Whether anything changed, and in `ended` what the global logout ended.
@@ -3555,8 +3555,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: What was removed, and whether a second factor is still required of them (`requirement`). `sessionsEnded` counts the sessions each removed factor signed in, which were ended (#963); every other stays.
@@ -3646,8 +3646,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The keys removed — id, label and when enrolled; never a public key, and no role since #1135. `sessionsEnded` counts the sessions those keys signed in, which were ended (#963); every other stays.
@@ -3835,8 +3835,8 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `label` | string |  | A name for it, at most 64 characters. |
-| `subject` | string | yes | The DID, thumbprint or JWK. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `subject` | string | yes | The DID, thumbprint or JWK. A did:jwk, did:key or did:web, an RFC 9278 JWK thumbprint URI, a base64url SHA-256 JWK thumbprint (43 characters), or a public JWK as JSON text (no private `d`). |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The subject as enrolled.
@@ -3994,7 +3994,7 @@ Scope: `admin:write`.
 | `issuer` | string |  | The partner's entity ID or `iss`; the relationship's fedPeer when omitted, and refused if it differs from it. |
 | `relationship` | string | yes | The service-provider-side relationship the link is through. |
 | `subject` | string | yes | The partner's identifier for the person. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The link, whether it was added, and the person's links now.
@@ -4060,7 +4060,7 @@ Scope: `admin:write`.
 | `link` | string |  | The whole value, as `federationLinks[].link` shows it. |
 | `relationship` | string |  | Instead of `link`. |
 | `subject` | string |  | Instead of `link`. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The link removed and the person's links now; the sessions are ended after the answer.
@@ -4196,7 +4196,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `credential` | string | yes |  |
 | `upgradeId` | string | yes |  |
-| `user` | string | yes |  |
+| `user` | string | yes | A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 
 **200**: The upgraded key and both algorithms.
 
@@ -4320,7 +4320,7 @@ Scope: `admin:write`.
 | `keyHandle` | string | yes | The U2F key handle, base64 or base64url of 1 to 255 bytes. |
 | `label` | string |  | A name for the key; empty gives it the default. |
 | `publicKey` | string | yes | The P-256 public key as the uncompressed point, base64 or base64url of 65 bytes. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The key imported, or why it was not.
@@ -4975,7 +4975,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `credential` | string | yes |  |
 | `upgradeId` | string | yes |  |
-| `user` | string | yes |  |
+| `user` | string | yes | A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 
 **200**: The ML-DSA registration ceremony.
 
@@ -5160,7 +5160,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `claims` | list | yes | The claims it covered, from claims_in_verified_claims_supported. |
 | `claims[]` | one of `name`, `given_name`, `family_name`, `middle_name`, `birthdate`, `gender`, `address`, `email`, `phone_number`, `place_of_birth`, `nationalities`, `birth_family_name`, `birth_given_name`, `birth_middle_name`, `salutation`, `title`, `msisdn`, `also_known_as` |  |  |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 | `verification` | object | yes | The verification element (Identity Assurance section 5.1). |
 
@@ -5460,7 +5460,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `subject` | string | yes | The subject, as listed. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: What was removed.
@@ -6471,7 +6471,7 @@ Scope: `admin:write`.
 | `default` | one of `delegation`, `impersonation` |  | The default; left out, it is cleared. |
 | `semantics` | list, or string |  |  |
 | `semantics[]` | one of `delegation`, `impersonation` |  |  |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The semantics as they now stand.
@@ -6540,7 +6540,7 @@ Scope: `admin:write`.
 | `region` | string |  |  |
 | `remove` | boolean, or string |  | True removes that language of the claim. |
 | `street_address` | string |  |  |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 | `value` | string |  | The value, for a claim other than address. Empty removes that language. |
 
@@ -6919,10 +6919,10 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `add` | string |  | A name to add. |
-| `cancelPending` | boolean, or string |  | True cancels a name waiting for its link. |
+| `add` | string |  | A name to add. Must not be blank after trimming. |
+| `cancelPending` | boolean, or string |  | Only a true value is accepted (true, or the text true, on, 1 or yes, any case); false is refused, so leave the member out instead. |
 | `remove` | string |  | A live name to remove. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The live names, and a pending address when one is still waiting.
@@ -6983,7 +6983,7 @@ Scope: `admin:write`.
 | `owners[]` | string |  |  |
 | `secretName` | string |  | The secret's name or path at the destination; it must already exist there. |
 | `serviceAccount` | boolean |  | true makes or keeps them a service account (the default). false is refused on a service account, which is never made a person again, and changes nothing on an ordinary person. |
-| `user` | string | yes | The person, as /admin-api/users names them. |
+| `user` | string | yes | The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The account as it now stands (`account`), and the sessions ended (`signedOut`).
@@ -7087,9 +7087,9 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `destination` | string |  | The destination's DN, or empty. |
+| `destination` | string |  | The destination's DN, or empty. Send both `destination` and `secretName`, or neither (empty clears). |
 | `secretName` | string |  | The secret's name or path there, or empty. |
-| `user` | string | yes | The service account, as /admin-api/users names it. |
+| `user` | string | yes | The service account, as /admin-api/users names it. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. |
 | `username` | string |  | Accepted for `user`. |
 
 **200**: The account as it now stands.

@@ -915,7 +915,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `attribute` | string | yes | The reference attribute, as `policyReferences` lists it. |
+| `attribute` | one of `stsPasswordPolicy`, `stsAuthnPolicy`, `stsPasskeyPolicy`, `stsLocalePolicy`, `stsAttributePolicy`, `stsPostLoginPolicy` | yes | The reference attribute, as `policyReferences` lists it. |
 | `group` | string | yes | The group's `cn` or its whole DN. |
 | `policy` | string |  | `default`, a named policy of the kind, or empty to remove it. |
 
