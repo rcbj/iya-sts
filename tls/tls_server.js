@@ -701,8 +701,35 @@ function policyWriteRule(key, parsed) {
   return null;
 }
 
+// `tls.certificateAlgorithms` NAMES AT MOST ONE OF EACH KEY TYPE (#2681):
+// OpenSSL keeps one certificate per key type in a context, so a second RSA
+// size or a second ECDSA curve would replace the first in silence. Refused
+// at every write door with STS-TLS-0103; the start refuses the same value
+// from the environment or a file (buildServerCertificates()).
+function certificateAlgorithmsWriteRule(key, parsed) {
+  log.debug("Entering certificateAlgorithmsWriteRule(). " + key);
+  if (key !== 'tls.certificateAlgorithms') {
+    log.debug("Leaving certificateAlgorithmsWriteRule(). Not this row.");
+    return null;
+  }
+  const values = (Array.isArray(parsed) ? parsed
+    : String(parsed || '').split(',')).map(function (one) {
+    return String(one || '').trim();
+  }).filter(Boolean);
+  const problem = values.length
+    ? stsCrypto.tlsCertificateAlgorithmsProblem(values) : '';
+  if (problem) {
+    log.debug("Leaving certificateAlgorithmsWriteRule(). Refused.");
+    return { problem: '"tls.certificateAlgorithms" cannot be served: ' +
+                      problem + '.', code: 'STS-TLS-0103' };
+  }
+  log.debug("Leaving certificateAlgorithmsWriteRule().");
+  return null;
+}
+
 if (typeof config.addWriteRule === 'function') {
   config.addWriteRule(policyWriteRule);
+  config.addWriteRule(certificateAlgorithmsWriteRule);
 }
 
 (function checkProtocolOptions() {
@@ -972,9 +999,13 @@ function selfSignedOrganization() {
   return String(config.value('tls.selfSignedOrganization') || 'iya-sts');
 }
 
-function makeServerCertificate() {
-  log.debug('Entering makeServerCertificate().');
-  const handed = handedInCertificate();
+// `bits` is an `rsa-N` entry's size (#2681); the bare `rsa` entry passes
+// none and takes `tls.selfSignedKeyBits`. `own` makes one even in a process
+// that was handed the front process's certificate: that one is the FIRST
+// entry's (buildServerCertificates()), whatever its key.
+function makeServerCertificate(bits, own) {
+  log.debug('Entering makeServerCertificate(). bits=' + (bits || 'setting'));
+  const handed = own ? null : handedInCertificate();
   if (handed) {
     log.debug('Leaving makeServerCertificate(). Handed in.');
     return handed;
@@ -994,7 +1025,7 @@ function makeServerCertificate() {
     // literals 2048, 2 and 'iya-sts' this call used to carry — the last of
     // which became 'sts' when the product name in every identifier this
     // service emits was renamed, the same day.
-    bits: config.value('tls.selfSignedKeyBits'),
+    bits: bits || config.value('tls.selfSignedKeyBits'),
     commonName: TLS_HOSTNAMES[0] || 'localhost',
     organizationName: selfSignedOrganization(),
     // The LEADING BYTE of a random serial; '02' is the signing key's. Two
@@ -1123,15 +1154,23 @@ function fingerprintOf(pem) {
 // 22.04's) cannot even print one. A client that offers no ML-DSA signature
 // algorithm gets `no suitable signature algorithm` if there is no classical
 // certificate to fall back to.
+//
+// **AND SINCE #2681 (2026-12-12) THE ECDSA AND EdDSA ONES TOO**: P-256,
+// P-384, P-521, Ed25519 and Ed448 are made by the same builder over node's
+// OpenSSL (`selfSignedServerCertificate()`), self-signed only until
+// `pki.start()` certifies them under the TLS Issuing CA exactly as the ML-DSA
+// ones are. The function keeps its name because #264's notes and the tests
+// name it.
 function makeMlDsaServerCertificate(algorithm) {
   log.debug('Entering makeMlDsaServerCertificate(). algorithm=' + algorithm);
-  const built = stsCrypto.selfSignedMlDsaCertificate({
+  const built = stsCrypto.selfSignedServerCertificate({
     algorithm: algorithm,
     commonName: TLS_HOSTNAMES[0] || 'localhost',
     organizationName: selfSignedOrganization(),
-    // The leading byte of a random serial, for the reason above: '04' is this
-    // one, so a capture still says which certificate it is looking at.
-    serialPrefix: '04',
+    // The leading byte of a random serial, for the reason above: '04' is
+    // the ML-DSA one and '05' the ECDSA and EdDSA ones, so a capture still
+    // says which certificate it is looking at.
+    serialPrefix: stsCrypto.ML_DSA_OIDS[algorithm] ? '04' : '05',
     years: config.value('tls.selfSignedValidityYears'),
     dnsNames: TLS_HOSTNAMES,
     ipAddresses: TLS_IPS
@@ -1388,10 +1427,52 @@ const SERVER_CERTIFICATES = (function buildServerCertificates() {
     .filter(function (name) {
       return !!name;
     });
+  // **TWO OF ONE KEY TYPE STOP THE SERVICE (#2681, STS-TLS-0103).** OpenSSL
+  // keeps one certificate per key type in a context, so `rsa,rsa-4096` or
+  // `ec-p256,ec-p384` would serve one of the two in silence. The write rule
+  // below refuses it at every door; a value from the environment or a file
+  // reached here without one, and is refused here as checkProtocolOptions()
+  // refuses its own. An unknown spelling is still only warned about, below.
+  const known = wanted.filter(function (name) {
+    return !!stsCrypto.tlsCertificateAlgorithm(name);
+  });
+  const clash = known.length
+    ? stsCrypto.tlsCertificateAlgorithmsProblem(known) : '';
+  if (clash) {
+    log.fatal(errorCodes.tag('STS-TLS-0103') + 'tls: NOT STARTING. ' +
+              'tls.certificateAlgorithms (STS_TLS_CERT_ALGS) cannot be ' +
+              'served: ' + clash + '.');
+    process.exit(1);
+  }
   const built = [];
+  // A HANDED-IN PROCESS (a request worker) presents the front process's
+  // certificate as its FIRST, whatever its key (#2681): until then only an
+  // `rsa` entry took it, so a list whose first entry was ML-DSA had a worker
+  // make, and certify under a Root of its own, a first certificate nothing
+  // presents — the state *A WORKER IS HANDED THE CERTIFICATE* exists to end.
+  const handed = handedInCertificate();
   (wanted.length ? wanted : ['rsa']).forEach(function (name) {
-    if (name === 'rsa') {
-      built.push(Object.assign({ algorithm: 'rsa' }, makeServerCertificate()));
+    const row = stsCrypto.tlsCertificateAlgorithm(name);
+    if (row && handed && !built.length) {
+      built.push(Object.assign({}, handed, { algorithm: name }));
+      return;
+    }
+    if (!row) {
+      // Named and ignored rather than fatal: this is a mock, and a typo in a
+      // certificate algorithm should not stop the whole service from starting
+      // — but it must be loud, because the alternative is a listener quietly
+      // presenting one fewer certificate than the operator asked for.
+      log.warn('tls: ignoring unknown certificate algorithm "' + name +
+               '". Known: ' + stsCrypto.tlsCertificateAlgorithmIds()
+                 .join(', ') + '.');
+      return;
+    }
+    if (row.family === 'rsa') {
+      // `rsa` takes tls.selfSignedKeyBits; `rsa-3072` and its siblings name
+      // their own size and override that setting for this leaf (#2681).
+      built.push(Object.assign({ algorithm: name },
+                               makeServerCertificate(row.bits || 0,
+                                                     built.length > 0)));
       return;
     }
     // THE RUNTIME BEFORE THE SPELLING. An ML-DSA certificate needs node's
@@ -1400,28 +1481,18 @@ const SERVER_CERTIFICATES = (function buildServerCertificates() {
     // `ml-dsa-65` used to throw out of a `require` and take the whole service
     // down before it bound anything, which is the failure the root CLAUDE.md's
     // rule about listeners exists to prevent. It is warned about and skipped
-    // for the same reason an unknown spelling below is: this is a mock, and a
+    // for the same reason an unknown spelling above is: this is a mock, and a
     // certificate algorithm the interpreter cannot produce must not stop the
     // other sixteen protocol families from starting. The fall-back to rsa is
     // the `if (!built.length)` below, so a service configured for ML-DSA alone
     // still listens.
-    if (stsCrypto.ML_DSA_OIDS[name] && !stsCrypto.mlDsaAvailable()) {
+    if (row.family === 'ml-dsa' && !stsCrypto.mlDsaAvailable()) {
       log.warn('tls: "' + name + '" was asked for and this runtime cannot ' +
                'build an ML-DSA certificate — node ' + process.versions.node +
                ' is linked against OpenSSL ' + process.versions.openssl +
                ' and ML-DSA needs 3.5, which is node 24. The listener will ' +
                'present the certificates it CAN build; /tls and ' +
                '/admin/crypto-metadata report what it is really serving.');
-      return;
-    }
-    if (!stsCrypto.ML_DSA_OIDS[name]) {
-      // Named and ignored rather than fatal: this is a mock, and a typo in a
-      // certificate algorithm should not stop the whole service from starting
-      // — but it must be loud, because the alternative is a listener quietly
-      // presenting one fewer certificate than the operator asked for.
-      log.warn('tls: ignoring unknown certificate algorithm "' + name +
-               '". Known: rsa, ' + Object.keys(stsCrypto.ML_DSA_OIDS)
-                 .join(', ') + '.');
       return;
     }
     built.push(makeMlDsaServerCertificate(name));
@@ -1562,16 +1633,38 @@ function storedKeyProblem(unit, held) {
     return 'the key will not parse (' + ((e && e.message) || e) + ')';
   }
   const type = String(key.asymmetricKeyType || '');
-  if (unit === 'rsa') {
+  const row = stsCrypto.tlsCertificateAlgorithm(unit);
+  if (row && row.family === 'rsa') {
     const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
-    const wanted = Number(config.value('tls.selfSignedKeyBits'));
+    // `rsa` is tls.selfSignedKeyBits; `rsa-3072` and its siblings their own
+    // size (#2681).
+    const wanted = row.bits || Number(config.value('tls.selfSignedKeyBits'));
     if (type !== 'rsa') {
       log.debug("Leaving storedKeyProblem(). Not RSA.");
       return 'it is a ' + (type || 'unknown') + ' key, not RSA';
     }
     if (bits !== wanted) {
       log.debug("Leaving storedKeyProblem(). Another size.");
-      return 'it is ' + bits + ' bits and tls.selfSignedKeyBits is ' + wanted;
+      return 'it is ' + bits + ' bits and ' + (row.bits ? unit + ' is '
+        : 'tls.selfSignedKeyBits is ') + wanted;
+    }
+    log.debug("Leaving storedKeyProblem(). Fits.");
+    return '';
+  }
+  if (row && row.family === 'ec') {
+    // Node names a curve by OpenSSL's short name: prime256v1, secp384r1,
+    // secp521r1.
+    const curve = String((key.asymmetricKeyDetails || {}).namedCurve || '');
+    const wantedCurve = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
+                          'P-521': 'secp521r1' }[String(row.curve)];
+    if (type !== 'ec') {
+      log.debug("Leaving storedKeyProblem(). Not EC.");
+      return 'it is a ' + (type || 'unknown') + ' key, not ECDSA';
+    }
+    if (curve !== wantedCurve) {
+      log.debug("Leaving storedKeyProblem(). Another curve.");
+      return 'it is on the curve ' + (curve || 'unknown') + ', not ' +
+        row.curve;
     }
     log.debug("Leaving storedKeyProblem(). Fits.");
     return '';
@@ -1620,8 +1713,9 @@ function settleListenerKey(record) {
   const row = { unit: unit, node: listenerNodeName(),
                 privateKeyPem: record.nodeKeyPem,
                 createdAt: new Date().toISOString() };
-  if (unit === 'rsa') {
-    row.bits = Number(config.value('tls.selfSignedKeyBits'));
+  const algorithm = stsCrypto.tlsCertificateAlgorithm(unit);
+  if (algorithm && algorithm.family === 'rsa') {
+    row.bits = algorithm.bits || Number(config.value('tls.selfSignedKeyBits'));
   }
   listenerKeys.set(name, row);
   log.debug("Leaving settleListenerKey(). Made at this start.");
@@ -1634,15 +1728,17 @@ function settleListenerKey(record) {
 // a held certificate stale.
 function listenerIssuance(record) {
   log.debug("Entering listenerIssuance(). " + record.algorithm);
-  const mlDsa = !!stsCrypto.ML_DSA_OIDS[record.algorithm];
+  const row = stsCrypto.tlsCertificateAlgorithm(record.algorithm);
+  const rsa = !row || row.family === 'rsa';
   log.debug("Leaving listenerIssuance().");
   return {
     commonName: TLS_HOSTNAMES[0] || 'localhost',
-    // digitalSignature ALONE for ML-DSA: such a key cannot encipher anything,
-    // and TLS 1.3 — the only version that negotiates one — needs nothing else
-    // of a server certificate's key.
-    keyUsage: mlDsa ? ['digitalSignature']
-                    : ['digitalSignature', 'keyEncipherment'],
+    // digitalSignature ALONE for every key but RSA (#2681; ML-DSA alone
+    // until then): an ML-DSA, ECDSA or EdDSA key cannot encipher anything,
+    // and a server certificate's key needs nothing else of it — RSA's
+    // keyEncipherment is TLS 1.2's RSA key transport.
+    keyUsage: rsa ? ['digitalSignature', 'keyEncipherment']
+                  : ['digitalSignature'],
     extensions: serverCertificateExtensions()
   };
 }
@@ -1744,6 +1840,32 @@ function heldListenerKeys() {
 // re-issuing it under this mock's Root would be the opposite of what they
 // asked for.
 // ===========================================================================
+// The `alg` and `keyAlg` a listener certificate's registration records
+// (#2681): the JOSE name of what the key signs and the key-material id. The
+// bare `rsa` entry keeps what it always recorded (the mode's RSA size), so a
+// register written before this change reads the same.
+function registrationAlgs(record) {
+  log.debug("Entering registrationAlgs(). " + record.algorithm);
+  const row = stsCrypto.tlsCertificateAlgorithm(record.algorithm);
+  let out;
+  if (!row || row.id === 'rsa') {
+    out = { alg: 'RS256',
+            keyAlg: 'rsa-' + require('../common/mode').defaultRsaBits() };
+  } else if (row.family === 'rsa') {
+    out = { alg: 'RS256', keyAlg: row.id };
+  } else if (row.family === 'ec') {
+    out = { alg: { 'P-256': 'ES256', 'P-384': 'ES384',
+                   'P-521': 'ES512' }[String(row.curve)] || 'ES256',
+            keyAlg: row.id };
+  } else if (row.family === 'eddsa') {
+    out = { alg: 'EdDSA', keyAlg: row.id };
+  } else {
+    out = { alg: row.id.toUpperCase(), keyAlg: row.id };
+  }
+  log.debug("Leaving registrationAlgs(). " + out.alg + '/' + out.keyAlg);
+  return out;
+}
+
 // The extensions every certificate this listener presents is issued with —
 // the RSA one and every ML-DSA one — so the names cannot be carried over for
 // one algorithm and lost for the other.
@@ -2133,12 +2255,13 @@ function notifyCertificateObservers(algorithm) {
   // What it is issued for, in one place with the comparison that decides
   // whether a held certificate still fits (`listenerIssuance()`).
   const rsaIssuance = listenerIssuance(SERVER_CERTIFICATE);
+  const firstAlgs = registrationAlgs(SERVER_CERTIFICATE);
   pki.registerCertifiable({
     scope: pki.PROCESS_SCOPE,
     useCase: 'tls',
     slot: 'server',
-    alg: 'RS256',
-    keyAlg: 'rsa-' + require('../common/mode').defaultRsaBits(),
+    alg: firstAlgs.alg,
+    keyAlg: firstAlgs.keyAlg,
     label: 'TLS server certificate',
     commonName: rsaIssuance.commonName,
     profile: 'tls-server',
@@ -2183,19 +2306,24 @@ function notifyCertificateObservers(algorithm) {
   // because the register's handle is (use case, slot) and two records in
   // one slot would be one overwriting the other at every start.
   // ---------------------------------------------------------------------
+  //
+  // **AND EVERY ECDSA, EdDSA AND SIZED RSA ONE (#2681)**, registered the same
+  // way under its own slot (`server:ec-p384`, `server:ed25519`, …): every
+  // entry of the setting but the first, whatever its key.
   SERVER_CERTIFICATES.filter(function (one) {
     return one !== SERVER_CERTIFICATE &&
-           !!stsCrypto.ML_DSA_OIDS[one.algorithm];
+           !!stsCrypto.tlsCertificateAlgorithm(one.algorithm);
   }).forEach(function (record) {
-    // digitalSignature ALONE, in `listenerIssuance()`: an ML-DSA key cannot
-    // encipher anything.
+    // digitalSignature ALONE, in `listenerIssuance()`, for every key but
+    // RSA: such a key cannot encipher anything.
     const issuance = listenerIssuance(record);
+    const algs = registrationAlgs(record);
     pki.registerCertifiable({
       scope: pki.PROCESS_SCOPE,
       useCase: 'tls',
       slot: 'server:' + record.algorithm,
-      alg: record.algorithm.toUpperCase(),
-      keyAlg: record.algorithm,
+      alg: algs.alg,
+      keyAlg: algs.keyAlg,
       label: 'TLS server certificate (' + record.algorithm + ')',
       commonName: issuance.commonName,
       profile: 'tls-server',
@@ -8548,6 +8676,8 @@ module.exports = {
   // leaf, chain and the Root that signs it (#1064). Every listener that
   // builds its own context takes its bundle from here.
   presentedBundlePem: presentedBundlePem,
+  // `tls.certificateAlgorithms`' write rule (#2681), for the tests.
+  certificateAlgorithmsWriteRule: certificateAlgorithmsWriteRule,
   // `tls.minVersion` / `tls.ciphers` / `tls.groups` /
   // `tls.signatureAlgorithms` for a TLS listener this module does not
   // create — LDAPS, which ldapjs builds, and the main port at creation.

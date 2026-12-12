@@ -109,9 +109,12 @@ const POLICY_PRESETS = [
 ];
 
 // `common/listener_map.js`'s members of a listener.
+// `certificateAlgorithms` (#2681) is a list like `hostnames`: the editor
+// holds it as an array and its box splits on commas, the values being
+// short names with none in them.
 const LISTENER_MEMBERS = ['id', 'label', 'port', 'publicBaseUrl',
                           'hostnames', 'certificateFile', 'privateKeyFile',
-                          'clientAuth', 'tls'];
+                          'certificateAlgorithms', 'clientAuth', 'tls'];
 const CLIENT_AUTH = ['none', 'optional', 'required'];
 
 const OID = /^[0-2](\.(0|[1-9][0-9]*))+$/;
@@ -461,6 +464,12 @@ class CertSignInEditors {
             one.hostnames.some(function (h: Json) {
               return typeof h !== 'string';
             }))) ||
+          (one.certificateAlgorithms !== undefined &&
+           typeof one.certificateAlgorithms !== 'string' &&
+           (!Array.isArray(one.certificateAlgorithms) ||
+            one.certificateAlgorithms.some(function (a: Json) {
+              return typeof a !== 'string';
+            }))) ||
           (one.tls !== undefined && (!one.tls ||
             typeof one.tls !== 'object' || Array.isArray(one.tls))) ||
           ['id', 'label', 'publicBaseUrl', 'certificateFile',
@@ -480,6 +489,8 @@ class CertSignInEditors {
         hostnames: (one.hostnames || []).slice(0),
         certificateFile: String(one.certificateFile || ''),
         privateKeyFile: String(one.privateKeyFile || ''),
+        certificateAlgorithms: CertSignInEditors.algorithmList(
+          one.certificateAlgorithms),
         clientAuth: String(one.clientAuth || ''),
         tls: Object.keys(tls).map(function (name) {
           return { name: name, value: tls[name] };
@@ -505,9 +516,9 @@ class CertSignInEditors {
       const was = had.indexOf(m) >= 0;
       if (m === 'id' || m === 'port') {
         out[m] = l[m];
-      } else if (m === 'hostnames') {
-        if (was || l.hostnames.length) {
-          out[m] = l.hostnames.slice(0);
+      } else if (m === 'hostnames' || m === 'certificateAlgorithms') {
+        if (was || l[m].length) {
+          out[m] = l[m].slice(0);
         }
       } else if (m === 'tls') {
         if (was || l.tls.length) {
@@ -524,6 +535,22 @@ class CertSignInEditors {
       }
     });
     return out;
+  }
+
+  /**
+   * A listener's `certificateAlgorithms` as the editor holds it (#2681):
+   * the setting takes an array or a comma-separated string, and the editor
+   * writes back an array.
+   *
+   * @param value - as the setting holds it
+   * @returns the names
+   */
+  static algorithmList(value: Json): string[] {
+    const list = Array.isArray(value) ? value
+      : String(value == null ? '' : value).split(',');
+    return list.map(function (a: Json) {
+      return String(a).trim();
+    }).filter(Boolean);
   }
 
   /**
@@ -568,6 +595,7 @@ class CertSignInEditors {
     const list = listeners.map(function (l) {
       return Object.assign({}, l, {
         members: l.members.slice(0), hostnames: l.hostnames.slice(0),
+        certificateAlgorithms: l.certificateAlgorithms.slice(0),
         tls: l.tls.map(function (row: Json) {
           return Object.assign({}, row);
         }) });
@@ -576,7 +604,8 @@ class CertSignInEditors {
     if (act.op === 'add') {
       list.push({ members: [], id: '', label: '', port: '',
                   publicBaseUrl: '', hostnames: [], certificateFile: '',
-                  privateKeyFile: '', clientAuth: '', tls: [] });
+                  privateKeyFile: '', certificateAlgorithms: [],
+                  clientAuth: '', tls: [] });
       return list;
     }
     const l = list[i];
@@ -600,6 +629,8 @@ class CertSignInEditors {
         l.hostnames = v.split(',').map(function (h) {
           return h.trim();
         }).filter(Boolean);
+      } else if (act.field === 'certificateAlgorithms') {
+        l.certificateAlgorithms = CertSignInEditors.algorithmList(v);
       } else if (LISTENER_MEMBERS.indexOf(String(act.field)) >= 0 &&
                  act.field !== 'tls') {
         l[act.field] = v;
@@ -1054,6 +1085,9 @@ class CertSignInEditors {
           l.certificateFile) + '</div><div class="formrow">' +
         field('privateKeyFile', 40, l.privateKeyFile) + '</div>' +
         kit.note(t.html(K + 'listener.filesNote')) +
+        '<div class="formrow">' + field('certificateAlgorithms', 40,
+          l.certificateAlgorithms.join(', ')) + '</div>' +
+        kit.note(t.html(K + 'listener.certificateAlgorithmsNote')) +
         '<h4>' + t.html(K + 'listener.tlsHeading') + '</h4>' +
         kit.note(t.html(K + 'listener.tlsNote')) +
         (tlsRows ? '<table class="grid"><thead><tr><th>' +

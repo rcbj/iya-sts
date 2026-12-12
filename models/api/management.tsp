@@ -11892,7 +11892,7 @@ op `getListeners`(`responses/200/content/application~1json/schema`: {
   #{
     `operationId`:"setListeners",
     `summary`:"Replace the custom listeners this realm defines",
-    `description`:"In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).\n\n**Mirrors** `POST /admin/listeners` on the admin console.",
+    `description`:"In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, certificateAlgorithms, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).\n\n**Mirrors** `POST /admin/listeners` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{

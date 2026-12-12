@@ -214,11 +214,12 @@ function childMain() {
       });
     });
     probe('tls.certificateAlgorithms', function () {
-      // tls_server.js builds `rsa` itself and every ML_DSA_OIDS key through
-      // makeMlDsaServerCertificate(); anything else it warns about and skips.
+      // tls_server.js builds every entry of crypto.js's
+      // TLS_CERTIFICATE_ALGORITHMS (#2681: `rsa`, the RSA sizes, the ECDSA
+      // curves, EdDSA and ML-DSA); anything else it warns about and skips.
       // Read from crypto.js rather than by requiring tls_server.js, which is
       // a JavaScript route module that issues certificates at load.
-      return ['rsa'].concat(Object.keys(stsCrypto.ML_DSA_OIDS));
+      return stsCrypto.tlsCertificateAlgorithmIds();
     });
     ['oid4vci.requestEncryptionEncValues',
      'oid4vci.responseEncryptionEncValues'].forEach(function (key) {

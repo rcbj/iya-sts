@@ -28,8 +28,8 @@
     "text": "सेवा के कस्टम श्रोता"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "मुख्य पोर्ट के साथ HTTPS श्रोता, हर नोड पर बाइंड, जो अपने उपसर्ग के अंतर्गत हर विश्वास क्षेत्र का उत्तर देते हैं: { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" } की एक JSON सरणी। id छोटे अक्षर, अंक और हाइफ़न है; publicBaseUrl वह https मूल है जिसके अंतर्गत इसका लोड बैलेंसर उत्तर देता है, और जिस पर इस पर विज्ञापित हर अनुप्रयोग के URL बनते हैं; hostnames वे DNS नाम हैं जो जारी प्रमाणपत्र रखता है (छोड़ देने पर publicBaseUrl का होस्ट); certificateFile और privateKeyFile ऑपरेटर का प्रमाणपत्र (दोनों या कोई नहीं — उनके बिना डिफ़ॉल्ट विश्वास क्षेत्र का प्रमाणपत्र प्राधिकरण एक जारी करता है और उसका नवीनीकरण करता है); clientAuth none, optional (डिफ़ॉल्ट) या required है, जो ट्रस्टस्टोर तक श्रृंखलाबद्ध क्लाइंट प्रमाणपत्र के बिना हैंडशेक अस्वीकार करता है; tls छोटे नामों से प्रति-श्रोता TLS सेटिंग्स (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), प्रत्येक छोड़ देने पर सेवा-व्यापी सेटिंग विरासत में लेती है। खाली, डिफ़ॉल्ट, का अर्थ कोई नहीं: मुख्य पोर्ट सब कुछ का उत्तर देता है। जिस श्रोता का नाम listeners.applications लेता है उसे हटाया नहीं जा सकता। उदाहरण: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]।"
+    "en": "58489abeaf4f22ee",
+    "text": "मुख्य पोर्ट के साथ HTTPS श्रोता, हर नोड पर बाइंड, जो अपने उपसर्ग के अंतर्गत हर विश्वास क्षेत्र का उत्तर देते हैं: { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" } की एक JSON सरणी। id छोटे अक्षर, अंक और हाइफ़न है; publicBaseUrl वह https मूल है जिसके अंतर्गत इसका लोड बैलेंसर उत्तर देता है, और जिस पर इस पर विज्ञापित हर अनुप्रयोग के URL बनते हैं; hostnames वे DNS नाम हैं जो जारी प्रमाणपत्र रखता है (छोड़ देने पर publicBaseUrl का होस्ट); certificateFile और privateKeyFile ऑपरेटर का प्रमाणपत्र (दोनों या कोई नहीं — उनके बिना डिफ़ॉल्ट विश्वास क्षेत्र का प्रमाणपत्र प्राधिकरण एक जारी करता है और उसका नवीनीकरण करता है); तब certificateAlgorithms उसके जारी प्रमाणपत्रों की कुंजियाँ हैं, tls.certificateAlgorithms के कोई भी मान, अधिकतम एक RSA आकार और एक ECDSA वक्र के साथ (छोड़ दिए जाने पर ec-p256); clientAuth none, optional (डिफ़ॉल्ट) या required है, जो ट्रस्टस्टोर तक श्रृंखलाबद्ध क्लाइंट प्रमाणपत्र के बिना हैंडशेक अस्वीकार करता है; tls छोटे नामों से प्रति-श्रोता TLS सेटिंग्स (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), प्रत्येक छोड़ देने पर सेवा-व्यापी सेटिंग विरासत में लेती है। खाली, डिफ़ॉल्ट, का अर्थ कोई नहीं: मुख्य पोर्ट सब कुछ का उत्तर देता है। जिस श्रोता का नाम listeners.applications लेता है उसे हटाया नहीं जा सकता। उदाहरण: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]।"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -6984,12 +6984,60 @@
     "text": "सर्वर प्रमाणपत्र एल्गोरिदम"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "मुख्य पोर्ट और LDAPS कौन से सर्वर प्रमाणपत्र प्रस्तुत करते हैं: \"rsa\" (डिफ़ॉल्ट), तथा ml-dsa-44, ml-dsa-65 और ml-dsa-87 में से कोई भी। एक से अधिक होना ही महत्त्वपूर्ण सेटिंग है — OpenSSL 3.5 वह प्रमाणपत्र देता है जो क्लाइंट द्वारा प्रस्तावित हस्ताक्षर एल्गोरिदम से मेल खाता है, इसलिए \"rsa,ml-dsa-65\" उसी पोर्ट पर साधारण क्लाइंट को RSA से और पोस्ट-क्वांटम क्लाइंट को ML-DSA से उत्तर देता है, ठीक इसी तरह जैसे वास्तविक माइग्रेशन चलाया जाता है। यह डिफ़ॉल्ट नहीं है क्योंकि ML-DSA प्रमाणपत्र को OpenSSL 3.5 से पुरानी हर चीज़ अस्वीकार करती है, इन इमेज में openssl बाइनरी सहित।"
+    "en": "df47aa1db59585c9",
+    "text": "मुख्य पोर्ट, LDAPS और डीबगर का लिसनर कौन-से सर्वर प्रमाणपत्र प्रस्तुत करते हैं, क्रम में: \"rsa\" (डिफ़ॉल्ट; इसका आकार tls.selfSignedKeyBits है), rsa-2048, rsa-3072 या rsa-4096 (वही आकार, tls.selfSignedKeyBits चाहे जो कहे), ec-p256, ec-p384 या ec-p521 (ECDSA), ed25519 और ed448 (EdDSA), तथा ml-dsa-44, ml-dsa-65 और ml-dsa-87 (पोस्ट-क्वांटम, RFC 9881)। हर एक इस सेवा के TLS Issuing CA द्वारा जारी होता है। एक से अधिक ही दिलचस्प सेटिंग है — OpenSSL वह प्रमाणपत्र देता है जो CLIENT द्वारा प्रस्तावित हस्ताक्षर एल्गोरिद्म से मेल खाता है, इसलिए \"ec-p384,ml-dsa-87\" एक ही पोर्ट पर साधारण क्लाइंट को ECDSA P-384 से और पोस्ट-क्वांटम क्लाइंट को ML-DSA से उत्तर देता है; माइग्रेशन ऐसे ही चलता है। OpenSSL हर कुंजी प्रकार का एक प्रमाणपत्र रखता है, इसलिए सूची में अधिकतम एक RSA आकार और अधिकतम एक ECDSA वक्र हो सकता है; दो होने पर सेवा शुरू नहीं होती (STS-TLS-0103)। उपलब्ध नहीं: SLH-DSA (OpenSSL 3.5 में इसके लिए कोई TLS हस्ताक्षर योजना नहीं है), संयुक्त ML-DSA (OpenSSL लिसनर पर संयुक्त कुंजी लोड नहीं कर सकता, STS-PKI-0273), brainpool और DSA (नीति के कारण छोड़े गए)। कुंजी विनिमय पोस्ट-क्वांटम कनेक्शन का दूसरा आधा भाग है और tls.groups का विषय है। ML-DSA डिफ़ॉल्ट नहीं है क्योंकि OpenSSL 3.5 से पुराना हर सॉफ़्टवेयर इसे अस्वीकार करता है। tls.certificateFile सेट रहने तक इसे अनदेखा किया जाता है।"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "प्रमाणपत्र तब जारी होते हैं जब लिसनर बाइंड होते हैं"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, tls.selfSignedKeyBits बिट का · हर क्लाइंट · डिफ़ॉल्ट"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · हर क्लाइंट"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · हर क्लाइंट · 128-बिट सुरक्षा का आकार"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · हर क्लाइंट · धीमे हैंडशेक"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · लगभग हर क्लाइंट"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · लगभग हर क्लाइंट · CNSA 1.0 का वक्र, जैसे ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · कम क्लाइंट"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL और Go क्लाइंट, कुछ ही ब्राउज़र"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · कुछ ही क्लाइंट"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · पोस्ट-क्वांटम · OpenSSL 3.5 क्लाइंट, केवल TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · पोस्ट-क्वांटम · OpenSSL 3.5 क्लाइंट, केवल TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · पोस्ट-क्वांटम, CNSA 2.0 का स्तर · OpenSSL 3.5 क्लाइंट, केवल TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",

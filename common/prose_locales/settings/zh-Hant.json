@@ -28,8 +28,8 @@
     "text": "服務的自訂接聽程式"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發憑證包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的憑證（兩者皆給或皆不給——不給時，由預設領域的憑證授權單位簽發一張並負責更新）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之用戶端憑證的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發憑證包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的憑證（兩者皆給或皆不給——不給時，由預設領域的憑證授權單位簽發一張並負責更新）；certificateAlgorithms 為此時簽發憑證所用的金鑰，可取 tls.certificateAlgorithms 的任意值，最多一種 RSA 長度與一條 ECDSA 曲線（省略時為 ec-p256）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之用戶端憑證的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -6984,12 +6984,60 @@
     "text": "伺服器憑證演算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主連接埠與 LDAPS 出示哪些伺服器憑證：「rsa」（預設值），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87 中的任意幾個。設定多個才是有意思的用法——OpenSSL 3.5 會提供符合「用戶端」所提供之簽章演算法的那張憑證，因此「rsa,ml-dsa-65」會在同一個連接埠上以 RSA 回應一般用戶端、以 ML-DSA 回應後量子用戶端，這正是實際遷移的進行方式。它不是預設值，因為比 OpenSSL 3.5 更舊的一切都會拒絕 ML-DSA 憑證，包括這些映像中的 openssl 執行檔。"
+    "en": "df47aa1db59585c9",
+    "text": "主連接埠、LDAPS 與偵錯工具的監聽器出示哪些伺服器憑證，依序為：「rsa」（預設值；長度為 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即該長度，不論 tls.selfSignedKeyBits 如何設定）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 與 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87（後量子，RFC 9881）。每一張都由本服務的 TLS 簽發 CA 簽發。多選才是有意義的設定——OpenSSL 會出示與用戶端所提供簽章演算法相符的憑證，因此「ec-p384,ml-dsa-87」在同一連接埠上以 ECDSA P-384 回應一般用戶端、以 ML-DSA 回應後量子用戶端，遷移正是如此進行。OpenSSL 每種金鑰類型只保存一張憑證，所以清單最多只能列出一種 RSA 長度與一條 ECDSA 曲線；列出兩個時服務無法啟動（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 沒有對應的 TLS 簽章方案）、複合 ML-DSA（OpenSSL 無法在監聽器上載入複合金鑰，STS-PKI-0273）、brainpool 與 DSA（依政策排除）。金鑰交換是後量子連線的另一半，屬於 tls.groups。ML-DSA 不是預設值，因為所有早於 OpenSSL 3.5 的軟體都會拒絕它。設定了 tls.certificateFile 時忽略此項。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "憑證在接聽程式繫結時簽發"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA，位元數為 tls.selfSignedKeyBits · 所有用戶端 · 預設值"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · 所有用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · 所有用戶端 · 128 位元安全強度的長度"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · 所有用戶端 · 交握較慢"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · 幾乎所有用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · 幾乎所有用戶端 · CNSA 1.0 的曲線，與 ES384 相同"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · 支援的用戶端較少"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL 與 Go 用戶端，少數瀏覽器"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · 少數用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · 後量子 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · 後量子 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · 後量子，CNSA 2.0 的等級 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",

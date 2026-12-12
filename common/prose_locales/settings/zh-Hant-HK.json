@@ -12,8 +12,8 @@
     "text": "此處所有 HTTP 回應所使用的連接埠：協定端點、主控台以及此 API。自 2026-09-16 刪除兩個 TLS 接聽程式後，這是本服務唯一的 HTTP 接聽程式；它出示哪一張證書，以及如何看待客戶端出示的證書，由 tls.* 設定決定，主控台將這些設定繪製在其專屬的 TLS 頁面上。"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發證書包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的證書（兩者皆給或皆不給——不給時，由預設領域的核證機關簽發一張並負責更新）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之客戶端證書的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發證書包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的證書（兩者皆給或皆不給——不給時，由預設領域的核證機關簽發一張並負責更新）；certificateAlgorithms 為此時簽發證書所用的金鑰，可取 tls.certificateAlgorithms 的任意值，最多一種 RSA 長度與一條 ECDSA 曲線（省略時為 ec-p256）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之客戶端證書的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|description": {
     "en": "209f9cb9857f3a9e",
@@ -1612,8 +1612,8 @@
     "text": "伺服器證書演算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主連接埠與 LDAPS 出示哪些伺服器證書：「rsa」（預設值），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87 中的任意幾個。設定多個才是有意思的用法——OpenSSL 3.5 會提供符合「客戶端」所提供之簽章演算法的那張證書，因此「rsa,ml-dsa-65」會在同一個連接埠上以 RSA 回應一般客戶端、以 ML-DSA 回應後量子客戶端，這正是實際遷移的進行方式。它不是預設值，因為比 OpenSSL 3.5 更舊的一切都會拒絕 ML-DSA 證書，包括這些映像中的 openssl 執行檔。"
+    "en": "df47aa1db59585c9",
+    "text": "主連接埠、LDAPS 與偵錯工具的監聽器出示哪些伺服器證書，依序為：「rsa」（預設值；長度為 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即該長度，不論 tls.selfSignedKeyBits 如何設定）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 與 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87（後量子，RFC 9881）。每一張都由本服務的 TLS 簽發 CA 簽發。多選才是有意義的設定——OpenSSL 會出示與客戶端所提供簽章演算法相符的證書，因此「ec-p384,ml-dsa-87」在同一連接埠上以 ECDSA P-384 回應一般客戶端、以 ML-DSA 回應後量子客戶端，遷移正是如此進行。OpenSSL 每種金鑰類型只保存一張證書，所以清單最多只能列出一種 RSA 長度與一條 ECDSA 曲線；列出兩個時服務無法啟動（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 沒有對應的 TLS 簽章方案）、複合 ML-DSA（OpenSSL 無法在監聽器上載入複合金鑰，STS-PKI-0273）、brainpool 與 DSA（依政策排除）。金鑰交換是後量子連線的另一半，屬於 tls.groups。ML-DSA 不是預設值，因為所有早於 OpenSSL 3.5 的軟體都會拒絕它。設定了 tls.certificateFile 時忽略此項。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",

@@ -20539,6 +20539,17 @@ const CODES = [
       'one realm\'s (#2478), and only a service administrator in the ' +
       'default realm may change it.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-TLS-0103',
+    summary: 'A list of TLS server certificate algorithms names two of one ' +
+      'key type — two RSA sizes, or two ECDSA curves — which one listener ' +
+      'cannot serve: OpenSSL keeps one certificate per key type, so the ' +
+      'second would replace the first (#2681). Refused at a write of a ' +
+      'custom listener\'s certificateAlgorithms (and by ' +
+      'tls.certificateAlgorithms\' write rule), and at startup for ' +
+      'tls.certificateAlgorithms from the environment or a file, which ' +
+      'stops the service.',
+    spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
+      'logged (fatal) and the process exits' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

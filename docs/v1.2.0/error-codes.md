@@ -4320,6 +4320,7 @@ Raised from: tls/.
 | `STS-TLS-0100` | A write of global.publicBaseUrl or oauth2.issuer was refused because global.mtlsBaseUrl is set and the write would leave no pinned public host, or would pin the mutual-TLS base's own host (#2478). Nothing is stored. Clear global.mtlsBaseUrl first. | — |
 | `STS-TLS-0101` | GET or POST /tls/sign-in failed after placement: the placement rejected, or answering the certificate sign-in threw (#2478). Answered 500 unless something was already sent; a navigation token claimed by the request is released. | HTTP 500 { signedIn: false, error: server_error }; the code is not in the body |
 | `STS-TLS-0102` | global.mtlsBaseUrl was set or cleared while a trust realm other than the default was ambient. It is the service's, never one realm's (#2478), and only a service administrator in the default realm may change it. | HTTP 400 { ok: false, errors } |
+| `STS-TLS-0103` | A list of TLS server certificate algorithms names two of one key type — two RSA sizes, or two ECDSA curves — which one listener cannot serve: OpenSSL keeps one certificate per key type, so the second would replace the first (#2681). Refused at a write of a custom listener's certificateAlgorithms (and by tls.certificateAlgorithms' write rule), and at startup for tls.certificateAlgorithms from the environment or a file, which stops the service. | HTTP 400 { ok: false, errors }, nothing written; at startup, logged (fatal) and the process exits |
 
 ## STS-VC
 
