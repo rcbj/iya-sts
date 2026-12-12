@@ -10986,12 +10986,25 @@ class AdminViews {
     };
   }
 
-  // The drill-down. `capabilities` is the document the authorization server
-  // publishes and `drift` is where its members disagree with this service's own
-  // — both are what the page draws AND what the resource answers.
+  // The drill-down. `capabilities` is what this service BUILDS of the document
+  // the authorization server publishes, and `drift` is where its members
+  // disagree with this service's own — both are what the page draws AND what
+  // the resource answers.
+  //
+  // **THE OVERRIDES ARE NOT IN `capabilities` (#2671)**: they are the profile's
+  // `overrides`, beside it, and a removed member is in neither. What this
+  // service builds has a closed model, RFC 8414's members as
+  // `models/oauth/oauth_members.tsp` names them; an override's value is any
+  // JSON, deliberately (`setMember()`: a member published as null, or as a
+  // number where a list belongs, is a client test). Merged, one such value
+  // made the whole document free-form; apart, only the override values are.
+  // The published document is the two together, which is exactly what
+  // `authorizationServers.capabilitiesOf()` computes for the endpoints, and
+  // what the page draws (`web_authorization_servers.ts`).
   /**
-   * Builds one authorization server's drill-down: its published capabilities
-   * and where they drift from this service's own.
+   * Builds one authorization server's drill-down: what this service builds
+   * of its document, its overrides, and where they drift from this
+   * service's own.
    *
    * @param req - the request
    * @param id - the profile's id
@@ -11007,9 +11020,20 @@ class AdminViews {
     }
     const drift = this.asDriftRows(id);
     // The document this authorization server publishes, which is the same
-    // object its endpoints read their capabilities out of.
+    // object its endpoints read their capabilities out of...
     const capabilities = authorizationServers.capabilitiesOf(id,
       oauth2.asMetadata(this.asTruthRequest(), true));
+    // ...and of it, what this service built: an overridden member is the
+    // profile's `overrides` (above, #2671).
+    const built: any = {};
+    Object.keys(capabilities).forEach(function (member) {
+      const overridden = Object.prototype.hasOwnProperty.call(
+        profile.overrides || {}, member) &&
+        authorizationServers.documentOf(member) === 'oauth';
+      if (!overridden) {
+        built[member] = capabilities[member];
+      }
+    });
     log.debug("Leaving AdminViews.asDetailJson(). " + drift.length +
               " drifting member(s).");
     return {
@@ -11017,7 +11041,7 @@ class AdminViews {
       // What the page draws beside the profile (#446): the effective
       // capabilities, and the member catalogue its two menus are built from.
       json: Object.assign({ found: true }, profile, {
-        drift: drift, capabilities: capabilities,
+        drift: drift, capabilities: built,
         members: authorizationServers.MEMBERS,
         memberGroups: authorizationServers.GROUPS
       })

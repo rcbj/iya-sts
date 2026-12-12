@@ -586,14 +586,18 @@ class UmaSurface {
    * the UMA members, advertising only what answers.
    *
    * @param req - the request
+   * @param raw - optional; true for what this service builds, without the
+   *   authorization server profile's overrides (`asMetadata()`'s `raw`):
+   *   the console's view (#2671), whose model is closed where an
+   *   override's value is any JSON
    * @returns the document
    */
-  metadata(req: Req): Json {
+  metadata(req: Req, raw?: boolean): Json {
     const self = this;
     const { log, helpers } = this.deps;
-    log.debug("Entering UmaSurface.metadata().");
+    log.debug("Entering UmaSurface.metadata(). raw=" + !!raw);
     const oauth = self.deps.loadOauth2();
-    const out: Json = Object.assign({}, oauth.asMetadata(req) || {});
+    const out: Json = Object.assign({}, oauth.asMetadata(req, raw) || {});
     // The signed form describes the OAuth document it was signed from; it
     // is not re-signed here, so it is not carried.
     delete out.signed_metadata;

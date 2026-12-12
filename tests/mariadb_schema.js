@@ -109,7 +109,7 @@ function checkTheReleaseUpgrade(t, sql, schema) {
           'F3. no sts_sessions_subject_band: MariaDB has none');
   t.check(!/CREATE INDEX CONCURRENTLY/i.test(code),
           'F4. no CREATE INDEX CONCURRENTLY: MariaDB has none');
-  // Release 1.1.0's version, 32: upgrade-1.1.0.sql records 33 (#1616), and
+  // Release 1.1.0's version, 32: upgrade-1.1.0.sql records 34 (#2662), and
   // this file takes a store to 1.1.0 and no further.
   t.check(upgrade.indexOf(
     'INSERT IGNORE INTO sts_schema (version) VALUES (32)') >= 0,
@@ -173,11 +173,17 @@ function checkTheScopeUpgrade(t) {
   const outbound = code.split('EXECUTE IMMEDIATE').filter(function (one) {
     return /@sts_upgrade_outbound_/.test(one.split(';')[0]);
   });
+  const schema = require('../persistence/schema_mariadb');
+  // 34 (#1328) rebuilt only PostgreSQL's asked-names index, so here it is
+  // the version row alone; without it an upgraded store said 33 (#2662).
+  const versions = (code.match(
+    /INSERT IGNORE INTO sts_schema \(version\) VALUES \((\d+)\)/g) || [])
+    .map(function (one) { return Number(/\((\d+)\)/.exec(one)[1]); });
   t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
-          /INSERT IGNORE INTO sts_schema \(version\) VALUES \(33\)/
-            .test(code),
+          versions.join(',') === '33,' + schema.SCHEMA_VERSION &&
+          /1\.2\.0 is 34\./.test(upgrade) && schema.SCHEMA_VERSION === 34,
           'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
-          'schema version 33');
+          'schema versions 33 and the driver\'s, 34', versions.join(','));
   t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&

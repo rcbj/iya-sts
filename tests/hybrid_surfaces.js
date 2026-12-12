@@ -29,8 +29,9 @@
 //      another composite is not; a policy-export key is certified under
 //      RFC 10073's SPKI; EST offers RFC 10073's OIDs.
 //   D. THE NEXT LIST. A service source that spells out ML-DSA-44, -65 and
-//      -87 must also name the hybrids (or read `hybridNames()` or
-//      `provisionalCoseIds()`, or carry RFC 10073's ids), or be in
+//      -87 must also name the hybrids (or read `hybridNames()`,
+//      `compositeJoseNames()` (#2685) or `provisionalCoseIds()`, or carry
+//      RFC 10073's ids), or be in
 //      `FILE_EXEMPTIONS` with its reason — so a list written tomorrow cannot
 //      quietly leave them out.
 //   E. THE OTHER SURFACES, outside the registry: what each is, and the
@@ -267,10 +268,13 @@ async function run(t) {
       'C4. a ' + name + ' policy-export key is written as RFC 10073\'s ' +
       'SPKI and signs', JSON.stringify(spki && spki.alg));
   }
+  // Every JOSE composite is an AKP DID key since #2685
+  // (tests/jose_pq_surfaces.js); a composite JOSE has no name for is not.
   const otherComposite = applications.didValueProblem('didPublicKeyJwk',
-    JSON.stringify({ kty: 'AKP', alg: 'ML-DSA-65-ES256', pub: 'AAAA' }));
+    JSON.stringify({ kty: 'AKP', alg: 'ML-DSA-44-RSA2048-PSS-SHA256',
+                     pub: 'AAAA' }));
   t.check(otherComposite !== '', 'C5. an AKP DID key naming a composite ' +
-          'outside the two is still refused', otherComposite);
+          'JOSE has no name for is refused', otherComposite);
 
   // =========================================================================
   t.log.info('=== D. the next list ===');
@@ -293,6 +297,7 @@ async function run(t) {
     const names = HYBRIDS.every(function (name) {
       return text.indexOf(name) >= 0;
     }) || text.indexOf('hybridNames(') >= 0 ||
+      text.indexOf('compositeJoseNames(') >= 0 ||
       text.indexOf('provisionalCoseIds(') >= 0 ||
       HYBRIDS.every(function (name) {
         return text.indexOf(String(registry.byId(name).x509)) >= 0;

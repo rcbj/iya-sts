@@ -785,13 +785,28 @@ async function acceptInRealm(tokenBytes, opts) {
   // the entry that already exists rather than beside it. Where the name was
   // registered on demand it is not this service's canonical SPN, and the note
   // says so rather than quietly recording `wanted`.
+  //
+  // AN APPLICATION THAT LISTS THE SPN IS THAT SERVICE (#2668): the sighting
+  // lands on it, as the KDC's does, and no `SPN@REALM` entry is made
+  // beside it.
+  const acceptedPrincipal = presented + '@' + apReq.ticket.realm;
+  let acceptedApplication = acceptedPrincipal;
+  try {
+    acceptedApplication = String(applications.kerberosServiceOf(
+      acceptedPrincipal, principals.REALM).identifier || acceptedPrincipal);
+  } catch (e) {
+    log.debug('Caught in acceptInRealm(): ' + ((e && e.message) || e));
+    // A registry that cannot answer: the principal, as before.
+    acceptedApplication = acceptedPrincipal;
+  }
   applications.seen({
-    identifier: presented + '@' + apReq.ticket.realm,
+    identifier: acceptedApplication,
     kind: 'kerberos-service',
     protocol: 'Kerberos v5',
     user: clientName,
     note: 'a service ticket was accepted for this principal (' + via + ')',
-    fields: { krb5ServicePrincipalName: presented + '@' + apReq.ticket.realm }
+    fields: acceptedApplication === acceptedPrincipal
+      ? { krb5ServicePrincipalName: acceptedPrincipal } : {}
   });
   log.info('krb5-service: ACCEPTED ' + clientName + ' for ' + wanted + ' (' +
     ticketProfile.name +

@@ -1039,7 +1039,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Names withheld from PEPs: the access and issuance policies and every policy an application owns."
+            "description": "Names withheld from PEPs: this service's own policies (access, issuance, risk response and signal response, each by its setting) and every policy an application owns."
           },
           "note": {
             "type": "string"

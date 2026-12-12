@@ -18,9 +18,10 @@
 //   B. VALIDATION. The key must be the slot's (STS-PKI-0207): an EC key on
 //      another curve, an RSA key under 2048 bits and an ML-DSA key of another
 //      parameter set are refused, and so is the other hybrid's key in a hybrid
-//      slot; a composite slot other than the two hybrids is not pinnable
-//      (STS-PKI-0208); an operator's chain must link (STS-PKI-0209) and their
-//      certificate be valid now (STS-PKI-0210).
+//      slot, and a classical key in a composite slot (#2685); a composite
+//      JOSE has no name for is not pinnable (STS-PKI-0208); an operator's
+//      chain must link (STS-PKI-0209) and their certificate be valid now
+//      (STS-PKI-0210).
 //   C. PUBLISHED AHEAD OF USE. A pin in its lead is in the JWKS and signs
 //      nothing; unpinned before it signed, it is gone at once.
 //   D. JOSE. Pinned RS256 (through the console action): tokens carry its
@@ -30,7 +31,8 @@
 //   E. POST-QUANTUM. Pinned ML-DSA-65 signs ML-DSA-65 tokens that verify
 //      against its AKP JWK; a pinned ML-DSA-87-ES384 hybrid (#2634), from its
 //      RFC 10073 PKCS#8, signs ML-DSA-87-ES384 tokens that verify against its
-//      AKP JWK, both halves.
+//      AKP JWK, both halves; and since #2685 an ML-DSA-65-ES256 composite
+//      does the same.
 //   F. XML. Pinned RS256 with the operator's certificate and chain: a SAML
 //      assertion is signed by it, the metadata publishes its certificate, and
 //      the operator's chain is not re-certified by a renewal.
@@ -221,11 +223,20 @@ function childMain() {
     note(!wrongSet.ok && codeOf(wrongSet) === 'STS-PKI-0207',
          'B4. an ML-DSA-44 key in the ML-DSA-65 slot is STS-PKI-0207',
          JSON.stringify(wrongSet));
+    // Since #2685 every composite JOSE names is a pinnable slot, so a
+    // classical key in one is the wrong kind of key (STS-PKI-0207); only a
+    // composite JOSE has no name for is still no slot at all (STS-PKI-0208).
     const composite = await pki.pinKeyPair(ON, 'jose', 'ML-DSA-65-ES256',
       { privateKeyPem: pem(ec256.privateKey) });
-    note(!composite.ok && codeOf(composite) === 'STS-PKI-0208',
-         'B5. a composite slot is not pinnable: STS-PKI-0208',
-         JSON.stringify(composite));
+    note(!composite.ok && codeOf(composite) === 'STS-PKI-0207',
+         'B5. a P-256 key in the ML-DSA-65-ES256 composite slot is ' +
+         'STS-PKI-0207', JSON.stringify(composite));
+    const unnamed = await pki.pinKeyPair(ON, 'jose',
+      'mldsa65-rsa4096-pkcs15-sha512',
+      { privateKeyPem: pem(ec256.privateKey) });
+    note(!unnamed.ok && codeOf(unnamed) === 'STS-PKI-0208',
+         'B5b. a composite JOSE has no name for is not a pinnable slot: ' +
+         'STS-PKI-0208', JSON.stringify(unnamed));
     const hy65 = await pqcX509.generateKeyPair('mldsa65-ecdsa-p384-sha512');
     const wrongHybrid = await pki.pinKeyPair(ON, 'jose', 'ML-DSA-87-ES384',
       { privateKeyPem: pqcX509.privatePem('mldsa65-ecdsa-p384-sha512',
@@ -487,6 +498,34 @@ function childMain() {
                        Buffer.from(hyParts[0] + '.' + hyParts[1], 'ascii'),
                        Buffer.from(hyParts[2], 'base64url')),
          'E4. an ML-DSA-87-ES384 token is signed by the pinned hybrid and ' +
+         'verifies against its AKP JWK, whose pub is the key\'s own');
+    // #2685: a composite outside the two hybrids pins and signs the same way.
+    const c65 = await pqcX509.generateKeyPair('mldsa65-ecdsa-p256-sha512');
+    const cPin = await pki.pinKeyPair(ON, 'jose', 'ML-DSA-65-ES256',
+      { privateKeyPem: pqcX509.privatePem('mldsa65-ecdsa-p256-sha512',
+                                          c65.priv) },
+      { leadMs: 0 });
+    note(cPin.ok, 'E5. an ML-DSA-65-ES256 composite key is pinned into its ' +
+         'slot from its RFC 10073 PKCS#8',
+         JSON.stringify(cPin.errors || cPin.signer));
+    const cToken = await inRealm(ON, function () {
+      return helpers.signJwtAsAsync({ sub: 'c65' }, 'ML-DSA-65-ES256', null,
+                                    {});
+    });
+    const cEntry = (await jwksOf(ON)).filter(function (k) {
+      return k.kid === (cPin.signer && cPin.signer.kid);
+    })[0];
+    const cParts = String(cToken).split('.');
+    note(headerOf(cToken).kid === (cPin.signer && cPin.signer.kid) &&
+         cEntry && cEntry.kty === 'AKP' &&
+         cEntry.alg === 'ML-DSA-65-ES256' &&
+         Buffer.from(cEntry.pub, 'base64url')
+           .equals(Buffer.from(c65.pub)) &&
+         pqJose.verify('ML-DSA-65-ES256',
+                       Buffer.from(cEntry.pub, 'base64url'),
+                       Buffer.from(cParts[0] + '.' + cParts[1], 'ascii'),
+                       Buffer.from(cParts[2], 'base64url')),
+         'E6. an ML-DSA-65-ES256 token is signed by the pinned composite and ' +
          'verifies against its AKP JWK, whose pub is the key\'s own');
 
     // --- F. xml, with the operator's certificate and chain --------------------
@@ -778,6 +817,7 @@ function childMain() {
          'X8. past its grace the unpinned key no longer decrypts');
     pki.unpinKeyPair(ON, 'jose', 'ML-DSA-65');
     pki.unpinKeyPair(ON, 'jose', 'ML-DSA-87-ES384');
+    pki.unpinKeyPair(ON, 'jose', 'ML-DSA-65-ES256');
     const offNow = realms.setOverride(ON, 'pki.pinnedSigners', false);
     note(offNow.ok,
          'H7. with nothing live or pending pinned, it can be turned off',

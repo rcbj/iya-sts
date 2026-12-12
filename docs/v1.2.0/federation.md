@@ -1116,9 +1116,14 @@ is named on the page and the relationship refuses until it is filled.
   or `ml-kem-768`. SAML 2.0 and WS-Federation partners encrypt to RSA or EC.
 * **A SAML 2.0 or WS-Federation partner's signature** with ML-DSA or SLH-DSA
   verifies, as on [SAML 2.0](saml2-sso.md#post-quantum-support).
-* **An OpenID Connect partner's ID Token** is verified with RSA and EC keys
-  only today (`federation.jwtAlgorithms`). Post-quantum partner keys are
-  tracked in [#2685](https://github.com/rcbj/iya-sts/issues/2685).
+* **An OpenID Connect partner's ID Token** verifies under an RSA, an EC or,
+  since [#2685](https://github.com/rcbj/iya-sts/issues/2685), a post-quantum
+  AKP key (RFC 9964): ML-DSA, SLH-DSA or one of the seven JOSE composites,
+  while `keys.postQuantumSigning` is on. An AKP key admits only the `alg` it
+  names, and `federation.jwtAlgorithms` narrows that as it narrows the
+  others; its default names every post-quantum algorithm.
+* **This service's own federation keys** (a relationship's signing key)
+  may be ML-DSA or any of the seven JOSE composites.
 
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

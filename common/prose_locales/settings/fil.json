@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Sa product mode lang. Kapag naka-off, ang default, isinusulat ang password na nabuo para sa unang administrator sa file na bootstrap-admin-password sa persistence.dataDir, na ang serbisyong ito lang ang makakabasa, at sinasabi ng log kung saan. Kapag naka-on, isinusulat ito sa service log. BABALA: kapag naka-on, hindi natutugunan ang requirement 16.2.5 ng ASVS 5.0.0, dahil umaabot sa log ang credential. Nagdaragdag ang file ng isang trust realm ng gitling at ng realm id sa pangalang iyon. Ang susunod na pagsisimula ay nagbubura ng isang file kapag hindi na nabubuksan ng password na nasa loob nito ang account nito."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Isang kredensyal sa isang ipinasang value"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Ang ginagawa ng management, account, sign-in at report API sa isang sagot na nagpapasa ng value na ang hugis ay hindi sa serbisyong ito, gaya ng metadata ng isang partner o isang JWK Set, kapag ang value na iyon ay may member na pinangalanang parang kredensyal o isang pribadong member ng JWK. block, ang default: hindi ipinapadala ang sagot, tumatanggap ang tumawag ng 500, at itinatala ng log ang STS-API-0149 kasama ang pangalan ng member, hindi kailanman ang value nito. log: ipinapadala ang sagot at itinatala ang parehong linya. Sa alinmang paraan, dala ng audit row ng request ang code."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Hayaang hindi gumamit ng PKCE ang confidential client"
@@ -3076,8 +3084,8 @@
     "text": "Signing algorithm ng access token"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "Ang JWS algorithm na ipinipirma sa mga access token (at refresh token), gamit ang key ng realm na ito para rito — bawat isa ay inilalathala sa JWKS. ES384 bilang default (#2529, ang classical na pirma ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Ang pinangalanang authorization server ay puwedeng may sarili (access_token_signing_alg)."
+    "en": "dc6cd815c7fdfa1d",
+    "text": "Ang JWS algorithm na ginagamit sa pag-sign ng mga access token (at mga refresh token), gamit ang key ng realm na ito para rito — bawat isa ay nakalathala sa JWKS. ES384 bilang default (#2529, ang klasikong lagda ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Maaaring may sariling setting ang isang pinangalanang authorization server (access_token_signing_alg). Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3428,8 +3436,8 @@
     "text": "Algorithm ng signed response"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "Aling signing key ng realm ang pumipirma sa isang resource response, ayon sa JWS algorithm nito (RFC 9421 section 3.3.7). Pinangangalanan ng signature ang key ayon sa inilathalang kid nito, at nasa /oauth2/jwks ang key na may ganitong alg. Ang ES256 ay isa sa tatlong pinapayagan ng FAPI 2.0; ang EdDSA ay ang Ed25519 variant lang nito (dapat Ed25519 ang oauth2.eddsaCurve). Post-quantum ang mga pagpipiliang ML-DSA, at dapat sumusuporta ang client sa RFC 9964 para ma-verify ang mga ito."
+    "en": "5e44b8590c6df0a9",
+    "text": "Kung aling signing key ng realm ang magsa-sign ng isang resource response, ayon sa JWS algorithm nito (RFC 9421 section 3.3.7). Pinapangalanan ng lagda ang key sa nakalathalang kid nito, at nasa /oauth2/jwks ang key na may ganitong alg. Ang ES256 ay isa sa tatlong pinapayagan ng FAPI 2.0; ang EdDSA ay ang Ed25519 na bersyon lamang (dapat Ed25519 ang oauth2.eddsaCurve). Post-quantum ang mga ML-DSA na pagpipilian, at kailangang suportahan ng client ang RFC 9964 para ma-verify ang mga ito. Hybrid ang mga composite ML-DSA na pagpipilian (draft-ietf-jose-pq-composite-sigs), at kailangang suportahan ng client ang draft na iyon. Walang pinapayagang post-quantum na pagpipilian ang FAPI 2.0, kaya ES256 o EdDSA ang inaasahan dito ng isang FAPI 2.0 client."
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5116,8 +5124,8 @@
     "text": "Algoritmo sa paglagda ng mga export ng patakaran"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "Ang JWS algorithm na ginagamit sa paglagda ng isang export ng mga patakaran mula sa Directory → Policies (#1713). Bawat export ay nilalagdaan ng bagong susi ng algoritmong ito, na sinertipikahan ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang sertipikong iyon at ang buong kadena nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa isang in-upgrade na install): ang algoritmo ng sariling JOSE signing key ng realm. Ang isang RSA key ay 3072 bits. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid, na sinesertipika ayon sa RFC 10073. Ang pagbabago ay umiiral sa susunod na export; ang export na nagawa na ay nananatili sa algoritmong ginamit sa paglagda nito."
+    "en": "579383bb88f8d8e5",
+    "text": "Ang JWS algorithm na ginagamit sa pag-sign ng isang policy export mula sa Directory → Policies (#1713). Bawat export ay sina-sign ng bagong key ng algorithm na ito, na sertipikado ng Policy Export Signing CA ng realm na ito, at dala ng dokumento ang certificate na iyon at ang buong chain nito sa x5c. ES384 bilang default mula #2529 (nananatili ang RS256 sa in-upgrade na install): ang algorithm ng sariling JOSE signing key ng realm. 3072 bits ang RSA key; hybrid ang mga composite ML-DSA algorithm (ML-DSA-87-ES384, ML-DSA-65-ES384 at ang lima pa sa draft-ietf-jose-pq-composite-sigs), na sertipikado sa ilalim ng RFC 10073. Ang pagbabago ay ilalapat sa susunod na export; ang export na nagawa na ay mananatili sa algorithm na ginamit sa pag-sign nito."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6304,8 +6312,8 @@
     "text": "Mga algorithm na tinatanggap sa JWT ng partner"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "Ang mga JWS algorithm na puwedeng ipinirma sa ID Token o JWT access token mula sa isang federation partner. PINAKIKITID nito sa halip na pinalalawak: galing pa rin sa KEY ng partner ang algorithm family (ang RSA key ay tumatanggap lang ng RS*/PS*, ang EC key ay ES* lang), na siyang patakarang pumipigil na ma-verify ang token na nagnonomina ng HS256 gamit ang public key bilang secret nito, at walang value dito na makakapagbalik ng `none` o HMAC. Alisin ang RS256 para kailanganin ang partner na gumamit ng mas malakas."
+    "en": "cf9695561a162089",
+    "text": "Ang mga JWS algorithm na maaaring gamitin sa pag-sign ng ID Token o JWT access token mula sa isang federation partner. PINAKIKITID nito sa halip na pinalalawak: ang pamilya ng algorithm ay nagmumula pa rin sa KEY ng partner (ang RSA key ay tumatanggap lamang ng RS*/PS*, ang EC key ng ES* lamang, ang AKP key ng iisang alg na pinangalanan nito), ang patakarang pumipigil na ma-verify ang token na nagsasabing HS256 gamit ang public key bilang lihim, at walang value dito ang makapagbabalik ng `none` o HMAC. Alisin ang RS256 para hingin sa partner ang mas malakas. Ang mga post-quantum na pangalan (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm, yaong sa AKP key) ay tinatanggap lamang habang naka-on ang keys.postQuantumSigning."
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7900,8 +7908,8 @@
     "text": "Algorithm ng Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "Ang algorithm ng key na ipinapampirma ng bawat realm sa mga federation statement nito (OpenID Federation 1.1 section 3.1.1), hiwalay sa mga protocol signing key. Nagkakabisa ang pagbabago sa susunod na key na mami-mint; ang manual na rotation ay agad itong ginagawa. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro nito ang mga iyon ang maaaring pumili sa kanila. Ang ML-DSA-87-ES384 at ML-DSA-65-ES384 ay mga hybrid (draft-ietf-jose-pq-composite-sigs): ang isang statement ay nave-verify lamang kapag parehong nave-verify ang ML-DSA at ECDSA P-384 na kalahati nito."
+    "en": "7baecdbe7e5f4d5e",
+    "text": "Ang algorithm ng key na ginagamit ng bawat realm sa pag-sign ng mga federation statement nito (OpenID Federation 1.1 section 3.1.1), na hiwalay sa mga signing key ng protocol. Magkakabisa ang pagbabago sa susunod na key na gagawin; agad itong inilalapat ng manwal na rotation. ES384 bilang default mula #2529 (CNSA 1.0; nananatili ang ES256 sa install na in-upgrade mula 1.1). Ang ES256 ang vine-verify ng bawat federation implementation, kaya itakda ito para sa federation na ang mga miyembro ay walang ibang vine-verify; post-quantum ang mga ML-DSA key, at ang federation na vine-verify ng mga miyembro ang mga ito ay maaaring pumili sa mga ito. Hybrid ang mga composite ML-DSA algorithm (ML-DSA-87-ES384, ML-DSA-65-ES384 at ang lima pa sa draft-ietf-jose-pq-composite-sigs): na-verify lamang ang statement kapag kapwa na-verify ang ML-DSA na kalahati at ang tradisyonal na kalahati nito."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

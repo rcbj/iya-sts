@@ -148,6 +148,17 @@ precedence = "override"
 SPDX-FileCopyrightText = "The SPIFFE Authors"
 SPDX-License-Identifier = "Apache-2.0"
 
+# The OpenAPI 3.1 meta-schema, as https://spec.openapis.org/oas/3.1/schema/
+# 2025-09-15 publishes it, copied byte for byte (#2672):
+# common/response_models.ts holds the pieces of an OpenAPI document an
+# answer relays to it. The OpenAPI Initiative's, from
+# OAI/OpenAPI-Specification, whose LICENSE is Apache-2.0.
+[[annotations]]
+path = "common/specification_schemas/openapi-3.1-schema-2025-09-15.json"
+precedence = "override"
+SPDX-FileCopyrightText = "The Linux Foundation"
+SPDX-License-Identifier = "Apache-2.0"
+
 # The W3C Verifiable Credentials JSON-LD contexts, served from a closed
 # loader rather than fetched.
 [[annotations]]

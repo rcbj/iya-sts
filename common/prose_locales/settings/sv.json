@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Endast produktläge. Av, standardvärdet, skrivs lösenordet som genereras för den första administratören till filen bootstrap-admin-password i persistence.dataDir, som bara den här tjänsten kan läsa, och loggen säger var. På skrivs det till tjänstens logg. VARNING: på uppfylls inte krav 16.2.5 i ASVS 5.0.0, eftersom en autentiseringsuppgift hamnar i loggen. En förtroendesfärs fil lägger till ett bindestreck och sfärens id till det namnet. En senare start tar bort en fil när lösenordet i den inte längre öppnar dess konto."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "En inloggningsuppgift i ett vidarebefordrat värde"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Vad hanterings-, konto-, inloggnings- och rapport-API:erna gör med ett svar som vidarebefordrar ett värde vars form inte är den här tjänstens, till exempel en partners metadata eller ett JWK Set, när värdet innehåller en medlem som heter som en inloggningsuppgift eller en privat JWK-medlem. block, standardvärdet: svaret skickas inte, anroparen får 500 och loggen registrerar STS-API-0149 med medlemmens namn, aldrig dess värde. log: svaret skickas och samma rad loggas. I båda fallen bär begärans granskningsrad koden."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Låt en konfidentiell klient utelämna PKCE"
@@ -3076,8 +3084,8 @@
     "text": "Signeringsalgoritm för åtkomsttoken"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "JWS-algoritmen som åtkomsttokener (och uppdateringstokener) signeras med, med den här sfärens nyckel för den — varenda en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation som uppgraderats från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också vägrar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan bära sin egen (access_token_signing_alg)."
+    "en": "dc6cd815c7fdfa1d",
+    "text": "JWS-algoritmen som åtkomsttoken (och uppdateringstoken) signeras med, med denna realms nyckel för den – var och en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation uppgraderad från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också avvisar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan ha en egen (access_token_signing_alg). De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av signerar realmens standardalgoritm i stället."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3428,8 +3436,8 @@
     "text": "Algoritm för signerade svar"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "Vilken av sfärens signeringsnycklar som signerar ett resurssvar, angivet med dess JWS-algoritm (RFC 9421 avsnitt 3.3.7). Signaturen namnger nyckeln med dess publicerade kid, och nyckeln finns i /oauth2/jwks med detta alg. ES256 är en av de tre som FAPI 2.0 tillåter; EdDSA är enbart dess Ed25519-variant (oauth2.eddsaCurve måste vara Ed25519). ML-DSA-valen är postkvantsäkra, och en klient måste stödja RFC 9964 för att verifiera dem."
+    "en": "5e44b8590c6df0a9",
+    "text": "Vilken av realmens signeringsnycklar som signerar ett resurssvar, angiven med sin JWS-algoritm (RFC 9421 avsnitt 3.3.7). Signaturen anger nyckeln med dess publicerade kid, och nyckeln finns i /oauth2/jwks med denna alg. ES256 är en av de tre som FAPI 2.0 tillåter; EdDSA är bara dess Ed25519-variant (oauth2.eddsaCurve måste vara Ed25519). ML-DSA-valen är postkvant, och en klient måste stödja RFC 9964 för att verifiera dem. De sammansatta ML-DSA-valen (draft-ietf-jose-pq-composite-sigs) är hybrider, och en klient måste stödja det utkastet. FAPI 2.0 tillåter inget av postkvantvalen, så en FAPI 2.0-klient förväntar sig ES256 eller EdDSA här."
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5116,8 +5124,8 @@
     "text": "Signeringsalgoritm för policyexporter"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "JWS-algoritmen som en policyexport från Directory → Policies signeras med (#1713). Varje export signeras av en ny nyckel av denna algoritm, certifierad av denna sfärs Policy Export Signing CA, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för sfärens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider, certifierade enligt RFC 10073. En ändring gäller nästa export; en redan gjord export behåller den algoritm den signerades med."
+    "en": "579383bb88f8d8e5",
+    "text": "JWS-algoritmen som en policyexport från Katalog → Policyer signeras med (#1713). Varje export signeras med en ny nyckel av denna algoritm, certifierad av denna realms CA för signering av policyexporter, och dokumentet bär det certifikatet och hela dess kedja i x5c. ES384 som standard sedan #2529 (RS256 behålls på en uppgraderad installation): algoritmen för realmens egen JOSE-signeringsnyckel. En RSA-nyckel är 3072 bitar; de sammansatta ML-DSA-algoritmerna (ML-DSA-87-ES384, ML-DSA-65-ES384 och de övriga fem i draft-ietf-jose-pq-composite-sigs) är hybrider, certifierade enligt RFC 10073. En ändring gäller från nästa export; en export som redan gjorts behåller algoritmen den signerades med."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6304,8 +6312,8 @@
     "text": "Algoritmer som godtas på en partners JWT"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "De JWS-algoritmer som en ID Token eller en JWT-åtkomsttoken från en federationspartner får vara signerad med. Den BEGRÄNSAR snarare än utvidgar: algoritmfamiljen kommer fortfarande från partnerns NYCKEL (en RSA-nyckel tillåter bara RS*/PS*, en EC-nyckel bara ES*), vilket är regeln som hindrar att en token som utser HS256 verifieras med en publik nyckel som hemlighet, och inget värde här kan återinföra `none` eller en HMAC. Ta bort RS256 för att kräva att en partner använder något starkare."
+    "en": "cf9695561a162089",
+    "text": "De JWS-algoritmer som ett ID Token eller en JWT-åtkomsttoken från en federationspartner får signeras med. Den BEGRÄNSAR snarare än vidgar: algoritmfamiljen kommer fortfarande från partnerns NYCKEL (en RSA-nyckel tillåter bara RS*/PS*, en EC-nyckel bara ES*, en AKP-nyckel bara den enda alg den anger), regeln som hindrar att en token som anger HS256 verifieras med en publik nyckel som hemlighet, och inget värde här kan återinföra `none` eller en HMAC. Ta bort RS256 för att kräva något starkare av en partner. De postkvanta namnen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna, en AKP-nyckels) godtas bara medan keys.postQuantumSigning är på."
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7900,8 +7908,8 @@
     "text": "Algoritm för Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "Algoritmen för den nyckel varje sfär signerar sina federationsutsagor med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring träder i kraft vid nästa nyckel som skapas; en manuell rotation gör den omedelbart. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation som uppgraderats från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvantsäkra, och en federation vars medlemmar verifierar dem är en som kan välja dem. ML-DSA-87-ES384 och ML-DSA-65-ES384 är hybrider (draft-ietf-jose-pq-composite-sigs): ett uttalande verifieras bara när både dess ML-DSA-halva och dess ECDSA P-384-halva gör det."
+    "en": "7baecdbe7e5f4d5e",
+    "text": "Algoritmen för nyckeln som varje realm signerar sina federationsuttalanden med (OpenID Federation 1.1 avsnitt 3.1.1), hållen åtskild från protokollens signeringsnycklar. En ändring gäller från nästa nyckel som skapas; en manuell rotation tillämpar den genast. ES384 som standard sedan #2529 (CNSA 1.0; ES256 behålls på en installation uppgraderad från 1.1). ES256 är den som varje federationsimplementation verifierar, så välj den för en federation vars medlemmar inte verifierar något annat; ML-DSA-nycklarna är postkvant, och en federation vars medlemmar verifierar dem kan välja dem. De sammansatta ML-DSA-algoritmerna (ML-DSA-87-ES384, ML-DSA-65-ES384 och de övriga fem i draft-ietf-jose-pq-composite-sigs) är hybrider: ett uttalande verifieras bara när både dess ML-DSA-halva och dess traditionella halva gör det."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

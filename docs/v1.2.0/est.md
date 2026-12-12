@@ -54,10 +54,10 @@ The two forms reach the same server with the same settings, CA and
 certificates. The rules:
 
 * **A realm may not be called by a label's name** — any of the nine leaf
-  profiles, the four PIV slot profiles, or the five never issued. Creating
-  one is refused (`STS-CORE-0107`), so one segment always means one thing.
-  (A realm created with such a name before 2026-09-26 keeps it, is reached
-  by its prefix only, and the segment still means the profile.)
+  profiles, the four PIV slot profiles, `device`, or the five never issued.
+  Creating one is refused (`STS-CORE-0107`), so one segment always means one
+  thing. (A realm created with such a name before 2026-09-26 keeps it, is
+  reached by its prefix only, and the segment still means the profile.)
 * **A request names its realm once.** A label that names a realm after the
   realm was already named — `/realm/a/.well-known/est/b/cacerts`, or
   `/.well-known/est/a/b/cacerts` — is refused 404 (`STS-EST-0022`), never

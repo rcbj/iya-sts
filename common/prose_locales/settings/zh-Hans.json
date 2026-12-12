@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "仅限产品模式。默认关闭时，为首位管理员生成的密码写入 persistence.dataDir 中仅此服务可读的 bootstrap-admin-password 文件，日志说明位置。开启时写入服务日志。警告：开启后不满足 ASVS 5.0.0 要求 16.2.5，因为凭据进入了日志。 信任领域的文件在该名称后加上连字符和领域 ID。之后的启动会在文件中的密码不再能打开其账户时删除该文件。"
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "转发值中的凭据"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "当管理、账户、登录和报告 API 的应答转发一个形状不属于本服务的值（例如合作方的元数据或 JWK Set），而该值包含以凭据命名的成员或 JWK 的私有成员时，如何处理该应答。block（默认）：不发送该应答，调用方收到 500，日志记录 STS-API-0149 及该成员的名称，绝不记录其值。log：发送该应答并记录同一行日志。无论哪种情况，该请求的审计记录都带有此代码。"
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "允许机密客户端省略 PKCE"
@@ -3076,8 +3084,8 @@
     "text": "访问令牌签名算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名算法；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
+    "en": "dc6cd815c7fdfa1d",
+    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，使用本领域对应该算法的密钥——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，且该模式还拒绝 PS256 或 ES256 以外的任何算法。具名授权服务器可以有自己的设置（access_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3428,8 +3436,8 @@
     "text": "签名响应算法"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "由领域的哪个签名密钥签名资源响应，按其 JWS 算法指定（RFC 9421 第 3.3.7 节）。签名以已发布的 kid 指明密钥，该密钥以此 alg 列在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允许的三种之一；EdDSA 仅限其 Ed25519 变体（oauth2.eddsaCurve 必须为 Ed25519）。ML-DSA 选项是后量子算法，客户端必须支持 RFC 9964 才能验证。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本领域的哪个签名密钥对资源响应签名，按其 JWS 算法指定（RFC 9421 第 3.3.7 节）。签名通过已发布的 kid 指明密钥，该密钥以此 alg 出现在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允许的三种之一；EdDSA 仅限其 Ed25519 变体（oauth2.eddsaCurve 必须为 Ed25519）。ML-DSA 选项是后量子算法，客户端必须支持 RFC 9964 才能验证。复合 ML-DSA 选项（draft-ietf-jose-pq-composite-sigs）是混合算法，客户端必须支持该草案。FAPI 2.0 不允许任何后量子选项，因此 FAPI 2.0 客户端在此期望 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5116,8 +5124,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。自 #2529 起默认为 ES384（升级后的安装保留 RS256）：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法，按 RFC 10073 签发证书。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "579383bb88f8d8e5",
+    "text": "从“目录 → 策略”导出策略时签名所用的 JWS 算法（#1713）。每次导出都由该算法的新密钥签名，该密钥由本领域的策略导出签名 CA 认证，文档在 x5c 中携带该证书及其完整链。自 #2529 起默认为 ES384（升级的安装保留 RS256）：即本领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位；复合 ML-DSA 算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五种）是混合算法，按 RFC 10073 认证。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6304,8 +6312,8 @@
     "text": "合作方 JWT 接受的算法"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "来自联合合作方的 ID 令牌或 JWT 访问令牌可使用的 JWS 签名算法。它只会收窄而不会放宽：算法族仍由合作方的密钥决定（RSA 密钥只允许 RS*/PS*，EC 密钥只允许 ES*），正是这条规则阻止了指定 HS256 的令牌以公钥作为其密钥进行验证，此处的任何值都无法重新引入 `none` 或 HMAC。移除 RS256 即可要求合作方使用更强的算法。"
+    "en": "cf9695561a162089",
+    "text": "联合伙伴的 ID Token 或 JWT 访问令牌可以使用的 JWS 签名算法。它是收窄而非放宽：算法族仍由伙伴的密钥决定（RSA 密钥只允许 RS*/PS*，EC 密钥只允许 ES*，AKP 密钥只允许其指明的那一个 alg），这条规则防止声称 HS256 的令牌被用公钥当作密钥来验证，此处任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求伙伴使用更强的算法。后量子名称（ML-DSA、SLH-DSA 和复合 ML-DSA 算法，即 AKP 密钥的算法）仅在 keys.postQuantumSigning 开启时被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7900,8 +7908,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此若联合成员只能验证它，请设置为 ES256；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。ML-DSA-87-ES384 和 ML-DSA-65-ES384 是混合算法（draft-ietf-jose-pq-composite-sigs）：只有其 ML-DSA 部分和 ECDSA P-384 部分都验证通过，声明才算验证通过。"
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开。更改在下一个生成的密钥时生效；手动轮换会立即应用。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此对于成员只验证它的联合请选择它；ML-DSA 密钥是后量子密钥，成员能够验证它们的联合可以选择它们。复合 ML-DSA 算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五种）是混合算法：只有当其 ML-DSA 部分和传统部分都验证通过时，声明才算验证通过。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

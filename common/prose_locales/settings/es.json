@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "Solo en modo producto. Desactivado, el valor predeterminado, la contraseña generada para el primer administrador se escribe en el archivo bootstrap-admin-password de persistence.dataDir, legible solo por este servicio, y el registro indica dónde. Activado, se escribe en el registro del servicio. ADVERTENCIA: activado, no se cumple el requisito 16.2.5 de ASVS 5.0.0, porque una credencial llega al registro. El archivo de un dominio de confianza añade a ese nombre un guion y el id del dominio. Un arranque posterior elimina un archivo en cuanto la contraseña que contiene ya no abre su cuenta."
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "Una credencial en un valor retransmitido"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "Qué hacen las API de administración, de cuenta, de inicio de sesión y de informes con una respuesta que retransmite un valor cuya forma no es de este servicio, como los metadatos de un socio o un JWK Set, cuando ese valor contiene un miembro con nombre de credencial o un miembro privado de una JWK. block, el valor predeterminado: la respuesta no se envía, quien llama recibe 500 y el registro anota STS-API-0149 con el nombre del miembro, nunca su valor. log: la respuesta se envía y se registra la misma línea. En ambos casos la fila de auditoría de la solicitud lleva el código."
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "Permitir que un cliente confidencial omita PKCE"
@@ -3076,8 +3084,8 @@
     "text": "Algoritmo de firma del token de acceso"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "El algoritmo JWS con el que se firman los tokens de acceso (y los tokens de actualización), con la clave de este dominio para él — todas se publican en el JWKS. ES384 por defecto (#2529, la firma clásica de CNSA 1.0; una instalación actualizada desde 1.1 conserva default). default es RS256, y PS256 con FAPI 1.0 Advanced, que además rechaza todo lo que no sea PS256 o ES256. Un servidor de autorización con nombre puede llevar el suyo propio (access_token_signing_alg)."
+    "en": "dc6cd815c7fdfa1d",
+    "text": "El algoritmo JWS con el que se firman los tokens de acceso (y los tokens de actualización), con la clave de este dominio para él; cada una se publica en el JWKS. ES384 de forma predeterminada (#2529, la firma clásica de CNSA 1.0; una instalación actualizada desde 1.1 conserva default). default es RS256, y PS256 con FAPI 1.0 Advanced, que además rechaza cualquier algoritmo que no sea PS256 o ES256. Un servidor de autorización con nombre puede tener el suyo (access_token_signing_alg). Las opciones poscuánticas (ML-DSA, SLH-DSA y los algoritmos ML-DSA compuestos) requieren keys.postQuantumSigning activado y un servidor de recursos que las verifique; si está desactivado, firma en su lugar el algoritmo predeterminado del dominio."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3428,8 +3436,8 @@
     "text": "Algoritmo de las respuestas firmadas"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "Qué clave de firma del dominio firma una respuesta de recurso, por su algoritmo JWS (RFC 9421 sección 3.3.7). La firma nombra la clave por su kid publicado, y la clave está en /oauth2/jwks con este alg. ES256 es uno de los tres que permite FAPI 2.0; EdDSA es solo su variante Ed25519 (oauth2.eddsaCurve debe ser Ed25519). Las opciones ML-DSA son poscuánticas, y un cliente debe admitir RFC 9964 para verificarlas."
+    "en": "5e44b8590c6df0a9",
+    "text": "Cuál de las claves de firma del dominio firma una respuesta de recurso, según su algoritmo JWS (RFC 9421 sección 3.3.7). La firma nombra la clave por su kid publicado, y la clave está en /oauth2/jwks con este alg. ES256 es uno de los tres que FAPI 2.0 permite; EdDSA es solo su variante Ed25519 (oauth2.eddsaCurve debe ser Ed25519). Las opciones ML-DSA son poscuánticas, y un cliente debe admitir la RFC 9964 para verificarlas. Las opciones ML-DSA compuestas (draft-ietf-jose-pq-composite-sigs) son híbridas, y un cliente debe admitir ese borrador. FAPI 2.0 no permite ninguna de las opciones poscuánticas, así que un cliente FAPI 2.0 espera aquí ES256 o EdDSA."
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -5116,8 +5124,8 @@
     "text": "Algoritmo de firma de las exportaciones de políticas"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "c19f91872748a75f",
-    "text": "El algoritmo JWS con el que se firma una exportación de políticas desde Directory → Policies (#1713). Cada exportación la firma una clave nueva de este algoritmo, certificada por la Policy Export Signing CA de este dominio, y el documento lleva ese certificado y toda su cadena en el x5c. ES384 por defecto desde #2529 (RS256 se conserva en una instalación actualizada): el algoritmo de la clave de firma JOSE propia del dominio. Una clave RSA tiene 3072 bits. ML-DSA-87-ES384 y ML-DSA-65-ES384 son híbridos, certificados según RFC 10073. Un cambio se aplica a la siguiente exportación; una exportación ya hecha conserva el algoritmo con el que se firmó."
+    "en": "579383bb88f8d8e5",
+    "text": "El algoritmo JWS con el que se firma una exportación de políticas desde Directorio → Políticas (#1713). Cada exportación se firma con una clave nueva de este algoritmo, certificada por la CA de firma de exportaciones de políticas de este dominio, y el documento lleva ese certificado y toda su cadena en el x5c. ES384 de forma predeterminada desde #2529 (RS256 se conserva en una instalación actualizada): el algoritmo de la propia clave de firma JOSE del dominio. Una clave RSA es de 3072 bits; los algoritmos ML-DSA compuestos (ML-DSA-87-ES384, ML-DSA-65-ES384 y los otros cinco de draft-ietf-jose-pq-composite-sigs) son híbridos, certificados según la RFC 10073. Un cambio se aplica a la siguiente exportación; una exportación ya hecha conserva el algoritmo con el que se firmó."
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -6304,8 +6312,8 @@
     "text": "Algoritmos aceptados en el JWT de un socio"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "Los algoritmos JWS con los que puede estar firmado un token de ID o un token de acceso JWT de un socio de federación. RESTRINGE en lugar de ampliar: la familia de algoritmos sigue viniendo de la CLAVE del socio (una clave RSA admite solo RS*/PS*, una clave EC solo ES*), que es la regla que impide que un token que propone HS256 se verifique usando una clave pública como secreto, y ningún valor aquí puede reintroducir `none` ni un HMAC. Quite RS256 para exigir que un socio use algo más fuerte."
+    "en": "cf9695561a162089",
+    "text": "Los algoritmos JWS con los que puede firmarse un ID Token o un token de acceso JWT de un socio de federación. RESTRINGE en lugar de ampliar: la familia de algoritmos sigue viniendo de la CLAVE del socio (una clave RSA solo admite RS*/PS*, una clave EC solo ES*, una clave AKP solo el alg que nombra), que es la regla que impide que un token que nombra HS256 se verifique usando una clave pública como secreto, y ningún valor aquí puede reintroducir `none` o un HMAC. Quite RS256 para exigir a un socio algo más fuerte. Los nombres poscuánticos (ML-DSA, SLH-DSA y los algoritmos ML-DSA compuestos, los de una clave AKP) solo se aceptan mientras keys.postQuantumSigning esté activado."
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -7900,8 +7908,8 @@
     "text": "Algoritmo de la Federation Entity Key"
   },
   "oidfed.signingAlg|description": {
-    "en": "a631df6c3b2603d7",
-    "text": "El algoritmo de la clave con la que cada dominio firma sus declaraciones de federación (OpenID Federation 1.1 sección 3.1.1), separada de las claves de firma de protocolo. Un cambio surte efecto en la siguiente clave acuñada; una rotación manual lo aplica de inmediato. ES384 por defecto desde #2529 (CNSA 1.0; ES256 se conserva en una instalación actualizada desde 1.1). ES256 es el que verifica toda implementación de federación, así que configúrelo para una federación cuyos miembros no verifiquen nada más; las claves ML-DSA son poscuánticas, y una federación cuyos miembros las verifiquen es una que puede elegirlas. ML-DSA-87-ES384 y ML-DSA-65-ES384 son híbridos (draft-ietf-jose-pq-composite-sigs): una declaración solo se verifica cuando sus mitades ML-DSA y ECDSA P-384 se verifican ambas."
+    "en": "7baecdbe7e5f4d5e",
+    "text": "El algoritmo de la clave con la que cada dominio firma sus declaraciones de federación (OpenID Federation 1.1 sección 3.1.1), separada de las claves de firma de los protocolos. Un cambio surte efecto en la siguiente clave creada; una rotación manual lo aplica de inmediato. ES384 de forma predeterminada desde #2529 (CNSA 1.0; ES256 se conserva en una instalación actualizada desde 1.1). ES256 es el que verifica toda implementación de federación, así que elíjalo para una federación cuyos miembros no verifiquen nada más; las claves ML-DSA son poscuánticas, y una federación cuyos miembros las verifiquen puede elegirlas. Los algoritmos ML-DSA compuestos (ML-DSA-87-ES384, ML-DSA-65-ES384 y los otros cinco de draft-ietf-jose-pq-composite-sigs) son híbridos: una declaración solo se verifica cuando su mitad ML-DSA y su mitad tradicional se verifican ambas."
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",

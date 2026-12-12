@@ -164,6 +164,8 @@ import FapiClient = require('./fapi_client');
 import xmldom = require('../common/xml_parser');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
+// The post-quantum JOSE names an AKP partner key may name (#2685). A leaf.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 import app = require('./../common/app');
 import config = require('./../common/config');
@@ -9022,19 +9024,38 @@ class FederationSp {
   // The algorithms a partner key of this type may verify, as the family the key
   // admits intersected with `federation.jwtAlgorithms`. See the note at the
   // call.
+  //
+  // AN AKP KEY (RFC 9964) ADMITS ITS OWN `alg` AND NOTHING ELSE (#2685): ML-DSA,
+  // SLH-DSA or a composite of draft-ietf-jose-pq-composite-sigs, the one its
+  // JWK names (RFC 9964 section 3 makes `alg` required, and an AKP key with
+  // none admits nothing). Only while `keys.postQuantumSigning` is on, which is
+  // where this realm accepts a post-quantum signature anywhere. The check is
+  // made in place, as every partner signature is: an ML-DSA or composite
+  // verification is well under a millisecond, and an SLH-DSA-128s one a few,
+  // which is the cost of the RSA-4096 check beside it rather than of the
+  // signature SLH-DSA is slow to make.
   /**
    * Returns the algorithms a partner key of a type may verify: the key's family
    * intersected with `federation.jwtAlgorithms`.
    *
    * @param kty - the JWK key type
+   * @param alg - an AKP key's own `alg` (#2685); ignored for any other type
    * @returns the algorithm names
    */
-  familyAlgorithms(kty) {
-    const { config, log } = this.deps;
+  familyAlgorithms(kty, alg?) {
+    const { config, log, stsCrypto } = this.deps;
     log.debug("Entering FederationSp.familyAlgorithms().");
-    const family = kty === 'EC'
-      ? ['ES256', 'ES384', 'ES512']
-      : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    let family: string[];
+    if (kty === 'AKP') {
+      family = stsCrypto.signaturePolicy.postQuantumOn() &&
+               algorithmRegistry.postQuantumJoseNames()
+                 .indexOf(String(alg || '')) >= 0
+        ? [String(alg)] : [];
+    } else {
+      family = kty === 'EC'
+        ? ['ES256', 'ES384', 'ES512']
+        : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    }
     const allowed = config.value('federation.jwtAlgorithms');
     const list = Array.isArray(allowed) ? allowed :
                  String(allowed || '').split(',');
@@ -9116,7 +9137,11 @@ class FederationSp {
     for (let i = 0; i < candidates.length; i++) {
       let pem = null;
       try {
-        pem = stsCrypto.publicKeyFromJwk(candidates[i]);
+        // An AKP key travels WHOLE to the verifier (#2685), which routes it to
+        // `pq_jose.js` and holds its `alg` to the token's: node has no
+        // KeyObject for one, and `createPublicKey()` would throw.
+        pem = candidates[i] && candidates[i].kty === 'AKP' ? candidates[i]
+          : stsCrypto.publicKeyFromJwk(candidates[i]);
       } catch (e) {
         lastWhy = 'a key in the set could not be read: ' + e.message;
         lastCode = 'STS-FED-0036';
@@ -9132,7 +9157,8 @@ class FederationSp {
           // AND `federation.jwtAlgorithms` NARROWS THAT FAMILY (2026-09-12) —
           // it was a fixed list. The intersection, never the setting alone: a
           // setting naming HS256 must not be able to put the family rule back.
-          algorithms: this.familyAlgorithms(candidates[i].kty),
+          algorithms: this.familyAlgorithms(candidates[i].kty,
+                                            candidates[i].alg),
           clockTolerance: config.value('oauth2.clockSkewS')
         }, opts);
         let payload: any;

@@ -857,8 +857,9 @@ class XacmlStore {
    * policy that parses, keyed by its PolicyId. A policy that does not parse
    * is left out and logged, and so is every policy an application owns.
    * @param withhold - policy NAMES (compared without case) left out as
-   *   well: an embedded PEP's closure leaves out the access and issuance
-   *   policies (#2027), and AuthZEN's decision about an application that
+   *   well: an embedded PEP's closure leaves out this service's own four
+   *   (access, issuance, risk response, signal response; #2027, #2662),
+   *   and AuthZEN's decision about an application that
    *   enforces fine-grained authorization resolves against the same set,
    *   so the two modes answer alike (#1206)
    * @returns PolicyId to parsed policy model

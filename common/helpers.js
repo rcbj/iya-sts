@@ -4674,22 +4674,33 @@ function vcApiKeyFor(curve) {
 // anyone who does not hold the input, so the composite's ECDSA half is
 // another key.
 // ---------------------------------------------------------------------------
+// AND, SINCE #2685, A KEY FOR EVERY OTHER JOSE COMPOSITE AND EACH ML-DSA SET,
+// derived the same way, for the VC API's post-quantum `vc+jwt` and
+// `vc+sd-jwt` issuers — each named by its caller, none in the issuer list
+// while `keys.postQuantumSigning` is off. The `info` of the two hybrids is
+// unchanged, so their keys are the keys they were. SLH-DSA has none: its key
+// cannot be derived (`pq_jose.generateFromSeed()`), and a key made and
+// stored for it would be a member of the key set of its own, which this
+// does not add.
 /**
- * The post-quantum algorithms the VC API has a derived key of: every
- * composite with a COSE identifier (read from the registry) and ML-DSA.
+ * The post-quantum algorithms the VC API has a key of: every JOSE composite
+ * (a superset of the five with a COSE identifier its `vc+cose` issuers use,
+ * #2686) and each ML-DSA set.
  */
-const VC_API_COMPOSITES =
-  Object.keys(algorithmRegistry.provisionalCoseIds().ids)
-    .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384']
+  .concat(algorithmRegistry.compositeJoseNames().filter(function (alg) {
+    return alg !== 'ML-DSA-87-ES384' && alg !== 'ML-DSA-65-ES384';
+  }))
+  .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
 // The P-384 private KeyObject a derivation read -> alg -> the derived key.
 // Weak, so a set replaced by an adoption takes its derivations with it.
 const vcApiCompositeCache = new WeakMap();
 
 /**
  * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
- * #2686), derived from its VC-API P-384 key.
+ * #2685, #2686), derived from its VC-API P-384 key.
  *
- * @param alg - one of `VC_API_COMPOSITES`
+ * @param alg - one of `VC_API_COMPOSITES`: a JOSE composite or an ML-DSA set
  * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
  *   `pq_jose.js` signs with and the public key an AKP JWK
  * @throws Error for any other algorithm
@@ -4699,8 +4710,8 @@ function vcApiCompositeKeyFor(alg) {
   if (VC_API_COMPOSITES.indexOf(String(alg)) < 0) {
     log.debug("Leaving vcApiCompositeKeyFor(). Not one.");
     // error-code: none — a programming error; vc_api.ts names one of these
-    throw new Error('the VC-API has no ' + alg + ' key; its hybrid keys are ' +
-                    VC_API_COMPOSITES.join(', ') + '.');
+    throw new Error('the VC-API has no ' + alg + ' key; its post-quantum ' +
+                    'keys are ' + VC_API_COMPOSITES.join(', ') + '.');
   }
   const base = vcApiKeysFor().p384.privateKey;
   let byAlg = vcApiCompositeCache.get(base);
@@ -6925,11 +6936,13 @@ async function mintStandbyKey(unitRow, role, realmId) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 are
-// offered since #2634: `pq_jose.js` makes and signs them as it does ML-DSA,
-// and a Federation Entity Key published as an AKP JWK names its one alg, so
-// a member that verifies only ML-DSA refuses the statement rather than
-// misreading it.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 were
+// offered since #2634, and every JOSE composite since #2685
+// (`compositeJoseNames()`): `pq_jose.js` makes and signs them as it does
+// ML-DSA, and a Federation Entity Key published as an AKP JWK names its one
+// alg, so a member that verifies only ML-DSA refuses the statement rather
+// than misreading it. A statement is SENT with one only when an
+// administrator chooses it in `oidfed.signingAlg`, whose default is ES384.
 // ---------------------------------------------------------------------------
 /**
  * The algorithms an OpenID Federation Entity Key is made for: the curve,
@@ -6938,7 +6951,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
                                            'ML-DSA-87']
-  .concat(algorithmRegistry.hybridNames()));
+  .concat(algorithmRegistry.compositeJoseNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638

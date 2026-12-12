@@ -439,8 +439,11 @@ Kerberos policed delegation from msDS-* fields on its own principal table; it
 now asks the issuance policy that decides WS-Trust and RFC 8693 too, over the
 common controls on the directory's entries (`../common/CLAUDE.md` rule 3az,
 `../docs/v1.2.0/delegation.md`). `krb5_delegation.ts` is the Kerberos side, and it
-decides nothing: it names the parties (a service is the application entry
-whose identifier is its `SPN@REALM`, a person their entry), asks
+decides nothing: it names the parties (a service is the ONE application
+entry that is it — an application listing its SPN on
+`krb5ServicePrincipalName`, else the entry whose identifier is its
+`SPN@REALM`; *ONE APPLICATION ENTRY IS THE WHOLE APPLICATION*, below — a
+person their entry), asks
 `delegation_policy.ts`, and holds the two pieces of machinery that are not
 policy. rcbj's decisions on #186, each load-bearing:
 
@@ -1628,6 +1631,89 @@ and the RID asked of a second process. Sixteen mutants across it, `common/realms
 `krb5_principals.js`, all caught — one (the probe counting a name's own record as taken)
 only after the fixture asked about an account sitting on its own slot.
 
+
+## ONE APPLICATION ENTRY IS THE WHOLE APPLICATION ACROSS PROTOCOLS (#2668, rcbj 2026-12-12)
+
+**An application that lists an SPN on `krb5ServicePrincipalName` IS that
+Kerberos service, everywhere.** Until then a Kerberos service was the entry
+whose IDENTIFIER was its `SPN@REALM`: an application `webapp1` that spoke
+OAuth and listed `HTTP/webapp1.example.com@EXAMPLE.COM` was a second thing
+beside the service, its keys on another entry, its delegation rules read
+off another entry, and the delegation map drew two boxes for one
+application. Now one entry carries all of it.
+
+**THE ONE RESOLUTION is `applications.kerberosServiceOf(principal,
+localRealm)`** (`../common/applications.js`), and every reader asks it, so
+the door that stores a key, the KDC that reads it, the policy and the map
+cannot disagree:
+
+1. **An entry whose identifier is `SPN@REALM` is the service**, as before:
+   every existing entry, every development fixture, every cross-realm name.
+   An application that also lists the SPN is then NOT the service, and
+   `STS-REG-0378` says so once per process.
+2. **Else the ONE application listing it** — as `SPN@REALM`, or, for this
+   realm, as the bare SPN — is.
+3. **Two or more listing it are nobody** (`STS-REG-0379`, once per
+   process): the KDC holds no key for the SPN and the policy knows no such
+   service, rather than picking one by the order the directory returned
+   them.
+
+Where it is read, and what changed there:
+
+* **Keys** (`krb5_person_keys.ts`, `serviceHolder()`, `serviceEntryOf()`):
+  create, rotate, delete and drop keep the keys on the resolved entry; a
+  create makes the `SPN@REALM` entry only when nothing lists the SPN. The
+  info value records `spn`, because an entry named otherwise does not say
+  which principal its key is, and every answer and the principals list
+  carry `application`. **A claim two entries make is refused at every key
+  door (`STS-ADMIN-1103`)**; the KDC still answers by the precedence above,
+  so nothing that worked stops. **One entry holds one service key**: an
+  application listing two SPNs is keyed for the first created, and a create
+  of the second is refused (`STS-ADMIN-1104`) — Active Directory's one
+  account with many SPNs and one key is not done; list each SPN on an
+  application of its own, or ask for it.
+* **NO `application` PARAMETER ON THE KEY DOORS.** The SPN is the whole
+  question: the application is found by the resolution the KDC uses, so a
+  second, explicit name could only repeat that answer or contradict it. To
+  key an application, list the SPN on it and create the SPN.
+* **Concurrency.** A create's or rotation's read, check and write have no
+  await between them, so two in one process are sequential and the second
+  finds the first's key (`STS-ADMIN-0604`). Where the store is SHARED the
+  operator's create and rotation are GUARDED writes (#2503's
+  `guardedServiceWrite()` on the holding entry's two attributes), decided at
+  the commit: a write another worker or node beat answers `STS-ADMIN-1105`
+  and NO keytab, because a keytab whose key the store did not keep opens
+  nothing. The acceptor's own create stays unguarded under its claim, and
+  answers synchronously.
+* **Delegation** (`krb5_delegation.ts` `serviceOf()`/`serviceIdOf()`,
+  `../common/delegation_policy.ts` `kerberosApplicationOf()`): the actor,
+  the target and the evidence's holder are the application's identifier;
+  `appAllowedToDelegateTo` and `appAllowedToActOnBehalfOf` may name the
+  other side by its identifier OR its `SPN@REALM`, and both match;
+  `krb5TrustedForDelegation`, `appRequiredRole` (through
+  `issuance_gate.js`'s `kerberosEntryOf()`), the PAC's application claims and
+  role eligibility (`forServicePrincipal()`) read the listing entry. The
+  fixture seeds skip an SPN an application lists.
+* **The register, the map and the KDC's policy table** name the application
+  (`krb5_kdc.js` `serviceApplicationOf()`, `../common/delegation.js`
+  `kerberosApplicationOf()`, `krb5_tokens.ts` `applicationOfTransited()`,
+  `krb5_principals.js` `delegationPolicy()`), and both sightings — the
+  KDC's and the acceptor's — land on it. **S4U_DELEGATION_INFO is
+  unchanged**: a transited service is still `SPN@REALM` on the wire.
+
+**NO UPGRADE SCRIPT**: nothing stored changes shape. An existing
+`SPN@REALM` entry keeps its key and wins over any application listing the
+SPN, so a deployment that already has both sees `STS-REG-0378` and keeps
+answering as it did. Making the application the service is deleting the
+`SPN@REALM` ENTRY (Directory → Applications, or
+`POST /admin-api/applications/forget`) once nothing needs the key it
+holds, then create-service: a key is never moved between entries, because a
+keytab in the field names the kvno it was cut at.
+
+`../tests/kerberos_application_services.js` holds it in process (keys,
+tickets, a chain across three applications, RBCD, the map, the refusals,
+two creates at once); `../tests/protocol/sts_kerberos_chain_applications.js`
+is the impersonation chain with ordinary applications as its tiers.
 
 ## STORED LONG-TERM KEYS: A PERSON'S FROM THEIR PASSWORD, A SERVICE'S AT RANDOM (2026-09-12)
 

@@ -7462,7 +7462,7 @@ Scope: `admin:read`.
 | `q` | query | string |  | A search (#1760, the reverse-proxy route forms' policy chooser): a substring of a policy's name, PolicyId or description, without case. With q, per, page or routable the answer is that page of the matching policies, with matched, page and pages; with none of them, the whole repository. |
 | `per` | query | integer |  | Policies per page of a search; 50 by default, capped at 300. |
 | `page` | query | integer |  | Which page of a search. CLAMPED rather than refused: a page past the end returns the last one. |
-| `routable` | query | one of `true`, `false` |  | true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not this service's own access or issuance policy, not an application's). |
+| `routable` | query | one of `true`, `false` |  | true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not one of this service's own access, issuance, risk-response or signal-response policies, not an application's). |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
