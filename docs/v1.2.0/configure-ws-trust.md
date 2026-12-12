@@ -747,9 +747,12 @@ example `CN=esb1-encrypt, O=iya-sts`, and its subjectAltName is
 
 * **Console:** **Directory → Applications**, open the application, the
   **Credentials** tab, **WS-Trust decryption key pair**. Choose `rsa-3072`
-  (the default), `ec-p256`, or post-quantum `ml-kem-512`, `ml-kem-768` or
-  `ml-kem-1024` (#2601), and press **Issue a key pair**. A request to an
-  ML-KEM key is encrypted as
+  (the default), `ec-p256`, `ec-p384`, or post-quantum `ml-kem-512`,
+  `ml-kem-768` or `ml-kem-1024` (#2601), and press **Issue a key pair**.
+  `ec-p384` is the one for a deployment held to CNSA 1.0, whose classical
+  key agreement is ECDH on P-384: a request is encrypted to it with XML
+  Encryption 1.1's ECDH-ES on that curve, exactly as to a P-256 key. A
+  request to an ML-KEM key is encrypted as
   [Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem)
   shows.
 * **API:**

@@ -464,8 +464,8 @@
     "text": "「要求夥伴的 SAML LogoutRequest 與 LogoutResponse 必須經過簽署」，如 saml-profiles-2.0-os section 4.4.4.1 所規定的「必須」。預設為「開啟」，在產品模式下「一律」開啟，在那裡關閉它會被拒絕（STS-FED-0132）。關閉——僅限開發——會接受「未簽署」的登出訊息，讓任何能指名某人夥伴工作階段的人都能結束它：唯一的理由是測試中的夥伴尚無法簽署。「有」簽章時，無論如何都會驗證。"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "「夥伴加密所用的金鑰種類」：rsa-3072（SAML 2.0 與 WS-Federation 的預設值）或 ec-p256（OpenID Connect 的預設值）——或者僅限 OpenID Connect 的後量子金鑰（#82）：x-wing（HPKE-10-KE、ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），這是發布在關係 JWKS 中、沒有憑證的 AKP 金鑰，源自目前少有夥伴實作的 Internet-Draft。變更它會立即簽發該種類的新金鑰，並如同輪替一樣將舊金鑰保留 federation.encryptionKeyGraceS。"
+    "en": "3c1a87044ac471e4",
+    "text": "「夥伴加密所用的金鑰種類」：rsa-3072（SAML 2.0 與 WS-Federation 的預設值）或 ec-p256（OpenID Connect 的預設值）、ec-p384（#2660，CNSA，P-384 上的 ECDH）——或者僅限 OpenID Connect 的後量子金鑰（#82）：x-wing（HPKE-10-KE、ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），這是發布在關係 JWKS 中、沒有憑證的 AKP 金鑰，源自目前少有夥伴實作的 Internet-Draft。變更它會立即簽發該種類的新金鑰，並如同輪替一樣將舊金鑰保留 federation.encryptionKeyGraceS。"
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

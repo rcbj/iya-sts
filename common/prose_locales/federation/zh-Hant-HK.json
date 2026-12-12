@@ -80,8 +80,8 @@
     "text": "本服務傳送給夥伴的 LogoutRequest 或 LogoutResponse 使用哪種繫結：HTTP-Redirect（預設；簽章涵蓋查詢字串）或 HTTP-POST（封裝簽章，以真正的表單與真正的按鈕送出——不用腳本）。來自夥伴的訊息兩者皆接受。"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "「夥伴加密所用的金鑰種類」：rsa-3072（SAML 2.0 與 WS-Federation 的預設值）或 ec-p256（OpenID Connect 的預設值）——或者僅限 OpenID Connect 的後量子金鑰（#82）：x-wing（HPKE-10-KE、ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），這是發布在關係 JWKS 中、沒有證書的 AKP 金鑰，源自目前少有夥伴實作的 Internet-Draft。變更它會立即簽發該種類的新金鑰，並如同輪替一樣將舊金鑰保留 federation.encryptionKeyGraceS。"
+    "en": "3c1a87044ac471e4",
+    "text": "「夥伴加密所用的金鑰種類」：rsa-3072（SAML 2.0 與 WS-Federation 的預設值）或 ec-p256（OpenID Connect 的預設值）、ec-p384（#2660，CNSA，P-384 上的 ECDH）——或者僅限 OpenID Connect 的後量子金鑰（#82）：x-wing（HPKE-10-KE、ML-KEM-768 + X25519）或 ml-kem-768（ML-KEM-768），這是發布在關係 JWKS 中、沒有證書的 AKP 金鑰，源自目前少有夥伴實作的 Internet-Draft。變更它會立即簽發該種類的新金鑰，並如同輪替一樣將舊金鑰保留 federation.encryptionKeyGraceS。"
   },
   "fed.schema.attributes.fedEncryptionKey.what": {
     "en": "b4d2ac940c13b9f8",

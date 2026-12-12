@@ -16,7 +16,7 @@ namespace IyaSts.Directory;
 @entry(#{
   id: "federationRelationship",
   lists: #{
-    classicalKeyTypes: #["rsa-3072", "ec-p256"],
+    classicalKeyTypes: #["rsa-3072", "ec-p256", "ec-p384"],
     joseOnlyKeyTypes: #["x-wing", "ml-kem-768"],
     xmlKeyManagement: #["rsa-oaep", "ecdh-es"],
     joseKeyManagement: #["RSA-OAEP-256", "RSA-OAEP", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW", "HPKE-10-KE", "ML-KEM-768"],
@@ -73,6 +73,9 @@ namespace IyaSts.Directory;
       values: #{
         `rsa-3072`: #["rsa-oaep", "RSA-OAEP-256", "RSA-OAEP"],
         `ec-p256`: #["ecdh-es", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"],
+        // P-384 (#2660), for a partner held to CNSA 1.0: the same agreements,
+        // on the curve the key names.
+        `ec-p384`: #["ecdh-es", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"],
         `x-wing`: #["HPKE-10-KE"],
         `ml-kem-768`: #["ML-KEM-768"]
       }
@@ -762,7 +765,7 @@ model FederationRelationship {
     role: "service-provider",
     from: "this register",
     allowedFrom: #["classicalKeyTypes", "joseOnlyKeyTypes"],
-    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation) or ec-p256 (the default for OpenID Connect) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
+    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p256 (the default for OpenID Connect) or ec-p384 (#2660, ECDH on P-384 for a partner held to CNSA) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
   })
   fedEncryptionKeyType?: string;
   @attr(#{

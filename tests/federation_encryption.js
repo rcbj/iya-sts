@@ -34,7 +34,12 @@
 //   6. rotation: the replaced key decrypts through its grace and not after
 //      it, a zero grace drops it at once, and the retirement job's body
 //      removes it;
-//   7. publication: the KeyDescriptor and the JWK carry the public half only.
+//   7. publication: the KeyDescriptor and the JWK carry the public half only;
+//   8. EC P-384 (#2660, CNSA): a relationship's key may be ec-p384, its
+//      certificate keyAgreement alone on secp384r1, and an assertion
+//      (XML Encryption ECDH-ES) and an ID Token (JWE ECDH-ES) encrypted to
+//      it decrypt; the P-256 key it replaced still decrypts in its grace,
+//      and a key type outside the set is refused naming the set.
 //
 // WHY A CHILD PROCESS PER MODE: it loads the whole protocol stack and puts a
 // realm of its own in product mode for the second run.
@@ -381,6 +386,71 @@ function childMain() {
          JSON.stringify([jweWrong.code, jweUnknown.code]));
 
     // =====================================================================
+    // 8 (#2660). EC P-384 FOR AN OpenID Connect RELATIONSHIP: JWE ECDH-ES
+    // on P-384, and the P-256 key it replaced still decrypting in its grace
+    // (a key of EITHER curve does ECDH-ES; until #2660 the filter asked for
+    // ec-p256 by name and would have left a P-384 key nothing to open).
+    // =====================================================================
+    const toP384 = await act({ action: 'set', id: 'fen-oidc',
+                               field: 'fedEncryptionKeyType',
+                               value: 'ec-p384' });
+    const p384Rec = get('fen-oidc');
+    const p384Key = federation.currentEncryptionKeyOf(p384Rec);
+    const p384Jwk = inSp(function () {
+      return fedEncryption.publicJwkOf(p384Rec);
+    });
+    const p384Cert = p384Key && p384Key.certificate
+      ? new nodeCrypto.X509Certificate(pemOf(p384Key.certificate)) : null;
+    const p384Usage = p384Key && p384Key.certificate ? JSON.stringify(
+      (await x509.describeCertificate(pemOf(p384Key.certificate)))
+        .extensions || []) : '';
+    const p384Opened = decryptJwe(stsCrypto.encryptJweCompact(jws,
+      { jwk: p384Jwk, alg: 'ECDH-ES', enc: 'A256GCM', cty: 'JWT' }));
+    const p256InGrace = decryptJwe(stsCrypto.encryptJweCompact(jws,
+      { jwk: jwk, alg: 'ECDH-ES', enc: 'A256GCM', cty: 'JWT' }));
+    note(toP384.ok && p384Key && p384Key.keyType === 'ec-p384' &&
+         p384Cert && p384Cert.publicKey.asymmetricKeyDetails.namedCurve ===
+           'secp384r1' &&
+         /keyAgreement/.test(p384Usage) &&
+         !/digitalSignature/.test(p384Usage) &&
+         p384Jwk && p384Jwk.kty === 'EC' && p384Jwk.crv === 'P-384' &&
+         p384Jwk.use === 'enc' && !p384Jwk.d &&
+         p384Rec.fedKeyManagementAlgorithm === 'ECDH-ES' &&
+         p384Opened.ok && p384Opened.plaintext === jws &&
+         p384Opened.kid === p384Key.kid &&
+         p256InGrace.ok && p256InGrace.kid === jwk.kid,
+         '8a. fedEncryptionKeyType ec-p384 issues a P-384 key, keyAgreement ' +
+         'alone, published as a P-384 JWK; an ECDH-ES ID Token to it ' +
+         'decrypts, and one to the P-256 key it replaced still does in its ' +
+         'grace', JSON.stringify([toP384.errors, p384Key && p384Key.keyType,
+                                  p384Jwk && p384Jwk.crv, p384Opened.why,
+                                  p256InGrace.why]));
+    const p384Kw = decryptJwe(stsCrypto.encryptJweCompact(jws,
+      { jwk: p384Jwk, alg: 'ECDH-ES+A256KW', enc: 'A256GCM' }));
+    note(!p384Kw.ok && p384Kw.code === 'STS-FED-0139',
+         '8b. and still only the management the relationship names: ' +
+         'ECDH-ES+A256KW to the P-384 key is 0139', p384Kw.code);
+    await act({ action: 'set', id: 'fen-oidc',
+                field: 'fedKeyManagementAlgorithm',
+                value: 'ECDH-ES+A256KW' });
+    const backTo256 = await act({ action: 'set', id: 'fen-oidc',
+                                  field: 'fedEncryptionKeyType',
+                                  value: 'ec-p256' });
+    const kwRec = get('fen-oidc');
+    const kwJwk = inSp(function () {
+      return fedEncryption.publicJwkOf(kwRec);
+    });
+    const kwOpened = decryptJwe(stsCrypto.encryptJweCompact(jws,
+      { jwk: kwJwk, alg: 'ECDH-ES+A256KW', enc: 'A256GCM', cty: 'JWT' }));
+    note(backTo256.ok &&
+         kwRec.fedKeyManagementAlgorithm === 'ECDH-ES+A256KW' &&
+         kwJwk && kwJwk.crv === 'P-256' && kwOpened.ok,
+         '8e. a change between EC curves keeps a key management the new ' +
+         'key can do (ECDH-ES+A256KW), and an ID Token under it decrypts',
+         JSON.stringify([backTo256.errors, kwRec.fedKeyManagementAlgorithm,
+                         kwOpened.why]));
+
+    // =====================================================================
     // 5 (#82). A POST-QUANTUM KEY FOR AN OpenID Connect RELATIONSHIP
     // =====================================================================
     for (const [keyType, alg] of [['x-wing', 'HPKE-10-KE'],
@@ -419,6 +489,47 @@ function childMain() {
     note(back.ok && federation.currentEncryptionKeyOf(get('fen-oidc'))
            .keyType === 'ec-p256',
          '5e. and it goes back to ec-p256', JSON.stringify(back.errors));
+
+    // =====================================================================
+    // 8 (#2660). EC P-384 FOR A SAML 2.0 RELATIONSHIP: XML Encryption 1.1
+    // ECDH-ES (ConcatKDF, kw-aes256) on P-384, and the refusal's list
+    // =====================================================================
+    await act({ action: 'create', id: 'fen-cnsa', role: 'service-provider',
+                protocol: 'saml2', peer: 'urn:test:fen:fen-cnsa' });
+    const cnsaSet = await act({ action: 'set', id: 'fen-cnsa',
+                                field: 'fedEncryptionKeyType',
+                                value: 'ec-p384' });
+    const cnsa = get('fen-cnsa');
+    const cnsaKey = federation.currentEncryptionKeyOf(cnsa);
+    const cnsaPem = cnsaKey && cnsaKey.certificate
+      ? pemOf(cnsaKey.certificate) : '';
+    const cnsaUsage = cnsaPem ? JSON.stringify(
+      (await x509.describeCertificate(cnsaPem)).extensions || []) : '';
+    const cnsaOpened = cnsaPem ? decryptXml('fen-cnsa',
+      stsCrypto.encryptElement(plain, cnsaPem,
+                               { algorithm: 'aes256-gcm' })) : { ok: false };
+    note(cnsaSet.ok && cnsaKey && cnsaKey.keyType === 'ec-p384' &&
+         new nodeCrypto.X509Certificate(cnsaPem).publicKey
+           .asymmetricKeyDetails.namedCurve === 'secp384r1' &&
+         /keyAgreement/.test(cnsaUsage) &&
+         !/digitalSignature/.test(cnsaUsage) &&
+         cnsa.fedKeyManagementAlgorithm === 'ecdh-es' &&
+         cnsaOpened.ok && cnsaOpened.xml === plain &&
+         /ecdh-es/.test(cnsaOpened.algorithm) &&
+         cnsaOpened.kid === cnsaKey.kid,
+         '8c. a SAML 2.0 relationship\'s ec-p384 key is keyAgreement alone ' +
+         'on secp384r1, takes ecdh-es, and an assertion encrypted to it ' +
+         'with XML Encryption 1.1 ECDH-ES decrypts',
+         JSON.stringify([cnsaSet.errors, cnsaKey && cnsaKey.keyType,
+                         cnsa.fedKeyManagementAlgorithm, cnsaOpened.why]));
+    const before521 = coded('STS-FED-0143');
+    const p521 = await act({ action: 'set', id: 'fen-cnsa',
+                             field: 'fedEncryptionKeyType',
+                             value: 'ec-p521' });
+    note(!p521.ok && coded('STS-FED-0143') === before521 + 1 &&
+         /rsa-3072, ec-p256, ec-p384/.test((p521.errors || []).join(' ')),
+         '8d. a key type outside the set (ec-p521) is refused (0143), ' +
+         'naming rsa-3072, ec-p256, ec-p384', JSON.stringify(p521.errors));
 
     // =====================================================================
     // 6. ROTATION AND THE GRACE PERIOD

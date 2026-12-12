@@ -18,8 +18,10 @@
 //      subject is exactly `CN=<identifier>-encrypt` and the realm's
 //      organisation, issued and signed by the realm's Issuing CA, keyUsage
 //      keyEncipherment alone (RSA) or keyAgreement alone (EC), the
-//      `urn:sts:application:` name; audited; an unknown key type is
-//      STS-ADMIN-0945 and an unknown application STS-ADMIN-0950.
+//      `urn:sts:application:` name; audited; an ec-p384 pair (#2660, CNSA)
+//      is keyAgreement alone on secp384r1; an unknown key type is
+//      STS-ADMIN-0945, its refusal naming every key type issued (ec-p384
+//      among them), and an unknown application STS-ADMIN-0950.
 //   S. STORAGE: no answer, view, drawn page, audit row or log line carries
 //      the private key; where keys persist it is sealed on the entry and
 //      opens for the decryption.
@@ -30,7 +32,9 @@
 //      application with its own is STS-WSTRUST-0083; the application's key
 //      for another application's request is STS-WSTRUST-0082; another
 //      application keeps the realm's key; removed, the realm's key opens
-//      again and the old one opens nothing (0075).
+//      again and the old one opens nothing (0075); a request encrypted with
+//      XML Encryption 1.1 ECDH-ES to an application's issued P-384 key
+//      (#2660) opens with it.
 //   U. UPLOAD: not one certificate, an encrypted or unreadable key
 //      (STS-ADMIN-0946), a key that is not the certificate's (0947), RSA of
 //      1024 bits (0948), a keyUsage of digitalSignature only or an expired
@@ -71,6 +75,9 @@ const BASE64 = 'http://docs.oasis-open.org/wss/2004/01/' +
 const APP = 'wdkback';
 const OTHER = 'wdkother';
 const THIRD = 'wdkthird';
+// The application whose key is EC P-384 (#2660), and the address it serves.
+const CNSA = 'wdkcnsa';
+const CNSA_URL = 'https://wdk-cnsa.example';
 const BACK = 'https://wdk-back.example';
 const OTHER_URL = 'https://wdk-other.example';
 const BASE = 'https://sts.example';
@@ -190,10 +197,13 @@ async function childBody() {
       protocols: ['wstrust'],
       fields: { oauthClientId: OTHER, wstrustAppliesTo: [OTHER_URL] } }),
     applications.createApplication({ identifier: THIRD,
-      protocols: ['wstrust'], fields: { oauthClientId: THIRD } })];
+      protocols: ['wstrust'], fields: { oauthClientId: THIRD } }),
+    applications.createApplication({ identifier: CNSA,
+      protocols: ['wstrust'],
+      fields: { oauthClientId: CNSA, wstrustAppliesTo: [CNSA_URL] } })];
   // Ciphertext anywhere is accepted, so the request map is not the
   // question here (`wstrust_message_signature.js` J holds it).
-  [APP, OTHER].forEach(function (id) {
+  [APP, OTHER, CNSA].forEach(function (id) {
     made.push(applications.updateApplication(id, { mode: 'set',
       attribute: 'wstrustAcceptEncryptedElements', value: 'TRUE' }));
   });
@@ -303,14 +313,28 @@ async function childBody() {
             '["keyAgreement"]' && ecFacts.curve === 'prime256v1',
           'G6. an ec-p256 key pair carries keyAgreement alone',
           JSON.stringify([ec, ecFacts]));
+  // EC P-384 (#2660): CNSA 1.0's classical key agreement.
+  const p384 = await act({ action: 'issue-wstrust-decryption-key',
+                           application: CNSA, keyAlg: 'ec-p384' });
+  const p384Facts = p384 && p384.ok ? stsCrypto.certificateFacts(
+    p384.wstrustDecryption.certificatePem) : {};
+  t.check(p384 && p384.ok && JSON.stringify(p384Facts.keyUsage) ===
+            '["keyAgreement"]' && p384Facts.curve === 'secp384r1' &&
+          p384.wstrustDecryption.certificate.keyDetail === 'EC P-384' &&
+          p384Facts.san.uri.indexOf('urn:sts:application:' + CNSA) >= 0,
+          'G6b. an ec-p384 key pair is issued, on secp384r1, keyAgreement ' +
+          'alone, named urn:sts:application:' + CNSA,
+          JSON.stringify([p384, p384Facts]));
   const badAlg = await act({ action: 'issue-wstrust-decryption-key',
                              application: APP, keyAlg: 'ed25519' });
   t.check(!badAlg.ok && errorCodes.codeOf(badAlg) === 'STS-ADMIN-0945' &&
           applications.wstrustDecryptionKeyOf(APP).certificate ===
-            state.certificatePem,
-          'G7. a key type other than rsa-3072 or ec-p256 is ' +
-          'STS-ADMIN-0945, and the key pair held is kept',
-          JSON.stringify(badAlg));
+            state.certificatePem &&
+          (badAlg.errors || []).join(' ').indexOf('It issues rsa-3072, ' +
+            'ec-p256, ec-p384, ml-kem-512, ml-kem-768, ml-kem-1024.') >= 0,
+          'G7. a key type outside the set is STS-ADMIN-0945, the refusal ' +
+          'names every type issued (ec-p384 among them), and the key pair ' +
+          'held is kept', JSON.stringify(badAlg));
   const nobody = await act({ action: 'issue-wstrust-decryption-key',
                              application: 'wdknobody' });
   t.check(!nobody.ok && errorCodes.codeOf(nobody) === 'STS-ADMIN-0950' &&
@@ -476,6 +500,21 @@ async function childBody() {
   t.check(issuedTo(r),
           'D5. an application without a key of its own still opens with ' +
           'the realm\'s key', brief(r));
+  // EC P-384 (#2660): `encryptElement()` agrees with ECDH-ES on the
+  // recipient's curve (ConcatKDF, kw-aes256), so the EncryptedKey carries
+  // an AgreementMethod whose RecipientKeyInfo names the certificate.
+  const p384Pem = p384.wstrustDecryption.certificatePem;
+  const p384Body = sealedBody(envelope(CNSA_URL, 'wdkalice'), p384Pem, '');
+  r = await ask(p384Body);
+  t.check(/xmlenc11#ECDH-ES/.test(p384Body) &&
+          /urn:oid:1\.3\.132\.0\.34/.test(p384Body) && issuedTo(r),
+          'D9. a request encrypted with XML Encryption 1.1 ECDH-ES on P-384 ' +
+          'to the application\'s ec-p384 certificate opens with its key',
+          brief(r));
+  r = await ask(sealedBody(envelope(CNSA_URL, 'wdkalice'), realmPem, ''));
+  t.check(refused(r, 'STS-WSTRUST-0083'),
+          'D9. and one for it encrypted to the realm\'s key is ' +
+          'STS-WSTRUST-0083', brief(r));
 
   // -------------------------------------------------------------------------
   // C. THE CONSOLE
