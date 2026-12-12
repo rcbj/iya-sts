@@ -3296,6 +3296,7 @@ Raised from: federation/.
 | `STS-FED-0256` *(retired)* | A switch, added and removed before 1.2.0 was released, that refused internal addresses in product was on; it was a warning. security.outboundAllowedHosts names the internal addresses this service may dial (#2587). | — |
 | `STS-FED-0257` | A write of security.outboundAllowedHosts was refused because an entry is none of the things the list names: a host name, a domain with a leading dot, an IP address, a CIDR, a group (private, loopback, link-local, reserved) or * (#2587). A URL, a port, a wildcard other than * alone and a malformed CIDR are refused. | 400; nothing is written |
 | `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
+| `STS-FED-0270` | A Bluesky (atproto-oauth) sign-in was refused before it started: the server's metadata lists dpop_signing_alg_values_supported without the algorithm the relationship's fedDpopAlg names, so it would refuse every DPoP proof. The line names both (#2694). | HTTP 502 page |
 
 ## STS-OIDFED
 
@@ -6582,6 +6583,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1100` | A localized-claims write was malformed: the claim is not one of the eight, the language tag is not well-formed, a value is over 4000 characters, a claim holds more than 32 languages, the document is over 64 KB, or a profile or website value is not an http(s) URL. Nothing was written (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1101` | A localized-claims write was refused by the directory: the person is not in this realm, the directory slot is empty, or the write did not land (#1328). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1102` | Storing a certificate on a person's or an application's entry was refused: its RSA key is under keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the floors a stored certificate meets at a certificate sign-in and on a signed WS-Trust request, and keys.storedCertificateRsaFloor is on (#2602). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1120` | A named authorization server's refresh_token_signing_alg was refused: it is not an asymmetric JWS algorithm this service signs refresh tokens with (#2694). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

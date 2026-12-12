@@ -341,9 +341,12 @@ const MEMBERS: MemberRow[] = [
   // oauth2.accessTokenSigningAlg.
   { name: 'access_token_signing_alg', group: 'Security capabilities',
     kind: 'string', document: 'server',
-    enforces: 'the JWS algorithm of the access and refresh tokens it issues',
+    enforces: 'the JWS algorithm of the access tokens it issues, and of ' +
+              'its refresh tokens by default',
     what: 'The JWS algorithm this authorization server signs its access ' +
-          'and refresh tokens with — RS256, PS256, ES256 and the rest of ' +
+          'tokens with, and its refresh tokens while neither ' +
+          'refresh_token_signing_alg nor oauth2.refreshTokenSigningAlg ' +
+          'names one — RS256, PS256, ES256 and the rest of ' +
           'the classical table, ML-DSA, SLH-DSA or a composite ML-DSA ' +
           'algorithm, by this realm\'s key for it. Absent, it ' +
           'follows oauth2.accessTokenSigningAlg. Under FAPI 1.0 Advanced ' +

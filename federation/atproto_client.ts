@@ -17,7 +17,9 @@
 //   * **Pushed Authorization Requests** (RFC 9126), so the authorization
 //     request is a POST made here before the browser is sent anywhere.
 //   * **DPoP** (RFC 9449) on the push and the token request, with a key made
-//     for this one sign-in and the server's nonce answered once
+//     for this one sign-in — ES256, or the relationship's `fedDpopAlg`
+//     (#2694), made and read by `fapi_client.ts` — and the server's nonce
+//     answered once
 //     (`postWithDpop()`). The token is never used here, because a person's
 //     profile is public, so no proof is ever made for a resource.
 //   * **THE ANSWER'S `sub` IS A CLAIM TO BE CHECKED** (`subjectProblem()`). An
@@ -45,6 +47,7 @@
 
 import helpers = require('../common/helpers');
 import stsCrypto = require('../common/crypto');
+import FapiClient = require('./fapi_client');
 
 const log = helpers.log;
 
@@ -85,17 +88,41 @@ class AtprotoClient {
   }
 
   /**
-   * Makes the key one sign-in's proofs are signed with.
+   * Makes the key one sign-in's proofs are signed with, in the algorithm
+   * given: `FapiClient.newKey()`, one shape for both clients (#2694).
    *
-   * @returns `{ pem, jwk }`, `jwk` the public half alone
+   * @param alg - one of `FapiClient.DPOP_ALGS`; ES256 when none is given
+   * @returns `{ alg, pem, priv, jwk }`, `jwk` the public half alone
    */
-  static newKey(): Json {
-    log.debug("Entering AtprotoClient.newKey().");
-    const pair = stsCrypto.generateSigningJwkPair('ES256');
-    const open = pair.publicJwk;
+  static newKey(alg?: string): Json {
+    log.debug("Entering AtprotoClient.newKey(). " + (alg || 'ES256'));
     log.debug("Leaving AtprotoClient.newKey().");
-    return { pem: pair.privateKeyPem,
-             jwk: { kty: open.kty, crv: open.crv, x: open.x, y: open.y } };
+    return FapiClient.newKey(alg || 'ES256');
+  }
+
+  /**
+   * Says why the server cannot take this sign-in's DPoP proofs, or '' when
+   * it can: a server whose metadata lists `dpop_signing_alg_values_supported`
+   * (RFC 9449 section 5.1) without the key's algorithm. The AT Protocol's
+   * servers list ES256 alone today, so a relationship whose `fedDpopAlg`
+   * names another is refused here, by name, rather than by a proof the
+   * server will not read (#2694). A server that lists nothing is asked.
+   *
+   * @param server - what `serverMetadata()` read
+   * @param key - what `newKey()` made
+   * @returns the problem, or ''
+   */
+  static dpopAlgProblem(server: Json, key: Json): string {
+    log.debug("Entering AtprotoClient.dpopAlgProblem().");
+    const listed = server && server.dpop_signing_alg_values_supported;
+    const alg = String((key && key.alg) || 'ES256');
+    if (Array.isArray(listed) && listed.indexOf(alg) < 0) {
+      log.debug("Leaving AtprotoClient.dpopAlgProblem(). Not listed.");
+      return 'its server signs DPoP proofs with ' + listed.join(', ') +
+             ' and this relationship\'s fedDpopAlg is ' + alg;
+    }
+    log.debug("Leaving AtprotoClient.dpopAlgProblem().");
+    return '';
   }
 
   /**
@@ -121,8 +148,9 @@ class AtprotoClient {
     // certificate-header: none — a DPoP proof is verified against the `jwk` in
     // its own header (RFC 9449 section 4.2), a key made for one sign-in that no
     // certificate was ever issued for.
-    return stsCrypto.signJws(claims, key.pem, {
-      algorithm: 'ES256', header: { typ: 'dpop+jwt', jwk: key.jwk } });
+    const held = FapiClient.proofKeyOf(key);
+    return stsCrypto.signJws(claims, held.signing, {
+      algorithm: held.alg, header: { typ: 'dpop+jwt', jwk: key.jwk } });
   }
 
   /**

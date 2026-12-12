@@ -7088,8 +7088,9 @@ const SETTINGS = [
     enumValues: ['default'].concat(
       algorithmRegistry.asymmetricJoseNames()),
     dflt: 'ES384', runtime: true,
-    description: 'The JWS algorithm access tokens (and refresh tokens) are ' +
-                 'signed with, by this realm\'s key for it — every one is ' +
+    description: 'The JWS algorithm access tokens are signed with (and ' +
+                 'refresh tokens, while oauth2.refreshTokenSigningAlg is ' +
+                 'access-token), by this realm\'s key for it — every one is ' +
                  'published in the JWKS. ES384 by default (#2529, CNSA 1.0\'s ' +
                  'classical signature; an install upgraded from 1.1 ' +
                  'keeps default). default is RS256, and PS256 under ' +
@@ -7100,40 +7101,6 @@ const SETTINGS = [
                  'need keys.postQuantumSigning on, and a resource server ' +
                  'that verifies them; with it off the realm\'s default ' +
                  'algorithm signs instead.' },
-
-  // THE REFRESH TOKEN'S SIGNING ALGORITHM (#2694). A refresh token is a
-  // nested JWT: a JWS this realm signs, sealed in a JWE to this realm alone
-  // (`refresh_token_crypto.ts`, the two encryption rows below). Until #2694
-  // the inner JWS had no choice of its own and was signed with the access
-  // token's algorithm (`accessTokenAlg()`), which is what `access-token`, the
-  // default, still does — so nothing anybody was sent changes. Any other
-  // value is every asymmetric JWS algorithm the access token offers, for
-  // the same reason: every grant mints the refresh token through
-  // `refreshTokenAsync()`, whose signature is made on libuv's thread pool
-  // (#820) with a post-quantum key made off the event loop (#657). The
-  // refresh grant verifies whatever alg the token NAMES against this realm's
-  // keys (`helpers.verifyOwnJws()`), so changing this strands no token
-  // already issued. `keys.postQuantumSigning` off still wins: the realm's
-  // default signs instead and STS-KEYS-0178 says so once.
-  { key: 'oauth2.refreshTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
-    label: 'Refresh token signing algorithm',
-    env: 'STS_OAUTH2_REFRESH_TOKEN_SIGNING_ALG', type: 'enum',
-    enumValues: ['access-token'].concat(
-      algorithmRegistry.asymmetricJoseNames()),
-    dflt: 'access-token', runtime: true,
-    description: 'The JWS algorithm of the signed JWT inside every refresh ' +
-                 'token, by this realm\'s key for it; the JWE around it is ' +
-                 'oauth2.refreshTokenEncryptionAlg and ' +
-                 'oauth2.refreshTokenEncryptionEnc. access-token, the ' +
-                 'default, signs it with the access token\'s algorithm, as ' +
-                 'before. A named authorization server may carry its own ' +
-                 '(refresh_token_signing_alg). The post-quantum choices ' +
-                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) need ' +
-                 'keys.postQuantumSigning on; with it off the realm\'s ' +
-                 'default algorithm signs instead. Under FAPI 1.0 Advanced ' +
-                 'anything but PS256 or ES256 is replaced by PS256. A ' +
-                 'refresh token already issued is redeemed whatever this ' +
-                 'says.' },
 
   // OPAQUE ACCESS TOKENS (#501). The default stays an RFC 9068 JWT. `opaque`
   // makes a NEW access token a 256-bit handle: the claims stay here, the
@@ -11533,6 +11500,52 @@ const SETTINGS = [
   // because this file requires nothing from this repository;
   // `tests/refresh_token_encryption.js` fails if the two ever differ.
   // ---------------------------------------------------------------------
+  // THE REFRESH TOKEN'S SIGNING ALGORITHM (#2694). A refresh token is a
+  // nested JWT: a JWS this realm signs, sealed in a JWE to this realm alone
+  // (`refresh_token_crypto.ts`, the two encryption rows below). Until #2694
+  // the inner JWS had no choice of its own and was signed with the access
+  // token's algorithm (`accessTokenAlg()`), which is what `access-token`, the
+  // default, still does — so nothing anybody was sent changes. Any other
+  // value is every asymmetric JWS algorithm the access token offers, for
+  // the same reason: every grant mints the refresh token through
+  // `refreshTokenAsync()`, whose signature is made on libuv's thread pool
+  // (#820) with a post-quantum key made off the event loop (#657). The
+  // refresh grant verifies whatever alg the token NAMES against this realm's
+  // keys (`helpers.verifyOwnJws()`), so changing this strands no token
+  // already issued. `keys.postQuantumSigning` off still wins: the realm's
+  // default signs instead and STS-KEYS-0178 says so once.
+  //
+  // A SETTING OF ITS OWN, BESIDE THE ENCRYPTION ROWS (rcbj, 2026-12-12:
+  // "separate refresh token signing, encryption configuration settings").
+  // Signing and encryption are separate rows and neither drives the other;
+  // an explicit value here is independent of `keys.signingAlgorithms`, the
+  // signature policy's default and the access token's row. The DEFAULT
+  // follows the access token rather than naming a literal, because that is
+  // what a refresh token was signed with until now:
+  // oauth2.accessTokenSigningAlg is ES384 on a new install and `default` (RS256) on one upgraded from
+  // 1.1, so no one literal reproduces both. It sits here, on the same page
+  // and in the same `alg` labelling as the two encryption rows, the console
+  // drawing all three with the one enum control.
+  { key: 'oauth2.refreshTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Refresh token signing: algorithm (alg)',
+    env: 'STS_OAUTH2_REFRESH_TOKEN_SIGNING_ALG', type: 'enum',
+    enumValues: ['access-token'].concat(
+      algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'access-token', runtime: true,
+    description: 'The JWS algorithm of the signed JWT inside every refresh ' +
+                 'token, by this realm\'s key for it; the JWE around it is ' +
+                 'oauth2.refreshTokenEncryptionAlg and ' +
+                 'oauth2.refreshTokenEncryptionEnc. access-token, the ' +
+                 'default, signs it with the access token\'s algorithm, as ' +
+                 'before. A named authorization server may carry its own ' +
+                 '(refresh_token_signing_alg). The post-quantum choices ' +
+                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) need ' +
+                 'keys.postQuantumSigning on; with it off the realm\'s ' +
+                 'default algorithm signs instead. Under FAPI 1.0 Advanced ' +
+                 'anything but PS256 or ES256 is replaced by PS256. A ' +
+                 'refresh token already issued is redeemed whatever this ' +
+                 'says.' },
+
   { key: 'oauth2.refreshTokenEncryptionAlg', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: key management (alg)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ALG', type: 'enum',
@@ -16706,11 +16719,23 @@ const SETTINGS = [
   { key: 'did.personKeyAlgorithm', group: 'Person DIDs',
     label: 'Key algorithm of a realm-generated DID key',
     env: 'STS_DID_PERSON_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ES256', 'ES384', 'EdDSA'], dflt: 'ES384',
+    // AND THE POST-QUANTUM ONES SINCE #2694: ML-DSA-44, -65 and -87 and the
+    // seven JOSE composites, the keys `crypto.js`'s
+    // `generateSigningJwkPair()` makes as AKP JWKs (RFC 9964 section 3). Not
+    // SLH-DSA, which that door does not make (its note). A post-quantum
+    // value while keys.postQuantumSigning is off makes an ES384 key, said
+    // once (STS-KEYS-0178), the access token's rule.
+    enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
+                 'ML-DSA-87'].concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384',
     runtime: true,
     description: 'The algorithm of a key the realm generates for a ' +
                  'person\'s DID, in the `realm` and `download` custody ' +
-                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519). A ' +
+                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519), ' +
+                 'or ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven ' +
+                 'composite ML-DSA algorithms, an AKP key (RFC 9964), which ' +
+                 'needs keys.postQuantumSigning on and is ES384 while it is ' +
+                 'off. A ' +
                  'wallet chooses its own key in `wallet` custody. A key ' +
                  'already published keeps its algorithm. ' +
                  'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps ES256, written by the upgrade script.' },
