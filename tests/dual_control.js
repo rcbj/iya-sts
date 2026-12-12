@@ -326,10 +326,15 @@ async function run(t) {
                 approved.result.approval.status },
                              row: row.detail }).slice(0, 700));
     // K. THE MODELS (#2671).
+    // The decision door's return carries `status` and `errorCode` for the
+    // action runner, which takes both off before it answers: the wire answer
+    // is the rest.
+    const wire = JSON.parse(JSON.stringify(approved.result));
+    delete wire.status;
+    delete wire.errorCode;
     const heldProblem = modelProblem('DualControlHeld', held.got.body);
     const viewProblem = modelProblem('DualControlRequest', view.request);
-    const decidedProblem = modelProblem('DualControlDecision',
-                                        approved.result);
+    const decidedProblem = modelProblem('DualControlDecision', wire);
     t.check(heldProblem === '' && viewProblem === '' &&
             decidedProblem === '',
             'K1. the 202, the held request and the approval\'s answer each ' +
@@ -349,7 +354,7 @@ async function run(t) {
             'K2. a held body is refused with a member its operation does ' +
             'not take, under another held operation\'s name (removeRealm ' +
             'takes an `id`), and under an operation that is never held');
-    const strayAnswer = JSON.parse(JSON.stringify(approved.result));
+    const strayAnswer = JSON.parse(JSON.stringify(wire));
     strayAnswer.result = Object.assign({}, strayAnswer.result,
                                        { notAMember: true });
     t.check(modelProblem('DualControlDecision', strayAnswer) !== '',

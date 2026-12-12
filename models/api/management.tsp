@@ -1681,6 +1681,9 @@
 
 import "../lib/api_lib.tsp";
 import "./common.tsp";
+// RFC 8414's members as this service emits them: an authorization
+// server's `capabilities` and UMA's `endpoints` are held to them (#2671).
+import "../oauth/oauth_members.tsp";
 
 using IyaSts.ApiLib;
 using IyaSts.Api.Common;
