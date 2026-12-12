@@ -231,14 +231,13 @@ class PolicyTransfer {
         { modulusLength: 3072, publicExponent: 0x10001 });
       helpers.log.debug("Leaving PolicyTransfer.makeKey(). RSA.");
       return { alg: alg, keyAlg: row.keyAlg, privateKey: pair.privateKey,
-               publicKeyPem: String(pair.publicKey.export(
-                 { type: 'spki', format: 'pem' })) };
+               publicKeyPem: String(stsCrypto.exportSpkiPem(pair.publicKey)) };
     }
     const made = await helpers.makeFederationKey(alg);
     const publicKeyPem = /^ML-DSA-/.test(alg)
       ? pki.pqSubjectPublicKeyPem(alg, made.publicJwk)
-      : String(stsCrypto.publicKeyFromJwk(made.publicJwk)
-        .export({ type: 'spki', format: 'pem' }));
+      : String(stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyFromJwk(made.publicJwk)));
     helpers.log.debug("Leaving PolicyTransfer.makeKey().");
     return { alg: alg, keyAlg: row.keyAlg, privateKey: made.privateKey,
              publicKeyPem: publicKeyPem };

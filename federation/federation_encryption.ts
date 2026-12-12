@@ -292,7 +292,7 @@ class FederationEncryption {
       if (!key) {
         continue;
       }
-      const pem = String(key.export({ format: 'pem', type: 'pkcs8' }));
+      const pem = String(stsCrypto.exportPkcs8Pem(key));
       const out: Json = stsCrypto.decryptElement(elementXml, pem, options);
       if (out.ok) {
         log.debug("Leaving FederationEncryption.decryptXml(). Decrypted " +

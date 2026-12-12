@@ -706,7 +706,7 @@ class VcDataIntegrity {
       }
       const key = this.deps.stsCrypto.publicKeyOf({
         key: this.ecSpki(found.kind, raw), format: 'der', type: 'spki' });
-      const exported: any = key.export({ format: 'jwk' });
+      const exported: any = this.deps.stsCrypto.exportJwk(key);
       jwk = { kty: 'EC', crv: found.kind, x: exported.x, y: exported.y };
     }
     log.debug("Leaving VcDataIntegrity.jwkOfMultikey(). " + found.kind);

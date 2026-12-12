@@ -522,11 +522,9 @@ function serialiseRefreshTokenKeys(held) {
   }
   log.debug("Leaving serialiseRefreshTokenKeys().");
   return {
-    rsa: { privateKeyPem: held.rsa.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    rsa: { privateKeyPem: crypto.exportPkcs8Pem(held.rsa.privateKey),
            publicJwk: held.rsa.publicJwk },
-    ec: { privateKeyPem: held.ec.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    ec: { privateKeyPem: crypto.exportPkcs8Pem(held.ec.privateKey),
           publicJwk: held.ec.publicJwk },
     secret: Buffer.from(held.secret).toString('base64'),
     secretKid: held.secretKid
@@ -564,11 +562,9 @@ function serialiseRequestObjectKeys(held) {
   }
   log.debug("Leaving serialiseRequestObjectKeys().");
   return {
-    rsa: { privateKeyPem: held.rsa.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    rsa: { privateKeyPem: crypto.exportPkcs8Pem(held.rsa.privateKey),
            publicJwk: held.rsa.publicJwk },
-    ec: { privateKeyPem: held.ec.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    ec: { privateKeyPem: crypto.exportPkcs8Pem(held.ec.privateKey),
           publicJwk: held.ec.publicJwk }
   };
 }
@@ -631,8 +627,7 @@ function serialiseRetiredEncKeys(one) {
     keys = serialiseRequestObjectKeys(one.keys);
   } else if (one && one.kind === 'vci' && one.keys &&
              one.keys.privateKey && one.keys.publicJwk) {
-    keys = { privateKeyPem: one.keys.privateKey.export({ type: 'pkcs8',
-                                                         format: 'pem' }),
+    keys = { privateKeyPem: crypto.exportPkcs8Pem(one.keys.privateKey),
              publicJwk: one.keys.publicJwk };
   } else if (one && one.kind === 'kem') {
     keys = serialiseKemEncKeys([one.keys])[0] || null;
@@ -675,11 +670,9 @@ function serialiseBrowserDeviceKeys(held) {
   }
   log.debug("Leaving serialiseBrowserDeviceKeys().");
   return {
-    sign: { privateKeyPem: held.sign.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    sign: { privateKeyPem: crypto.exportPkcs8Pem(held.sign.privateKey),
             publicJwk: held.sign.publicJwk },
-    enc: { privateKeyPem: held.enc.privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    enc: { privateKeyPem: crypto.exportPkcs8Pem(held.enc.privateKey),
            publicJwk: held.enc.publicJwk }
   };
 }
@@ -702,8 +695,7 @@ function serialiseVcApiKeys(held) {
   }
   const out = {};
   VC_API_KEY_NAMES.forEach(function (name) {
-    out[name] = { privateKeyPem: held[name].privateKey.export(
-        { type: 'pkcs8', format: 'pem' }),
+    out[name] = { privateKeyPem: crypto.exportPkcs8Pem(held[name].privateKey),
                   publicJwk: held[name].publicJwk };
   });
   log.debug("Leaving serialiseVcApiKeys().");
@@ -829,8 +821,7 @@ function serialiseSignerGroups(members) {
     if (one.kind === 'pq') {
       out.privateKey = Buffer.from(one.privateKey).toString('base64');
     } else {
-      out.privateKeyPem = one.privateKey.export({ type: 'pkcs8',
-                                                  format: 'pem' });
+      out.privateKeyPem = crypto.exportPkcs8Pem(one.privateKey);
     }
     // An mdoc authority's certificate (#1862). A JOSE credential signer
     // has none on the row — its certificate lives in the PKI store — so
@@ -1095,8 +1086,7 @@ function serialiseGenerations(held) {
       } else if (one.kind === 'rsa') {
         row.privateKeyPem = one.privateKeyPem;
       } else {
-        row.privateKeyPem = one.privateKey.export({ type: 'pkcs8',
-                                                    format: 'pem' });
+        row.privateKeyPem = crypto.exportPkcs8Pem(one.privateKey);
       }
       return row;
     }),
@@ -1328,7 +1318,7 @@ function serialise(keys) {
         // The PEM rather than the KeyObject, because a KeyObject does not
         // survive JSON and rebuilding one from PEM is what the loader does
         // anyway.
-        privateKeyPem: one.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+        privateKeyPem: crypto.exportPkcs8Pem(one.privateKey),
         publicJwk: one.publicJwk
       };
     }),
@@ -1344,8 +1334,8 @@ function serialise(keys) {
     // missing member as nothing to restore, and `helpers.js` backfills.
     vciRequestEncKey: (keys.vciRequestEncKey && keys.vciRequestEncKey.publicJwk)
       ? {
-          privateKeyPem: keys.vciRequestEncKey.privateKey.export({
-            type: 'pkcs8', format: 'pem' }),
+          privateKeyPem: crypto.exportPkcs8Pem(
+            keys.vciRequestEncKey.privateKey),
           publicJwk: keys.vciRequestEncKey.publicJwk
         }
       : null,
@@ -6011,7 +6001,7 @@ async function wrapPending(scope, realm) {
     } else {
       // The KMS adapter takes bytes: a copy of the KeyObject's, zeroed once
       // the wrap has answered (ASVS 11.7.2).
-      const bytes = rec.key.export();
+      const bytes = crypto.exportSecretKey(rec.key);
       try {
         rec.wrapped = await wk.wrap(bytes, dekAad(rec));
       } finally {
@@ -7480,7 +7470,7 @@ function heldKeyText(pem, key) {
     const object = parsed;
     const fromKey = function () {
       log.debug("Entering fromKey().");
-      const out = String(object.export({ type: type, format: 'pem' }));
+      const out = String(crypto.exportPem(object, type));
       log.debug("Leaving fromKey().");
       return crlf ? out.replace(/\r?\n/g, '\r\n') : out;
     };

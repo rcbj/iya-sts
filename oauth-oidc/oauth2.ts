@@ -3744,8 +3744,8 @@ class OAuth2Server {
             .filter(function (one: any): boolean {
               return one.role !== 'current';
             }).map(function (one: any): Json {
-              const jwk: any = stsCrypto.publicKeyOf(one.certPem)
-                .export({ format: 'jwk' });
+              const jwk: any = stsCrypto.exportJwk(
+                stsCrypto.publicKeyOf(one.certPem));
               return { kty: 'RSA', use: 'sig', kid: one.kid, n: jwk.n,
                        e: jwk.e,
                        x5c: helpers.x5cOf(one.certPem,

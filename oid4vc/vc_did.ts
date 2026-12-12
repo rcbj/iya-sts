@@ -486,7 +486,7 @@ class VcDid {
       try {
         key = stsCrypto.privateKeyFrom({ key: jwk, format: 'jwk' });
         kid = stsCrypto.jwkThumbprint(
-          stsCrypto.publicKeyOf(key).export({ format: 'jwk' }));
+          stsCrypto.exportJwk(stsCrypto.publicKeyOf(key)));
       } catch (e) {
         log.debug("Caught in VcDid.applicationDomainLinkage(): " +
                   ((e && e.message) || e));
@@ -626,8 +626,8 @@ class VcDid {
       if (own.role === 'current') {
         return;
       }
-      const jwk: any = stsCrypto.publicKeyOf(own.certPem)
-        .export({ format: 'jwk' });
+      const jwk: any = stsCrypto.exportJwk(
+        stsCrypto.publicKeyOf(own.certPem));
       methods.push({ id: did + '#' + own.kid, type: 'JsonWebKey2020',
                      controller: did,
                      publicKeyJwk: { kty: 'RSA', use: 'sig', alg: 'RS256',

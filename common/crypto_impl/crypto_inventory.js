@@ -53,13 +53,15 @@
 //                  where it stands against rcbj's rule that cryptography is
 //                  `common/crypto.js`'s (#453): `engine` (the engine layer
 //                  `tests/crypto_centralised.js` already exempts),
-//                  `pki-layer` (the PKI's own modules, which that test lets
-//                  call the X.509 engine), `standalone` (a process of its
-//                  own, outside the service's module graph), `browser` (runs
-//                  in the browser), `tables` (reads an engine's names and
-//                  tables and performs nothing) or `outside` (performs
-//                  cryptography outside the module, and is recorded rather
-//                  than moved).
+//                  `standalone` (a process of its own, outside the
+//                  service's module graph), `browser` (runs in the
+//                  browser), `tables` (reads an engine's names and tables,
+//                  or builds structures with a library, and performs
+//                  nothing) or `outside` (performs cryptography outside the
+//                  module, and is recorded rather than moved). There was a
+//                  `pki-layer` standing for the certificate authority's
+//                  modules, which called the engines themselves; #2647 P3
+//                  moved them onto crypto.js and retired it.
 //
 // WHAT "EVERY" MEANS HERE: every call the walk can see, which is a call of
 // an API — node's crypto, Web Crypto, an engine, a library, or one of the
@@ -943,12 +945,6 @@ const ENGINE_USES = {
       'common/cert_enrollment.ts':
         'generates the key pair of a certificate issued with a server-' +
         'made key (EST serverkeygen, ACME and SCEP profiles)',
-      'common/pki.js':
-        'generates every CA and leaf key pair and describes public keys',
-      'common/pki_authoring.ts':
-        'generates and exports the Certificate Workbench\'s key pairs',
-      'common/pki_revocation.js':
-        'reads a signing key\'s algorithm for a CRL or OCSP response',
       'common/tls_client_certificates.js':
         'generates and exports a TLS client certificate\'s key pair ' +
         '(PKCS#12)',
@@ -962,22 +958,11 @@ const ENGINE_USES = {
       'spiffe/spiffe_ca.ts': 'generates X509-SVID key pairs'
     }
   },
-  'common/crypto_impl/pqc': {
-    entry: 'certificates',
-    files: {
-      'common/pki.js':
-        'post-quantum key fingerprints, AKP JWKs and signature algorithm' +
-        ' names for certificates'
-    }
-  },
   'common/crypto_impl/pqc_x509': {
     entry: 'certificates',
     files: {
       'common/certificate_details.ts':
         'names a post-quantum key or signature by its OID',
-      'common/pki.js':
-        'decodes post-quantum and composite keys and writes their ' +
-        'SubjectPublicKeyInfo',
       'common/pqc_support.ts': 'recognises a post-quantum key by its OID'
     }
   },
@@ -989,11 +974,6 @@ const ENGINE_USES = {
         'verifies a PKCS#10 request\'s proof of possession',
       'common/certificate_details.ts':
         'parses a certificate into its fields for the details dialog',
-      'common/pki.js': 'issues and verifies certificates',
-      'common/pki_authoring.ts':
-        'builds the Certificate Workbench\'s certificates and PKCS#10 ' +
-        'requests',
-      'common/pki_revocation.js': 'signs CRLs and OCSP responses',
       'common/tls_client_certificates.js':
         'reads an issued client certificate\'s fields',
       'est/est.ts': 'the extended key usage and profile names',
@@ -1446,13 +1426,16 @@ const OUTSIDE = {
     'generates a realm\'s post-quantum JOSE keys through pq_jose.js'],
   'common/passkey_evidence.ts': ['outside',
     'verifies an RFC 3161 time-stamp token\'s CMS signature with pkijs'],
-  'common/pki.js': ['pki-layer',
-    'the certificate authority: issues and verifies through x509.js, ' +
-    'key_material.js, pqc.js, pqc_x509.js and pkijs'],
-  'common/pki_authoring.ts': ['pki-layer',
-    'the Certificate Workbench\'s model, part of the PKI layer (rule 3aa)'],
-  'common/pki_revocation.js': ['pki-layer',
-    'signs CRLs and OCSP responses through x509.js and pkijs'],
+  // #2647 P3: the certificate authority requires no engine; it builds and
+  // reads structures with pkijs, and every signature, verification, key
+  // generation and key export is a crypto.js function. pki_authoring.ts
+  // requires neither, and has no row.
+  'common/pki.js': ['tables',
+    'builds and reads certificate, CRL, OCSP and PKCS#10 structures with ' +
+    'pkijs; issuing, signing, verifying and keys are crypto.js\'s'],
+  'common/pki_revocation.js': ['tables',
+    'builds CRLs and OCSP responses with pkijs; their signatures and ' +
+    'checks are crypto.js\'s'],
   'common/pq_jose.js': ['engine',
     'the post-quantum JOSE engine crypto.js rests on'],
   'common/pq_native.js': ['engine',
@@ -1820,8 +1803,8 @@ module.exports = {
   OUTSIDE: OUTSIDE,
   IN_JAVASCRIPT: IN_JAVASCRIPT,
   IN_JAVASCRIPT_STANDINGS: IN_JAVASCRIPT_STANDINGS,
-  OUTSIDE_STATUSES: ['engine', 'pki-layer', 'standalone', 'browser',
-                     'tables', 'outside'],
+  OUTSIDE_STATUSES: ['engine', 'standalone', 'browser', 'tables',
+                     'outside'],
   LIBRARY_KINDS: ['algorithm', 'tls', 'remote', 'hsm', 'node-crypto',
                   'none'],
   DOC_FILE: DOC_FILE,

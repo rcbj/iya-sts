@@ -197,10 +197,8 @@ class CellChannel {
     }
     const pair = stsCrypto.generateKeyPairSync('ec',
                                                { namedCurve: 'P-256' });
-    const publicKeyPem = pair.publicKey.export({ type: 'spki',
-                                                 format: 'pem' }).toString();
-    const keyPem = pair.privateKey.export({ type: 'pkcs8',
-                                            format: 'pem' }).toString();
+    const publicKeyPem = stsCrypto.exportSpkiPem(pair.publicKey).toString();
+    const keyPem = stsCrypto.exportPkcs8Pem(pair.privateKey).toString();
     const id = cells.id();
     const host = cells.hostname() || require('os').hostname().toLowerCase();
     const now = Date.now();
