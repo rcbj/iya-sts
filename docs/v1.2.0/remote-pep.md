@@ -3081,7 +3081,7 @@ The *Remote PEPs* list and the PEP's page show the kind, application, mode, prot
 
 - its application's own fine-grained authorization policy, as the root, when the application enforces fine-grained authorization; otherwise the realm's root policy;
 - every policy that one references, transitively;
-- nothing else: never another application's policy, and never the access or issuance policy.
+- nothing else: never another application's policy, and never one of this service's own policies (access, issuance, risk response, signal response).
 
 The answer has a token of its own, so `If-None-Match` answers `304` until something the PEP holds changes; a change elsewhere in the realm does not move it. Only a registered embedded PEP in `local` mode, bound to the application it registered for, is answered; anybody else is refused (403, `STS-XACML-0345`), and a scope other than `repository` or `bound-application` is 400 (`STS-XACML-0346`). The PEP's page says which scope it pulls, and a change of scope is audited as `xacml.pep.scope`.
 

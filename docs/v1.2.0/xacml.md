@@ -432,7 +432,7 @@ route makes exactly one choice, its `authorization`:
 
 | `kind` | The route's policy |
 |---|---|
-| `policy` | **An existing policy** of the realm's repository, by name (`policy`). It must be enabled and one a remote PEP is sent: not this service's own access or issuance policy, and not an application's fine-grained policy (`STS-XACML-0265`). `actionModel` is what the PEP sends as the action-id: `method` (the default, the HTTP method), `crud` or `read-write`. `resource` empty sends the request's normalised path, so a hand-written policy can decide by path. |
+| `policy` | **An existing policy** of the realm's repository, by name (`policy`). It must be enabled and one a remote PEP is sent: not one of this service's own policies (access, issuance, risk response, signal response), and not an application's fine-grained policy (`STS-XACML-0265`). `actionModel` is what the PEP sends as the action-id: `method` (the default, the HTTP method), `crud` or `read-write`. `resource` empty sends the request's normalised path, so a hand-written policy can decide by path. |
 | `simple` | **A generated policy**: a `resource`, an `actionModel` (`crud` or `read-write`), and `roles`, for each action the route permits one to eight configured roles of the realm, any of which permits it (`STS-XACML-0266` for a role that is not configured: the built-in roles describe a request, not a person, and the PIP never answers them). |
 | `public` | **A generated policy** permitting anyone, signed in or not, the route's methods on its `resource`. The route takes no credential, names no application and forwards no identity. |
 

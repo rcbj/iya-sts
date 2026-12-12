@@ -143,7 +143,7 @@ interface FgaPepDeps {
   loadMonitor(): { record(id: string, outcome?: any): void };
   // The PolicyIdReference map an AuthZEN decision about an enforcing
   // application resolves against (#1206): every enabled policy nobody owns,
-  // less the access and issuance policies. That is exactly the set a
+  // less this service's own four (#2662). That is exactly the set a
   // `local` embedded PEP's scoped pull draws the reference closure from
   // (`xacml_pep_registry.ts`'s `boundPull()`), so a reference resolves the
   // same in both modes. Optional: absent, nothing resolves, as before.
@@ -189,9 +189,15 @@ class FgaPep {
           require('../common/config');
         const store: typeof import('./xacml_store') =
           require('./xacml_store');
+        // The embedded PEP's closure leaves out this service's own four
+        // (`xacml_pep_registry.ts`'s `boundPull()`, #2662), and so does this.
         const map = store.repository([
           String(config.value('xacml.accessPolicy') || 'access-control'),
-          String(config.value('xacml.issuancePolicy') || 'role-issuance')]);
+          String(config.value('xacml.issuancePolicy') || 'role-issuance'),
+          String(config.value('xacml.riskResponsePolicy') ||
+                 'risk-response'),
+          String(config.value('xacml.signalResponsePolicy') ||
+                 'signal-response')]);
         log.debug("Leaving pepRepository().");
         return map;
       },
