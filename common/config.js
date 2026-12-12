@@ -12997,21 +12997,36 @@ const SETTINGS = [
   { key: 'federation.jwtAlgorithms', group: 'Federation',
     label: 'Algorithms accepted on a partner\'s JWT',
     env: 'STS_FEDERATION_JWT_ALGORITHMS', type: 'csv',
-    dflt: 'RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512',
+    // ACCEPT ON (#2685, rcbj's decision of 2026-12-12): the default names
+    // every post-quantum JOSE algorithm as well, so a partner's ML-DSA,
+    // SLH-DSA or composite ID Token verifies wherever this realm accepts a
+    // post-quantum signature at all. The setting only narrows, and
+    // `familyAlgorithms()` admits an AKP key's `alg` only while
+    // `keys.postQuantumSigning` is on, so with that off the default is the
+    // classical list it was. Nothing this realm SENDS reads this setting.
+    // An install that wrote its own list keeps it.
+    dflt: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256',
+           'ES384', 'ES512'].concat(algorithmRegistry.postQuantumJoseNames())
+      .join(','),
     runtime: true,
-    // Mirrors the two key families of federation/federation_sp.ts's
-    // familyAlgorithms().
+    // Mirrors the three key families of federation/federation_sp.ts's
+    // familyAlgorithms(): RSA, EC and, since #2685, AKP.
     csvValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
-                'ES256', 'ES384', 'ES512'],
+                'ES256', 'ES384', 'ES512']
+      .concat(algorithmRegistry.postQuantumJoseNames()),
     ordered: true,
     description: 'The JWS algorithms an ID Token or a JWT access token from ' +
                  'a federation partner may be signed with. It NARROWS rather ' +
                  'than widens: the algorithm family still comes from the ' +
                  'partner\'s KEY (an RSA key admits only RS*/PS*, an EC key ' +
-                 'only ES*), which is the rule that stops a token nominating ' +
+                 'only ES*, an AKP key only the one alg it names), which is ' +
+                 'the rule that stops a token nominating ' +
                  'HS256 being verified with a public key as its secret, and ' +
                  'no value here can reintroduce `none` or an HMAC. Remove ' +
-                 'RS256 to require a partner to use something stronger.' },
+                 'RS256 to require a partner to use something stronger. The ' +
+                 'post-quantum names (ML-DSA, SLH-DSA and the composite ' +
+                 'ML-DSA algorithms, an AKP key\'s) are accepted only while ' +
+                 'keys.postQuantumSigning is on.' },
 
   { key: 'federation.spNameIdFormat', group: 'Federation',
     label: 'NameIDFormat in this service\'s SP metadata',
