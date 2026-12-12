@@ -89,5 +89,7 @@
   "database": "Varje principal som denna KDC har, endast med sina offentliga fält: saltet och enctyperna som en klient får veta av KDC:ns egna svar, kvno och flaggorna. Utvecklingens testkonton och namnen som skapades vid första anblick finns här; ingen nyckel eller inget lösenord.",
   "nounDatabase": "principaler",
   "thSalt": "Salt",
-  "thFlags": "Flaggor"
+  "thFlags": "Flaggor",
+  "onApplication": "på applikationen {application}",
+  "create3": "En applikation som listar SPN:en i <code>krb5ServicePrincipalName</code> ÄR den tjänsten: nyckeln hamnar på dess post, och ingen egen post för SPN:en skapas. Två poster som gör anspråk på samma SPN avvisas."
 }

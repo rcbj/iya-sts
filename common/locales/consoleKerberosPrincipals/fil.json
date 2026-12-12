@@ -89,5 +89,7 @@
   "database": "Bawat principal na hawak ng KDC na ito, ayon lamang sa mga pampublikong field nito: ang salt at mga enctype na nalalaman ng client mula sa mismong mga sagot ng KDC, ang kvno at ang mga flag. Narito ang mga fixture ng development at ang mga pangalang nilikha sa unang pagkakita; walang key o password.",
   "nounDatabase": "mga principal",
   "thSalt": "Salt",
-  "thFlags": "Mga flag"
+  "thFlags": "Mga flag",
+  "onApplication": "sa application na {application}",
+  "create3": "Ang application na naglilista ng SPN sa <code>krb5ServicePrincipalName</code> ay SIYANG serbisyong iyon: sa entry nito napupunta ang key, at walang sariling entry ng SPN na ginagawa. Tinatanggihan ang dalawang entry na umaangkin sa iisang SPN."
 }

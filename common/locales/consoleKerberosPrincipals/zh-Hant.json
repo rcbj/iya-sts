@@ -89,5 +89,7 @@
   "database": "此 KDC 持有的每個主體，僅列出其公開欄位：用戶端從 KDC 本身的回應中即可得知的鹽值和加密類型、kvno 以及各項旗標。開發模式的測試帳戶和首次出現時建立的名稱都在其中；不含任何金鑰或密碼。",
   "nounDatabase": "個主體",
   "thSalt": "鹽值",
-  "thFlags": "旗標"
+  "thFlags": "旗標",
+  "onApplication": "在應用程式 {application} 上",
+  "create3": "在 <code>krb5ServicePrincipalName</code> 中列出該 SPN 的應用程式就是該服務：金鑰存放在它的條目上，不會為該 SPN 另建條目。兩個條目宣告同一個 SPN 時會被拒絕。"
 }

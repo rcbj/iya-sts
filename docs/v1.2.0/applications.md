@@ -246,7 +246,9 @@ protocol. An application that appears under one name in two protocols is
 **one entry with two kinds**, not two entries.
 
 The Kerberos service recorded at both ends is still one entry: both halves
-write `SPN@REALM`. The acceptor's half is the only one that fires for a ticket
+write `SPN@REALM` — or, where an application lists that SPN on
+`krb5ServicePrincipalName`, that application, which IS the Kerberos service
+(#2668), so no second entry appears beside it. The acceptor's half is the only one that fires for a ticket
 **another KDC issued** — a real Active Directory, for example — so the service
 a client presented that ticket to is recorded too.
 
