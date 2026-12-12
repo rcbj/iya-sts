@@ -260,6 +260,27 @@ class SignaturePolicy {
   }
 
   /**
+   * Says whether the surface's configured sign list NAMES an algorithm
+   * (#2686): what an offer of a post-quantum algorithm waits for. An empty
+   * list names nothing, whatever it signs with.
+   *
+   * @param surface - the surface
+   * @param alg - the surface's name for it, or its row id
+   * @returns true where the list names it
+   */
+  static signListNames(surface: Surface, alg: string): boolean {
+    log.debug("Entering SignaturePolicy.signListNames(). " + surface + " " +
+              alg);
+    const lists = LISTS[surface];
+    const row = SignaturePolicy.rowOf(surface, String(alg));
+    const list = lists && lists.sign
+      ? SignaturePolicy.parsed(config.value(lists.sign)) : [];
+    const out = !!list && list.indexOf(row ? row.id : String(alg)) >= 0;
+    log.debug("Leaving SignaturePolicy.signListNames(). " + out);
+    return out;
+  }
+
+  /**
    * Why the ambient realm may not sign with an algorithm.
    *
    * @param surface - the surface

@@ -1029,6 +1029,26 @@ const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
 // revision they come from (#2630): the passkey picker's notes read them here
 // rather than writing a number of their own.
 const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
+// Their names, strongest first: the five of
+// draft-ietf-jose-pq-composite-sigs-07 since #2686.
+const PROVISIONAL_COMPOSITES = Object.keys(PROVISIONAL_COSE.ids);
+
+/**
+ * The passkey picker's note for a hybrid composite (#2630, #2686): its
+ * provisional COSE identifier and revision, read from the registry.
+ *
+ * @param name - the composite's JOSE name
+ * @param classical - its classical half, as a reader names it
+ * @returns the note
+ */
+function compositeNote(name, classical) {
+  log.debug("Entering compositeNote(). " + name);
+  const ml = name.replace(/-(ES256|ES384|Ed25519)$/, '');
+  log.debug("Leaving compositeNote().");
+  return 'COSE ' + PROVISIONAL_COSE.ids[name] + ' (provisional) · hybrid ' +
+    'post-quantum: ' + ml + ' and ' + classical + ', both verified (' +
+    PROVISIONAL_COSE.revision + ')';
+}
 
 // THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
@@ -4124,14 +4144,15 @@ const SETTINGS = [
     // inverted.
     // The default's seven first, in its order (#1150, #2438), then the
     // rest in the order they had.
-    // THE TWO HYBRID COMPOSITES LAST (#2630), unticked: offered on the
+    // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
     // picker for an administrator to tick and order, never requested by
     // default, because their COSE identifiers are still a draft's request.
+    // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
+    // the registry's order, read from it so a sixth cannot be missed here.
     csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
                 'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1', 'ML-DSA-87-ES384',
-                'ML-DSA-65-ES384'],
+                'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -4147,8 +4168,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44', 'ML-DSA-87-ES384',
-                                           'ML-DSA-65-ES384'] }
+                                           'ML-DSA-44']
+                                           .concat(PROVISIONAL_COMPOSITES) }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -4176,14 +4197,11 @@ const SETTINGS = [
            'webauthn.insecureAlgorithms is on (development only)',
       // The identifier is read from the registry, the one place a
       // provisional one is written (#2630).
-      'ML-DSA-87-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-87 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')',
-      'ML-DSA-65-ES384': 'COSE ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
-                         ' (provisional) · hybrid post-quantum: ML-DSA-65 ' +
-                         'and ECDSA P-384, both verified (' +
-                         PROVISIONAL_COSE.revision + ')'
+      'ML-DSA-87-ES384': compositeNote('ML-DSA-87-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES384': compositeNote('ML-DSA-65-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES256': compositeNote('ML-DSA-65-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-ES256': compositeNote('ML-DSA-44-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-Ed25519': compositeNote('ML-DSA-44-Ed25519', 'Ed25519')
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -4214,15 +4232,17 @@ const SETTINGS = [
                  'while `webauthn.insecureAlgorithms` is on (development ' +
                  'only); `webauthn.pqcOnly` narrows the list to its ' +
                  'post-quantum algorithms. ' +
-                 '**The hybrid composites `ML-DSA-87-ES384` and ' +
-                 '`ML-DSA-65-ES384`** (' + PROVISIONAL_COSE.revision +
-                 ', COSE ' + PROVISIONAL_COSE.ids['ML-DSA-87-ES384'] +
-                 ' and ' + PROVISIONAL_COSE.ids['ML-DSA-65-ES384'] +
+                 '**The five hybrid composites ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '` (' + PROVISIONAL_COSE.ids[name] +
+                     ')';
+                 }).join(', ') + '** (' + PROVISIONAL_COSE.revision +
                  ') are never requested by default and may be ticked: ' +
                  'a signature verifies only when its ML-DSA half and its ' +
-                 'ECDSA P-384 half both do. Their COSE identifiers are the ' +
-                 'draft\'s request and not yet assigned by IANA, and few ' +
-                 'authenticators make one yet.' },
+                 'classical half (ECDSA P-384, ECDSA P-256 or Ed25519) both ' +
+                 'do. Their COSE identifiers are the draft\'s request and ' +
+                 'not yet assigned by IANA, and few authenticators make one ' +
+                 'yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -4247,8 +4267,10 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50), and the hybrid composites ' +
-                 '`ML-DSA-87-ES384` and `ML-DSA-65-ES384` — whichever of ' +
+                 '`ML-DSA-87` (-50), and the five hybrid composites (' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') — whichever of ' +
                  'them `webauthn.algorithms` names, and the three ML-DSA ' +
                  'where it names none. A new passkey must then be ' +
                  'post-quantum: one made with ' +
@@ -5252,11 +5274,18 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** A hybrid ' +
-                 '(`ML-DSA-87-ES384`, `ML-DSA-65-ES384`) is signed with only ' +
-                 'where this list names it and `keys.postQuantumSigning` is ' +
-                 'on, and only by the VC API\'s hybrid `vc+cose` issuers: ' +
-                 'mdoc and the status-list CWTs never use one. Passkeys are ' +
+                 'leaves what each use case does today.** A hybrid (the ' +
+                 'five composites of ' + PROVISIONAL_COSE.revision + ', ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') is signed with only where ' +
+                 '`keys.postQuantumSigning` is on, and only where this list ' +
+                 'names it or, for a status-list CWT, where ' +
+                 '`oid4vci.credentialSigningAlgorithm` does: the CWT is ' +
+                 'signed in the credentials\' algorithm. The VC API\'s ' +
+                 'post-quantum `vc+cose` issuers (ML-DSA and the five ' +
+                 'composites) are offered only where this list names their ' +
+                 'algorithm. mdoc never uses a composite. Passkeys are ' +
                  'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',

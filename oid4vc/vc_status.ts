@@ -1956,5 +1956,7 @@ export = {
   tslMdocCwt: slot.forward('tslMdocCwt'),
   bitstringUri: slot.forward('bitstringUri'),
   checkPresented: slot.forward('checkPresented'),
-  forgetFetched: slot.forward('forgetFetched')
+  forgetFetched: slot.forward('forgetFetched'),
+  cwtRefusal: slot.forward('cwtRefusal'),
+  cwtAlgorithmsAccepted: slot.forward('cwtAlgorithmsAccepted')
 };

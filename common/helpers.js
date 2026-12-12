@@ -4647,7 +4647,12 @@ function vcApiKeyFor(curve) {
 // ---------------------------------------------------------------------------
 // THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
 // key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
-// where an administrator lists the algorithm in `cose.algorithms`.
+// where an administrator lists the algorithm in `cose.algorithms`. SINCE
+// #2686 A KEY FOR EVERY POST-QUANTUM `vc+cose` ISSUER: the three other
+// composites with a COSE identifier, and RFC 9964's ML-DSA three, made the
+// same way (`pq_jose.js`'s generateFromSeed() reads an ML-DSA key from the
+// first 32 bytes, its seed). The info string names the algorithm, so the
+// two keys made before #2686 are the bytes they were.
 //
 // **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
 // own P-384 private key, with an `info` naming the algorithm and this
@@ -4669,17 +4674,22 @@ function vcApiKeyFor(curve) {
 // anyone who does not hold the input, so the composite's ECDSA half is
 // another key.
 // ---------------------------------------------------------------------------
-/** The composite algorithms the VC API has a key of. */
-const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384'];
+/**
+ * The post-quantum algorithms the VC API has a derived key of: every
+ * composite with a COSE identifier (read from the registry) and ML-DSA.
+ */
+const VC_API_COMPOSITES =
+  Object.keys(algorithmRegistry.provisionalCoseIds().ids)
+    .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
 // The P-384 private KeyObject a derivation read -> alg -> the derived key.
 // Weak, so a set replaced by an adoption takes its derivations with it.
 const vcApiCompositeCache = new WeakMap();
 
 /**
- * Returns the realm's VC-API key for a hybrid algorithm (#2635), derived
- * from its VC-API P-384 key.
+ * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
+ * #2686), derived from its VC-API P-384 key.
  *
- * @param alg - `ML-DSA-87-ES384` or `ML-DSA-65-ES384`
+ * @param alg - one of `VC_API_COMPOSITES`
  * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
  *   `pq_jose.js` signs with and the public key an AKP JWK
  * @throws Error for any other algorithm

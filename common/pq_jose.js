@@ -533,8 +533,9 @@ function generate(alg) {
 // ---------------------------------------------------------------------------
 // A COMPOSITE KEY FROM SECRET BYTES THE CALLER ALREADY HOLDS (#2635).
 //
-// `generate()`'s key pair, made from 96 bytes instead of from the random
-// generator: the first 32 are the ML-DSA seed (FIPS 204 KeyGen_internal's
+// `generate()`'s key pair, for a composite or (#2686) an ML-DSA one, made
+// from 96 bytes instead of from the random generator: the first 32 are the
+// ML-DSA seed (FIPS 204 KeyGen_internal's
 // xi, RFC 9964 section 3.2's private key), and the other 64 make the
 // traditional half — for ECDSA a scalar reduced into [1, n - 1], whose bias
 // with 64 bytes against a 384-bit order is below 2^-128; for EdDSA the
@@ -559,21 +560,23 @@ const EC_ORDERS = {
 
 /**
  * Makes a composite key pair from 96 secret bytes: the ML-DSA seed, then 64
- * bytes for the traditional half. Deterministic.
+ * bytes for the traditional half; or an ML-DSA one from the seed alone
+ * (#2686). Deterministic.
  *
- * @param alg - one of the composites in `COMPOSITES`
+ * @param alg - one of the composites in `COMPOSITES`, or an ML-DSA set
  * @param material - 96 bytes of a key-derivation function's output
  * @returns `{ pub, priv }`, as `generate()` answers them
- * @throws Error for an algorithm that is not a composite, or too few bytes
+ * @throws Error for an algorithm that is neither, or too few bytes
  */
 function generateFromSeed(alg, material) {
   log.debug('Entering generateFromSeed(). alg=' + alg);
   const cfg = COMPOSITES[alg];
   const bytes = Buffer.from(material || []);
-  if (!cfg) {
-    log.debug('Leaving generateFromSeed(). Not a composite.');
-    // error-code: none — a programming error; the callers name a composite
-    throw new Error('pq_jose: ' + alg + ' is not a composite algorithm.');
+  if (!cfg && !ML[alg]) {
+    log.debug('Leaving generateFromSeed(). Not ML-DSA or a composite.');
+    // error-code: none — a programming error; the callers name one
+    throw new Error('pq_jose: ' + alg + ' is not ML-DSA or a composite ' +
+                    'algorithm.');
   }
   if (bytes.length < 96) {
     log.debug('Leaving generateFromSeed(). Too few bytes.');
@@ -581,8 +584,15 @@ function generateFromSeed(alg, material) {
     throw new Error('pq_jose: a composite key is made from 96 bytes, not ' +
                     bytes.length + '.');
   }
-  const spec = TRAD[cfg.trad];
   const seed = Buffer.from(bytes.subarray(0, 32));
+  // AN ML-DSA KEY IS ITS SEED (#2686, RFC 9964 section 3.2), `generate()`'s
+  // form: the first 32 bytes, and the other 64 unread.
+  if (!cfg) {
+    const kp = ML[alg].keygen(seed);
+    log.debug('Leaving generateFromSeed(). ML-DSA ' + alg + '.');
+    return { pub: Buffer.from(kp.publicKey), priv: seed };
+  }
+  const spec = TRAD[cfg.trad];
   const rest = bytes.subarray(32, 96);
   const mlKp = ML[cfg.ml].keygen(seed);
   let tradPriv;

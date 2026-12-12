@@ -80,14 +80,16 @@ interface VcJoseCoseDeps {
 const ALGORITHMS = ['ES256', 'ES384', 'ES512', 'EdDSA', 'PS256', 'PS384',
                     'PS512', 'RS256', 'RS384', 'RS512'];
 
-// THE HYBRIDS A `vc+cose` ENVELOPE MAY ALSO BE SIGNED WITH (#2635): the two
-// composites whose COSE identifier is draft-ietf-jose-pq-composite-sigs-07's
-// provisional one, read from the registry, the one place it is written.
-// COSE ONLY: a `vc+jwt` keeps `ALGORITHMS`. Accepted only while
-// `keys.postQuantumSigning` is on (`coseAlgorithms()`), as an mdoc offers its
-// post-quantum algorithms (`vc_mdoc.ts`).
-const HYBRIDS: string[] = Object.keys(
-  algorithmRegistry.provisionalCoseIds().ids);
+// THE POST-QUANTUM ALGORITHMS A `vc+cose` ENVELOPE MAY ALSO BE SIGNED WITH:
+// the composites whose COSE identifier is draft-ietf-jose-pq-composite-
+// sigs-07's provisional one (#2635; all five since #2686), read from the
+// registry, the one place it is written, and since #2686 RFC 9964's ML-DSA
+// three, strongest first. COSE ONLY: a `vc+jwt` keeps `ALGORITHMS`, which
+// is phase 2's (#2685). Accepted only while `keys.postQuantumSigning` is on
+// (`coseAlgorithms()`), as an mdoc offers its post-quantum algorithms
+// (`vc_mdoc.ts`).
+const POST_QUANTUM: string[] = ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']
+  .concat(Object.keys(algorithmRegistry.provisionalCoseIds().ids));
 
 /**
  * The media types and envelope names for a credential (`vc`) and a presentation
@@ -199,8 +201,8 @@ class VcJoseCose {
 
   /**
    * Returns the algorithms a `vc+cose` envelope may be signed with: the
-   * classical ones, and the hybrids while `keys.postQuantumSigning` is on
-   * (#2635).
+   * classical ones, and ML-DSA and the composites while
+   * `keys.postQuantumSigning` is on (#2635, #2686).
    *
    * @returns the JOSE names
    */
@@ -208,7 +210,7 @@ class VcJoseCose {
     const { log, stsCrypto } = this.deps;
     log.debug("Entering VcJoseCose.coseAlgorithms().");
     const out = stsCrypto.signaturePolicy.postQuantumOn()
-      ? ALGORITHMS.concat(HYBRIDS) : ALGORITHMS.slice();
+      ? ALGORITHMS.concat(POST_QUANTUM) : ALGORITHMS.slice();
     log.debug("Leaving VcJoseCose.coseAlgorithms(). " + out.length);
     return out;
   }

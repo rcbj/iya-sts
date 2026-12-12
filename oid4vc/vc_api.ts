@@ -95,6 +95,7 @@
 // ---------------------------------------------------------------------------
 
 import crypto = require('../common/crypto');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import config = require('../common/config');
@@ -305,18 +306,28 @@ const ISSUERS: Record<string, { kind: string; cryptosuite?: string;
   'jose-p256': { kind: 'jose', form: 'jwt', curve: 'P-256' },
   'sd-jwt-p256': { kind: 'jose', form: 'sdjwt', curve: 'P-256' },
   'cose-p256': { kind: 'jose', form: 'cose', curve: 'P-256' },
-  // THE HYBRID ISSUERS (#2635): a `vc+cose` credential signed with a
-  // composite ML-DSA + ECDSA P-384 key under draft-ietf-jose-pq-composite-
-  // sigs-07's PROVISIONAL COSE identifier, its key the VC API's own
-  // (`vcApiCompositeKeyFor()`, a did:jwk). OFF UNTIL AN ADMINISTRATOR LISTS
-  // THE ALGORITHM IN `cose.algorithms`, with `keys.postQuantumSigning` on:
-  // until then neither is in the issuer list and an issue names the
-  // refusal (`hybridRefusal()`).
-  'cose-ml-dsa-87-es384': { kind: 'jose', form: 'cose', curve: '',
-                            alg: 'ML-DSA-87-ES384' },
-  'cose-ml-dsa-65-es384': { kind: 'jose', form: 'cose', curve: '',
-                            alg: 'ML-DSA-65-ES384' }
+  // THE POST-QUANTUM ISSUERS (#2635, #2686), added below: a `vc+cose`
+  // credential signed with an ML-DSA key (RFC 9964) or a composite one under
+  // draft-ietf-jose-pq-composite-sigs-07's PROVISIONAL COSE identifier, its
+  // key the VC API's own (`vcApiCompositeKeyFor()`, a did:jwk).
 };
+
+// EACH POST-QUANTUM `vc+cose` ISSUER, `cose-<alg>` in lower case: the two
+// hybrids of #2635, then since #2686 the three other composites with a COSE
+// identifier and RFC 9964's ML-DSA three. OFF UNTIL AN ADMINISTRATOR LISTS
+// THE ALGORITHM IN `cose.algorithms`, with `keys.postQuantumSigning` on
+// ("offer off", rcbj on #2683): until then none is in the issuer list and
+// an issue names the refusal (`hybridRefusal()`). ML-DSA is held to the
+// list too, though the COSE door would sign it under an empty one, because
+// an issuer in the list is what a wallet is sent, and a default issuer list
+// that changed with this ticket would be an offer nobody chose.
+const POST_QUANTUM_ISSUER_ALGS: string[] =
+  Object.keys(algorithmRegistry.provisionalCoseIds().ids)
+    .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+POST_QUANTUM_ISSUER_ALGS.forEach(function (alg) {
+  ISSUERS['cose-' + alg.toLowerCase()] = { kind: 'jose', form: 'cose',
+                                           curve: '', alg: alg };
+});
 
 // The statements an ecdsa-sd-2023 base proof makes mandatory when the
 // request names none: who issued it and when it is valid, and its status —
@@ -697,10 +708,11 @@ class VcApi {
   }
 
   // ---------------------------------------------------------------------------
-  // WHY A HYBRID ISSUER MAY NOT SIGN (#2635), or null. The COSE door asks the
-  // same question at the signature (`crypto.js`'s coseSpecToSign()); asking
-  // it here as well refuses before a status-list index is allocated, and
-  // keeps an issuer that cannot sign out of the issuer list.
+  // WHY A POST-QUANTUM ISSUER MAY NOT SIGN (#2635, #2686), or null. The
+  // COSE door asks the same question at the signature (`crypto.js`'s
+  // coseSpecToSign()); asking it here as well refuses before a status-list
+  // index is allocated, and keeps an issuer that cannot sign out of the
+  // issuer list.
   // ---------------------------------------------------------------------------
   /**
    * Says why a hybrid issuer may not sign in the ambient realm.
@@ -718,7 +730,17 @@ class VcApi {
       log.debug("Leaving VcApi.hybridRefusal(). Not a hybrid issuer.");
       return null;
     }
-    const cause = crypto.signaturePolicy.signCause('cose', row.alg);
+    // The policy first: `keys.postQuantumSigning`, and for a composite a
+    // `cose.algorithms` that names it. Then, for an ML-DSA issuer the policy
+    // would sign under an empty list, the same listing (#2686): an issuer
+    // is an offer, and an offer of a post-quantum algorithm is an
+    // administrator's choice.
+    const cause = crypto.signaturePolicy.signCause('cose', row.alg) ||
+      (crypto.signaturePolicy.signListNames('cose', row.alg) ? null
+        : { code: 'STS-KEYS-0186',
+            message: 'this realm does not sign with ' + row.alg + ': its ' +
+              'VC API issuer is offered only where cose.algorithms lists ' +
+              'it.' });
     log.debug("Leaving VcApi.hybridRefusal(). " +
               (cause ? cause.code : 'Signable.'));
     return cause;

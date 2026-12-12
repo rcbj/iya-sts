@@ -8727,8 +8727,9 @@ const CODES = [
   // postQuantumRequired, decided by the issuance policy's passkey rules.
   { code: 'STS-AUTHN-0355',
     summary: 'A passkey was not registered: its signature algorithm is not ' +
-      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87) and the selected ' +
-      'passkey policy profile requires a post-quantum passkey at ' +
+      'post-quantum (RFC 9964\'s ML-DSA-44, -65 or -87, or since #2686 any ' +
+      'of the five draft-ietf-jose-pq-composite-sigs-07 composites) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
       'registration (postQuantumRequired registration-and-sign-in, #718). ' +
       'Decided on the algorithm, not the lane. Asked where every key is ' +
       'written, so the sign-in screen, /portal/keys and an activation link ' +
@@ -8736,8 +8737,9 @@ const CODES = [
     spec: 'the ceremony\'s page, drawn again with the reason' },
   { code: 'STS-AUTHN-0356',
     summary: 'A passkey did not sign anybody in: its signature algorithm is ' +
-      'not post-quantum (RFC 9964\'s ML-DSA) and the selected passkey ' +
-      'policy profile requires a post-quantum passkey at sign-in ' +
+      'not post-quantum (RFC 9964\'s ML-DSA, or a composite of it) and the ' +
+      'selected passkey policy profile requires a post-quantum passkey at ' +
+      'sign-in ' +
       '(postQuantumRequired sign-in or registration-and-sign-in, #718), as ' +
       'the first credential or as the second factor. Recorded on a ' +
       'session.refuse row; also when the passkey step finds the person ' +
@@ -8748,7 +8750,8 @@ const CODES = [
   { code: 'STS-AUTHN-0357',
     summary: 'A passkey policy save was refused: it requires a ' +
       'post-quantum passkey (postQuantumRequired not off) while the realm ' +
-      'offers no ML-DSA algorithm at registration (webauthn.algorithms ' +
+      'offers no post-quantum algorithm, ML-DSA or composite, at ' +
+      'registration (webauthn.algorithms ' +
       'names none, and neither webauthn.pqcOnly nor ' +
       'webauthn.pqcAlongsideClassical is on), so no passkey anybody could ' +
       'register would satisfy it (#718).',
