@@ -12375,6 +12375,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "Kapag ang event loop ng isang thread (ang front process o isang request worker) ay naka-block nang mas matagal kaysa sa ganitong dami ng millisecond sa loob ng 10-segundong window, sinasabi ng log kung ano ang tumatakbo sa thread na iyon (ang method at path ng bawat request, nang walang query string nito, at bawat katawan ng scheduler job kasama ang realm nito) at ang mga pinakamatagal na natapos sa window (STS-STORE-0192). Isa itong diagnostic sa isang linya ng log at wala itong pinagpapasyahan. Pinapatay ng 0 ang listahan."
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Ibalik nang buo ang isang operasyong pumalya"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Ang bawat HTTP request, operasyon ng LDAP at palitan ng KDC ay isang unit ng trabaho. Kapag pumalya ito (isang exception, isang 5xx na sagot, isang pagpalya ng LDAP o KDC), ibinabalik ang lahat ng binago nito sa memorya, at muling itinutugma ang store; ang pagtangging pinili ng operasyon (isang 4xx) ay nagpapanatili ng isinulat nito. Ang operasyong nagbago ng binago ng isa pang operasyong tumatakbo pa ay naghihintay sa isang iyon, at ibinabalik at sinasagot ng 503 na may Retry-After kapag pumalya ang isang iyon. Kapag naka-off, ibinabalik ang dating gawi, kung saan ang halaga lamang na tinanggihan ng store ang ibinabalik, at nilalayon ito bilang daan pabalik sa loob ng isang release."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Paghihintay sa operasyong pinagbagohan nito pagkatapos (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Gaano katagal naghihintay ang isang operasyong nagbago ng isang bagay na binago ng isa pang operasyong tumatakbo pa, hanggang matapos ang isang iyon bago ito sagutin. Lampas doon, ibinabalik ang operasyon at sinasagot ng 503 na may Retry-After (STS-STORE-0196). Ang 0 ay hindi naghihintay. Umiiral habang naka-on ang persistence.atomicUnits."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Mga database connection bawat process"

@@ -12375,6 +12375,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "Cuando el bucle de eventos de un hilo (el proceso frontal o un worker de solicitudes) estuvo bloqueado más de este número de milisegundos en una ventana de 10 segundos, el registro indica lo que ese hilo tenía en curso (el método y la ruta de cada solicitud, sin su cadena de consulta, y cada cuerpo de tarea del planificador con su dominio) y las más largas que terminaron en la ventana (STS-STORE-0192). Es un diagnóstico en una línea de registro y no decide nada. 0 desactiva la lista."
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "Revertir por completo una operación fallida"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "Cada solicitud HTTP, operación LDAP e intercambio KDC es una unidad de trabajo. Cuando falla (una excepción, una respuesta 5xx, un fallo de LDAP o de KDC), todo lo que cambió en memoria se restablece, y el almacén vuelve a coincidir; un rechazo que la operación eligió (un 4xx) conserva lo que escribió. Una operación que cambió lo que otra operación aún en curso había cambiado espera a esa, y se restablece y se responde con 503 y Retry-After cuando esa falla. Desactivado restablece el comportamiento anterior, en el que solo se restablecía un valor que el almacén rechazaba, y está pensado como vía de vuelta durante una versión."
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "Espera a una operación tras la cual esta hizo cambios (ms)"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "Cuánto espera una operación que cambió algo que otra operación aún en curso había cambiado a que esa termine antes de responderse. Pasado ese tiempo, la operación se restablece y se responde con 503 y Retry-After (STS-STORE-0196). 0 no espera. Se aplica mientras persistence.atomicUnits está activado."
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "Conexiones a la base de datos por proceso"

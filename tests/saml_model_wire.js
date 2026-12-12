@@ -963,6 +963,20 @@ function firstDifference(a, b, where) {
       }
     }
   }
+  // TWO STRINGS ARE SHOWN AROUND THE FIRST CHARACTER THAT DIFFERS (#1590
+  // P1): a page differing past its first 400 characters printed two equal
+  // prefixes, and a difference seen once in CI could not be read.
+  if (typeof a === 'string' && typeof b === 'string') {
+    let at = 0;
+    while (at < a.length && at < b.length && a[at] === b[at]) {
+      at++;
+    }
+    const from = Math.max(0, at - 120);
+    log.debug("Leaving firstDifference(). Two strings.");
+    return where + ' differs at character ' + at + ': ' +
+      JSON.stringify(b.slice(from, at + 280)) + ' where ' +
+      JSON.stringify(a.slice(from, at + 280)) + ' was recorded';
+  }
   log.debug("Leaving firstDifference().");
   // String(): JSON.stringify(undefined) is undefined, and a member present on
   // one side only is exactly the difference this is asked to name.

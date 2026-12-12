@@ -142,6 +142,9 @@ import stsCrypto = require('./crypto');
 // Two LEAVES.
 import hostedApplications = require('./hosted_applications');
 import listenerMap = require('./listener_map');
+// A LEAF (#1590 P1): the first attempt waits for the queueing operation's
+// commit.
+import writeScope = require('../persistence/write_scope');
 import InstanceSlot = require('./instance_slot');
 import config = require('./config');
 import realms = require('./realms');
@@ -2509,10 +2512,35 @@ class Mail {
   // message that finds none stays pending, due, for the next `mail.deliver`
   // run (every `mail.deliverS`). Nothing is dropped and nothing waits in
   // memory beyond the rows already written.
+  //
+  // AFTER THE OPERATION THAT QUEUED IT COMMITS (#1590 P1). Inside a unit of
+  // work the first attempt waits for `writeScope.afterCommit()`: an
+  // operation rolled back takes its queued row with it, and an attempt
+  // already under way would have sent the message and written the row back
+  // on top of the rollback. With no unit (a job, a test) it starts at once.
+  // The promise of an operation rolled back never settles; nothing in the
+  // service waits on it.
   dispatch(rows: Json[] | null | undefined): Promise<void> {
-    const { log, realms } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering Mail.dispatch().");
+    if (!writeScope.current()) {
+      log.debug("Leaving Mail.dispatch(). No unit; at once.");
+      return this.dispatchNow(rows);
+    }
+    log.debug("Leaving Mail.dispatch(). After the commit.");
+    return new Promise(function (resolve) {
+      writeScope.afterCommit(function () {
+        resolve(self.dispatchNow(rows));
+      });
+    });
+  }
+
+  // The first attempts themselves.
+  private dispatchNow(rows: Json[] | null | undefined): Promise<void> {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering Mail.dispatchNow().");
     const pending = (rows || []).filter(function (row) {
       return row && row.state === 'pending';
     });
@@ -2541,7 +2569,7 @@ class Mail {
     for (let i = 0; i < Math.min(limit, count); i++) {
       lanes.push(next());
     }
-    log.debug("Leaving Mail.dispatch(). " + count + " to send.");
+    log.debug("Leaving Mail.dispatchNow(). " + count + " to send.");
     return Promise.all(lanes).then(function () {
       return undefined;
     });

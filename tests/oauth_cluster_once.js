@@ -628,6 +628,13 @@ function childMain() {
     // there; the relaxed redemption still reaches the claim with the record
     // in hand, which is the shape two NODES have.
     process.env.STS_OAUTH2_CODE_REPLAY_IDEMPOTENT = 'true';
+    // AND WITH OPERATIONS NOT UNITS (#1590 P1): with units on, the second
+    // redemption can read the first's write before it commits, close a cycle
+    // with it and be answered 503 — which stops the double issuance the
+    // control exists to show, depending on how the two interleave (seen once
+    // in a full run: 200,503). `persistence.atomicUnits` off is #2454's
+    // shape, where the double issuance is certain.
+    config.setOverride('persistence.atomicUnits', false);
     control = true;
     let got = await newCode();
     note(!!got.code, '3a0. a code is issued',
@@ -640,6 +647,7 @@ function childMain() {
          'sets: the double issuance #46 describes, reproduced',
          pair.map(function (r) { return r.status; }).join(','));
     control = false;
+    config.setOverride('persistence.atomicUnits', true);
     delete process.env.STS_OAUTH2_CODE_REPLAY_IDEMPOTENT;
     got = await newCode();
     pair = await Promise.all([redeem(got.code), redeem(got.code)]);
@@ -649,9 +657,15 @@ function childMain() {
     const statuses = pair.map(function (r) {
       return r.status;
     }).sort();
-    note(statuses[0] === 200 && statuses[1] === 400 &&
-         (pair[0].status === 400 ? pair[0] : pair[1]).json.error ===
-           'invalid_grant',
+    // Or, since #1590 P1, the loser's writes closed a cycle with the
+    // winner's and it was rolled back as the operation begun later: 503
+    // temporarily_unavailable, which a retry turns into the invalid_grant.
+    // Either way it is refused and the winner is the only one issued.
+    const loser = pair[0].status === 200 ? pair[1] : pair[0];
+    note(statuses[0] === 200 &&
+         ((loser.status === 400 && loser.json.error === 'invalid_grant') ||
+          (loser.status === 503 &&
+           loser.json.error === 'temporarily_unavailable')),
          '3a2. WITH THE CLAIM, ONE REDEMPTION IS ISSUED and the concurrent ' +
          'identical one is refused as the replay it is (RFC 6749 section ' +
          '4.1.2, in every mode since #187), across the race',
@@ -749,8 +763,12 @@ function childMain() {
     pair = await Promise.all([redeem(got.code), redeem(got.code)]);
     let ok = pair.filter(function (one) { return one.status === 200; });
     let bad = pair.filter(function (one) { return one.status !== 200; });
+    // The loser as in 3a2: a replay refused, or rolled back as the
+    // operation begun later (#1590 P1).
     note(ok.length === 1 && bad.length === 1 &&
-         bad[0].json.error === 'invalid_grant',
+         (bad[0].json.error === 'invalid_grant' ||
+          (bad[0].status === 503 &&
+           bad[0].json.error === 'temporarily_unavailable')),
          '3b1. RFC 9700 MODE: TWO REDEMPTIONS OF ONE CODE AT ONCE — ONE ' +
          'ISSUED, ONE REFUSED as a replay',
          pair.map(function (one) { return one.status + ' ' +

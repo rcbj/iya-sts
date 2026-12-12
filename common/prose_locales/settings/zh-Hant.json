@@ -12375,6 +12375,22 @@
     "en": "b7495d9ad12dd1b8",
     "text": "當某個執行緒（前端程序或某個請求工作執行緒）的事件迴圈在 10 秒視窗內被阻塞超過此毫秒數時，日誌會列出該執行緒當時正在處理的內容（每個請求的方法和路徑，不含查詢字串，以及每個排程器作業主體及其領域），以及該視窗內完成的耗時最長的幾項（STS-STORE-0192）。這是一條日誌診斷，不做任何決定。0 關閉該清單。"
   },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "整體回復失敗的操作"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "每個 HTTP 請求、LDAP 操作和 KDC 交換都是一個工作單元。當它失敗時（例外、5xx 回應、LDAP 或 KDC 失敗），它在記憶體中變更的一切都會被還原，並使儲存重新一致；操作自己選擇的拒絕（4xx）保留它寫入的內容。一個操作如果變更了另一個仍在執行的操作已變更的內容，會等待那個操作，並在那個操作失敗時被還原，並以帶 Retry-After 的 503 回應。關閉則恢復以前的行為，即只還原儲存拒絕的值，用作一個版本內的回退途徑。"
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "等待本操作在其之後變更的操作（毫秒）"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "一個操作如果變更了另一個仍在執行的操作已變更的內容，在回應之前等待那個操作完成的時長。超過此時長，該操作被還原，並以帶 Retry-After 的 503 回應（STS-STORE-0196）。0 表示不等待。在 persistence.atomicUnits 開啟時適用。"
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "每個程序的資料庫連線數"

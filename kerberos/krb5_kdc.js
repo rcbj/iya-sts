@@ -2557,6 +2557,13 @@ const PA_OTP_REQUEST = 142;
 const PA_PK_AS_REQ = 16;
 const AD_IF_RELEVANT = 1;
 
+// THE REPLIES THAT ARE A FAILURE OF THE EXCHANGE (#1590 P1): every
+// KRB_ERR_GENERIC (60) this file builds, so the exchange's unit of work is
+// rolled back rather than committed (rcbj's Q1). Any other KRB-ERROR is the
+// answer the KDC chose, and commits what the exchange wrote, as a 4xx does.
+// Weak, so a reply is held no longer than its sender holds it.
+const genericReplies = new WeakSet();
+
 function errorReply(code, options) {
   log.debug('Entering errorReply().');
   const opts = options || {};
@@ -2577,6 +2584,9 @@ function errorReply(code, options) {
     eText: opts.eText || null,
     eData: opts.eData || null
   });
+  if (code === 60 && bytes && typeof bytes === 'object') {
+    genericReplies.add(bytes);
+  }
   // THE REFUSED ATTEMPT ON THE PERSON'S PAGE (rcbj, 2026-11-16): a coded
   // refusal naming a client principal is that principal's refused attempt
   // (`authentication.refused`, which their Authentications tab lists). Here,
@@ -6243,8 +6253,32 @@ async function handleMessage(bytes, options) {
           log.debug("Leaving answer().");
           return out;
         };
-        const reply = await (barrier && typeof barrier.tracked === 'function'
-          ? barrier.tracked(arrival, answer) : answer());
+        // ONE EXCHANGE IS ONE UNIT OF WORK (#1590 P1): a throw rolls back
+        // what it wrote and goes on to the KRB_ERR_GENERIC below; a
+        // KRB_ERR_GENERIC reply rolls it back too; and one that wrote on
+        // top of an exchange that was rolled back is rolled back as well
+        // and answered KDC_ERR_SVC_UNAVAILABLE (29), which a client retries.
+        let reply;
+        try {
+          reply = await (barrier && typeof barrier.tracked === 'function'
+            ? barrier.tracked(arrival, answer) : answer());
+        } catch (e) {
+          if (barrier && typeof barrier.abandon === 'function') {
+            barrier.abandon(arrival, e);
+          }
+          throw e;
+        }
+        const doomed = barrier && typeof barrier.settleAnswered === 'function'
+          ? await barrier.settleAnswered(arrival, genericReplies.has(reply))
+          : null;
+        if (doomed) {
+          log.debug("Leaving the answer. Rolled back with another exchange.");
+          // error-code: none — the code is the doom's own (STS-STORE-0194,
+          // -0195 or -0196), logged by the barrier and carried here.
+          return errorReply(29, { errorCode: doomed.code,
+            realm: ourRealm(), sname: request.reqBody.sname,
+            eText: 'the KDC could not complete this request; try again' });
+        }
         const failed = barrier ? await barrier.commitAnswered(arrival)
                                : Object.assign([], { lost: [] });
         const lost = /** @type {any} */ (failed).lost || [];

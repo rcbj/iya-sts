@@ -2527,6 +2527,11 @@ class ProtocolStack {
     require('../sts_metadata');
     this.build('sts_metadata', require('../sts_metadata'), 'StsMetadata');
     this.register(app, require('../sts_metadata'), 'sts_metadata');
+    // After every route and before anything that answers an error: an
+    // exception or a `next(err)` from any route marks its response, so the
+    // barrier rolls back the request's unit of work whatever status the
+    // answer then carries (ASVS 5.0.0 2.3.3, #1590 P1). It answers nothing.
+    app.use(require('../cluster/cluster_barrier').failureMarker());
     // After every route, or a later route would not reach it (#1353).
     require('./response_models').answerExceptions(app);
     // TRACE, and a method the matched route does not implement (ASVS 5.0.0

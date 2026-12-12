@@ -355,6 +355,8 @@ var config = {
     sqlDialect: "native",                                  // Cluster SQL dialect; restart to apply
     metricsTimeoutMs: 5000,                                // Database metrics statement timeout (ms)
     blockReportMs: 5000,                                   // Blocked event loop report threshold (ms)
+    atomicUnits: true,                                     // Roll back a failed operation as a whole
+    unitDependencyWaitMs: 5000,                            // Wait for an operation this one changed after (ms)
     poolSize: 0,                                           // Database connections per process; restart to apply
     poolWaitMs: 5000,                                      // Wait for a database connection (ms); restart to apply
     connectTimeoutMs: 5000,                                // Database connect timeout (ms); restart to apply
