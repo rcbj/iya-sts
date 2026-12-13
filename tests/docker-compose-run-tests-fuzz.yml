@@ -42,6 +42,10 @@ services:
       # Forwarded by run-tests.sh's MODE_ENV when the caller set it, because
       # sudo empties the environment. The default must stay empty.
       - STS_SCHEMATHESIS_SURFACES=${STS_SCHEMATHESIS_SURFACES:-}
+      # Measurements that record and never fail (#1394, schemathesis_kit.js's
+      # MEASURE_CHECKS): `conforming` counts conforming bodies refused 400.
+      # Forwarded the same way; the default must stay empty.
+      - STS_SCHEMATHESIS_MEASURE=${STS_SCHEMATHESIS_MEASURE:-}
 
   # THE PROCESS-LEVEL DPoP FALLBACK (#1299). The kit re-asserts each realm's
   # DPoP replay headroom and short window before every cell (schemathesis_kit.js

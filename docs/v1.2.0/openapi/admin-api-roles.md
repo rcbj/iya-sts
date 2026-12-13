@@ -1000,7 +1000,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `client` | string | yes | The client_id to take off. |
-| `role` | string | yes | The role. |
+| `role` | string | yes | The role. A role created in this realm, not one of the built-in roles (EVERYBODY, ALL_AUTHENTICATED_USERS, ALL_UNAUTHENTICATED_USERS, ALL_APPLICATIONS, ...), which no client can confer. |
 
 **200**: Which client no longer confers the role.
 

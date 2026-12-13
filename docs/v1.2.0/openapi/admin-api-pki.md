@@ -2846,7 +2846,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `certificatePem` | string | yes | The CA certificate. |
+| `certificatePem` | string | yes | The CA certificate. A PEM CA certificate whose private key is `privateKeyPem`; unparseable text is refused. |
 | `privateKeyPem` | string | yes | Its private key. |
 | `scope` | string |  | `*service` for the Root, otherwise a realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any. |
 | `useCase` | one of `root`, `jose`, `xml`, `assertions`, `tls`, `cell`, `spiffe`, `pep-tls`, `realm-tls`, `kdc`, `acme`, `est`, `scep`, `tls-client`, `message-signing` | yes | `root`, or one of the use cases. |
@@ -6449,7 +6449,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `setting` | string | yes |  |
-| `value` | string, or boolean | yes |  |
+| `value` | string, or boolean | yes | For `pki.paranoid` the value is `auto`, `on` or `off`; for a `pki.paranoid<UseCase>` row it is a boolean, or one of the strings true, false, yes, no, on, off, 1, 0 (case-insensitive). |
 
 **200**: The setting written.
 
@@ -7299,8 +7299,8 @@ Scope: `admin:write`.
 | `jwks` | map, or string |  |  |
 | `jwks.{key}` | any JSON |  |  |
 | `jwksUri` | string |  | A key set's jwks_uri, fetched under the outbound policy; not with `jwks`. |
-| `kind` | string |  | `x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152). |
-| `name` | string | yes | The truststore's name. |
+| `kind` | one of `x509`, `jwks`, `ssh`, `cosign`, `sigstore-root`, `tuf-root` |  | `x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152). |
+| `name` | string | yes | The truststore's name: once trimmed, 1 to 63 lower-case letters, digits and hyphens, starting with a letter or digit, and not one of the built-in names. A name this realm already holds is refused. |
 | `party` | string |  | A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>` or `oidfed-anchor:<entity id>`. Fixed once created. |
 | `sshKeys` | string |  | An `ssh` truststore's SSH CA public keys, in authorized_keys form, one per line (#2151). |
 
