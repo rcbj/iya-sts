@@ -2270,7 +2270,9 @@ const DRAWN_PLAIN_CODES = {
   'getAudit filter.code': 'admin-ui/web_audit.ts: the filter, as asked',
   'getListeners problem.code': 'admin-ui/web_listeners.ts: a bad setting',
   'getSsfDeadLetters causes.code': 'ssf/web_ssf_dead_letters.ts: each cause',
-  'getUma whatIf.code': 'uma/web_uma.ts: the dry run\'s verdict'
+  'getUma whatIf.code': 'uma/web_uma.ts: the dry run\'s verdict',
+  'testRoleEligibility code': 'admin-ui/web_roles.ts: the eligibility ' +
+    'test\'s verdict (#2698)'
 };
 
 const CODE_MEMBER = /^(errorCode|errorCodes|lastCode|byCode)$/;
