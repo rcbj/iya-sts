@@ -5508,32 +5508,32 @@
     "text": "Cifrado del token de actualización: gestión de claves (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "El algoritmo de gestión de claves JWE con el que se cifra todo token de actualización. Un token de actualización es un JWT firmado sellado con las claves propias de ESTE dominio y es opaco para su cliente, así que la elección es invisible fuera de este servicio. Los algoritmos RSA-OAEP usan la clave RSA del dominio, los ECDH-ES su clave EC y el resto un secreto propio del dominio. PBES2 no se ofrece: el secreto es aleatorio, así que estirarlo como una contraseña no aporta nada. Cambiarlo afecta a los tokens emitidos a partir de entonces; los ya emitidos se siguen abriendo, porque el dominio tiene una clave de cada tipo. RSA1_5 no se ofrece. Los algoritmos ML-KEM y HPKE (#82 — borradores, consulte keys.encryptionKemAlgs) sellan con un par de claves DERIVADO del secreto del dominio para ese algoritmo, nunca publicado, así que elegir uno aquí no necesita clave y no cambia nada de lo que ve un cliente; HPKE-10-KE (X-Wing) hace que un token de actualización capturado hoy esté a salvo de un futuro adversario cuántico además de uno clásico."
+    "en": "9465ee3712af3344",
+    "text": "El algoritmo de gestión de claves JWE con el que se cifra todo token de actualización. Un token de actualización es un JWT firmado sellado con las claves propias de ESTE dominio y es opaco para su cliente, así que la elección es invisible fuera de este servicio. Los algoritmos RSA-OAEP usan la clave RSA del dominio, los ECDH-ES su clave EC y el resto un secreto propio del dominio. PBES2 no se ofrece: el secreto es aleatorio, así que estirarlo como una contraseña no aporta nada. Cambiarlo afecta a los tokens emitidos a partir de entonces; los ya emitidos se siguen abriendo, porque el dominio tiene una clave de cada tipo. RSA1_5 no se ofrece. Los algoritmos ML-KEM y HPKE (#82 — borradores, consulte keys.encryptionKemAlgs) sellan con un par de claves DERIVADO del secreto del dominio para ese algoritmo, nunca publicado, así que elegir uno aquí no necesita clave y no cambia nada de lo que ve un cliente; HPKE-10-KE (X-Wing) hace que un token de actualización capturado hoy esté a salvo de un futuro adversario cuántico además de uno clásico. A256KW, el valor predeterminado, es el envoltorio de claves AES-256, que cumple CNSA 1.0; A128KW, A192KW y sus formas GCM quedan por debajo. Un servidor de autorización con nombre puede tener el suyo (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Cifrado del token de actualización: contenido (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "El algoritmo de cifrado de contenido JWE para los tokens de actualización. Igual que el alg de arriba, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
+    "en": "c4d43543f2ee3efa",
+    "text": "El algoritmo JWE de cifrado de contenido de los tokens de actualización. A256GCM, el valor predeterminado, es AES-256, que exige CNSA 1.0; las opciones de 128 y 192 bits quedan por debajo. Un servidor de autorización con nombre puede tener el suyo (refresh_token_encryption_enc). Como el alg anterior, se lee en cada emisión y un cambio no deja inservible ningún token ya emitido."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Cifrado del token de actualización: tamaño de clave RSA (bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "El módulo de la clave RSA con la que cada dominio cifra los tokens de actualización con RSA-OAEP. Cada dominio tiene la suya, creada con su conjunto de claves, así que un cambio llega a las claves creadas DESPUÉS y nunca a una que ya existe — rotar las claves del dominio es la forma de aplicarlo."
+    "en": "53590cbb10b71ce6",
+    "text": "El módulo de la clave RSA a la que cada dominio cifra los tokens de actualización con RSA-OAEP. 3072 de forma predeterminada en todos los modos, el mínimo de CNSA 1.0; 2048 se sigue aceptando y queda por debajo. Cada dominio tiene la suya, creada con su conjunto de claves, así que un cambio llega a las claves creadas DESPUÉS y nunca a una que ya exista: rotar las claves del dominio es la forma de aplicarlo, y un token sellado con la clave sustituida se sigue abriendo durante el periodo de gracia de la rotación."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Cifrado del token de actualización: curva EC"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "La curva de la clave EC con la que cada dominio cifra los tokens de actualización con ECDH-ES. Igual que el tamaño de clave, un cambio llega a las claves creadas después."
+    "en": "909c03925d8c27e7",
+    "text": "La curva de la clave EC a la que cada dominio cifra los tokens de actualización con ECDH-ES. P-384 de forma predeterminada, la curva de CNSA 1.0; P-256 queda por debajo. Como el tamaño de clave, un cambio llega a las claves creadas después, y un token sellado con la clave que una rotación sustituye se sigue abriendo durante su periodo de gracia."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",

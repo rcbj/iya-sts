@@ -5508,32 +5508,32 @@
     "text": "Verschlüsselung des Aktualisierungstokens: Schlüsselverwaltung (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "Der JWE-Algorithmus zur Schlüsselverwaltung, unter dem jedes Aktualisierungstoken verschlüsselt wird. Ein Aktualisierungstoken ist ein signiertes JWT, das auf die eigenen Schlüssel DIESES Bereichs versiegelt ist und für seinen Client undurchsichtig, daher ist die Wahl außerhalb dieses Dienstes unsichtbar. Die Algorithmen RSA-OAEP verwenden den RSA-Schlüssel des Bereichs, die Algorithmen ECDH-ES seinen EC-Schlüssel, und die übrigen ein eigenes Geheimnis des Bereichs. PBES2 wird nicht angeboten: das Geheimnis ist zufällig, daher bringt es nichts, es wie ein Passwort zu strecken. Eine Änderung betrifft Tokens, die von da an ausgestellt werden; bereits ausgestellte Tokens lassen sich weiterhin öffnen, weil der Bereich einen Schlüssel jeder Art hält. RSA1_5 wird nicht angeboten. Die Algorithmen ML-KEM und HPKE (#82 — Entwürfe, siehe keys.encryptionKemAlgs) versiegeln auf ein Schlüsselpaar, das aus dem Geheimnis des Bereichs für diesen Algorithmus ABGELEITET wird, niemals veröffentlicht, sodass die Wahl hier keinen Schlüssel braucht und nichts ändert, was ein Client sieht; HPKE-10-KE (X-Wing) macht ein heute abgefangenes Aktualisierungstoken auch gegen einen künftigen Quanten-Gegner sicher, nicht nur gegen einen klassischen."
+    "en": "9465ee3712af3344",
+    "text": "Der JWE-Algorithmus zur Schlüsselverwaltung, unter dem jedes Aktualisierungstoken verschlüsselt wird. Ein Aktualisierungstoken ist ein signiertes JWT, das auf die eigenen Schlüssel DIESES Bereichs versiegelt ist und für seinen Client undurchsichtig, daher ist die Wahl außerhalb dieses Dienstes unsichtbar. Die Algorithmen RSA-OAEP verwenden den RSA-Schlüssel des Bereichs, die Algorithmen ECDH-ES seinen EC-Schlüssel, und die übrigen ein eigenes Geheimnis des Bereichs. PBES2 wird nicht angeboten: das Geheimnis ist zufällig, daher bringt es nichts, es wie ein Passwort zu strecken. Eine Änderung betrifft Tokens, die von da an ausgestellt werden; bereits ausgestellte Tokens lassen sich weiterhin öffnen, weil der Bereich einen Schlüssel jeder Art hält. RSA1_5 wird nicht angeboten. Die Algorithmen ML-KEM und HPKE (#82 — Entwürfe, siehe keys.encryptionKemAlgs) versiegeln auf ein Schlüsselpaar, das aus dem Geheimnis des Bereichs für diesen Algorithmus ABGELEITET wird, niemals veröffentlicht, sodass die Wahl hier keinen Schlüssel braucht und nichts ändert, was ein Client sieht; HPKE-10-KE (X-Wing) macht ein heute abgefangenes Aktualisierungstoken auch gegen einen künftigen Quanten-Gegner sicher, nicht nur gegen einen klassischen. A256KW, der Standard, ist AES-256-Schlüsselumhüllung und erfüllt CNSA 1.0; A128KW, A192KW und ihre GCM-Formen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Verschlüsselung des Aktualisierungstokens: Inhalt (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
+    "en": "c4d43543f2ee3efa",
+    "text": "Der JWE-Algorithmus zur Inhaltsverschlüsselung für Aktualisierungstokens. A256GCM, der Standard, ist AES-256, wie CNSA 1.0 es verlangt; die 128- und 192-Bit-Optionen liegen darunter. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_encryption_enc). Wie der alg oben wird er bei jeder Ausstellung gelesen, und eine Änderung macht kein bereits ausgestelltes Token unlesbar."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Verschlüsselung des Aktualisierungstokens: RSA-Schlüsselgröße (Bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Der Modulus des RSA-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter RSA-OAEP verschlüsselt. Jeder Bereich hat seinen eigenen, erzeugt mit seinem Schlüsselsatz, daher erreicht eine Änderung Schlüssel, die DANACH erzeugt werden, und niemals einen, der schon existiert — die Schlüssel des Bereichs zu rotieren ist der Weg, sie anzuwenden."
+    "en": "53590cbb10b71ce6",
+    "text": "Der Modulus des RSA-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter RSA-OAEP verschlüsselt. Standardmäßig 3072 in jedem Modus, das Minimum von CNSA 1.0; 2048 wird weiterhin akzeptiert und liegt darunter. Jeder Bereich hat seinen eigenen, erzeugt mit seinem Schlüsselsatz, daher erreicht eine Änderung Schlüssel, die DANACH erzeugt werden, und niemals einen, der schon existiert — die Schlüssel des Bereichs zu rotieren ist der Weg, sie anzuwenden, und ein Token, das unter dem ersetzten Schlüssel versiegelt wurde, öffnet sich während der Schonfrist der Rotation weiterhin."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Verschlüsselung des Aktualisierungstokens: EC-Kurve"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "Die Kurve des EC-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter ECDH-ES verschlüsselt. Wie die Schlüsselgröße erreicht eine Änderung Schlüssel, die danach erzeugt werden."
+    "en": "909c03925d8c27e7",
+    "text": "Die Kurve des EC-Schlüssels, auf den jeder Bereich Aktualisierungstokens unter ECDH-ES verschlüsselt. Standardmäßig P-384, die Kurve von CNSA 1.0; P-256 liegt darunter. Wie die Schlüsselgröße erreicht eine Änderung Schlüssel, die danach erzeugt werden, und ein Token, das unter dem Schlüssel versiegelt wurde, den eine Rotation ersetzt, öffnet sich während ihrer Schonfrist weiterhin."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
