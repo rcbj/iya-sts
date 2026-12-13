@@ -1058,7 +1058,9 @@ message, with these prefixes, and adds the list you build to that field.
 
 Every leg of a WS-Trust exchange can be post-quantum (#2601). Classical
 behaviour and defaults are unchanged: each leg turns post-quantum only when a
-key in it is post-quantum.
+key in it is post-quantum. [WS-Trust, post-quantum on every leg, in one
+video](ws-trust-post-quantum-video.md) sets up and runs such an exchange with
+idptools.com.
 
 | Leg | How it becomes post-quantum | Algorithm URI |
 |---|---|---|
@@ -1291,6 +1293,8 @@ the table.
 
 ## Related
 
+* [WS-Trust, post-quantum on every leg, in one video](ws-trust-post-quantum-video.md):
+  ML-DSA signatures and ML-KEM encryption both ways, with idptools.com
 * [SAML 2.0 Web Browser SSO](saml2-sso.md) — the assertion builder, assertion
   settings and custom attributes WS-Trust shares
 * [WS-Federation](ws-federation.md), the browser profile that carries an RSTR

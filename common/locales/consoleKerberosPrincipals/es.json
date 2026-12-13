@@ -89,5 +89,7 @@
   "database": "Cada principal que tiene este KDC, solo por sus campos públicos: la sal y los enctypes que un cliente aprende de las propias respuestas del KDC, el kvno y los indicadores. Aquí están las cuentas de prueba de desarrollo y los nombres creados al verlos por primera vez; ninguna clave ni contraseña.",
   "nounDatabase": "principales",
   "thSalt": "Sal",
-  "thFlags": "Indicadores"
+  "thFlags": "Indicadores",
+  "onApplication": "en la aplicación {application}",
+  "create3": "Una aplicación que incluye el SPN en <code>krb5ServicePrincipalName</code> ES ese servicio: la clave va en su entrada y no se crea ninguna entrada propia del SPN. Se rechazan dos entradas que reclamen un mismo SPN."
 }

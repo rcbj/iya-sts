@@ -5656,6 +5656,12 @@ function prepareVerification(token, key, options) {
         wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
     }
     prepared.pub = pqPublicBytes(key);
+    const badShape = pqKeyShapeProblem(header.alg, key, prepared.pub);
+    if (badShape) {
+      log.debug('Leaving prepareVerification(). ' + badShape);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        badShape + '.'), 'STS-KEYS-0295');
+    }
   }
   log.debug('Leaving prepareVerification(). alg=' + header.alg);
   return prepared;
@@ -5914,9 +5920,14 @@ function keyKindProblem(alg, spec, publicKey) {
 }
 
 // What is wrong with a post-quantum verification key, or ''. A JWK must be
-// an AKP key, and one naming its `alg` must name the token's: one key, one
-// algorithm (draft-ietf-cose-dilithium). Raw bytes carry no type, and their
-// length is the engine's to refuse.
+// an AKP key, and it must name its `alg`, the token's: one key, one
+// algorithm. RFC 9964 section 3 makes `alg` REQUIRED on an AKP key, so one
+// without it is refused rather than read as fitting whatever the token
+// names (#2685) — a JWKS that publishes one key bytes under no algorithm
+// would otherwise verify a token of any algorithm those bytes happen to
+// fit. Raw bytes, and `{ pub }` with no `kty` (this realm's own key, which
+// the caller has already matched by algorithm), carry no type, and their
+// length is checked in `prepareVerification()`.
 // pqKeyKindProblem() is a hot path: every post-quantum verification; no
 // Entering/Leaving pair.
 function pqKeyKindProblem(alg, key) {
@@ -5927,10 +5938,68 @@ function pqKeyKindProblem(alg, key) {
   if (typeof key.kty === 'string' && key.kty !== 'AKP') {
     return 'a "' + key.kty + '" JWK, where ' + alg + ' needs an AKP key';
   }
+  if (key.kty === 'AKP' && (typeof key.alg !== 'string' || !key.alg)) {
+    return 'an AKP key with no "alg", which RFC 9964 section 3 requires';
+  }
   if (typeof key.alg === 'string' && key.alg && key.alg !== alg) {
     return 'an AKP key for "' + key.alg + '", where the token names ' + alg;
   }
   return '';
+}
+
+// What is wrong with a post-quantum verification key's SHAPE, or '': a bare
+// string, where a JWK or the bytes are what a verifier is handed (a string
+// here was a JWK's `pub` lifted off it, which loses the `alg` the check above
+// holds it to, or PEM text read as base64url), and a `pub` of a length no key
+// of the algorithm has. Both are refused before the engine sees them, under
+// their own code, so the answer names the key rather than "the signature does
+// not verify" (#2685).
+// pqKeyShapeProblem() is a hot path: every post-quantum verification; no
+// Entering/Leaving pair.
+function pqKeyShapeProblem(alg, key, pub) {
+  if (typeof key === 'string') {
+    return 'a bare string, where ' + alg + ' needs an AKP JWK (RFC 9964 ' +
+      'section 3) or the key\'s bytes';
+  }
+  const lengths = pqJose.publicKeyLengths(alg);
+  if (lengths.length && lengths.indexOf(pub.length) < 0) {
+    return 'an AKP "pub" of ' + pub.length + ' bytes, where an ' + alg +
+      ' public key is ' + lengths.join(' or ') + ' bytes';
+  }
+  return '';
+}
+
+// WHETHER A PUBLIC AKP JWK IS ONE THIS SERVICE CAN VERIFY WITH (#2685), for a
+// caller that keeps a key before any signature is checked — ACME's account
+// key, whose thumbprint names the account. '' when it is: `kty` AKP, an `alg`
+// that is a post-quantum JOSE algorithm, and a `pub` in canonical base64url
+// of a length a key of that algorithm has. The same rules the verifier holds
+// a key to (pqKeyKindProblem(), pqKeyShapeProblem()), asked up front.
+/**
+ * Says what is wrong with a public AKP JWK (RFC 9964 section 3), or ''.
+ *
+ * @param jwk - the key
+ * @returns the problem, as a phrase, or '' when the key is usable
+ */
+function akpPublicKeyProblem(jwk) {
+  log.debug('Entering akpPublicKeyProblem().');
+  if (!jwk || typeof jwk !== 'object' || jwk.kty !== 'AKP') {
+    log.debug('Leaving akpPublicKeyProblem(). Not an AKP key.');
+    return 'not an AKP key';
+  }
+  const alg = String(jwk.alg || '');
+  if (!alg || !JWS_ALGS[alg] || JWS_ALGS[alg].family !== 'pq') {
+    log.debug('Leaving akpPublicKeyProblem(). No post-quantum alg.');
+    return 'an AKP key whose "alg" names no post-quantum JOSE algorithm';
+  }
+  if (typeof jwk.pub !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jwk.pub) ||
+      Buffer.from(jwk.pub, 'base64url').toString('base64url') !== jwk.pub) {
+    log.debug('Leaving akpPublicKeyProblem(). No canonical pub.');
+    return 'an AKP key whose "pub" is not canonical base64url';
+  }
+  const shape = pqKeyShapeProblem(alg, jwk, Buffer.from(jwk.pub, 'base64url'));
+  log.debug('Leaving akpPublicKeyProblem(). ' + (shape || 'usable'));
+  return shape;
 }
 
 // Everything but post-quantum, which is every algorithm whose check is
@@ -10243,8 +10312,7 @@ function stripPem(pem) {
 // where it is not for the other four, because the key bytes alone do not say
 // which algorithm they are for. DPoP binds every post-quantum key with it
 // (`oauth-oidc/dpop.ts`, `SIGNING_ALGS`: the three ML-DSA sets since #150,
-// all twelve since 2026-12-08); ACME still refuses a post-quantum algorithm
-// by NAME before a thumbprint is asked for (#2685).
+// all twelve since 2026-12-08), and so does ACME's account key since #2685.
 // ---------------------------------------------------------------------------
 const THUMBPRINT_MEMBERS = {
   AKP: ['alg', 'kty', 'pub'],
@@ -27731,6 +27799,7 @@ module.exports = {
   jwsSpec: jwsSpec,
   protectedHeaderFor: protectedHeaderFor,
   verifyCompactJws: verifyCompactJws,
+  akpPublicKeyProblem: akpPublicKeyProblem,
   postQuantumSigningOn: postQuantumSigningOn,
   isPqJwsAlg: isPqJwsAlg,
   // The byte-level halves of the JOSE doors (#202): what external test

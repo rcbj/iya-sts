@@ -27,7 +27,9 @@
 //     `vc+sd-jwt` (SD-JWT), protected header 16 `application/vc+cose` and 3
 //     `application/vc` (COSE), and the `vp` forms for a presentation;
 //   * a signature that does not verify, or an algorithm outside the list
-//     (`ALGORITHMS`: the asymmetric ones this service holds keys of);
+//     (`ALGORITHMS`: the asymmetric ones this service holds keys of; and,
+//     for `vc+jwt` and `vc+sd-jwt` while `keys.postQuantumSigning` is on,
+//     every post-quantum JOSE algorithm, #2685: `joseAlgorithms()`);
 //   * a `vc` or `vp` claim (1.1.2.1), and a payload that is not a conforming
 //     credential or presentation (`vc_data_model.ts`);
 //   * an `exp` passed or an `nbf` not reached (RFC 7519 sections 4.1.4 and
@@ -195,6 +197,25 @@ class VcJoseCose {
       : 'ES256')));
     log.debug("Leaving VcJoseCose.algFor(). " + alg);
     return alg;
+  }
+
+  /**
+   * Returns the algorithms a `vc+jwt` or `vc+sd-jwt` envelope may be signed
+   * with: the classical ones, and every post-quantum JOSE algorithm (ML-DSA,
+   * SLH-DSA and the seven composites) while `keys.postQuantumSigning` is on
+   * (#2685) — accepted wherever this realm accepts them in a JWT. The COSE
+   * list is `coseAlgorithms()`, below.
+   *
+   * @returns the JOSE names
+   */
+  joseAlgorithms(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcJoseCose.joseAlgorithms().");
+    const out = stsCrypto.signaturePolicy.postQuantumOn()
+      ? ALGORITHMS.concat(algorithmRegistry.postQuantumJoseNames())
+      : ALGORITHMS.slice();
+    log.debug("Leaving VcJoseCose.joseAlgorithms(). " + out.length);
+    return out;
   }
 
   /**
@@ -638,8 +659,10 @@ class VcJoseCose {
                           ', not ' + MEDIA[found].cty + '.');
         }
         const key = this.keyFor(header.kid, opts);
-        const verified = stsCrypto.verifyCompactJws(jws, key,
-                                                    { algorithms: ALGORITHMS });
+        // Asynchronously (#2685): a post-quantum signature is checked on
+        // libuv's thread pool; every other one in place, as before.
+        const verified = await stsCrypto.verifyCompactJwsAsync(jws, key,
+          { algorithms: this.joseAlgorithms() });
         let payload = verified.claims;
         if (form === 'sdjwt') {
           if (parts.length < 2) {

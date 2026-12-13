@@ -595,11 +595,14 @@ model AcmeChallengeTypes {
 }
 
 /**
- * The signature algorithms an account key may use: the asymmetric ones
- * `common/crypto.js` verifies whose key type has an RFC 7638 thumbprint,
- * since an account is its key's thumbprint. `none`, every HMAC, ES256K and
- * the post-quantum algorithms (whose `AKP` key has no thumbprint) are
- * `badSignatureAlgorithm` with this list, in this order.
+ * The classical signature algorithms an account key may use: the asymmetric
+ * ones `common/crypto.js` verifies whose key type has an RFC 7638
+ * thumbprint, since an account is its key's thumbprint. `none`, every HMAC
+ * and ES256K are `badSignatureAlgorithm` with the accepted list. The
+ * post-quantum JOSE algorithms (an `AKP` key, whose thumbprint is over
+ * `alg`, `kty` and `pub`) follow this list while `keys.postQuantumSigning`
+ * is on (#2685); `acme/acme_jws.ts` reads them from the algorithm registry,
+ * where they are defined.
  */
 @register(#{ id: "account-algorithms", family: "acme",
              cite: "RFC 8555 section 6.2" })

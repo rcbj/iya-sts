@@ -14,6 +14,8 @@
 //   A. `cluster-summary` — what a cell tells another about its cluster:
 //      its members folded by name, its leases by holder NAME, each node's
 //      pools — and never an address (a member row's host, port or pid);
+//      its build, and a summary relayed only from a cell on this very build,
+//      held to the closed model (#2671);
 //   B. the Cluster page's section on the other cells, drawn from those
 //      answers, a cell that did not answer drawn as unreachable, never
 //      dropped;
@@ -257,8 +259,104 @@ async function summary(t) {
   t.check(sum.pools.length === 1 && sum.pools[0].pools[0].busyWorkers === 1 &&
           sum.pools[0].pools[0].crashed === 1,
           'A4. and each node\'s pools, as counts', JSON.stringify(sum.pools));
+  await skew(t, sum);
   log.debug("Leaving summary().");
   return sum;
+}
+
+// The model of the Cluster page's other-cells section in the Management API
+// document: the object with `askedAt` and `cells` (a hoisted model, so it is
+// found by its members rather than by a name).
+function otherCellsModel(doc) {
+  log.debug("Entering otherCellsModel().");
+  let found = null;
+  const seen = new Set();
+  const walk = function (node) {
+    if (found || !node || typeof node !== 'object' || seen.has(node)) {
+      return;
+    }
+    seen.add(node);
+    if (node.properties && node.properties.askedAt &&
+        node.properties.cells) {
+      found = node;
+      return;
+    }
+    Object.keys(node).forEach(function (key) {
+      walk(node[key]);
+    });
+  };
+  walk(doc.components);
+  walk(doc.paths);
+  log.debug("Leaving otherCellsModel().");
+  return found;
+}
+
+// A5-A7. WHICH BUILD ANSWERED (#2671): a summary is relayed only from a cell
+// on this build, and what is relayed meets this build's closed model.
+async function skew(t, sum) {
+  log.debug("Entering skew().");
+  const cellsAdmin = require('../admin-ui/cells_admin');
+  const cells = require('../common/cells');
+  const channel = require('../common/cell_channel');
+  const mine = cellsAdmin.CellsAdmin.thisBuild();
+  t.check(mine !== '' && sum.build === mine,
+          'A5. a cell\'s summary names its build, the version every node ' +
+          'of it reports', JSON.stringify({ build: sum.build, mine: mine }));
+  const was = { isMulti: cells.isMulti, peers: cells.peers,
+                call: channel.call };
+  const older = Object.assign({}, sum, { build: '0.9.0.1' });
+  const ancient = Object.assign({}, sum);
+  delete ancient.build;
+  const answers = { same: sum, other: older, none: ancient };
+  let rows = [];
+  try {
+    cells.isMulti = function () {
+      return true;
+    };
+    cells.peers = function () {
+      return ['same', 'other', 'none'].map(function (id) {
+        return { id: id, jurisdiction: 'ca', url: '', consoleUrl: '',
+                 self: false };
+      });
+    };
+    channel.call = function (cellId) {
+      return Promise.resolve(JSON.parse(JSON.stringify(answers[cellId])));
+    };
+    rows = await cellsAdmin.peerClusters();
+  } finally {
+    cells.isMulti = was.isMulti;
+    cells.peers = was.peers;
+    channel.call = was.call;
+  }
+  const by = {};
+  rows.forEach(function (row) {
+    by[row.cell] = row;
+  });
+  t.check(by.same && by.same.summary && by.same.build === mine &&
+          by.other && by.other.reachable === true && !by.other.summary &&
+          by.other.build === '0.9.0.1' &&
+          by.none && by.none.reachable === true && !by.none.summary &&
+          by.none.build === '',
+          'A6. a cell on this build is relayed whole; a cell on another ' +
+          'build, or naming none, is reachable, names its build and ' +
+          'carries no summary', JSON.stringify(rows).slice(0, 600));
+  const Ajv = require('ajv');
+  const doc = require('../common/model_tables')
+    .file('openapi.management.json');
+  const model = otherCellsModel(doc);
+  const ajv = new Ajv({ strict: false, allErrors: true });
+  const validate = model ? ajv.compile({ allOf: [model],
+                                         components: doc.components }) : null;
+  const held = { askedAt: 1, cells: rows, error: null };
+  const ok = validate ? validate(JSON.parse(JSON.stringify(held))) : false;
+  const stray = JSON.parse(JSON.stringify(held));
+  stray.cells[0].summary.notAMember = 1;
+  const strayOk = validate ? validate(stray) : true;
+  t.check(ok && !strayOk,
+          'A7. the section meets its closed model, and a summary with a ' +
+          'member this build does not know is refused',
+          JSON.stringify(validate && validate.errors).slice(0, 400));
+  log.debug("Leaving skew().");
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +391,13 @@ function page(t, sum) {
           'never dropped', html.slice(0, 400));
   t.check(json && json.cells.length === 2 && json.askedAt === 1,
           'B4. and the API carries the same answers (rule 7)');
+  const other = ClusterStatusPage.otherCells({ askedAt: 1, cells: [
+    { cell: 'usw2', jurisdiction: 'us', reachable: true, answeredMs: 90,
+      build: '0.9.0.1' }], error: null }, WebKit.context({}, true).t);
+  t.check(/usw2/.test(other) && other.indexOf('0.9.0.1') > 0 &&
+          /not shown/.test(other) && other.indexOf('node-a') < 0,
+          'B5. a cell on another build is drawn with its build and that ' +
+          'its summary is not shown (#2671)', other.slice(0, 400));
   log.debug("Leaving page().");
 }
 

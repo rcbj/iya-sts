@@ -207,6 +207,34 @@ function krb5Delegation() {
   return delegationFacts;
 }
 
+// ---------------------------------------------------------------------------
+// THE APPLICATION A SERVICE IS (#2668). An application that lists an SPN on
+// `krb5ServicePrincipalName` IS that Kerberos service, so the register's
+// rows, the sighting and the attempts tab name it by the application's
+// identifier, and the map draws ONE box for it in every protocol. The
+// registry's one resolution (`applications.kerberosServiceOf()`); a
+// principal no application is — a person, a krbtgt, another realm's service
+// nobody here lists — stays its own `name@REALM`, as before. What goes on
+// the WIRE does not change: S4U_DELEGATION_INFO still names `SPN@REALM`.
+// ---------------------------------------------------------------------------
+function serviceApplicationOf(nameComponents, realm) {
+  log.debug("Entering serviceApplicationOf().");
+  const principal = (nameComponents || []).join('/') + '@' + realm;
+  let out = principal;
+  try {
+    out = String(applications.kerberosServiceOf(principal,
+                                                principals.REALM)
+      .identifier || principal);
+  } catch (e) {
+    log.debug("Caught in serviceApplicationOf(): " + ((e && e.message) || e));
+    // A registry that cannot answer names no application: the principal
+    // stands as its own name, which is what every row said before.
+    out = principal;
+  }
+  log.debug("Leaving serviceApplicationOf(). " + out);
+  return out;
+}
+
 // THE KERBEROS REALM THIS KDC IS ANSWERING AS, which since 2026-09-15 is a
 // function of the AMBIENT TRUST REALM rather than a constant read at require
 // time: `principals.REALM` answers for the realm the request was routed into.
@@ -1692,11 +1720,12 @@ async function resolveS4u(ctx) {
   // `HTTP/frontend.example.com` is one party with an entry in each container —
   // it authenticates, so the funnel files it under ou=users, and tickets are
   // issued FOR it, so applications.js files it under ou=applications — and the
-  // page links to both.
+  // page links to both. Since #2668 the APPLICATION is the one the service
+  // IS — an application listing the SPN on `krb5ServicePrincipalName`, if
+  // one does — so the map draws that application's one box, and the
+  // principal stays on the row as the identity it presented.
   // ---------------------------------------------------------------------------
   const requesterPrincipal = requesterName + '@' + ticketPart.crealm;
-  const targetPrincipal = (body.sname.name || []).join(
-      '/') + '@' + ctx.answeringRealm;
   const intent = {
     protocol: 'Kerberos v5',
     type: wantsSelf ? 'krb5-s4u2self' : 'krb5-s4u2proxy-classic',
@@ -1708,12 +1737,14 @@ async function resolveS4u(ctx) {
     },
     intermediary: {
       presented: requesterPrincipal,
-      application: requesterPrincipal,
+      // The APPLICATION the requester is (#2668), its principal beside it.
+      application: serviceApplicationOf(ticketPart.cname.name,
+                                        ticketPart.crealm),
       what: 'the service that asked, and the only party here that presented ' +
             'a credential of its own'
     },
     target: {
-      application: targetPrincipal,
+      application: serviceApplicationOf(body.sname.name, ctx.answeringRealm),
       what: wantsSelf
         ? 'itself — S4U2Self is a request for a ticket to yourself'
         : 'the service being reached on the user\'s behalf'
@@ -2470,6 +2501,9 @@ async function resolveS4u(ctx) {
     // `authorizedBy` names the ATTRIBUTE AND THE ACCOUNT IT IS ON, in the same
     // words as the log line above — the two halves nobody can reconstruct from
     // the ticket afterwards, and the whole reason the page is worth having.
+    // The attribute is named ON THE ENTRY THAT HOLDS IT (#2668): the
+    // application each service is, which is its `SPN@REALM` unless an
+    // application lists the SPN.
     intent: Object.assign({}, intent, {
       outcome: 'issued',
       authorizedBy: (classicVouched
@@ -2478,10 +2512,10 @@ async function resolveS4u(ctx) {
           requesterPrincipal + ' (classic constrained delegation across a ' +
           'trust, krb5.crossRealmClassicDelegation)'
         : classicAllowed
-        ? 'appAllowedToDelegateTo on ' + requesterPrincipal +
+        ? 'appAllowedToDelegateTo on ' + intent.intermediary.application +
           ' (classic constrained delegation — the permission is on the FRONT ' +
           'END)'
-        : 'appAllowedToActOnBehalfOf on ' + targetPrincipal +
+        : 'appAllowedToActOnBehalfOf on ' + intent.target.application +
           ' (resource-based — the permission is on the BACK END, and whoever ' +
           'controls that entry can set it)') + '; ' +
         proxyDecision.authorizedBy,
@@ -5106,7 +5140,7 @@ async function answerTgsReq(request, state) {
               'this KDC is never told which, and is never consulted again'
       },
       target: {
-        application: (body.sname.name || []).join('/') + '@' + answeringRealm,
+        application: serviceApplicationOf(body.sname.name, answeringRealm),
         what: 'the ticket asked for — and with a forwarded TGT the holder ' +
               'can go on to ask for any other'
       },
@@ -5912,14 +5946,22 @@ async function answerTgsReq(request, state) {
   // recorded here rather than at the AS exchange because an AS-REQ names no
   // service but the krbtgt: a TGT is a ticket for the KDC itself, and filing
   // that as an application would put this service in its own registry.
+  //
+  // AN APPLICATION THAT LISTS THE SPN IS THE ONE SEEN (#2668): no entry of
+  // the principal's own name is made beside it, which would be a second
+  // claim on the one principal (STS-REG-0378) and a second box.
+  const servicePrincipal = body.sname.name.join('/') + '@' + answeringRealm;
+  const serviceApplication = serviceApplicationOf(body.sname.name,
+                                                  answeringRealm);
   applications.seen({
-    identifier: body.sname.name.join('/') + '@' + answeringRealm,
+    identifier: serviceApplication,
     kind: 'kerberos-service',
     protocol: 'Kerberos v5',
     user: clientName.name.join('/') + '@' + clientRealm,
     note: 'a service ticket was issued for this principal',
-    fields: { krb5ServicePrincipalName: body.sname.name.join('/') + '@' +
-                                        answeringRealm }
+    fields: serviceApplication === servicePrincipal
+      ? { krb5ServicePrincipalName: servicePrincipal }
+      : {}
   });
   stats.recordAuthentication({
     presented: clientName.name.join('/') + '@' + clientRealm,
@@ -5927,11 +5969,11 @@ async function answerTgsReq(request, state) {
     method: s4u.mode === 'none' ? 'TGS-REQ with a TGT (PA-TGS-REQ)'
                                 : 'S4U2' + s4u.mode + ' (impersonated; ' +
                                                       'presented nothing)',
-    // The service principal is Kerberos's name for the application, the
-    // same string seen() filed above, so the attempts tab matches
-    // krb5ServicePrincipalName. Not client_id: the funnel would count
-    // the sighting seen() already recorded.
-    application: body.sname.name.join('/') + '@' + answeringRealm,
+    // The application the service is (#2668) — its `SPN@REALM` when no
+    // application lists the SPN — the same string seen() filed above, so
+    // the attempts tab finds the entry. Not client_id: the funnel would
+    // count the sighting seen() already recorded.
+    application: serviceApplication,
     note: s4u.mode === 'none'
       ? 'Asked ' + answeringRealm + ' for ' + body.sname.name.join('/') + '.'
       : 'Requested by ' + ticketPart.cname.name.join('/') + ', which asked ' +

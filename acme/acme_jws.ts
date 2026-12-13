@@ -65,6 +65,8 @@ import InstanceSlot = require('../common/instance_slot');
 // THE REQUEST SHAPES AND THE REGISTERS ARE THE MODEL'S (#1579):
 // `models/enrollment/acme.tsp`. A leaf.
 import EnrollmentModel = require('../common/enrollment_model');
+// The post-quantum JOSE names an account key may use (#2685). A leaf.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 // The media type RFC 8555 section 6.2 requires of every POST body.
 /**
@@ -93,6 +95,42 @@ const ERROR_PREFIX = 'urn:ietf:params:acme:error:';
  */
 const ACCOUNT_ALGS = EnrollmentModel.names('acme', 'account-algorithms');
 
+// ---------------------------------------------------------------------------
+// POST-QUANTUM ACCOUNT KEYS (#2685): every post-quantum JOSE algorithm —
+// ML-DSA (RFC 9964), SLH-DSA and the seven composites of
+// draft-ietf-jose-pq-composite-sigs — while `keys.postQuantumSigning` is on,
+// and none while it is off, where this realm accepts no post-quantum
+// signature anywhere. They come from the algorithm registry rather than the
+// model's register, which holds the classical list, because the registry is
+// where a post-quantum JOSE name is defined and the two must not drift.
+//
+// The refusal this replaces said an AKP key has no RFC 7638 thumbprint. It
+// has one: RFC 9964 section 3 names `alg`, `kty` and `pub` as its required
+// members, and `common/crypto.js`'s THUMBPRINT_MEMBERS takes them (DPoP has
+// bound post-quantum keys by it since #150). `alg` being one of them is what
+// makes the account a key FOR ONE ALGORITHM: the same bytes under another
+// `alg` are another thumbprint, so another account.
+//
+// The check runs in place, as every account signature does: an ML-DSA or
+// composite verification is a fraction of a millisecond and an SLH-DSA-128s
+// one a few, the cost of the RSA-4096 check this surface already makes.
+// ---------------------------------------------------------------------------
+/**
+ * The signature algorithms an account key may use now: the model's register,
+ * then every post-quantum JOSE algorithm while `keys.postQuantumSigning` is
+ * on.
+ *
+ * @returns the algorithm names, in that order
+ */
+function accountAlgorithms(): string[] {
+  log.debug("Entering accountAlgorithms().");
+  const postQuantum = stsCrypto.signaturePolicy.postQuantumOn()
+    ? algorithmRegistry.postQuantumJoseNames() : [];
+  log.debug("Leaving accountAlgorithms(). " + postQuantum.length +
+            ' post-quantum.');
+  return ACCOUNT_ALGS.concat(postQuantum);
+}
+
 /**
  * The MACs an External Account Binding may be made with.
  */
@@ -114,7 +152,9 @@ const MIN_RSA_BITS = 2048;
 const REFUSED_HEADER_MEMBERS = ['crit', 'b64', 'jku', 'x5u', 'x5c'];
 
 // Private members a JWK must never carry into a header (RFC 7518 section 6).
-const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+// `priv` is an AKP key's private member (RFC 9964 section 3, #2685).
+const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k',
+                             'priv'];
 
 // The curve each ECDSA algorithm is pinned to (RFC 7518 section 3.4).
 const EC_CURVE_FOR = { ES256: 'P-256', ES384: 'P-384', ES512: 'P-521' };
@@ -490,15 +530,16 @@ class AcmeJws {
   checkAlgorithm(alg) {
     const { log } = this.deps;
     log.debug("Entering AcmeJws.checkAlgorithm(). alg=" + alg);
-    if (ACCOUNT_ALGS.indexOf(String(alg)) < 0) {
+    const accepted = accountAlgorithms();
+    if (accepted.indexOf(String(alg)) < 0) {
       log.debug("Leaving AcmeJws.checkAlgorithm(). Unsupported.");
       return this.refusal('badSignatureAlgorithm', 400, 'STS-ACME-0015',
                           'The JWS ' +
                           'is signed with "' + String(alg).slice(0, 32) +
                           '", which ' +
                           'this server does not accept for an account key. ' +
-                          'It accepts ' + ACCOUNT_ALGS.join(', ') + '.',
-                          { algorithms: ACCOUNT_ALGS.slice() });
+                          'It accepts ' + accepted.join(', ') + '.',
+                          { algorithms: accepted });
     }
     log.debug("Leaving AcmeJws.checkAlgorithm().");
     return { ok: true };
@@ -556,6 +597,15 @@ class AcmeJws {
     } else if (kty === 'OKP' && alg === 'EdDSA' && jwk.crv === 'Ed25519' &&
                stringOk(jwk.x)) {
       publicJwk = { kty: 'OKP', crv: 'Ed25519', x: jwk.x };
+    } else if (kty === 'AKP' && jwk.alg === alg &&
+               accountAlgorithms().indexOf(String(alg)) >= 0 &&
+               ACCOUNT_ALGS.indexOf(String(alg)) < 0 &&
+               typeof jwk.pub === 'string' && jwk.pub.length > 0 &&
+               jwk.pub.length <= 4096) {
+      // An AKP key (#2685): its own `alg` must be the header's, since the
+      // thumbprint and so the account name both. The `pub` is held to its
+      // algorithm's length below, where the other types are loaded.
+      publicJwk = { kty: 'AKP', alg: String(jwk.alg), pub: jwk.pub };
     }
     if (!publicJwk) {
       log.debug("Leaving AcmeJws.checkAccountKey(). The key does not fit the " +
@@ -565,11 +615,21 @@ class AcmeJws {
                           'is not a ' + String(alg).slice(0, 32) +
                           ' public key: an RS or PS algorithm takes an RSA ' +
                           'key, ES256/ES384/ES512 an EC key on ' +
-                          'P-256/P-384/P-521, and EdDSA an Ed25519 key.');
+                          'P-256/P-384/P-521, EdDSA an Ed25519 key, and a ' +
+                          'post-quantum algorithm an AKP key naming it.');
+    }
+    if (kty === 'AKP') {
+      // Node has no KeyObject for an AKP key; its check is crypto.js's.
+      const problem = stsCrypto.akpPublicKeyProblem(publicJwk);
+      if (problem) {
+        log.debug("Leaving AcmeJws.checkAccountKey(). " + problem);
+        return this.refusal('badPublicKey', 400, 'STS-ACME-0021',
+                            'The "jwk" header is ' + problem + '.');
+      }
     }
     let key = null;
     try {
-      key = stsCrypto.publicKeyFromJwk(publicJwk);
+      key = kty === 'AKP' ? publicJwk : stsCrypto.publicKeyFromJwk(publicJwk);
     } catch (e) {
       log.debug("Caught in AcmeJws.checkAccountKey(): " +
                 ((e && e.message) || e));
@@ -628,6 +688,11 @@ class AcmeJws {
       fits = EC_CURVE_FOR[alg] === jwk.crv;
     } else if (kty === 'OKP') {
       fits = alg === 'EdDSA';
+    } else if (kty === 'AKP') {
+      // Its own alg and nothing else, and only while the realm accepts it:
+      // an account opened with an ML-DSA key cannot sign once
+      // keys.postQuantumSigning is turned off (#2685).
+      fits = alg === jwk.alg && accountAlgorithms().indexOf(String(alg)) >= 0;
     }
     log.debug("Leaving AcmeJws.algorithmFitsKey(). fits=" + fits);
     return fits;
@@ -667,7 +732,8 @@ class AcmeJws {
       // broken signature. Its sentence names the floor, and carries nothing
       // of the request.
       const code = errorCodes.codeOf(e);
-      if (code === 'STS-KEYS-0274' || code === 'STS-KEYS-0272') {
+      if (code === 'STS-KEYS-0274' || code === 'STS-KEYS-0272' ||
+          code === 'STS-KEYS-0295') {
         log.debug("Leaving AcmeJws.verifyFlattened(). A key the realm does " +
                   "not accept.");
         return this.refusal('badPublicKey', 400, 'STS-ACME-0102',
@@ -911,7 +977,9 @@ class AcmeJws {
                                         'externalAccountBinding payload');
     let bound = '';
     if (keyRead.ok) {
-      const alg = keyRead.value.kty === 'RSA' ? 'RS256'
+      // An AKP key names its own algorithm (#2685).
+      const alg = keyRead.value.kty === 'AKP' ? String(keyRead.value.alg || '')
+        : keyRead.value.kty === 'RSA' ? 'RS256'
         : (keyRead.value.kty === 'OKP' ? 'EdDSA'
           : ({ 'P-256': 'ES256', 'P-384': 'ES384', 'P-521': 'ES512' })[
               keyRead.value.crv] || 'ES256');
@@ -1165,6 +1233,19 @@ class AcmeJws {
     const { log, stsCrypto } = this.deps;
     log.debug("Entering AcmeJws.spkiOfJwk().");
     try {
+      if (jwk && jwk.kty === 'AKP') {
+        // A post-quantum certificate's own key (#2685): its RFC 9881, FIPS 205
+        // or RFC 10073 SubjectPublicKeyInfo is the X.509 spelling of the
+        // JOSE name around the same `pub` bytes, which is what lets a
+        // revoke-cert signed by the certificate's key match it.
+        const x509 = String(algorithmRegistry.spelling(String(jwk.alg),
+                                                       'x509') || '');
+        const pem = String(stsCrypto.pqcX509PublicPem(x509,
+          Buffer.from(String(jwk.pub), 'base64url')));
+        const body = pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+        log.debug("Leaving AcmeJws.spkiOfJwk(). An AKP key.");
+        return Buffer.from(body, 'base64');
+      }
       const der = stsCrypto.spkiDerOf(stsCrypto.publicKeyFromJwk(jwk));
       log.debug("Leaving AcmeJws.spkiOfJwk().");
       return der;

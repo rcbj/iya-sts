@@ -17,8 +17,11 @@
 //   * S4U2Self is IMPERSONATION, and its actor is the service, which is R as
 //     well; S4U2Proxy (classic or resource-based) is DELEGATION, and its
 //     actor is the front end, which is S.
-//   * ENTRIES ONLY. A Kerberos service is the application entry whose
-//     identifier is its `SPN@REALM`; a person is their entry. The
+//   * ENTRIES ONLY. A Kerberos service is ITS APPLICATION ENTRY — the one
+//     whose identifier is its `SPN@REALM`, or, since #2668, the one
+//     application listing the SPN on `krb5ServicePrincipalName`
+//     (`applications.kerberosServiceOf()`, `serviceOf()` below); a person
+//     is their entry. The
 //     development fixtures' rules are SEEDS for those entries
 //     (`krb5_principals.js`'s `delegationSeeds()`), written here the first
 //     time a realm is asked, filling only what an entry does not hold.
@@ -73,7 +76,9 @@ class Krb5Delegation {
   private seeded: Set<string> = new Set();
 
   /**
-   * The application identifier of a Kerberos service: `SPN@REALM`.
+   * The principal name of a Kerberos service, `SPN@REALM` — its
+   * application's identifier only when no application lists the SPN
+   * (`serviceIdOf()` is that question).
    *
    * @param name - the principal's name components
    * @param realm - its realm
@@ -133,6 +138,14 @@ class Krb5Delegation {
       return;
     }
     seeds.forEach(function (seed: Json) {
+      // AN APPLICATION THAT LISTS THE FIXTURE'S SPN IS THAT SERVICE (#2668)
+      // and an operator's entry: no seed is written onto it, and no second
+      // entry is made beside it.
+      const resolved = applications.kerberosServiceOf(seed.identifier,
+                                                      principals.REALM);
+      if (resolved.via === 'listed') {
+        return;
+      }
       const row = applications.get(seed.identifier);
       if (!row) {
         const made = applications.createApplication({
@@ -168,12 +181,66 @@ class Krb5Delegation {
               " seed(s).");
   }
 
+  // -------------------------------------------------------------------------
+  // WHICH APPLICATION A SERVICE IS (#2668): the registry's one resolution,
+  // `applications.kerberosServiceOf()` — the `SPN@REALM` entry, else the one
+  // application listing the SPN on `krb5ServicePrincipalName`, else nobody
+  // (the principal's own name, which no entry holds). Every party this file
+  // hands the policy goes through it, so an application used over OAuth or
+  // WS-Trust and listing its SPN is ONE party with ONE set of delegation
+  // attributes in every protocol. The local realm is the ambient KDC's.
+  // -------------------------------------------------------------------------
+  /**
+   * Resolves a Kerberos service to the application entry that is it.
+   *
+   * @param name - the principal's name components
+   * @param realm - its realm
+   * @returns `applications.kerberosServiceOf()`'s answer
+   */
+  static serviceOf(name: string[], realm: string): Json {
+    log.debug("Entering Krb5Delegation.serviceOf().");
+    const principal = Krb5Delegation.identifierOf(name, realm);
+    let out: Json = { principal: principal, identifier: principal,
+                      via: 'none', application: null, conflicting: [] };
+    try {
+      out = applications.kerberosServiceOf(principal, principals.REALM);
+    } catch (e) {
+      log.debug("Caught in Krb5Delegation.serviceOf(): " +
+                ((e && e.message) || e));
+      // A registry that cannot answer names no application: the principal
+      // stands as its own name, which is what every reader did before.
+    }
+    log.debug("Leaving Krb5Delegation.serviceOf(). " + out.identifier +
+              " (" + out.via + ")");
+    return out;
+  }
+
+  /**
+   * The identifier of the application a Kerberos service is (#2668), or its
+   * `SPN@REALM` where no application is it.
+   *
+   * @param name - the principal's name components
+   * @param realm - its realm
+   * @returns the identifier
+   */
+  static serviceIdOf(name: string[], realm: string): string {
+    log.debug("Entering Krb5Delegation.serviceIdOf().");
+    const out = String(Krb5Delegation.serviceOf(name, realm).identifier);
+    log.debug("Leaving Krb5Delegation.serviceIdOf(). " + out);
+    return out;
+  }
+
   // How the policy names a principal: a service by the identifier of its
   // application entry, a person by their username. A principal of another
   // realm is named whole — cross-realm delegation is #430's.
   private partyName(name: string[], realm: string): string {
     log.debug("Entering Krb5Delegation.partyName().");
     const id = Krb5Delegation.identifierOf(name, realm);
+    const service = Krb5Delegation.serviceOf(name, realm);
+    if (service.via !== 'none') {
+      log.debug("Leaving Krb5Delegation.partyName(). An application.");
+      return String(service.identifier);
+    }
     if (applications.get(id)) {
       log.debug("Leaving Krb5Delegation.partyName(). An application.");
       return id;
@@ -213,7 +280,7 @@ class Krb5Delegation {
   trustedForDelegation(name: string[], realm: string): boolean {
     log.debug("Entering Krb5Delegation.trustedForDelegation().");
     this.ensureSeeded();
-    const row = applications.get(Krb5Delegation.identifierOf(name, realm));
+    const row = Krb5Delegation.serviceOf(name, realm).application;
     const kdc = Classes.KerberosService.fromEntry((row && row.fields) || {});
     const out = (Krb5Delegation.listOf(kdc.trustedForDelegation)[0] ||
                  '').toUpperCase() === 'TRUE';
@@ -238,15 +305,23 @@ class Krb5Delegation {
                frontRealm?: string): Json {
     log.debug("Entering Krb5Delegation.relationship().");
     this.ensureSeeded();
-    const frontId = Krb5Delegation.identifierOf(front, frontRealm || realm);
-    const backId = Krb5Delegation.identifierOf(back, realm);
+    // EACH SIDE BY ITS APPLICATION (#2668), and by its principal name too:
+    // an attribute may name the application or its `SPN@REALM`, and the
+    // policy's lists carry both the value written and what it resolved to.
+    const frontPrincipal = Krb5Delegation.identifierOf(front,
+                                                       frontRealm || realm);
+    const backPrincipal = Krb5Delegation.identifierOf(back, realm);
+    const frontId = Krb5Delegation.serviceIdOf(front, frontRealm || realm);
+    const backId = Krb5Delegation.serviceIdOf(back, realm);
     const frontFacts = delegationPolicy.partyFacts(frontId) || {};
     const backFacts = delegationPolicy.partyFacts(backId) || {};
     const delegatesTo: string[] = frontFacts.delegatesTo || [];
     const accepts: string[] = backFacts.accepts || [];
     const out = {
-      classic: delegatesTo.indexOf(backId) >= 0,
-      rbcd: accepts.indexOf(frontId) >= 0,
+      classic: delegatesTo.indexOf(backId) >= 0 ||
+        delegatesTo.indexOf(backPrincipal) >= 0,
+      rbcd: accepts.indexOf(frontId) >= 0 ||
+        accepts.indexOf(frontPrincipal) >= 0,
       delegatesTo: Krb5Delegation.listOf(Classes.Application.fromEntry(
         (applications.get(frontId) || {}).fields || {}).allowedToDelegateTo),
       accepts: Krb5Delegation.listOf(Classes.Application.fromEntry(
@@ -277,10 +352,12 @@ class Krb5Delegation {
     this.ensureSeeded();
     const requesterRealm = question.requesterRealm || question.realm;
     const targetRealm = question.targetRealm || question.realm;
-    const requesterId = Krb5Delegation.identifierOf(question.requester,
-                                                    requesterRealm);
-    const targetId = Krb5Delegation.identifierOf(question.target,
-                                                 targetRealm);
+    // The requester and the target by their APPLICATIONS (#2668): the act
+    // is decided, and recorded, against the entry that is each service.
+    const requesterId = Krb5Delegation.serviceIdOf(question.requester,
+                                                   requesterRealm);
+    const targetId = Krb5Delegation.serviceIdOf(question.target,
+                                                targetRealm);
     // THE TRUST'S FACTS (#430 Phase 3), from its record, and only for a
     // question that crossed one.
     let trust: Json = null;
@@ -553,6 +630,8 @@ const instance = new Krb5Delegation();
 export = {
   Krb5Delegation: Krb5Delegation,
   identifierOf: Krb5Delegation.identifierOf,
+  serviceOf: Krb5Delegation.serviceOf,
+  serviceIdOf: Krb5Delegation.serviceIdOf,
   readS4uX509User: Krb5Delegation.readS4uX509User,
   userFromCertificate: Krb5Delegation.userFromCertificate,
   verifyS4uX509User: Krb5Delegation.verifyS4uX509User,

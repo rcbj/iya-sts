@@ -40,6 +40,8 @@ var jose = require("./jose_jwe");
 var pkijs = require("pkijs");
 var pqx = require("./pqc_x509");
 var pqc = require("./pqc");
+// A composite's JOSE name for its X.509 one (#2685). A leaf, in this directory.
+var algorithmRegistry = require("./algorithm_registry");
 var asn1js = require("asn1js");
 // A leaf: the table requires nothing of this service, so this directory
 // still reaches only its own files and npm packages (#1280).
@@ -305,21 +307,26 @@ function convParams(desc) {
 }
 
 // ---------------------------------------------------------------------------
-// A post-quantum key pair as JWK, and the one family that is refused.
+// A post-quantum key pair as JWK, and the composites that are refused.
 //
 // RFC 9964 gives these keys the "AKP" key type with exactly two parameters,
 // `pub` and `priv`, and pqc.js already produces it — so these three functions
 // are a conversion between the PEM this module deals in and the JWK that
 // module deals in, and nothing more.
 //
-// THE COMPOSITE ALGORITHMS ARE REFUSED HERE ON PURPOSE. A composite key has
-// two serializations that are the same length and different bytes: the one in
-// this file, from the LAMPS draft, whose ECDSA half keeps its 0x04 point
-// prefix and whose RSA half is a DER RSAPrivateKey, and the one in the JOSE
-// composite draft, which drops the prefix and has no RSA at all. Exporting
-// these bytes under a JOSE `alg` would produce a JWK that reads as valid
-// everywhere and verifies nowhere. The Digital Signature page's composite pane
-// is where a JOSE composite key comes from.
+// A COMPOSITE IS CONVERTED WHERE JOSE HAS A NAME FOR IT, AND REFUSED WHERE IT
+// HAS NONE (#2685). Until then every composite was refused here, on the
+// ground that the X.509 bytes (RFC 10073) and the JOSE bytes were different
+// serializations of one key: draft-ietf-jose-pq-composite-sigs-03 dropped the
+// ECDSA point's 0x04 prefix. Draft -07 does not, and the seven composites
+// JOSE names — the five of -07 and the two Edwards ones of -03, whose
+// Edwards halves never had a prefix — are now the same octets in both, `pub`,
+// signature and private key alike (`tests/jose_pq_surfaces.js` holds that
+// with keys from each side). So the JWK carries the JOSE name
+// (`compositeJoseNames()`) over the same bytes. The RSA and brainpool
+// composites, and the parameter sets JOSE names none of, are still refused:
+// writing them under an `alg` nobody defines would be a JWK that reads as
+// valid everywhere and verifies nowhere.
 function pqcAlgIdFromPem(pem, which) {
   log.debug("Entering pqcAlgIdFromPem(). which=" + which);
   var der = new Uint8Array(pemToDer(pem));
@@ -330,13 +337,17 @@ function pqcAlgIdFromPem(pem, which) {
                     'algorithm this build knows.');
   }
   if (read.entry.family === 'Composite ML-DSA') {
-    log.debug("Leaving pqcAlgIdFromPem(). Composite refused.");
-    throw new Error('A composite ML-DSA key has no JWK form here: the X.509 ' +
-                    'serialization in this file and the JOSE one are ' +
-                    'different bytes for the same key, and writing these ' +
-                    'under a JOSE "alg" would produce a JWK that verifies ' +
-                    'nowhere. Export it as PEM or DER, or use the Digital ' +
-                    'Signature page for the JOSE composite.');
+    var row = algorithmRegistry.bySpelling('x509', read.alg);
+    if (!row || typeof row.jose !== 'string') {
+      log.debug("Leaving pqcAlgIdFromPem(). A composite JOSE has no name for.");
+      throw new Error('This composite ML-DSA key (' + read.alg + ') has no ' +
+                      'JWK form: JOSE defines no algorithm for it, and ' +
+                      'writing it under one would produce a JWK that ' +
+                      'verifies nowhere. Export it as PEM or DER.');
+    }
+    // `alg` stays the X.509 name, which publicFromPrivate() reads; `jose`
+    // is the JWK's.
+    read.jose = row.jose;
   }
   log.debug("Leaving pqcAlgIdFromPem().");
   return read;
@@ -345,7 +356,7 @@ function pqcAlgIdFromPem(pem, which) {
 function pqcPublicJwk(pem, use) {
   log.debug("Entering pqcPublicJwk().");
   var read = pqcAlgIdFromPem(pem, 'public');
-  var jwk = pqc.akpPublicJwk(read.alg, read.pub);
+  var jwk = pqc.akpPublicJwk(read.jose || read.alg, read.pub);
   if (use) jwk.use = use;
   log.debug("Leaving pqcPublicJwk().");
   return jwk;
@@ -362,7 +373,7 @@ function pqcPrivateJwk(pem, use) {
                     'There is nothing to convert: the derivation is one-way.');
   }
   var pub = pqx.publicFromPrivate(read.alg, read.priv);
-  var jwk = pqc.akpPrivateJwk(read.alg, pub, read.priv);
+  var jwk = pqc.akpPrivateJwk(read.jose || read.alg, pub, read.priv);
   if (use) jwk.use = use;
   log.debug("Leaving pqcPrivateJwk().");
   return jwk;
@@ -371,6 +382,13 @@ function pqcPrivateJwk(pem, use) {
 function pqcPemFromJwk(jwk, which) {
   log.debug("Entering pqcPemFromJwk(). which=" + which);
   var read = pqc.akpImport(jwk);
+  // A JOSE composite is written under its RFC 10073 name, the same octets
+  // (#2685; see pqcAlgIdFromPem()).
+  var composite = algorithmRegistry.compositeJoseNames().indexOf(read.alg) >= 0
+    ? algorithmRegistry.spelling(read.alg, 'x509') : null;
+  if (composite) {
+    read.alg = composite;
+  }
   if (!pqx.alg(read.alg)) {
     log.debug("Leaving pqcPemFromJwk(). Unknown algorithm.");
     throw new Error('This build has no X.509 encoding for the AKP algorithm ' +

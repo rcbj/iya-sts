@@ -1008,7 +1008,7 @@ function applicationNameOf(name) {
   try {
     const applications = require('./applications');
     found = applications.get(wanted) || applications.forAudience(wanted) ||
-      applications.forClientId(wanted) || null;
+      applications.forClientId(wanted) || kerberosApplicationOf(wanted);
   } catch (e) {
     log.debug("Caught in applicationNameOf(): " + ((e && e.message) || e));
     found = null;
@@ -1049,6 +1049,38 @@ function applicationNameOf(name) {
 //
 // `applications.js` is required lazily, for `applicationNameOf()`'s reasons.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A KERBEROS SERVICE IS ITS APPLICATION'S BOX TOO (#2668). An application
+// listing an SPN on `krb5ServicePrincipalName` IS that service, so the
+// principal a KDC act presents (`HTTP/webapp1.example.com@EXAMPLE.COM`) and
+// the application a token exchange reaches (`webapp1`) are one box — the
+// rule above, for the Kerberos spelling of a client acting as itself. Only
+// an application that LISTS it: an entry named after the principal is keyed
+// by that name already. The registry's one resolution, required lazily.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the application that lists a Kerberos service principal, or null.
+ *
+ * @param name - a name that may be `service/host@REALM`
+ * @returns the application view, or null
+ */
+function kerberosApplicationOf(name) {
+  log.debug("Entering kerberosApplicationOf().");
+  const value = String(name == null ? '' : name).trim();
+  if (value.indexOf('/') < 0) {
+    log.debug("Leaving kerberosApplicationOf(). Not a service principal.");
+    return null;
+  }
+  const applications = require('./applications');
+  if (typeof applications.kerberosServiceOf !== 'function') {
+    log.debug("Leaving kerberosApplicationOf(). No resolver.");
+    return null;
+  }
+  const resolved = applications.kerberosServiceOf(value);
+  log.debug("Leaving kerberosApplicationOf(). " + resolved.via);
+  return resolved.via === 'listed' ? resolved.application : null;
+}
+
 /**
  * Returns the application a presented identity names when it is a client's
  * own subject, or '' when it is not one.
@@ -1071,7 +1103,8 @@ function clientApplicationOf(presented) {
   }
   let found = null;
   try {
-    found = require('./applications').forClientId(value) || null;
+    found = require('./applications').forClientId(value) ||
+      kerberosApplicationOf(value);
   } catch (e) {
     log.debug("Caught in clientApplicationOf(): " +
               ((e && e.message) || e));
