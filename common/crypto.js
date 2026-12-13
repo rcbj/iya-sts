@@ -10227,10 +10227,10 @@ function generateSigningJwkPair(alg) {
     // what RFC 9881 section 6 RECOMMENDS and the 32 octets the JWK's `priv`
     // already is, so the two forms hold one secret; a composite's octets are
     // RFC 10073's private key, the same bytes its X.509 handle reads. The
-    // X.509 name is the registry's `pki` spelling, the id `pqc_x509.js`
+    // X.509 name is the registry's `x509` spelling, the id `pqc_x509.js`
     // encodes under.
     const pqPem = pqcX509.privatePem(
-      String(algorithmRegistry.spelling(which, 'pki')), made.priv);
+      String(algorithmRegistry.spelling(which, 'x509')), made.priv);
     log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
     return { alg: which, kid: pqKid, publicJwk: publicPq,
              privateJwk: privatePq, privateKeyPem: pqPem };
