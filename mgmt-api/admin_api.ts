@@ -583,8 +583,25 @@ const NOT_ENFORCED_HERE = ['required'];
 // vendor extension (OpenAPI's `x-`), so the document says out loud which
 // sets are the handler's to refuse. A new use needs that argument made for
 // it — "the handler refuses it too" is not one; nearly every handler does.
+// #1394 made it for four sets the document had never stated at all, under
+// HANDLER_REFUSES's rule below: published so a caller can read them, and left
+// to the handler that already refused them in its own words.
 // ---------------------------------------------------------------------------
 const REFUSED_BY_HANDLER = 'x-refused-by-handler';
+
+// ---------------------------------------------------------------------------
+// THE RULES A HANDLER STATES IN ITS OWN WORDS, PUBLISHED AND LEFT TO IT
+// (#1394, rcbj's decision of 2026-12-12). A request schema that said less
+// than its handler refused was tightened to say it: a blank name, a pattern,
+// a bound, a list's length. Each such keyword is named in the node's
+// `x-handler-refuses` list, and is NOT enforced here, for `required`'s
+// reason above: the handler's refusal says which thing to fix (*Name the
+// service provider by its entityID, in `sp`*), where this validator's would
+// say only that a pattern failed. So the document says what a caller must
+// send and the behaviour is the handler's, as it was before the document
+// said so. A keyword NOT in the list is enforced as it always was.
+// ---------------------------------------------------------------------------
+const HANDLER_REFUSES = 'x-handler-refuses';
 
 // ---------------------------------------------------------------------------
 // A ROW OF THE TABLE IS TYPED BY THE MODEL (#1579). A row naming one
@@ -1108,8 +1125,11 @@ class AdminApi {
       return node;
     }
     const out: any = {};
+    const handlerRefuses = Array.isArray(node[HANDLER_REFUSES]) ?
+      node[HANDLER_REFUSES] : [];
     Object.keys(node).forEach(function (key) {
-      if (NOT_ENFORCED_HERE.indexOf(key) >= 0) {
+      if (NOT_ENFORCED_HERE.indexOf(key) >= 0 ||
+          handlerRefuses.indexOf(key) >= 0) {
         return;
       }
       if (key === 'enum' && node[REFUSED_BY_HANDLER] === true) {

@@ -117,6 +117,32 @@ async function test() {
                   finding.route + " -> " + finding.detail);
       });
     }
+    // The measurement (#1394), when STS_SCHEMATHESIS_MEASURE asked for it:
+    // conforming bodies refused 400, counted per operation, each with up to
+    // three distinct answers and a body that drew the first. It is
+    // information, at info, and never changes the verdict.
+    const measured = Array.isArray(one.measured) ? one.measured : [];
+    if (measured.length) {
+      const byRoute = {};
+      measured.forEach(function (row) {
+        const entry = byRoute[row.route] ||
+          (byRoute[row.route] = { count: 0, answers: {}, sent: row.sent });
+        entry.count += 1;
+        entry.answers[row.answer] = (entry.answers[row.answer] || 0) + 1;
+      });
+      log.info("  [measure conforming] " + where + ": " + measured.length +
+               " conforming body(ies) refused 400, " +
+               Object.keys(byRoute).length + " operation(s)");
+      Object.keys(byRoute).sort(function (a, b) {
+        return byRoute[b].count - byRoute[a].count;
+      }).forEach(function (route) {
+        const entry = byRoute[route];
+        log.info("    " + entry.count + " " + route + " e.g. " + entry.sent);
+        Object.keys(entry.answers).slice(0, 3).forEach(function (answer) {
+          log.info("      " + entry.answers[answer] + "x " + answer);
+        });
+      });
+    }
   }
   const base = serviceBase();
   log.info("[schemathesis] driving " + base + " in the three realm profiles");

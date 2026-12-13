@@ -1542,7 +1542,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | any JSON |  |  |
+| (the answer) | any JSON |  | The document must not be blank: `document` or `file.text` must hold the metadata XML (`document` is used when both are given and non-blank). |
 
 **200**: What was consumed: `signature`, the endpoint locations, how many signing certificates were registered, and `skipped`.
 
