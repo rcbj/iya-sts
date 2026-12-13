@@ -332,7 +332,7 @@ Scope: `admin:write`.
 | `namespace` | string |  | The SAML 1.1 set only. Defaults to the WS-Federation claim namespace, which is what every relying party already reads. |
 | `set` | one of `kerberos-pac` | yes |  |
 | `type` | one of `string`, `int64`, `uint64`, `boolean` |  | The Kerberos PAC set only (#493): the PAC claim type. Defaults to string; ignored by the other sets. |
-| `value` | string |  | May carry a ${...} placeholder. |
+| `value` | string | yes | May carry a ${...} placeholder. Not empty: for `type` int64 or uint64 a decimal integer in range, for boolean `true` or `false`. |
 
 **200**: The set as it now stands, in `claims`.
 
@@ -881,7 +881,7 @@ Scope: `admin:write`.
 | `claims[].name` | string | yes |  |
 | `claims[].nameFormat` | string |  |  |
 | `claims[].namespace` | string |  |  |
-| `claims[].type` | one of `string`, `number`, `boolean`, `json`, `int64`, `uint64` |  | An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type. |
+| `claims[].type` | one of `string`, `number`, `boolean`, `json`, `int64`, `uint64` |  | An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type. With `attribute` set, `type` is one of string, number, boolean or json in the JWT and UserInfo sets (int64 and uint64 are for the Kerberos PAC set only); a typed row (no `attribute`) is not checked. |
 | `claims[].value` | string |  | May carry a placeholder such as ${username}; `GET /admin-api/claims` lists the ones this service expands. |
 | `set` | one of `kerberos-pac` | yes |  |
 

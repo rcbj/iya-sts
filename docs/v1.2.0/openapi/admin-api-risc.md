@@ -974,10 +974,10 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `account_id` | string | yes | The account it is about, from GET /admin-api/risc. A name no row carries is accepted and opens one. |
-| `payload` | string |  | The event-specific members, as JSON. Empty for a conforming specimen of the type, which is what eleven of the fourteen always are. Note the HYPHEN in `identifier-changed`'s `new-value`: it is the only hyphenated member name in any of the three vocabularies, and `new_value` is carried and silently ignored by a receiver. |
+| `payload` | string |  | The event-specific members, as JSON. Empty for a conforming specimen of the type, which is what eleven of the fourteen always are. Note the HYPHEN in `identifier-changed`'s `new-value`: it is the only hyphenated member name in any of the three vocabularies, and `new_value` is carried and silently ignored by a receiver. When non-blank it must be JSON text. |
 | `reason_admin` | string |  | Why, for a log. Sent as an object keyed by `risc.reasonLanguage`. It reaches the wire for ONE of the fourteen types — RISC gives the reason members to `credential-compromise` and to nothing else — and is dropped by the catalogue on any other, rather than being sent as a member the specification does not define. |
 | `reason_user` | string |  | The same, in words meant for the person. Same one type. |
-| `type` | string | yes | The event type: a short name such as `account-disabled`, or the whole URI. |
+| `type` | string | yes | The event type: a short name such as `account-disabled`, or the whole URI. One of RISC's fourteen event types, by short name or full URI. |
 
 **200**: How many streams took it, why none did, or that the opt-out gate suppressed it.
 

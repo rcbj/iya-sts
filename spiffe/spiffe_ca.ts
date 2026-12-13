@@ -2951,11 +2951,20 @@ class SpiffeCa {
    * @returns whether one was removed
    */
   deleteFederatedBundle(trustDomain, realmId?) {
-    const { log } = this.deps;
+    const { log, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.deleteFederatedBundle(). trustDomain=' +
               trustDomain);
     const name = String(trustDomain == null ? '' : trustDomain).trim()
       .toLowerCase();
+    // A NAME THAT IS NOT A TRUST DOMAIN HOLDS NO BUNDLE, and never reaches
+    // the store (#2698): `setFederatedBundle()` refuses one before it writes,
+    // so nothing can be held under it, and a key of unpaired surrogates or a
+    // NUL made the store's delete fail and the act answer 500.
+    if (!spiffeId.parse(spiffeId.trustDomainId(name)).ok) {
+      log.debug('Leaving SpiffeCa.deleteFederatedBundle(). Not a trust ' +
+                'domain, so not held.');
+      return false;
+    }
     const had = this.federatedIn(realmId).delete(name);
     if (had) {
       this.bumpSequence(realmId, 'a federated bundle was removed');

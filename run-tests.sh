@@ -2684,6 +2684,12 @@ do
     then
       MODE_ENV+=("STS_SCHEMATHESIS_SURFACES=${STS_SCHEMATHESIS_SURFACES}")
     fi
+    # The measurements that record and never fail (#1394), forwarded the
+    # same way and for the same reason.
+    if [ -n "${STS_SCHEMATHESIS_MEASURE:-}" ];
+    then
+      MODE_ENV+=("STS_SCHEMATHESIS_MEASURE=${STS_SCHEMATHESIS_MEASURE}")
+    fi
   fi
   if stsModeIsCells "${MODE}";
   then

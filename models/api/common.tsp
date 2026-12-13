@@ -18,6 +18,11 @@ namespace IyaSts.Api.Common;
 
 @js(#{`const`:""}) @hoisted scalar EmptyText extends string;
 
+// A policy's yes-or-no setting given as text (#1394): each policy's
+// parseField() trims it and reads true, on or 1 as yes and false, off, 0 or
+// nothing as no, in any case, and refuses every other text in its own words.
+@js(#{`pattern`:"^\\s*([Tt][Rr][Uu][Ee]|[Oo][Nn]|1|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|0)?\\s*$",`x-handler-refuses`:#["pattern"]}) @hoisted scalar SwitchText extends string;
+
 @js(#{`maxLength`:1024}) @hoisted scalar StringMax1024 extends string;
 
 @js(#{`minimum`:1,`maximum`:100000}) @hoisted scalar IntegerFrom1To100000 extends integer;
@@ -686,7 +691,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithStoredCanonical {`stored`?: string; `canonical`?: string}
 
-@hoisted model WithApplicationSecret {`application`: string; `secret`: string}
+@hoisted model WithApplicationSecret {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `secret`: string}
 
 @hoisted model WithMaxLengthType {@js(#{`maxLength`:2048}) `type`: string}
 
@@ -937,7 +942,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithUsernameInDirectorySeen {`username`?: string; `inDirectory`?: boolean; `seen`?: boolean}
 
-@hoisted model WithDescriptionAgent {@js(#{`description`:"The agent's SPIFFE ID."}) `agent`: string}
+@hoisted model WithDescriptionAgent {@js(#{`description`:"The agent's SPIFFE ID.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `agent`: string}
 
 @hoisted model WithRolesGroupsOwners {`roles`?: (string)[]; `groups`?: (string)[]; `owners`?: boolean}
 
@@ -945,7 +950,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithIdNameIsDefault2 { `id`?: string; `name`?: NullableString; `isDefault`?: boolean }
 
-@hoisted model WithDescriptionUser {@js(#{`description`:"The person, by username."}) `user`: string}
+@hoisted model WithDescriptionUser {@js(#{`description`:"The person, by username.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `user`: string}
 
 @hoisted model WithEnabledEnforcedWaived {`enabled`?: (string)[]; `enforced`?: boolean; `waived`?: boolean}
 
@@ -1119,7 +1124,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithTotalPendingApprovedEtc4 { `total`?: integer; `pending`?: integer; `approved`?: integer; `finalized`?: integer }
 
-@hoisted model WithUserUpgradeIdMaxLengthEtc4 { `user`: string; `upgradeId`: string; @js(#{`maxLength`:65536}) `credential`: string }
+@hoisted model WithUserUpgradeIdMaxLengthEtc4 { @js(#{`description`:"A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string; `upgradeId`: string; @js(#{`maxLength`:65536}) `credential`: string }
 
 @hoisted model WithOkMessageErrorsEtc410 { `ok`: boolean; `message`?: string; `errors`?: (string)[]; `runId`?: StringOrNumeric }
 
@@ -1595,7 +1600,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithSerialHexLabelSubjectEtc112 { `serialHex`?: string; `label`?: NullableString; `subject`?: NullableString; `keyAlg`?: NullableString; `notBefore`?: StringOrNumericOrNull; `notAfter`?: StringOrNumericOrNull; `thumbprint`?: NullableString; `state`?: string; `reason`?: NullableString; `revokedAt`?: StringOrNumericOrNull; `certificatePem`?: NullableString }
 
-@hoisted model WithDescriptionEvidenceDescriptionEtc62 { @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log."}) `evidence`?: string; @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string; @js(#{`description`:"Accepted for `user`."}) `username`?: string }
+@hoisted model WithDescriptionEvidenceDescriptionEtc62 { @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it."}) `evidence`?: string; @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string; @js(#{`description`:"Accepted for `user`."}) `username`?: string }
 
 @hoisted model WithStateFormatResponseTypeEtc14 { `state`?: string; `format`?: string; `responseType`?: string; `responseMode`?: string; `byReference`?: boolean; `clientId`?: string; `requested`?: (string)[]; `expiresAt`?: string; `received`?: boolean; `ok`?: NullableBoolean; `decidedAt`?: NullableString; `claims`?: (string)[]; `failedChecks`?: (string)[]; `error`?: string }
 
@@ -1627,7 +1632,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithRequestedClaimLdapEtc7 { `requested`?: string; `claim`?: string; `ldap`?: string; @js(#{ `x-free-form`:"A claim value as it would be issued. Its JSON type is the catalogue row's and the person's own data, and a row may nest under a dotted path.", `description`:"A claim value as it would be issued. Its JSON type is the catalogue row's and the person's own data, and a row may nest under a dotted path." }) `value`?: unknown; `source`?: string }
 
-@hoisted model WithMaxLengthDescriptionEntityIdEtc9 { @js(#{ `maxLength`:2048, `description`:"An Entity Identifier: an https URL with no query or fragment." }) `entityId`: string; @js(#{ `maxLength`:1000, `description`:"Recorded as the event_description of the event this act adds to the subordinate's history." }) `reason`?: string; @js(#{ `maxLength`:2048, `description`:"An http or https URL of a page about the event, recorded as its information_uri." }) `informationUri`?: string }
+@hoisted model WithMaxLengthDescriptionEntityIdEtc9 { @js(#{ `maxLength`:2048, `description`:"An Entity Identifier: an https URL with no query or fragment." }) `entityId`: string; @js(#{ `maxLength`:1000, `description`:"Recorded as the event_description of the event this act adds to the subordinate's history." }) `reason`?: string; @js(#{ `maxLength`:2048, `description`:"An http or https URL of a page about the event, recorded as its information_uri.",`pattern`:"^\\s*([hH][tT][tT][pP][sS]?://[^\\s/?#@]+([/?#]\\S*)?)?\\s*$",`x-handler-refuses`:#["pattern"] }) `informationUri`?: string }
 
 @hoisted model WithGrantRequestEndpointInteractionStartModesSupportedInteractionFinishMethodsSupportedEtc8 { `grant_request_endpoint`?: string; `interaction_start_modes_supported`?: StringOrStringOrBooleanEtc; `interaction_finish_methods_supported`?: StringOrStringOrBooleanEtc; `key_proofs_supported`?: StringOrStringOrBooleanEtc; `sub_id_formats_supported`?: StringOrStringOrBooleanEtc; `assertion_formats_supported`?: StringOrStringOrBooleanEtc; `key_rotation_supported`?: StringOrStringOrBooleanEtc; `token_formats_supported`?: StringOrStringOrBooleanEtc }
 
@@ -1759,7 +1764,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithDescriptionPolicyDescriptionEtc12 { @js(#{ `description`:"The directory entry name of the policy to edit — the `cn` under ou=policies, not the PolicyId inside the document." }) `policy`: string; @js(#{ `description`:"The node's address, from GET /admin-api/xacml/editor. ONLY VALID AGAINST THE DOCUMENT IT WAS READ FROM: remove rule 0 and every path naming rule 1 now means rule 0." }) `path`: string; @js(#{ `description`:"The match function. Defaults to string-equal. THE DATATYPE FOLLOWS IT on both sides, so choosing the function settles the literal's type and the designator's together." }) `matchId`?: string; @js(#{`description`:"The literal to test against."}) `value`?: string; @js(#{`description`:"The attribute category. Defaults to access-subject."}) `category`?: string; @js(#{ `description`:"The attribute to read. A bare name or the `urn:sts:xacml:attribute:` prefix reaches the directory through the PIP; anything else must be in the request." }) `attributeId`?: string }
 
-@hoisted model WithApplicationAttributeValue { `application`: string; `attribute`: "appCorsOrigin" | "appAllowedProtocol" | "oauthClientId" | "oauthAudience" | "oauthRedirectUri" | "oauthClaimsRedirectUri" | "oauthPostLogoutRedirectUri" | "oauthGrantType" | "oauthResponseType" | "oauthResponseMode" | "oauthAllowedTokenResponseTypes" | "oauthScope" | "oauthAllowedScope" | "oauthPermission" | "oauthLocalizedDescription" | "oauthLocalizedClientMetadata" | "oauthRoleGatedPermission" | "oauthDelegatedPermission" | "oauthGlobalConsent" | "oauthTokenEndpointAuthMethod" | "oauthRequestUri" | "oauthAuthorizationDetailsType" | "oauthAuthorizationDetailsTypes" | "authzenAttribute" | "appAuthzenApplication" | "appAuthzenCallbackUri" | "appAuthzenCallbackConfig" | "oauthAssertionIssuer" | "oauthSamlAssertionIssuer" | "oauthSoftwareStatementIssuer" | "samlEntityId" | "samlAssertionConsumerService" | "samlSingleLogoutService" | "samlSigningCertificate" | "oauthAccessTokenClaim" | "appRequiredRole" | "appAllowedToDelegateTo" | "appAllowedToActOnBehalfOf" | "appDelegationSubjectGroup" | "appDelegationSemantics" | "wsfedRealm" | "wsfedReplyUrl" | "wsfedSignOutUri" | "wstrustAppliesTo" | "wstrustJwtScope" | "wstrustEncryptRequestElements" | "wstrustEncryptResponseElements" | "wstrustSignRequestElements" | "wstrustSignResponseElements" | "krb5ServicePrincipalName" | "krb5S4uSelfRealm" | "oid4vpClientId" | "federationPartnerId" | "ldapBindDn" | "scimClientId" | "acmeAllowedProfiles" | "estAllowedProfiles" | "scepAllowedProfiles" | "didPublicKeyJwk" | "didService" | "didAlsoKnownAs" | "scimClientScopeGroups" | "scimClientGroups" | "scimClientCells" | "ssfReceiverId" | "ssfDeliveryEndpoint" | "ssfAllowedEvents" | "gnapFinishUri" | "gnapInteractionStartModes" | "gnapAllowedAccess" | "gnapResourceServerUri" | "spiffeWorkloadId" | "appFederationRelationship"; `value`: string }
+@hoisted model WithApplicationAttributeValue { @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `attribute`: "appCorsOrigin" | "appAllowedProtocol" | "oauthClientId" | "oauthAudience" | "oauthRedirectUri" | "oauthClaimsRedirectUri" | "oauthPostLogoutRedirectUri" | "oauthGrantType" | "oauthResponseType" | "oauthResponseMode" | "oauthAllowedTokenResponseTypes" | "oauthScope" | "oauthAllowedScope" | "oauthPermission" | "oauthLocalizedDescription" | "oauthLocalizedClientMetadata" | "oauthRoleGatedPermission" | "oauthDelegatedPermission" | "oauthGlobalConsent" | "oauthTokenEndpointAuthMethod" | "oauthRequestUri" | "oauthAuthorizationDetailsType" | "oauthAuthorizationDetailsTypes" | "authzenAttribute" | "appAuthzenApplication" | "appAuthzenCallbackUri" | "appAuthzenCallbackConfig" | "oauthAssertionIssuer" | "oauthSamlAssertionIssuer" | "oauthSoftwareStatementIssuer" | "samlEntityId" | "samlAssertionConsumerService" | "samlSingleLogoutService" | "samlSigningCertificate" | "oauthAccessTokenClaim" | "appRequiredRole" | "appAllowedToDelegateTo" | "appAllowedToActOnBehalfOf" | "appDelegationSubjectGroup" | "appDelegationSemantics" | "wsfedRealm" | "wsfedReplyUrl" | "wsfedSignOutUri" | "wstrustAppliesTo" | "wstrustJwtScope" | "wstrustEncryptRequestElements" | "wstrustEncryptResponseElements" | "wstrustSignRequestElements" | "wstrustSignResponseElements" | "krb5ServicePrincipalName" | "krb5S4uSelfRealm" | "oid4vpClientId" | "federationPartnerId" | "ldapBindDn" | "scimClientId" | "acmeAllowedProfiles" | "estAllowedProfiles" | "scepAllowedProfiles" | "didPublicKeyJwk" | "didService" | "didAlsoKnownAs" | "scimClientScopeGroups" | "scimClientGroups" | "scimClientCells" | "ssfReceiverId" | "ssfDeliveryEndpoint" | "ssfAllowedEvents" | "gnapFinishUri" | "gnapInteractionStartModes" | "gnapAllowedAccess" | "gnapResourceServerUri" | "spiffeWorkloadId" | "appFederationRelationship"; @js(#{`minLength`:1,`x-handler-refuses`:#["minLength"],`description`:"For `didService` the value is `<type>|<serviceEndpoint>`, such as `LinkedDomains|https://app.example.com`; other attributes have value rules of their own."}) `value`: string }
 
 // A FAPI 1.0 Advanced relationship's TLS client certificate (#931),
 // `FederationClientCertificate.viewOf()`: its public half and what a

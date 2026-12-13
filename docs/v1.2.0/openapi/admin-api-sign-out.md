@@ -265,7 +265,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `select` | list | yes | Row ids from `GET /admin-api/logout?user=`. |
+| `select` | list | yes | Row ids from `GET /admin-api/logout?user=`. At least one that is not empty. |
 | `select[]` | string |  |  |
 | `user` | string | yes | The identity to act on. |
 
