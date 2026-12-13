@@ -2264,5 +2264,9 @@ module.exports = {
   dkimAlgorithms: dkimAlgorithms,
   mlDsaOids: mlDsaOids,
   pkiSignatureAlgorithms: pkiSignatureAlgorithms,
-  pkiKeyAlgorithms: pkiKeyAlgorithms
+  pkiKeyAlgorithms: pkiKeyAlgorithms,
+  // The same list as data (#2694), for the account API's model, whose
+  // `$enumFrom` reads an exported list of strings from a module that
+  // requires nothing of this service (`models/lib/api_lib.mjs`).
+  PKI_KEY_ALGORITHMS: pkiKeyAlgorithms()
 };

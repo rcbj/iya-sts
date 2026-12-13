@@ -604,19 +604,23 @@ class GnapRoutes {
     // *Signing keys, and any document that publishes one*) — both of these
     // do.
     // -----------------------------------------------------------------------
-    app.get('/gnap/keys', function (req, res) {
+    // ASYNCHRONOUS SINCE #2694: the JWT formats' entry names the key that
+    // signs them now, and a post-quantum one is made off the event loop.
+    app.get('/gnap/keys', self.guarded('the GNAP verification material',
+                                       async function (req, res) {
       log.debug("Entering GET /gnap/keys.");
       if (self.offCheck(res)) {
         log.debug("Leaving GET /gnap/keys. Off.");
         return;
       }
-      const material = tokens.publicMaterial(grants.realmBase(req));
+      const material = await tokens.publicMaterialAsync(
+        grants.realmBase(req));
       GnapModel.hold('keys', material, 'GET /gnap/keys');
       res.status(200).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(material, null, 2));
       log.debug("Leaving GET /gnap/keys.");
-    });
+    }));
 
     app.get('/gnap/zcap/controller',
             self.guarded('the ZCAP controller document',

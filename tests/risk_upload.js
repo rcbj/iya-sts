@@ -251,6 +251,18 @@ async function scanChecks(t) {
 
 async function partA(t) {
   log.debug("Entering partA().");
+  // `cell` is every /admin-api operation's, acted on before the handler
+  // (#2698): beside a parameter that is unknown, only that one is named.
+  const cellAsked = await riskUpload.receiveRaw(apiRequest(
+    Buffer.from('192.0.2.1\n'), { dataset: 'iplist.operator-deny',
+                                  format: 'ip-list', realm: 'default',
+                                  cell: 'home', bogus: 'x' },
+    'application/octet-stream'), apiDoor());
+  const why = String((cellAsked.body.errors || [])[0] || '');
+  t.check(cellAsked.status === 400 &&
+          why.indexOf('Unknown parameter(s): bogus.') === 0 &&
+          filesIn().length === 0,
+          'A0. `cell` is not an unknown parameter of an upload (#2698)', why);
   const gz = zlib.gzipSync(listOf(1200, 'A1'));
   const a1 = await riskUpload.receiveRaw(apiRequest(gz, {
     dataset: 'iplist.operator-deny', format: 'ip-list', realm: 'default' },

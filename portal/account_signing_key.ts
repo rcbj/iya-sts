@@ -191,6 +191,36 @@ class AccountSigningKey {
     };
   }
 
+  // THE KEY ALGORITHMS A PROFILE'S FORM OFFERS (#2694): `pki.js`'s
+  // `signingKeyAlgorithms()`, the list the console's leaf form offers, so
+  // the portal offers nothing `issueSigningKeyPair()` would refuse. Without
+  // a certificate authority there is nothing to offer and the form is not
+  // drawn; the list is then empty rather than an error.
+  /**
+   * The key algorithm ids a signing key pair of one profile may be issued
+   * with.
+   *
+   * @param purpose - the profile's id, `jwt` or `saml`
+   * @returns the ids
+   */
+  keyAlgsFor(purpose: string): string[] {
+    const { log, pki } = this.deps;
+    log.debug("Entering AccountSigningKey.keyAlgsFor(). " + purpose);
+    let ids: string[] = [];
+    try {
+      ids = (pki.signingKeyAlgorithms(undefined, purpose) || [])
+        .map(function (one: Json): string {
+          return String(one.id);
+        });
+    } catch (e) {
+      log.debug("Caught in AccountSigningKey.keyAlgsFor(): " +
+                ((e && e.message) || e));
+      ids = [];
+    }
+    log.debug("Leaving AccountSigningKey.keyAlgsFor(). " + ids.length);
+    return ids;
+  }
+
   // The signed-in person's `mail`, off their own entry, for the rfc822Name a
   // certificate picker shows beside the common name. Absent is fine.
   /**
@@ -310,6 +340,11 @@ class AccountSigningKey {
         return { id: profile.id, rfc: profile.rfc,
                  grantType: profile.grantType,
                  held: mine,
+                 // What the form may ask for (#2694): every key algorithm
+                 // this realm's floors admit for the profile, post-quantum
+                 // ones among them; the form's first choice, empty, is the
+                 // certificate authority's, as it always was.
+                 keyAlgs: self.keyAlgsFor(profile.id),
                  // Every unexpired key pair counts, revoked ones too,
                  // but one a rotation replaced (#2373).
                  atCap: max > 0 && !!held &&
@@ -550,6 +585,11 @@ class AccountSigningKey {
           // alone.
           subjectKind: 'person',
           commonName: username,
+          // THE PERSON'S CHOICE OF KEY (#2694), an ML-DSA or composite key
+          // among them; empty is the certificate authority's, as before.
+          // `pki.js` refuses an unknown one (STS-PKI-0002) or one under the
+          // realm's floor (STS-PKI-0328).
+          keyAlg: String(body.key_alg || '').trim() || undefined,
           days: config.value('pki.leafLifetimeDays')
         });
         if (!issued.ok) {

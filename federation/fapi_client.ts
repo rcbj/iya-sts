@@ -37,13 +37,15 @@
 //     the push and `response_mode=jwt` (JARM), verified before the code is
 //     redeemed.
 //
-// `private_key_jwt` is signed with this realm's RSA key as PS256. `iss` and
+// `private_key_jwt` is signed with this realm's RSA key as PS256 — or with
+// the realm's key for `fedFapiSigningAlg` (#2694), below. `iss` and
 // `sub` are `fedClientId`. `aud` is the partner's issuer (`fedPeer`), not
 // the token endpoint, and the assertion lives 60 seconds. That is a general
 // realm-key assertion. `oidfed_rp.ts`'s `clientAssertion()` stays the Trust
 // Chain OP's, whose audience is the OP's Entity Identifier.
 //
-// DPoP uses a key made for the sign-in (ES256), the same shape as
+// DPoP uses a key made for the sign-in (ES256, or `fedDpopAlg`, #2694), the
+// same shape as
 // `atproto_client.ts` plus the method, an optional access-token hash, and
 // one retry when the partner answers `use_dpop_nonce` — in the body from
 // the authorization server, in `WWW-Authenticate` from UserInfo — each
@@ -86,12 +88,109 @@ const ASSERTION_LIFETIME_S = 60;
 
 type Json = any;
 
+// ---------------------------------------------------------------------------
+// THE ALGORITHMS A RELATIONSHIP MAY CHOOSE (#2694), and why these.
+//
+// `fedFapiSigningAlg` signs the `private_key_jwt` and the request object
+// with this realm's key. FAPI 1.0 Advanced (section 8.6) and FAPI 2.0
+// Security Profile (section 5.4) admit PS256 and ES256 (2.0 also EdDSA on
+// Ed25519), and PS256 stays the default. EdDSA is NOT offered: the realm's
+// EdDSA key is Ed25519 or Ed448 by `keys.eddsaCurve`, and an Ed448
+// signature is one a FAPI 2.0 partner must refuse, so the choice would
+// depend on a setting the relationship cannot see. The post-quantum
+// choices — ML-DSA-44, -65 and -87 (RFC 9964) and the seven JOSE
+// composites — are named in no FAPI profile: they are for a partner that
+// has said it takes them, and an administrator who chooses one is departing
+// from the profile on that partner's word. SLH-DSA is not offered: the
+// request object of 1-advanced is signed on the request thread.
+//
+// `fedDpopAlg` signs the DPoP proofs, with a key made for the sign-in
+// (`newKey()`). ES256 stays the default; ES384 and EdDSA (Ed25519, the one
+// curve `generateSigningJwkPair()` makes) beside it, and the same ML-DSA
+// and composite choices. A proof is signed on the request thread, so no
+// SLH-DSA here either.
+//
+// A POST-QUANTUM CHOICE WHILE THE REALM MAY NOT SIGN ONE —
+// keys.postQuantumSigning off — is the default instead (PS256, ES256), said
+// once (STS-KEYS-0178, `helpers.usableSigningAlg()`), the access token's rule:
+// the sign-in still works, as it did before the choice existed.
+// ---------------------------------------------------------------------------
+const PQ_CHOICES: string[] = stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS;
+const SIGNING_ALGS: string[] = ['PS256', 'ES256'].concat(PQ_CHOICES);
+const DPOP_ALGS: string[] = ['ES256', 'ES384', 'EdDSA'].concat(PQ_CHOICES);
+
 /**
  * The FAPI client profiles an inbound OpenID Connect relationship can use.
  * A static utility class.
  */
 class FapiClient {
   static readonly CLIENT_ASSERTION_TYPE = CLIENT_ASSERTION_TYPE;
+  static readonly SIGNING_ALGS = SIGNING_ALGS;
+  static readonly DPOP_ALGS = DPOP_ALGS;
+
+  // One relationship's choice, or its default where it names none, names
+  // one outside `allowed`, or names a post-quantum one this realm may not
+  // sign (the access token's rule, STS-KEYS-0178).
+  private static chosen(record: Json, field: string, allowed: string[],
+                        fallback: string): string {
+    log.debug("Entering FapiClient.chosen(). " + field);
+    const asked = String((record && record[field]) || '').trim();
+    if (!asked || allowed.indexOf(asked) < 0) {
+      log.debug("Leaving FapiClient.chosen(). The default, " + fallback);
+      return fallback;
+    }
+    if (stsCrypto.isPqJwsAlg(asked) &&
+        helpers.usableSigningAlg(asked) !== asked) {
+      log.debug("Leaving FapiClient.chosen(). " + asked + " may not be " +
+                "signed here; " + fallback);
+      return fallback;
+    }
+    log.debug("Leaving FapiClient.chosen(). " + asked);
+    return asked;
+  }
+
+  /**
+   * The algorithm this relationship's `private_key_jwt` and request object
+   * are signed with: `fedFapiSigningAlg`, PS256 by default.
+   *
+   * @param record - the relationship
+   * @returns the JWS algorithm
+   */
+  static signingAlgOf(record: Json): string {
+    log.debug("Entering FapiClient.signingAlgOf().");
+    const alg = FapiClient.chosen(record, 'fedFapiSigningAlg', SIGNING_ALGS,
+                                  'PS256');
+    log.debug("Leaving FapiClient.signingAlgOf(). " + alg);
+    return alg;
+  }
+
+  /**
+   * The algorithm this relationship's DPoP proofs are signed with:
+   * `fedDpopAlg`, ES256 by default.
+   *
+   * @param record - the relationship
+   * @returns the JWS algorithm
+   */
+  static dpopAlgOf(record: Json): string {
+    log.debug("Entering FapiClient.dpopAlgOf().");
+    const alg = FapiClient.chosen(record, 'fedDpopAlg', DPOP_ALGS, 'ES256');
+    log.debug("Leaving FapiClient.dpopAlgOf(). " + alg);
+    return alg;
+  }
+
+  /**
+   * Whether a sign-in holds a DPoP key it can sign with: a classical one's
+   * PEM, or a post-quantum one's private bytes.
+   *
+   * @param key - what `newKey()` made, or a sealed copy opened again
+   * @returns true when a proof can be signed
+   */
+  static holdsKey(key: Json): boolean {
+    log.debug("Entering FapiClient.holdsKey().");
+    const holds = !!(key && (key.pem || key.priv));
+    log.debug("Leaving FapiClient.holdsKey(). " + holds);
+    return holds;
+  }
 
   /**
    * The profile `fedFapi` names, or '' when this relationship is not a
@@ -250,17 +349,52 @@ class FapiClient {
   }
 
   /**
-   * Makes the key one sign-in's DPoP proofs are signed with.
+   * Makes the key one sign-in's DPoP proofs are signed with, in the
+   * algorithm given (ES256 when none is). A post-quantum key (#2694) has no
+   * PEM: its private bytes are `priv`, base64url, which the sign-in carries
+   * as it carries a PEM (on the flow context, and sealed with a kept
+   * refresh token).
    *
-   * @returns `{ pem, jwk }`, `jwk` the public half alone
+   * @param alg - one of `DPOP_ALGS`; `dpopAlgOf()` chooses
+   * @returns `{ alg, pem, priv, jwk }`, `jwk` the public half alone
    */
-  static newKey(): Json {
-    log.debug("Entering FapiClient.newKey().");
-    const pair = stsCrypto.generateSigningJwkPair('ES256');
-    const open = pair.publicJwk;
+  static newKey(alg?: string): Json {
+    log.debug("Entering FapiClient.newKey(). " + (alg || 'ES256'));
+    const which = DPOP_ALGS.indexOf(String(alg || '')) >= 0
+      ? String(alg) : 'ES256';
+    const pair = stsCrypto.generateSigningJwkPair(which);
+    // One of two JWK shapes, AKP or EC/OKP, read by `kty` below.
+    const open: Json = pair.publicJwk;
     log.debug("Leaving FapiClient.newKey().");
-    return { pem: pair.privateKeyPem,
-             jwk: { kty: open.kty, crv: open.crv, x: open.x, y: open.y } };
+    if (stsCrypto.isPqJwsAlg(which)) {
+      // RFC 9964 section 3's public members and nothing else: a DPoP
+      // header's `jwk` carries no `kid` (RFC 9449 section 4.2).
+      return { alg: which, pem: '', priv: String(pair.privateJwk.priv),
+               jwk: { kty: open.kty, alg: open.alg, pub: open.pub } };
+    }
+    const jwk: Json = { kty: open.kty, crv: open.crv, x: open.x };
+    if (open.y) {
+      jwk.y = open.y;
+    }
+    return { alg: which, pem: pair.privateKeyPem, priv: '', jwk: jwk };
+  }
+
+  /**
+   * The key a DPoP proof is signed with and its algorithm, from what
+   * `newKey()` made. A key sealed before #2694 holds a PEM and no `alg`,
+   * and was ES256.
+   *
+   * @param key - what `newKey()` made
+   * @returns `{ alg, signing }`
+   */
+  static proofKeyOf(key: Json): Json {
+    log.debug("Entering FapiClient.proofKeyOf().");
+    const alg = String((key && key.alg) || 'ES256');
+    log.debug("Leaving FapiClient.proofKeyOf(). " + alg);
+    return { alg: alg,
+             // `signJws()` takes a post-quantum key as its raw bytes.
+             signing: key && key.priv
+               ? Buffer.from(String(key.priv), 'base64url') : key.pem };
   }
 
   /**
@@ -294,11 +428,12 @@ class FapiClient {
                                     'base64url');
     }
     log.debug("Leaving FapiClient.proof().");
+    const held = FapiClient.proofKeyOf(key);
     // certificate-header: none — a DPoP proof is verified against the
     // `jwk` in its own header (RFC 9449 section 4.2), a key made for one
     // sign-in that no certificate was ever issued for.
-    return stsCrypto.signJws(claims, key.pem, {
-      algorithm: 'ES256', header: { typ: 'dpop+jwt', jwk: key.jwk } });
+    return stsCrypto.signJws(claims, held.signing, {
+      algorithm: held.alg, header: { typ: 'dpop+jwt', jwk: key.jwk } });
   }
 
   /**
@@ -322,7 +457,8 @@ class FapiClient {
     log.debug("Leaving FapiClient.clientAssertion().");
     // certificate-header: none — the partner verifies this against the
     // public key the relationship registered, not a certificate path.
-    return helpers.signJwtAs(claims, 'PS256', null, {});
+    return helpers.signJwtAs(claims, FapiClient.signingAlgOf(record), null,
+                             {});
   }
 
   /**
@@ -346,7 +482,8 @@ class FapiClient {
     };
     log.debug("Leaving FapiClient.clientAssertionAsync().");
     // certificate-header: none — as in clientAssertion().
-    return helpers.signJwtAsOffLoop(claims, 'PS256', null, {});
+    return FapiClient.signOffLoop(claims, FapiClient.signingAlgOf(record),
+                                  {});
   }
 
   /**
@@ -373,7 +510,7 @@ class FapiClient {
     log.debug("Leaving FapiClient.requestObject().");
     // certificate-header: none — a request object is verified against the
     // key the relationship registered at the partner (RFC 9101).
-    return helpers.signJwtAs(claims, 'PS256', null,
+    return helpers.signJwtAs(claims, FapiClient.signingAlgOf(record), null,
                              { header: { typ: 'oauth-authz-req+jwt' } });
   }
 
@@ -401,8 +538,26 @@ class FapiClient {
     claims.jti = stsCrypto.randomUuid();
     log.debug("Leaving FapiClient.requestObjectAsync().");
     // certificate-header: none — as in requestObject().
-    return helpers.signJwtAsOffLoop(claims, 'PS256', null,
-                                    { header: { typ: 'oauth-authz-req+jwt' } });
+    return FapiClient.signOffLoop(claims, FapiClient.signingAlgOf(record),
+                                  { header: { typ: 'oauth-authz-req+jwt' } });
+  }
+
+  // THE ASYNCHRONOUS SIGNATURE, by algorithm: a post-quantum one with its
+  // key made and its signature computed on libuv's thread pool
+  // (`helpers.signJwtAsAsync()`, #2694), any other off the event loop for
+  // an HSM key and in place for a software one, as before (#1955 P8).
+  private static signOffLoop(claims: Json, alg: string,
+                             opts: Json): Promise<string> {
+    log.debug("Entering FapiClient.signOffLoop(). " + alg);
+    if (stsCrypto.isPqJwsAlg(alg)) {
+      log.debug("Leaving FapiClient.signOffLoop(). Post-quantum.");
+      // certificate-header: none — as in clientAssertion() and
+      // requestObject(); the caller's options are handed on whole.
+      return helpers.signJwtAsAsync(claims, alg, null, opts);
+    }
+    log.debug("Leaving FapiClient.signOffLoop().");
+    // certificate-header: none — as above.
+    return helpers.signJwtAsOffLoop(claims, alg, null, opts);
   }
 
   /**

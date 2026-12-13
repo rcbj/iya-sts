@@ -631,6 +631,14 @@
     "en": "4c24e750f8d05ea3",
     "text": "沒有更具體的決定時所簽發的 RFC 9767 權杖格式。依序決定的是：指名其資源伺服器所接受格式的已註冊資源集、資源伺服器的 gnapAccessTokenFormat、用戶端的 gnapAccessTokenFormat，最後才是此設定。"
   },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "JWT 存取權杖簽章演算法"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "jwt-signed 與 jwt-encrypted 存取權杖（RFC 9767）所用的 JWS 演算法，使用本領域對應該演算法的金鑰；GET /gnap/keys 列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。default 為本領域的預設演算法（RS256，或在 keys.pqcOnly 下為後量子演算法），與以往相同。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。已簽發的權杖依其指明的演算法驗證。"
+  },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
     "text": "提供的權杖格式"
@@ -3084,8 +3092,8 @@
     "text": "存取權杖簽章演算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "存取權杖（以及更新權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
+    "en": "d4a144d325a65d54",
+    "text": "存取權杖（以及在 oauth2.refreshTokenSigningAlg 為 access-token 時的重新整理權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3503,6 +3511,14 @@
     "en": "c94aa6306d1eaa03",
     "text": "此領域「簽發」之軟體陳述的有效期——其 `exp`，以簽發後的秒數表示——除非簽發請求指名了自己的有效期。預設為一年，因為陳述是隨軟體版本一同發佈，而不是每次註冊時擷取。「零」會簽發完全不帶 `exp` 的陳述，這是 RFC 7591 所允許的。變更此值不會移動已簽發的陳述；其 `exp` 位於簽章之內。"
   },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "簽發的軟體聲明簽章演算法"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "本領域簽發的軟體聲明（RFC 7591 第 2.3 節）所用的 JWS 簽章演算法，使用本領域對應該演算法的金鑰。預設為 RS256，與以往相同。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。只有本服務會驗證它簽發的聲明，並依聲明指明的演算法驗證，因此變更不會使任何已簽發的聲明失效。"
+  },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
     "text": "輪替後的用戶端秘密持續有效時間（秒）"
@@ -3644,8 +3660,8 @@
     "text": "signed_metadata 的簽章演算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者中繼資料之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 與 -87；不提供 SLH-DSA 與複合演算法，因為部分簽署的中繼資料是在請求執行緒上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者中繼資料之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 與 -87 以及七種複合 ML-DSA 演算法；不提供 SLH-DSA，因為部分簽署的中繼資料是在請求執行緒上簽署。後量子值需要開啟 keys.postQuantumSigning。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256、keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -5451,6 +5467,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "存取權杖狀態清單在簽署後宣稱有效的時間（其 exp）。資源伺服器不得在此之後使用該清單。"
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "存取權杖狀態清單簽章演算法"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "6cbbe23648183891",
+    "text": "本領域存取權杖狀態清單的簽章演算法，適用於其 JWT 與 CWT 兩種形式，使用本領域對應該演算法的金鑰；權杖列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。預設為 RS256，與以往相同。ML-DSA-44、-65 與 -87 為後量子演算法，需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。不提供 SLH-DSA 與複合 ML-DSA 演算法：CWT 形式沒有它們的識別碼。變更後的選擇於下次擷取時生效。"
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "每個領域保留的撤銷權杖 ID 上限"
@@ -5482,6 +5506,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "在 RFC 9700 模式下，允許已註冊的「回送」重新導向 URI（127.0.0.1、[::1] 或 localhost）比對任何連接埠——RFC 8252 section 7.3，因為原生應用程式無法保留連接埠。URI 的其他部分仍必須完全相符，且主機必須是相同的字面值。預設為開啟，因為 RFC 9700 指出授權伺服器 MUST 允許它；關閉它會讓此伺服器刻意不合規，這是向原生應用程式用戶端展示遇到處理錯誤之伺服器時會發生什麼事的方式。"
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "重新整理權杖簽章：演算法（alg）"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "每個重新整理權杖內部已簽章 JWT 的 JWS 演算法，使用本領域對應該演算法的金鑰；其外層 JWE 由 oauth2.refreshTokenEncryptionAlg 與 oauth2.refreshTokenEncryptionEnc 決定。預設值 access-token 以存取權杖的演算法簽章，與以往相同。具名授權伺服器可以有自己的設定（refresh_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning；關閉時改由本領域的預設演算法簽章。在 FAPI 1.0 Advanced 下，PS256 或 ES256 以外的任何演算法都會被替換為 PS256。已簽發的重新整理權杖無論此處如何設定皆可兌換。"
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -8380,8 +8412,8 @@
     "text": "本領域產生的 DID 金鑰演算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "在 `realm` 與 `download` 保管模式下，本領域為個人 DID 產生的金鑰所用的演算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由錢包自行選擇金鑰。已發布的金鑰維持其演算法不變。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 ES256，由升級指令碼寫入。"
+    "en": "2e492d80e3cda756",
+    "text": "在 `realm` 與 `download` 保管模式下，本領域為個人 DID 產生的金鑰所用的演算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519），或者 ML-DSA-44、ML-DSA-65、ML-DSA-87 或七種複合 ML-DSA 演算法之一，即 AKP 金鑰（RFC 9964），它需要開啟 keys.postQuantumSigning，關閉期間為 ES384。在 `wallet` 保管模式下，由錢包自行選擇金鑰。已發布的金鑰維持其演算法不變。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 ES256，由升級指令碼寫入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",

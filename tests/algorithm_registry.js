@@ -96,7 +96,11 @@ const JOSE_SETTINGS = ['keys.signingAlgorithms',
   'oauth2.signedMetadataAlgorithm', 'federation.jwtAlgorithms',
   'wstrust.jwtAlgorithm', 'oid4vci.credentialSigningAlgorithm',
   'oid4vp.x509SigningAlgorithm', 'oid4vp.requestObjectSigningAlgorithm',
-  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm'];
+  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm',
+  // #2694's: each names JOSE algorithms, and `access-token` (the refresh
+  // token's "follow the access token") beside `default`.
+  'oauth2.refreshTokenSigningAlg', 'oauth2.softwareStatementSigningAlg',
+  'oauth2.accessTokenStatusListSigningAlg', 'gnap.accessTokenSigningAlg'];
 
 function pin(value) {
   return nodeCrypto.createHash('sha256').update(JSON.stringify(value))
@@ -296,7 +300,7 @@ module.exports = {
       t.check(!!row, 'the setting exists', key);
       ((row && (row.enumValues || row.csvValues)) || [])
         .forEach(function (name) {
-          t.check(name === 'default' ||
+          t.check(name === 'default' || name === 'access-token' ||
             registry.bySpelling('jose', name) !== null,
           key + ' names a JOSE row', name);
         });

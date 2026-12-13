@@ -2815,6 +2815,26 @@ the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
   everything else follow `keys.signingAlgorithms` (put an ML-DSA algorithm
   first) or `keys.pqcOnly`. With nothing configured, access tokens are ES384
   and ID Tokens RS256, because most client libraries cannot verify ML-DSA yet.
+* **A choice for everything else the realm signs** (#2694). Each is a
+  setting on **OAuth 2.0 / OIDC** at `/admin/oauth2`, drawn and set like
+  `oauth2.accessTokenSigningAlg` (and through `/admin-api`'s settings
+  operations), and its default is what was signed before:
+
+  | What | Setting | Offers | Default |
+  |---|---|---|---|
+  | The signed JWT inside a refresh token | `oauth2.refreshTokenSigningAlg`, or a named authorization server's `refresh_token_signing_alg` | every asymmetric JWS algorithm | `access-token`: the access token's algorithm |
+  | The JWE around it | `oauth2.refreshTokenEncryptionAlg`, `oauth2.refreshTokenEncryptionEnc` | every key management algorithm the JWE engine has but PBES2, ML-KEM and HPKE included; every content encryption | `A256KW`, `A256GCM` |
+  | The access-token status list, JWT and CWT | `oauth2.accessTokenStatusListSigningAlg` | classical and ML-DSA (the CWT form has no composite or SLH-DSA identifier) | RS256 |
+  | `signed_metadata` | `oauth2.signedMetadataAlgorithm` | classical, ML-DSA and the seven composites | ES384 |
+  | A software statement this realm issues | `oauth2.softwareStatementSigningAlg` | every asymmetric JWS algorithm | RS256 |
+
+  A refresh token is still a nested JWT: the signing row sets the inner
+  JWS's `alg`, the encryption rows the outer JWE's `alg` and `enc`, and
+  neither drives the other. The refresh grant verifies the `alg` a token
+  names, so changing the choice strands no token already issued. With
+  `keys.postQuantumSigning` off a post-quantum choice signs with the realm's
+  default algorithm instead, and `STS-KEYS-0178` is logged once, as for
+  access tokens; under FAPI 1.0 Advanced a refresh token is PS256 or ES256.
 * **What the realm accepts.** `private_key_jwt` client assertions, RFC 7523
   grants, request objects (JAR and PAR) and DPoP proofs signed with any of
   them.

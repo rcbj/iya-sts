@@ -121,6 +121,12 @@ const FIELDS = ['dataset', 'format', 'realm', 'version', 'sha256',
                 'publishedAt', 'provider', 'licence', 'attribution',
                 'activate', 'acceptTerms', 'overrideSignature'];
 
+// What every /admin-api operation takes and something else reads before this
+// door (#2698): `cell`, which `common/cell_placement.ts` acts on before any
+// handler runs (`AdminApi.declareImplicitParameters()`). The document names
+// it on this operation too, so it is not an unknown parameter here.
+const ANSWERED_BEFORE = ['cell'];
+
 // The request bodies the API door takes. None of them decides how the file
 // is read — its first bytes do (`risk_expand.ts`) — but a caller naming a
 // type says it is sending a file, and anything else is refused rather than
@@ -784,7 +790,7 @@ class RiskUpload {
     }
     const q = req.query || {};
     const unknown = Object.keys(q).filter(function (k: string): boolean {
-      return FIELDS.indexOf(k) < 0;
+      return FIELDS.indexOf(k) < 0 && ANSWERED_BEFORE.indexOf(k) < 0;
     });
     const repeated = Object.keys(q).filter(function (k: string): boolean {
       return typeof q[k] !== 'string';

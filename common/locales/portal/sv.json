@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "SAML 2.0 bearer-behörighet",
   "signingKey.thumbprint": "Tumavtryck",
   "signingKey.key": "Nyckel",
+  "signingKey.keyCa": "Certifikatutfärdarens (standard)",
   "signingKey.assertAs": "Du intygar som",
   "signingKey.goodUntil": "Giltig till",
   "signingKey.certificate": "Ditt certifikat (offentligt — det här är halvan som vem som helst får ha)",
