@@ -11581,6 +11581,12 @@ const SETTINGS = [
                  'A128GCMKW', 'A192GCMKW', 'A256GCMKW', 'dir']),
     // NO PBES2 (ASVS 5.0.0 11.4.4): the realm's secret is random, and
     // stretching it as a password would cost a PBKDF2 run at every refresh.
+    // CNSA 1.0 (#2712, rcbj 2026-12-12: the refresh token's encryption
+    // defaults follow the latest NSA-published minimums for classical
+    // algorithms). A256KW is AES-256 key wrap (RFC 3394), which is CNSA 1.0's
+    // symmetric algorithm at its required size, so the default already
+    // complied and stays. No post-quantum or hybrid default: ML-KEM and HPKE
+    // stay selectable, and rcbj moves the default when he decides to.
     // A256KW SINCE 2026-10-21 (#820, rcbj's decision; it was RSA-OAEP-256).
     // A refresh token is sealed by this realm to itself, so a public key
     // buys nothing; RSA cost a private-key decrypt and an encryption on the
@@ -11605,39 +11611,69 @@ const SETTINGS = [
                  'needs no key and changes nothing a client sees; ' +
                  'HPKE-10-KE (X-Wing) makes a refresh token captured today ' +
                  'safe against a future quantum adversary as well as a ' +
-                 'classical one.' },
+                 'classical one. A256KW, the default, is AES-256 key wrap, ' +
+                 'which meets CNSA 1.0; A128KW, A192KW and their GCM forms ' +
+                 'are below it. A named authorization server may carry its ' +
+                 'own (refresh_token_encryption_alg).' },
 
   { key: 'oauth2.refreshTokenEncryptionEnc', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: content (enc)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ENC', type: 'enum',
     enumValues: ['A128GCM', 'A192GCM', 'A256GCM', 'A128CBC-HS256',
                  'A192CBC-HS384', 'A256CBC-HS512'],
+    // A256GCM is AES-256 in GCM, CNSA 1.0's content encryption at its
+    // required key size (#2712), so the default complies as it stands. The
+    // 128- and 192-bit choices stay offered for an operator who asks for
+    // them, and the description says they are below CNSA 1.0.
     dflt: 'A256GCM', runtime: true,
     // A CBC-HMAC value is held to crypto.allowCbcJwe (#1486).
     onlyWhile: 'allowsCbcJwe',
     onlyWhileValues: ['A128CBC-HS256', 'A192CBC-HS384', 'A256CBC-HS512'],
     description: 'The JWE content encryption algorithm for refresh tokens. ' +
+                 'A256GCM, the default, is AES-256, which CNSA 1.0 requires; ' +
+                 'the 128- and 192-bit choices are below it. A named ' +
+                 'authorization server may carry its own ' +
+                 '(refresh_token_encryption_enc). ' +
                  'Like the alg above, it is read on every issuance and a ' +
                  'change strands no token already issued.' },
 
   { key: 'oauth2.refreshTokenEncryptionKeyBits', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: RSA key size (bits)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_KEY_BITS', type: 'int',
-    dflt: strongerInProduct(3072, 2048), derived: true,
+    // 3072 IN EVERY MODE SINCE #2712 (rcbj, 2026-12-12: CNSA 1.0's RSA
+    // minimum). It was strongerInProduct(3072, 2048). 2048 stays selectable
+    // for an operator who sets it, and so that an override stored before the
+    // change still loads, but the description says it is below CNSA 1.0.
+    // NOTHING ALREADY ISSUED IS STRANDED: the key is made with the realm's
+    // key set and never regenerated because this changed, so a realm keeps
+    // the key it has until a rotation (`helpers.rotateRefreshTokenKeys()`),
+    // and a rotation RETIRES the old set, which still opens every token
+    // sealed under it for its grace. A development realm makes a new set at
+    // every start anyway.
+    dflt: 3072,
     min: 2048, max: 4096, step: 1024, runtime: true,
     description: 'The modulus of the RSA key each realm encrypts refresh ' +
-                 'tokens to under RSA-OAEP. Each realm has its own, made ' +
+                 'tokens to under RSA-OAEP. 3072 by default in every mode, ' +
+                 'CNSA 1.0\'s minimum; 2048 is still accepted and is below ' +
+                 'it. Each realm has its own, made ' +
                  'with its key set, so a change reaches keys made AFTER it ' +
                  'and never a key that exists — rotating the realm\'s keys ' +
-                 'is how to apply it.' },
+                 'is how to apply it, and a token sealed under the key it ' +
+                 'replaces still opens through the rotation\'s grace.' },
 
   { key: 'oauth2.refreshTokenEncryptionCurve', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: EC curve',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_CURVE', type: 'enum',
-    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-256', runtime: true,
+    // P-384 SINCE #2712 (CNSA 1.0's ECDH curve; it was P-256). P-256 stays
+    // offered, for the key size's two reasons, and is described as below
+    // CNSA 1.0. The same argument holds: a realm's EC key is not remade
+    // because this changed.
+    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-384', runtime: true,
     description: 'The curve of the EC key each realm encrypts refresh tokens ' +
-                 'to under ECDH-ES. Like the key size, a change reaches keys ' +
-                 'made after it.' },
+                 'to under ECDH-ES. P-384 by default, CNSA 1.0\'s curve; ' +
+                 'P-256 is below it. Like the key size, a change reaches ' +
+                 'keys made after it, and a token sealed under the key a ' +
+                 'rotation replaces still opens through its grace.' },
 
   // RFC 9101, THE JWT-SECURED AUTHORIZATION REQUEST (2026-09-13). Eight rows
   // (ten since #35's two below; with RFC 9396's

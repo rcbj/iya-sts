@@ -980,9 +980,9 @@ function makeRefreshTokenEncryptionKeys(madeRsa, madeEc) {
   log.debug("Entering makeRefreshTokenEncryptionKeys().");
   const bits = rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits');
   const curveName = String(config.value('oauth2.refreshTokenEncryptionCurve') ||
-                           'P-256');
+                           'P-384');
   const curve = REFRESH_TOKEN_CURVES[curveName] ||
-                REFRESH_TOKEN_CURVES['P-256'];
+                REFRESH_TOKEN_CURVES['P-384'];
   const rsa = madeRsa ||
               stsCrypto.generateKeyPairSync('rsa', { modulusLength: bits });
   const ec = madeEc ||
@@ -1024,10 +1024,10 @@ async function makeRefreshTokenEncryptionKeysAsync(realmId) {
                 realms.get(realms.DEFAULT_ID);
   const sizes = realms.run(realm, function () {
     const curveName = String(
-      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-256');
+      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-384');
     return { bits: rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits'),
              curve: REFRESH_TOKEN_CURVES[curveName] ||
-                    REFRESH_TOKEN_CURVES['P-256'] };
+                    REFRESH_TOKEN_CURVES['P-384'] };
   });
   const pairs = await Promise.all([
     generateRsaPairAsync(sizes.bits),

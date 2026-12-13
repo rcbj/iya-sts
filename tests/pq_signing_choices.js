@@ -29,7 +29,11 @@
 //      access token's algorithm; with keys.postQuantumSigning off the realm's
 //      default signs. Then the access-token status list, GET /gnap/keys and
 //      a GNAP JWT, a software statement and signed_metadata, each under
-//      ML-DSA-65, the published alg and kid the ones that signed.
+//      ML-DSA-65, the published alg and kid the ones that signed. And
+//      (#2712) a named authorization server's own refresh_token_signing_alg
+//      (ML-DSA-65, ML-DSA-65-ES384) inside its own refresh_token_encryption
+//      alg and enc (ML-KEM-768, HPKE-10-KE), verified the same way and
+//      redeemed at its own token endpoint.
 //
 // **SECTION D IS IN A CHILD** for `tests/refresh_token_encryption.js`'s
 // reason: the whole protocol stack in `run.js`'s one process changes what
@@ -460,6 +464,58 @@ function childMain() {
          'D6. a named server\'s refresh_token_signing_alg outside the list ' +
          'is refused STS-ADMIN-1120, and ML-DSA-65 is kept',
          JSON.stringify(member) + ' ' + JSON.stringify(kept));
+
+    // D6b. THE NAMED SERVER END TO END (#2712, the gap #2700 left): its own
+    // refresh_token_signing_alg inside its own refresh_token_encryption_alg
+    // and _enc, issued and redeemed at /{id}/oauth2/token, the inner
+    // signature verified independently against /oauth2/jwks. The realm's
+    // settings are at their defaults here, so every difference is the
+    // server's.
+    const named = [['ML-DSA-65', 'ML-KEM-768', 'A256GCM'],
+                   ['ML-DSA-65-ES384', 'HPKE-10-KE', 'A256GCM']];
+    for (const one of named) {
+      servers.setMember('pq-named', 'refresh_token_signing_alg', one[0]);
+      servers.setMember('pq-named', 'refresh_token_encryption_alg', one[1]);
+      servers.setMember('pq-named', 'refresh_token_encryption_enc', one[2]);
+      r = await request(port, 'POST', '/pq-named/oauth2/token',
+        Object.assign({ grant_type: 'password', username: 'pq-alice',
+                        password: 'anything',
+                        scope: 'openid offline_access' }, client));
+      const refresh = r.json && r.json.refresh_token;
+      const outer = refresh ? hdr(refresh) : {};
+      const inner = refresh ? rt.open(refresh) : '';
+      const innerHeader = inner ? hdr(inner) : {};
+      const published = innerHeader.kid ? await keyFor(innerHeader.kid) : null;
+      const verified = published ? independent(inner, published) : false;
+      note(r.status === 200 && outer.alg === one[1] && outer.enc === one[2] &&
+           outer.cty === 'JWT' && innerHeader.alg === one[0] &&
+           !!published && published.alg === one[0] && verified === true,
+           'D6b. the named server seals ' + one[0] + ' inside ' + one[1] +
+           '/' + one[2] + ', and the inner signature verifies against ' +
+           '/oauth2/jwks by noble' + (/ES384/.test(one[0]) ? ' and node' : ''),
+           r.status + ' outer=' + JSON.stringify(outer) + ' inner=' +
+           JSON.stringify(innerHeader) + ' verified=' + verified);
+      const redeemed = refresh ? await request(port, 'POST',
+        '/pq-named/oauth2/token', Object.assign({
+          grant_type: 'refresh_token', refresh_token: refresh }, client))
+        : { status: 0, text: '' };
+      const nextOuter = redeemed.json ? hdr(redeemed.json.refresh_token) : {};
+      note(redeemed.status === 200 && nextOuter.alg === one[1] &&
+           hdr(rt.open(redeemed.json.refresh_token)).alg === one[0],
+           'D6c. and it redeems there, its successor sealed the same way',
+           redeemed.status + ' ' + String(redeemed.text).slice(0, 160));
+    }
+    const atRealm = await issue();
+    note(atRealm.status === 200 &&
+         hdr(atRealm.json.refresh_token).alg === 'A256KW' &&
+         hdr(atRealm.json.refresh_token).enc === 'A256GCM',
+         'D6d. while the realm\'s own server still seals A256KW / A256GCM',
+         atRealm.status + ' ' + (atRealm.json &&
+           JSON.stringify(hdr(atRealm.json.refresh_token))));
+    ['refresh_token_signing_alg', 'refresh_token_encryption_alg',
+     'refresh_token_encryption_enc'].forEach(function (name) {
+      servers.resetMember('pq-named', name);
+    });
 
     // D7. The access-token status list, both forms.
     set('oauth2.accessTokenStatusListSigningAlg', 'ML-DSA-65');

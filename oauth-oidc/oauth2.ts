@@ -2512,6 +2512,61 @@ class OAuth2Server {
     return alg;
   }
 
+  // -------------------------------------------------------------------------
+  // THE JWE AROUND A REFRESH TOKEN (#2712). The realm's pair
+  // (`refreshTokenCrypto.configured()`, CNSA 1.0's A256KW / A256GCM by
+  // default) unless the named authorization server the request selected
+  // carries `refresh_token_encryption_alg` or `…_enc`, each replacing its
+  // own half. A member the JWE engine does not perform — a stored value from
+  // before a list narrowed, or a CBC-HMAC enc after crypto.allowCbcJwe went
+  // off — is not used: the realm's half seals instead and the line below
+  // says so, because a refresh token that could not be sealed is a token
+  // grant that fails. Opening reads the token's own header, so whatever this
+  // answers strands nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the JWE algorithm pair a refresh token is sealed under: the named
+   * authorization server's members over the realm's settings.
+   *
+   * @param req - the request, for its authorization server
+   * @returns `{ alg, enc }`
+   */
+  refreshTokenEncryption(req?: Req): { alg: string; enc: string } {
+    const { log, authorizationServers, refreshTokenCrypto, stsCrypto,
+            mode } = this.deps;
+    log.debug("Entering OAuth2Server.refreshTokenEncryption().");
+    const pair = refreshTokenCrypto.configured();
+    const profileId = req ? this.profileOf(req) : '';
+    const own = profileId && profileId !== authorizationServers.DEFAULT_ID
+      ? authorizationServers.capabilitiesOf(profileId, {}, 'server') : null;
+    const alg = String((own && own.refresh_token_encryption_alg) || '');
+    const enc = String((own && own.refresh_token_encryption_enc) || '');
+    if (alg) {
+      if (stsCrypto.JWE_ALGS.indexOf(alg) >= 0 && !/^PBES2-/.test(alg)) {
+        pair.alg = alg;
+      } else {
+        log.warn(errorCodes.tag('STS-OAUTH-0241') + 'authorization server "' +
+                 profileId + '" names refresh_token_encryption_alg "' + alg +
+                 '", which refresh tokens are not sealed under; ' + pair.alg +
+                 ' instead.');
+      }
+    }
+    if (enc) {
+      if (stsCrypto.JWE_ENCS[enc] && (!/CBC/.test(enc) ||
+                                      mode.allowsCbcJwe())) {
+        pair.enc = enc;
+      } else {
+        log.warn(errorCodes.tag('STS-OAUTH-0241') + 'authorization server "' +
+                 profileId + '" names refresh_token_encryption_enc "' + enc +
+                 '", which refresh tokens are not sealed with here; ' +
+                 pair.enc + ' instead.');
+      }
+    }
+    log.debug("Leaving OAuth2Server.refreshTokenEncryption(). " + pair.alg +
+              " / " + pair.enc);
+    return pair;
+  }
+
   // The claims of a compact JWS, UNVERIFIED — read only to REFUSE by (a FAPI
   // 2.0 timestamp), never to grant anything. {} when unreadable.
   /**
@@ -4880,7 +4935,8 @@ class OAuth2Server {
     // SIGNED, THEN ENCRYPTED (2026-09-12): see refreshTokenPlan() and
     // `refresh_token_crypto.ts`.
     const token = refreshTokenCrypto.seal(signJwt(plan.payload, plan.context,
-                                                  plan.sign));
+                                                  plan.sign), undefined,
+                                          plan.seal);
     this.refreshTokenNoted(plan, opts);
     log.debug("Leaving OAuth2Server.refreshToken().");
     return token;
@@ -4894,7 +4950,8 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.refreshTokenAsync().");
     const plan = this.refreshTokenPlan(base, opts);
     const token = refreshTokenCrypto.seal(
-      await signJwtAsync(plan.payload, plan.context, plan.sign));
+      await signJwtAsync(plan.payload, plan.context, plan.sign), undefined,
+      plan.seal);
     this.refreshTokenNoted(plan, opts);
     log.debug("Leaving OAuth2Server.refreshTokenAsync().");
     return token;
@@ -5064,7 +5121,10 @@ class OAuth2Server {
              // The inner JWS's algorithm, its own choice since #2694 (the
              // access token's by default): refreshTokenAlg().
              sign: { certificateHeader: 'refresh-token',
-                     algorithm: self.refreshTokenAlg(opts.request) } };
+                     algorithm: self.refreshTokenAlg(opts.request) },
+             // The JWE around it, the named server's over the realm's
+             // (#2712): refreshTokenEncryption().
+             seal: self.refreshTokenEncryption(opts.request) };
   }
 
   // What `refreshToken()` records once its token is signed: the family,

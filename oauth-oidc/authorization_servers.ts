@@ -148,6 +148,23 @@ import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 const ACCESS_TOKEN_ALGS: string[] = algorithmRegistry.asymmetricJoseNames();
 import errorCodes = require('../common/error_codes');
 
+// THE REFRESH TOKEN'S JWE CHOICES (#2712): the realm settings' own enum
+// lists, `oauth2.refreshTokenEncryptionAlg` and `…Enc`, read from the
+// settings table so a named server is offered exactly what its realm is and
+// the two cannot drift. PBES2 and RSA1_5 are absent there, and so here.
+function settingValues(key: string): string[] {
+  helpers.log.debug("Entering settingValues(). " + key);
+  const row = config.SETTINGS.filter(function (one: Json): boolean {
+    return one.key === key;
+  })[0];
+  helpers.log.debug("Leaving settingValues().");
+  return ((row && row.enumValues) || []).slice();
+}
+const REFRESH_TOKEN_ENCRYPTION_ALGS: string[] =
+  settingValues('oauth2.refreshTokenEncryptionAlg');
+const REFRESH_TOKEN_ENCRYPTION_ENCS: string[] =
+  settingValues('oauth2.refreshTokenEncryptionEnc');
+
 // A loose JSON-shaped object: a profile, a document, a result.
 type Json = any;
 
@@ -373,6 +390,35 @@ const MEMBERS: MemberRow[] = [
           'but PS256 or ES256 is replaced by PS256, and with ' +
           'keys.postQuantumSigning off a post-quantum one by the realm\'s ' +
           'default.' },
+  // THE JWE AROUND THIS SERVER'S REFRESH TOKENS (#2712), the two members
+  // beside the signing one and for its reasons: published in no document and
+  // read by `oauth2.ts`'s `refreshTokenEncryption()`, which hands the pair to
+  // `refresh_token_crypto.ts`'s `seal()`. Each is held to its realm
+  // setting's list. Absent follows the realm's setting, whose default is
+  // CNSA 1.0's (A256KW, A256GCM). Opening needs neither: `open()` reads the
+  // alg and enc each token names, and the realm holds a key of every kind,
+  // so a change here, or removing the member, strands no token.
+  { name: 'refresh_token_encryption_alg', group: 'Security capabilities',
+    kind: 'string', document: 'server',
+    enforces: 'the JWE key management algorithm of the refresh tokens it ' +
+              'issues',
+    what: 'The JWE key management algorithm the refresh tokens this ' +
+          'authorization server issues are encrypted under, to this ' +
+          'realm\'s own keys — any oauth2.refreshTokenEncryptionAlg offers, ' +
+          'the ML-KEM and HPKE algorithms included. Absent, it follows ' +
+          'oauth2.refreshTokenEncryptionAlg (A256KW by default, CNSA ' +
+          '1.0\'s AES-256). A refresh token is opaque to its client, so ' +
+          'nothing a client sees changes, and a token already issued still ' +
+          'opens.' },
+  { name: 'refresh_token_encryption_enc', group: 'Security capabilities',
+    kind: 'string', document: 'server',
+    enforces: 'the JWE content encryption of the refresh tokens it issues',
+    what: 'The JWE content encryption of the refresh tokens this ' +
+          'authorization server issues — any ' +
+          'oauth2.refreshTokenEncryptionEnc offers; a CBC-HMAC one needs ' +
+          'crypto.allowCbcJwe. Absent, it ' +
+          'follows oauth2.refreshTokenEncryptionEnc (A256GCM by default, ' +
+          'CNSA 1.0\'s AES-256).' },
   // RFC 9126 (2026-09-13). /oauth2/authorize READS it for the authorization
   // server a request selected — see `pushedRequestPolicyRefusal()` in
   // `oauth2.ts`. A removed member means the check does not run.
@@ -1119,6 +1165,34 @@ class AuthorizationServers {
         ' is not an algorithm this service signs refresh tokens with: it ' +
         'is one of ' + ACCESS_TOKEN_ALGS.join(', ') + '.'] },
         'STS-ADMIN-1120');
+    }
+    // The refresh token's JWE (#2712), each held to its realm setting's
+    // list under a code of its own. A CBC-HMAC enc is refused while
+    // crypto.allowCbcJwe is off, as the realm setting's is (#1486): stored,
+    // it would fail every refresh token this server sealed.
+    if (name === 'refresh_token_encryption_alg' &&
+        REFRESH_TOKEN_ENCRYPTION_ALGS.indexOf(String(value)) < 0) {
+      log.debug("Leaving AuthorizationServers.setMember(). Not an " +
+                "algorithm refresh tokens are encrypted under.");
+      return errorCodes.mark({ ok: false, errors: [JSON.stringify(value) +
+        ' is not a key management algorithm this service encrypts refresh ' +
+        'tokens under: it is one of ' +
+        REFRESH_TOKEN_ENCRYPTION_ALGS.join(', ') + '.'] }, 'STS-ADMIN-1130');
+    }
+    if (name === 'refresh_token_encryption_enc' &&
+        (REFRESH_TOKEN_ENCRYPTION_ENCS.indexOf(String(value)) < 0 ||
+         (/CBC/.test(String(value)) && !mode.allowsCbcJwe()))) {
+      log.debug("Leaving AuthorizationServers.setMember(). Not a content " +
+                "encryption refresh tokens are encrypted with.");
+      return errorCodes.mark({ ok: false, errors: [JSON.stringify(value) +
+        ' is not a content encryption this service encrypts refresh tokens ' +
+        'with: it is one of ' + REFRESH_TOKEN_ENCRYPTION_ENCS.filter(
+          function (enc: string): boolean {
+            return !/CBC/.test(enc) || mode.allowsCbcJwe();
+          }).join(', ') +
+        (mode.allowsCbcJwe() ? '' : ' (the CBC-HMAC ones need ' +
+                                    'crypto.allowCbcJwe on)') + '.'] },
+        'STS-ADMIN-1131');
     }
     if (name === 'access_token_signing_alg' &&
         ACCESS_TOKEN_ALGS.indexOf(String(value)) < 0) {
