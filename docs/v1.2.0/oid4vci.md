@@ -664,6 +664,16 @@ an mdoc under a post-quantum setting is refused (`STS-VC-0195`,
 `STS-VC-0152`) and nothing is signed with ES256 in its place. Wallet
 compatibility mode turns all of it off.
 
+**What a wallet does, step by step**, as the test suite's wallet does it:
+read the metadata and find the algorithm first in
+`credential_signing_alg_values_supported` and in the `jwt` proof type's
+`proof_signing_alg_values_supported`; make a device key of that algorithm (an
+`AKP` JWK, RFC 9964 section 3.1); sign the proof of possession with it, its
+`alg` the algorithm's JOSE name (`ML-DSA-65`, `ML-DSA-87-ES384`); and check
+the MSO's COSE_Sign1 with the key of the first certificate in its `x5chain`,
+and that certificate with the ML-DSA-87 IACA from `GET /oid4vci/mdoc-iaca`.
+The device key comes back in the MSO as a COSE_Key of key type `AKP` (7).
+
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related

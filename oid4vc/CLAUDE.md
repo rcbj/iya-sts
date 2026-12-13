@@ -1118,6 +1118,17 @@ and the start's format list is the issuer's formats plus the Verifier's
   (`STS-VC-0152`) or with post-quantum signing off (`STS-VC-0195`) signs
   nothing. `tests/vc_mdoc_pq.js` signs every wallet signature and checks
   every issuer signature with noble and the kit's composite code.
+  **Over the wire (#2716)**, `tests/protocol/sts_oid4vp_mdoc_pq.js` drives
+  ML-DSA-65 and ML-DSA-87-ES384 through a portal offer, OpenID4VCI with a
+  proof by a device key of the same algorithm, and OpenID4VP by
+  `direct_post`, checks the MSO and its chain to the ML-DSA-87 IACA by hand,
+  and asserts the two refusals and the ES256 default before and after. Its
+  wallet is `tests/protocol/mdoc_wallet_kit.js` (its own CBOR, DER and
+  session transcript; `pqc.js` for every post-quantum signature), held to
+  this issuer and Verifier in process by `tests/mdoc_wallet_interop.js` so a
+  wallet bug fails without a stack. **The HAIP plan below cannot carry a
+  post-quantum mdoc**: its wallet and its mdoc's issuer are both the
+  suite's, ES256 only, so no mdoc this realm issues reaches it.
 
 **The HAIP verifier plan** runs in `tests/protocol/sts_oid4vp_conformance.js`
 (`vp-haip`, `vp-haip-mdoc`, and their classical twins): the plan fixes

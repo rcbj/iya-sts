@@ -776,6 +776,16 @@ with ML-DSA and with the five composites that have a COSE identifier, while
 first, by default). Wallet compatibility mode turns the post-quantum algorithms
 off.
 
+**A post-quantum mdoc is presented end to end in the test suite.** A wallet
+that holds an ML-DSA-65 or ML-DSA-87-ES384 mdoc from this realm's issuer, and
+a device key of the same algorithm, presents it by `direct_post` with a
+DeviceAuth in that algorithm, and the verifier accepts it. Under wallet
+compatibility mode, or with `keys.postQuantumSigning` off, the same
+presentation is refused `invalid_request`, and the verdict fails the issuer
+signature. The OpenID Foundation's HAIP verifier plan cannot test this: in
+that plan the wallet and the mdoc's issuer are both the suite's, and both
+sign with ES256 only.
+
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [COSE](supported-algorithms.md#cose) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
