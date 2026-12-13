@@ -38,8 +38,9 @@
 //      `use_dpop_nonce` once as Bluesky's servers do, carry proofs in the
 //      chosen alg under one key, all four verify, and the sign-in completes;
 //   R. a Bluesky server listing ES256 alone and a relationship choosing
-//      ML-DSA-65: refused before anything is pushed (STS-FED-0270), the page
-//      naming both; and the control, a server that lists nothing, is asked.
+//      ML-DSA-65: refused before anything is pushed (STS-FED-0270), the
+//      relationship's recorded refusal naming both; and the control, a
+//      server that lists nothing, is asked.
 //
 // Runs in a DEVELOPMENT realm it makes, with `federation.outboundAllowHttp`,
 // `federation.consumerProviders` and `federation.atprotoPlcDirectory` (the
@@ -617,16 +618,20 @@ async function refusals() {
   const got = await K.coded(SP, "STS-FED-0270", function () {
     return begin(REL, K.browser());
   });
+  // The refusal page is a static surface drawn by its script, so the words
+  // are read where `refuse()` records them: the relationship's last error.
+  const view = await api("/federation?relationship=" +
+                         encodeURIComponent(REL));
+  const lastError = String(((view.json || {}).lastError) || "");
   K.check("R1. a server listing ES256 alone refuses an ML-DSA-65 choice " +
-          "before anything is pushed (STS-FED-0270), naming both",
-          function () {
+          "before anything is pushed (STS-FED-0270), the relationship's " +
+          "recorded refusal naming both", function () {
             assert.strictEqual(got.answer.status, 502, K.shown(got.answer));
             assert.ok(got.rose >= 1, "STS-FED-0270 was not recorded");
             assert.strictEqual(callsTo(/^\/bsky\/par$/).length, 0);
-            const text = K.shown(got.answer);
-            assert.ok(text.indexOf("fedDpopAlg") >= 0, text);
-            assert.ok(text.indexOf("ML-DSA-65") >= 0, text);
-            assert.ok(text.indexOf("ES256") >= 0, text);
+            assert.ok(lastError.indexOf("fedDpopAlg") >= 0, lastError);
+            assert.ok(lastError.indexOf("ML-DSA-65") >= 0, lastError);
+            assert.ok(lastError.indexOf("ES256") >= 0, lastError);
           });
   bsky.listed = null;
   op.calls = [];
