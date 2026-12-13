@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "منحة حامل SAML 2.0",
   "signingKey.thumbprint": "البصمة",
   "signingKey.key": "المفتاح",
+  "signingKey.keyCa": "خوارزمية سلطة الشهادات (الافتراضي)",
   "signingKey.assertAs": "تُؤكّد بصفة",
   "signingKey.goodUntil": "صالحة حتى",
   "signingKey.certificate": "شهادتك (عامة — هذا هو النصف الذي يجوز لأي شخص الاحتفاظ به)",

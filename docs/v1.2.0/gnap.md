@@ -1071,7 +1071,14 @@ and at the front of the log line. The code is never sent to a client. See
 ## Post-quantum support
 
 **Yes.** GNAP's JOSE artifacts (access tokens, key proofs) follow the realm's
-JOSE settings, ML-DSA, SLH-DSA and composite ML-DSA included. Authorization
+JOSE settings, ML-DSA, SLH-DSA and composite ML-DSA included. The two JWT
+access token formats are signed with `gnap.accessTokenSigningAlg` (#2694),
+on **GNAP** at `/admin/gnap` and through `/admin-api`'s settings operations:
+`default`, the default, is the realm's default algorithm as before, and any
+asymmetric JWS algorithm may be chosen. `GET /gnap/keys` names the `alg` and
+`kid` that sign now, and the key is in `/oauth2/jwks`. With
+`keys.postQuantumSigning` off a post-quantum choice signs with the realm's
+default. Authorization
 capabilities (zcap) can be signed with the W3C Quantum-Resistant Cryptosuites
 `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` through `gnap.zcapCryptosuite`
 (EdDSA by default). HTTP Message Signatures from a client verify under every

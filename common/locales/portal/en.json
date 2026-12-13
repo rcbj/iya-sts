@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "SAML 2.0 bearer grant",
   "signingKey.thumbprint": "Thumbprint",
   "signingKey.key": "Key",
+  "signingKey.keyCa": "The certificate authority's (default)",
   "signingKey.assertAs": "You assert as",
   "signingKey.goodUntil": "Good until",
   "signingKey.certificate": "Your certificate (public — this is the half anybody may hold)",

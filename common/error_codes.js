@@ -15974,6 +15974,15 @@ const CODES = [
       'line names the certificate, where it was issued and the frames ' +
       'that asked; it is presented anyway (#2615).',
     spec: 'none — a warning' },
+  // 0259-0269 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-FED-0270',
+    summary: 'A Bluesky (atproto-oauth) sign-in was refused before it ' +
+      'started: the server\'s metadata lists ' +
+      'dpop_signing_alg_values_supported without the algorithm the ' +
+      'relationship\'s fedDpopAlg names, so it would refuse every DPoP ' +
+      'proof. The line names both (#2694).',
+    spec: 'HTTP 502 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -31364,6 +31373,13 @@ const CODES = [
       'by another request worker or node at the same moment, and the ' +
       'store kept that key (#2503, #2668); no keytab was handed over, ' +
       'because it would hold a key nothing accepts.',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  // 1106-1119 are left for the branches numbering from the next free code
+  // in parallel (#2694).
+  { code: 'STS-ADMIN-1120',
+    summary: 'A named authorization server\'s refresh_token_signing_alg was ' +
+      'refused: it is not an asymmetric JWS algorithm this service signs ' +
+      'refresh tokens with (#2694).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +

@@ -180,6 +180,7 @@ var config = {
     softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
     softwareStatementRequired: false,              // Require a software statement on every registration
     softwareStatementLifetimeS: 31536000,          // Issued software statement lifetime (s)
+    softwareStatementSigningAlg: "RS256",          // Issued software statement signing algorithm
     clientSecretOverlapS: 604800,                  // Keep a rotated client secret working for (seconds)
     clientSecretsMax: 5,                           // Client secrets an application may hold
     clientSecretAutoRotate: "",                    // Rotate these clients' secrets automatically
@@ -251,10 +252,12 @@ var config = {
     expiredTokenRetentionS: 86400,                 // Keep an expired token on /admin/tokens for (seconds)
     accessTokenStatusListTtlS: 60,                 // Access-token status list time to live (s)
     accessTokenStatusListLifetimeS: 3600,          // Access-token status list lifetime (s)
+    accessTokenStatusListSigningAlg: "RS256",      // Access-token status list signing algorithm
     maxRevokedJtis: 100000,                        // Most revoked token ids kept per realm
     clockSkewS: 30,                                // Token clock skew (s)
     redirectUris: "",                              // Registered redirect URIs
     loopbackPortWildcard: true,                    // Loopback port wildcard
+    refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
     refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
@@ -452,6 +455,7 @@ var config = {
   gnap: {
     enabled: true,                                                         // Run the GNAP authorization server
     accessTokenFormat: "jwt-signed",                                       // Default access token format
+    accessTokenSigningAlg: "default",                                      // JWT access token signing algorithm
     tokenFormats: "jwt-signed,jwt-encrypted,macaroon,biscuit,zcap",        // Token formats offered
     zcapCryptosuite: "eddsa-jcs-2022",                                     // ZCAP proof suite
     accessTokenLifetimeS: 3600,                                            // Access token lifetime (seconds)

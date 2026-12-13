@@ -484,8 +484,8 @@
     "text": "在 oauth2.fapi=1-advanced 下，依 FAPI 1.0 的指定，要求每個存取權杖都繫結至 TLS 客戶端證書（RFC 8705）。關閉時，DPoP 繫結的權杖也被接受為受傳送者約束。在其他任何設定檔下皆無作用。"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "存取權杖（以及更新權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
+    "en": "d4a144d325a65d54",
+    "text": "存取權杖簽章所用的 JWS 演算法（oauth2.refreshTokenSigningAlg 為 access-token 時，更新權杖亦然），使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
   "oauth2.consentRequired|description": {
     "en": "466755af1f90437c",
@@ -716,8 +716,8 @@
     "text": "RFC 9700 模式為了拒絕重用的 PKCE 挑戰或 nonce 而記住多少個授權交易。超過時會遺忘最舊的，而被遺忘的交易代表一次「未進行」的重用檢查，而不是錯誤的拒絕——對此快取而言這是安全的方向，因為它防範的是客戶端程式錯誤，而不是被截獲的認證。"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87；不提供 SLH-DSA 及複合演算法，因為部分簽署的元數據是在請求線程上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87 以及七種複合 ML-DSA 演算法；不提供 SLH-DSA，因為部分簽署的元數據是在請求線程上簽署。後量子值需要開啟 keys.postQuantumSigning。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",

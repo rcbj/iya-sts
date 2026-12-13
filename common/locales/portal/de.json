@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "SAML 2.0-Bearer-Grant",
   "signingKey.thumbprint": "Fingerabdruck",
   "signingKey.key": "Schlüssel",
+  "signingKey.keyCa": "Die der Zertifizierungsstelle (Standard)",
   "signingKey.assertAs": "Sie behaupten als",
   "signingKey.goodUntil": "Gültig bis",
   "signingKey.certificate": "Ihr Zertifikat (öffentlich — dies ist die Hälfte, die jeder halten darf)",

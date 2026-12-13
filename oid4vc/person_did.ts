@@ -344,9 +344,26 @@ class PersonDid {
       publishing: config.value('did.personPublishing') === true,
       custody: CUSTODIES.indexOf(custody) >= 0 ? custody : 'wallet',
       maxPerPerson: Number(config.value('did.personMaxPerPerson')),
-      keyAlgorithm: String(config.value('did.personKeyAlgorithm') ||
-                           'ES256')
+      keyAlgorithm: this.keyAlgorithm()
     };
+  }
+
+  // THE ALGORITHM OF A KEY THE REALM GENERATES (#2694): the setting, or
+  // ES384 — its default — where it names a post-quantum algorithm this
+  // realm may not sign with now (keys.postQuantumSigning off), said once
+  // (STS-KEYS-0178, `helpers.usableSigningAlg()`), the access token's rule.
+  // A value no longer offered is ES384 too.
+  private keyAlgorithm(): string {
+    const { log, config, stsCrypto } = this.deps;
+    log.debug("Entering PersonDid.keyAlgorithm().");
+    const asked = String(config.value('did.personKeyAlgorithm') || 'ES384');
+    const offered = stsCrypto.SIGNING_JWK_PAIR_ALGS
+      .concat(stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS);
+    const alg = offered.indexOf(asked) < 0 ||
+      (stsCrypto.isPqJwsAlg(asked) &&
+       helpers.usableSigningAlg(asked) !== asked) ? 'ES384' : asked;
+    log.debug("Leaving PersonDid.keyAlgorithm(). " + alg);
+    return alg;
   }
 
   /**
@@ -470,7 +487,9 @@ class PersonDid {
     const id = stsCrypto.jwkThumbprint(pub);
     const out: Json = { id: id, publicKeyJwk: Object.assign({}, pub) };
     if (alg) {
-      out.publicKeyJwk.alg = String(alg).slice(0, 16);
+      // Bounded, and long enough for a composite's name (#2694):
+      // `ML-DSA-65-Ed25519` is seventeen characters.
+      out.publicKeyJwk.alg = String(alg).slice(0, 32);
     }
     log.debug("Leaving PersonDid.keyEntry(). " + id);
     return out;
@@ -1615,9 +1634,13 @@ class PersonDid {
     const current = this.current(found.record);
     const alg = String((current.keys[0] && current.keys[0].publicKeyJwk.alg) ||
                        this.settings().keyAlgorithm);
+    // The key's own algorithm where the realm may still make it, a
+    // post-quantum one included (#2694); otherwise the setting's.
+    const makes = stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 ||
+      (stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 &&
+       helpers.usableSigningAlg(alg) === alg);
     const pair = stsCrypto.generateSigningJwkPair(
-      stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0
-        ? alg : this.settings().keyAlgorithm);
+      makes ? alg : this.settings().keyAlgorithm);
     const key = this.keyEntry(pair.publicJwk, pair.alg);
     const kept = seal(JSON.stringify(pair.privateJwk));
     if (!kept) {

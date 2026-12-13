@@ -10970,6 +10970,7 @@ module.exports = {
   joseSlotForAlg: joseSlotForAlg,
   standbyOf: standbyOf,
   ownRsaCertificates: ownRsaCertificates,
+  ownCandidatesFor: ownCandidatesFor,
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,

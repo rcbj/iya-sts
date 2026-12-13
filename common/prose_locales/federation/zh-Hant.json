@@ -335,6 +335,14 @@
     "en": "f2b7f8d0b97ba58f",
     "text": "僅適用於 OPENID CONNECT。本服務在合作夥伴處為使用者登入時使用的 FAPI 用戶端設定檔（#931）。留空（預設值）即為目前的 OpenID Connect 信賴方。1-advanced（FAPI 1.0 Advanced）強制使用回應類型 code id_token、PKCE S256 和以值傳遞的 PS256 請求物件，向權杖端點與 UserInfo 端點出示關係的 TLS 用戶端憑證（fedClientCertificate），使合作夥伴可將其存取權杖繫結至該憑證（RFC 8705），使用 private_key_jwt 驗證，或在 fedTokenAuth 為 tls_client_auth 時使用該憑證驗證，且不使用 DPoP。2-security（FAPI 2.0 Security Profile）強制使用探索、推送授權請求、回應類型 code、PKCE S256、private_key_jwt 和 DPoP。2-message-signing 在該推送請求中加入 PS256 請求物件，並使用簽章的授權回應（JARM）。無論 fedTokenAuth 如何設定，2.x 設定檔都會強制使用 private_key_jwt。本服務不作為 CIBA 用戶端，只有 1-advanced 會出示用戶端憑證。"
   },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "僅適用於 OPENID CONNECT，僅適用於 fedFapi（#2694）。本服務以本領域的金鑰簽署其 private_key_jwt 與請求物件所用的演算法：PS256（留空，預設值）或 ES256，即 FAPI 1.0 Advanced 與 FAPI 2.0 指定的兩種；或者 ML-DSA-44、ML-DSA-65、ML-DSA-87（RFC 9964）或七種複合 ML-DSA 演算法之一，任何 FAPI 設定檔都未指定它們，它們供已表明接受它們的合作夥伴使用。在合作夥伴處註冊的金鑰（fedRegister）以及 token_endpoint_auth_signing_alg 與 request_object_signing_alg 隨之變更。在 keys.postQuantumSigning 關閉時選擇後量子演算法會改以 PS256 簽署，並只提示一次（STS-KEYS-0178）。"
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security 與 2-message-signing，以及 BLUESKY（atproto-oauth）關係（#2694）。為每次登入產生、用於簽署其 DPoP 證明（RFC 9449）的金鑰之演算法：ES256（留空，預設值）、ES384、EdDSA（Ed25519）、ML-DSA-44、ML-DSA-65、ML-DSA-87 或七種複合 ML-DSA 演算法之一。若 Bluesky 伺服器的中繼資料中 dpop_signing_alg_values_supported 未列出該演算法，則會拒絕登入並指明該演算法（STS-FED-0270）；AT Protocol 的伺服器只列出 ES256。在 keys.postQuantumSigning 關閉時選擇後量子演算法會產生 ES256 金鑰，並只提示一次（STS-KEYS-0178）。"
+  },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
     "text": "僅限 OPENID CONNECT。TRUE 會回應此關係的登入發起端點 /federation/initiate-login/{id}，夥伴將其註冊為 initiate_login_uri（OpenID Connect Core 1.0 第 4 節）：由夥伴發起的登入，在 iss 中標明自身，且 iss 必須是 fedPeer。login_hint 會被轉交，target_link_uri 僅在指向本服務上的路徑時才會被跟隨。FALSE 為預設值，會拒絕它：否則任何頁面都能在某人的瀏覽器中發起登入。"

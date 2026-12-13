@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "Concesión SAML 2.0 bearer",
   "signingKey.thumbprint": "Huella digital",
   "signingKey.key": "Clave",
+  "signingKey.keyCa": "La de la autoridad de certificación (predeterminada)",
   "signingKey.assertAs": "Afirma como",
   "signingKey.goodUntil": "Válida hasta",
   "signingKey.certificate": "Su certificado (público: esta es la mitad que cualquiera puede tener)",
