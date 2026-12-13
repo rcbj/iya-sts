@@ -17031,7 +17031,9 @@ const CODES = [
     spec: '[MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13)' },
   { code: 'STS-KRB-0171',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER checksum did not ' +
-      'verify under the TGT session key at key usage 26 (#186).',
+      'verify at key usage 26 under the TGS-REQ Authenticator\'s subkey, ' +
+      'or under the TGT session key when the Authenticator carried none ' +
+      '(#186, #2704).',
     spec: '[MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41)' },
   { code: 'STS-KRB-0172',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER carried a nonce that ' +

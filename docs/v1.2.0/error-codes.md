@@ -3551,7 +3551,7 @@ Raised from: kerberos/.
 | `STS-KRB-0168` | A TGS-REQ's ticket or Authenticator carried AD-fx-fast-used (72) and the request was not armored with FAST. | RFC 6113 section 5.4.2: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0169` | A user-to-user TGS-REQ (ENC-TKT-IN-SKEY) was refused: no additional ticket, not a TGT of this realm, it did not open or had expired, it was issued to another server than the one named, or its session key is an enctype the mode withholds. | RFC 4120 section 3.3.3: KDC_ERR_BADOPTION (13), KRB_AP_ERR_BAD_INTEGRITY (31), KRB_AP_ERR_TKT_EXPIRED (32), KDC_ERR_SERVER_NOMATCH (26), KDC_ERR_ETYPE_NOSUPP (14) |
 | `STS-KRB-0170` | An S4U2Self request's PA-S4U-X509-USER did not decode (#186). | [MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13) |
-| `STS-KRB-0171` | An S4U2Self request's PA-S4U-X509-USER checksum did not verify under the TGT session key at key usage 26 (#186). | [MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41) |
+| `STS-KRB-0171` | An S4U2Self request's PA-S4U-X509-USER checksum did not verify at key usage 26 under the TGS-REQ Authenticator's subkey, or under the TGT session key when the Authenticator carried none (#186, #2704). | [MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0172` | An S4U2Self request's PA-S4U-X509-USER carried a nonce that is not the request body's (#186). | [MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13) |
 | `STS-KRB-0173` | An S4U2Self request's PA-S4U-X509-USER certificate names nobody in this realm: not issued to a person by its certificate authority, revoked, or without clientAuth (#186). | [MS-SFU] 2.2.2: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0174` | An S4U2Self request's PA-S4U-X509-USER named one user and its certificate another (#186). | [MS-SFU] 2.2.2: KDC_ERR_CLIENT_NAME_MISMATCH (75) |
