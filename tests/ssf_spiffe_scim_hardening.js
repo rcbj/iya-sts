@@ -154,6 +154,21 @@ async function federatedBundles(t) {
   t.equal(realms.run(a,
                      function () { return ca.federatedBundle(defaultDomain); }),
           null, 'a lookup of a served name answers null');
+  // A name that is not a trust domain holds nothing and never reaches the
+  // store (#2698): the fuzz run's unpaired surrogates and NUL made the
+  // store's delete throw, and the act answered 500.
+  let thrown = null;
+  let gone = null;
+  try {
+    gone = realms.run(a, function () {
+      return ca.deleteFederatedBundle('\uD800\u0000\uDFFF.example');
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  t.check(thrown === null && gone === false, 'deleting a name that is not a ' +
+          'trust domain answers "not held" and throws nothing',
+          String(thrown && thrown.message));
   realms.run(a, function () { ca.deleteFederatedBundle(foreign); });
   log.debug("Leaving federatedBundles().");
 }

@@ -363,7 +363,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `credentialId` | string | yes | base64url, as WebAuthn produced it. |
-| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. |
+| `evidence` | string |  | How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. The text is trimmed first, so 8 characters of white space do not count; a longer text is cut to 500 characters in the audit row. |
 | `user` | string |  | Accepted for `username`. |
 | `username` | string | yes |  |
 

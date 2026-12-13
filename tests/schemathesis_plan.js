@@ -319,11 +319,11 @@ function codeMemberSection(t) {
     return source.slice(at, source.indexOf("\n};", at));
   };
   const named = new Set();
-  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}(get[A-Za-z]+):/gm) || [])
+  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}([a-z][A-Za-z]+):/gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace(":", ""));
     });
-  (table("DRAWN_PLAIN_CODES").match(/^ {2}'(get[A-Za-z]+) /gm) || [])
+  (table("DRAWN_PLAIN_CODES").match(/^ {2}'([a-z][A-Za-z]+) /gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace("'", ""));
     });
@@ -333,6 +333,47 @@ function codeMemberSection(t) {
   t.equal(JSON.parse(listed.stdout).join(","), Array.from(named).sort()
     .join(","), "the diagnostic reads are the response-model test's rows");
   t.log.debug("Leaving codeMemberSection().");
+}
+
+// #1394: the measurements record and never fail, and are off unless named.
+// The knob is read per cell, so each case sets and restores it.
+function measureSection(t) {
+  t.log.debug("Entering measureSection().");
+  const before = process.env.STS_SCHEMATHESIS_MEASURE;
+  try {
+    delete process.env.STS_SCHEMATHESIS_MEASURE;
+    t.equal(kit.measuredChecks().length, 0,
+      "no measurement runs unless STS_SCHEMATHESIS_MEASURE names one");
+    process.env.STS_SCHEMATHESIS_MEASURE = " conforming ";
+    t.equal(kit.measuredChecks().join(","), "conforming_refused",
+      "`conforming` enables the conforming-body measurement");
+    process.env.STS_SCHEMATHESIS_MEASURE = "conformin";
+    let threw = false;
+    try {
+      kit.measuredChecks();
+    } catch (e) {
+      t.log.debug("Caught in measureSection(): " + ((e && e.message) || e));
+      threw = /conformin/.test(String(e && e.message));
+    }
+    t.check(threw, "a misspelt measurement is refused, not ignored");
+  } finally {
+    if (before === undefined) {
+      delete process.env.STS_SCHEMATHESIS_MEASURE;
+    } else {
+      process.env.STS_SCHEMATHESIS_MEASURE = before;
+    }
+  }
+  // Never a verdict: the measurement is no invariant, and its check returns
+  // on every path rather than raising.
+  t.check(kit.CUSTOM_CHECKS.indexOf("conforming_refused") < 0,
+    "the conforming-body measurement is not one of the invariants");
+  const hooks = fs.readFileSync(path.join(__dirname, "schemathesis",
+    "sts_checks.py"), "utf8");
+  const body = (hooks.split("def conforming_refused(")[1] || "")
+    .split("\n\n\n")[0];
+  t.check(body.length > 0 && !/raise /.test(body),
+    "sts_checks.py registers conforming_refused, and it never raises");
+  t.log.debug("Leaving measureSection().");
 }
 
 // A wedged store is answered 503 with Retry-After, which the checks allow, so
@@ -408,6 +449,7 @@ function run(t) {
   bodyTypeSection(t);
   egressRouteSection(t);
   storeProblemSection(t);
+  measureSection(t);
 
   // The plan is internally well-formed.
   const problems = kit.validate();
