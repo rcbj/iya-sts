@@ -668,6 +668,16 @@ async function test() {
               assert.deepStrictEqual(v.claims.cnf, { jkt: clientJkt });
               assert.ok(v.claims.exp > v.claims.iat);
             });
+      // #2694: /gnap/keys said `alg: RS256` whatever signed the token. It
+      // must name the alg and kid of the JWS a resource server is handed,
+      // which is what it reads to pick its verification key.
+      check("jwt-signed: /gnap/keys names the alg and kid the token's JWS " +
+            "header carries", function () {
+              const v = verifyJws(token.value, jwks);
+              assert.ok(material.jwt, JSON.stringify(material));
+              assert.strictEqual(material.jwt.alg, v.header.alg);
+              assert.strictEqual(material.jwt.kid, v.header.kid);
+            });
     } else if (format === "jwt-encrypted") {
       check("jwt-encrypted: this file's RSA private key opens the JWE, and " +
             "the JWS inside verifies", function () {

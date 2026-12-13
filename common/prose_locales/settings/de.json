@@ -631,6 +631,14 @@
     "en": "4c24e750f8d05ea3",
     "text": "Das Tokenformat nach RFC 9767, das ausgestellt wird, wenn nichts Spezielleres entscheidet. Der Reihe nach entscheidet: ein registrierter Ressourcensatz, der die Formate nennt, die sein Ressourcenserver akzeptiert, das gnapAccessTokenFormat des Ressourcenservers, das gnapAccessTokenFormat des Clients, dann dieser Wert."
   },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "Signaturalgorithmus für JWT-Zugriffstoken"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "Der JWS-Algorithmus der Zugriffstoken jwt-signed und jwt-encrypted (RFC 9767), mit dem Schlüssel dieses Bereichs dafür; GET /gnap/keys nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. default ist der Standardalgorithmus des Bereichs (RS256 oder unter keys.pqcOnly der Post-Quanten-Algorithmus), wie bisher. Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. Ein bereits ausgestelltes Token wird mit dem Algorithmus geprüft, den es nennt."
+  },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
     "text": "Angebotene Tokenformate"
@@ -3072,8 +3080,8 @@
     "text": "Signaturalgorithmus des Access-Tokens"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "Der JWS-Algorithmus, mit dem Zugriffstoken (und Aktualisierungstoken) signiert werden, mit dem Schlüssel dieses Bereichs dafür – jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver kann seinen eigenen haben (access_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs."
+    "en": "d4a144d325a65d54",
+    "text": "Der JWS-Algorithmus, mit dem Zugriffstoken signiert werden (und Aktualisierungstoken, solange oauth2.refreshTokenSigningAlg access-token ist), mit dem Schlüssel dieses Bereichs dafür – jeder wird im JWKS veröffentlicht. Standardmäßig ES384 (#2529, die klassische Signatur von CNSA 1.0; eine von 1.1 aktualisierte Installation behält default). default ist RS256, und PS256 unter FAPI 1.0 Advanced, das außerdem alles außer PS256 oder ES256 ablehnt. Ein benannter Autorisierungsserver kann seinen eigenen haben (access_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3491,6 +3499,14 @@
     "en": "c94aa6306d1eaa03",
     "text": "Wie lange eine Software-Erklärung gültig ist, die dieser Vertrauensbereich AUSSTELLT — ihr `exp`, in Sekunden nach der Ausstellung —, sofern die Ausstellungsanfrage nicht eine eigene Gültigkeitsdauer nennt. Standardmäßig ein Jahr, weil eine Erklärung mit einer Ausgabe der Software ausgeliefert wird und nicht bei jeder Registrierung geholt wird. NULL stellt eine Erklärung ganz ohne `exp` aus, was RFC 7591 zulässt. Eine Änderung verschiebt keine bereits ausgestellte Erklärung; ihr `exp` steht in ihrer Signatur."
   },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "Signaturalgorithmus für ausgestellte Software Statements"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "Der JWS-Algorithmus, mit dem ein Software Statement signiert wird, das dieser Bereich AUSSTELLT (RFC 7591 Abschnitt 2.3), mit dem Schlüssel dieses Bereichs dafür. Standardmäßig RS256, wie bisher. Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. Nur dieser Dienst prüft ein Statement, das er ausgestellt hat, mit dem Algorithmus, den das Statement nennt, sodass eine Änderung kein bereits ausgestelltes Statement verwaist."
+  },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
     "text": "Rotiertes Client-Geheimnis noch so lange gültig lassen (Sekunden)"
@@ -3632,8 +3648,8 @@
     "text": "Algorithmus, mit dem signed_metadata signiert wird"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "Der JWS-Algorithmus des Members `signed_metadata` im Dokument nach RFC 8414, in der OpenID Provider Configuration und in den Ausstellermetadaten von OID4VCI. Jeder Wert ist einer, für den dieser Vertrauensbereich einen Schlüssel hält, und jeder Schlüssel liegt in /oauth2/jwks unter seiner eigenen kid. ML-DSA-44, -65 und -87 werden angeboten; SLH-DSA und die Composites nicht, weil manche signierten Metadaten auf dem Thread der Anfrage signiert werden. Ein Wert, mit dem der Vertrauensbereich nicht signieren darf (RS256 unter keys.pqcOnly, oder einer, den keys.signingAlgorithms auslässt), signiert stattdessen mit dem Standardalgorithmus des Vertrauensbereichs. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
+    "en": "d0f3b3c743e84a4a",
+    "text": "Der JWS-Algorithmus des Members `signed_metadata` im Dokument nach RFC 8414, in der OpenID Provider Configuration und in den Ausstellermetadaten von OID4VCI. Jeder Wert ist einer, für den dieser Vertrauensbereich einen Schlüssel hält, und jeder Schlüssel liegt in /oauth2/jwks unter seiner eigenen kid. ML-DSA-44, -65 und -87 und die sieben zusammengesetzten ML-DSA-Algorithmen werden angeboten; SLH-DSA nicht, weil manche signierten Metadaten auf dem Thread der Anfrage signiert werden. Ein Post-Quanten-Wert erfordert eingeschaltetes keys.postQuantumSigning. Ein Wert, mit dem der Vertrauensbereich nicht signieren darf (RS256 unter keys.pqcOnly, einer, den keys.signingAlgorithms auslässt), signiert stattdessen mit dem Standardalgorithmus des Vertrauensbereichs. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält RS256, vom Upgrade-Skript geschrieben."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -5439,6 +5455,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "Wie lange nach der Signatur die Zugriffstoken-Statusliste angibt, gültig zu sein (ihr exp). Ein Ressourcenserver darf eine Liste darüber hinaus nicht verwenden."
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "Signaturalgorithmus der Statusliste für Zugriffstoken"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "6cbbe23648183891",
+    "text": "Der Algorithmus, mit dem die Statusliste für Zugriffstoken des Bereichs signiert wird, sowohl in ihrer JWT- als auch in ihrer CWT-Form, mit dem Schlüssel dieses Bereichs dafür; das Token nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. Standardmäßig RS256, wie bisher. ML-DSA-44, -65 und -87 sind Post-Quanten-Algorithmen und erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen werden nicht angeboten: Die CWT-Form hat keinen Bezeichner für sie. Eine geänderte Auswahl wirkt beim nächsten Abruf."
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "Meiste behaltene widerrufene Token-Kennungen je Bereich"
@@ -5470,6 +5494,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "Im Modus RFC 9700 darf eine registrierte LOOPBACK-Weiterleitungs-URI (127.0.0.1, [::1] oder localhost) auf jedem Port übereinstimmen — RFC 8252 Abschnitt 7.3, weil eine native Anwendung keinen reservieren kann. Alles andere an der URI muss weiterhin exakt übereinstimmen, und der Host muss dasselbe Literal sein. EIN als Vorgabe, weil RFC 9700 sagt, ein Autorisierungsserver MUSS es erlauben; das AUSschalten macht diesen Server absichtlich nicht konform, was zeigt, was ein Client einer nativen Anwendung erlebt, wenn er einen Server trifft, der dies falsch gemacht hat."
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "Signatur des Aktualisierungstokens: Algorithmus (alg)"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "Der JWS-Algorithmus des signierten JWT in jedem Aktualisierungstoken, mit dem Schlüssel dieses Bereichs dafür; die JWE darum sind oauth2.refreshTokenEncryptionAlg und oauth2.refreshTokenEncryptionEnc. access-token, der Standard, signiert es mit dem Algorithmus des Zugriffstokens, wie bisher. Ein benannter Autorisierungsserver kann seinen eigenen haben (refresh_token_signing_alg). Die Post-Quanten-Optionen (ML-DSA, SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen) erfordern eingeschaltetes keys.postQuantumSigning; ist es ausgeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. Unter FAPI 1.0 Advanced wird alles außer PS256 oder ES256 durch PS256 ersetzt. Ein bereits ausgestelltes Aktualisierungstoken wird eingelöst, was auch immer hier steht."
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -8368,8 +8400,8 @@
     "text": "Schlüsselalgorithmus eines vom Bereich erzeugten DID-Schlüssels"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "Der Algorithmus eines Schlüssels, den der Bereich für die DID einer Person erzeugt, in den Verwahrungsmodi `realm` und `download`: ES256 (P-256), ES384 (P-384) oder EdDSA (Ed25519). Eine Wallet wählt in der Verwahrung `wallet` ihren eigenen Schlüssel. Ein bereits veröffentlichter Schlüssel behält seinen Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält ES256, vom Upgrade-Skript geschrieben."
+    "en": "2e492d80e3cda756",
+    "text": "Der Algorithmus eines Schlüssels, den der Bereich für die DID einer Person erzeugt, in den Verwahrungsmodi `realm` und `download`: ES256 (P-256), ES384 (P-384) oder EdDSA (Ed25519), oder ML-DSA-44, ML-DSA-65, ML-DSA-87 oder einer der sieben zusammengesetzten ML-DSA-Algorithmen, ein AKP-Schlüssel (RFC 9964), der eingeschaltetes keys.postQuantumSigning erfordert und ES384 ist, solange es ausgeschaltet ist. Eine Wallet wählt in der Verwahrung `wallet` ihren eigenen Schlüssel. Ein bereits veröffentlichter Schlüssel behält seinen Algorithmus. Standardmäßig ES384 (2026-12-08, #2529): CNSA 1.0 der NSA nennt ECDSA P-384 als die klassische Signatur; eine von 1.1 aktualisierte Installation behält ES256, vom Upgrade-Skript geschrieben."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",

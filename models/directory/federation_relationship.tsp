@@ -481,6 +481,24 @@ model FederationRelationship {
     kind: "single",
     role: "service-provider",
     from: "this register",
+    allowed: #["PS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519", "ML-DSA-87-Ed448"],
+    what: "OPENID CONNECT, fedFapi ONLY (#2694). The algorithm this service signs its private_key_jwt and its request object with, under this realm's key: PS256 (empty, the default) or ES256, the two FAPI 1.0 Advanced and FAPI 2.0 name; or ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) or one of the seven composite ML-DSA algorithms, which no FAPI profile names and which are for a partner that has said it takes them. The key registered at the partner (fedRegister) and token_endpoint_auth_signing_alg and request_object_signing_alg follow it. A post-quantum choice while keys.postQuantumSigning is off signs PS256, said once (STS-KEYS-0178)."
+  })
+  fedFapiSigningAlg?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    allowed: #["ES256", "ES384", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519", "ML-DSA-87-Ed448"],
+    what: "fedFapi 2-security AND 2-message-signing, AND A BLUESKY (atproto-oauth) RELATIONSHIP (#2694). The algorithm of the key made for each sign-in that its DPoP proofs (RFC 9449) are signed with: ES256 (empty, the default), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven composite ML-DSA algorithms. A Bluesky server whose metadata lists dpop_signing_alg_values_supported without it refuses the sign-in by name (STS-FED-0270); the AT Protocol's servers list ES256 alone. A post-quantum choice while keys.postQuantumSigning is off makes an ES256 key, said once (STS-KEYS-0178)."
+  })
+  fedDpopAlg?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
     what: "OPENID CONNECT ONLY. TRUE answers this relationship's login initiation endpoint, /federation/initiate-login/{id}, which the partner registers as initiate_login_uri (OpenID Connect Core 1.0 section 4): a sign-in the PARTNER starts, naming itself in iss, which must be fedPeer. A login_hint is passed on, and a target_link_uri is followed only to a path on this service. FALSE, the default, refuses it: a page anywhere could otherwise start a sign-in in a person's browser."
   })
   fedInitiateLogin?: string;

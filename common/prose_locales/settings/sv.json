@@ -631,6 +631,14 @@
     "en": "4c24e750f8d05ea3",
     "text": "Det RFC 9767-tokenformat som utfärdas när inget mer specifikt avgör. I tur och ordning avgörs det av: en registrerad resursmängd som namnger de format dess resursserver godtar, resursserverns gnapAccessTokenFormat, klientens gnapAccessTokenFormat, och sedan detta."
   },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "Signeringsalgoritm för JWT-åtkomsttoken"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "JWS-algoritmen för åtkomsttoken av typen jwt-signed och jwt-encrypted (RFC 9767), med denna realms nyckel för den; GET /gnap/keys anger alg och kid, och nyckeln finns i /oauth2/jwks. default är realmens standardalgoritm (RS256, eller den postkvantiska under keys.pqcOnly), som tidigare. De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av signerar realmens standardalgoritm i stället. En token som redan utfärdats verifieras med den algoritm den anger."
+  },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
     "text": "Erbjudna tokenformat"
@@ -3072,8 +3080,8 @@
     "text": "Signeringsalgoritm för åtkomsttoken"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "JWS-algoritmen som åtkomsttoken (och uppdateringstoken) signeras med, med denna realms nyckel för den – var och en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation uppgraderad från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också avvisar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan ha en egen (access_token_signing_alg). De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av signerar realmens standardalgoritm i stället."
+    "en": "d4a144d325a65d54",
+    "text": "JWS-algoritmen som åtkomsttoken signeras med (och uppdateringstoken, så länge oauth2.refreshTokenSigningAlg är access-token), med denna realms nyckel för den – var och en publiceras i JWKS. ES384 som standard (#2529, CNSA 1.0:s klassiska signatur; en installation uppgraderad från 1.1 behåller default). default är RS256, och PS256 under FAPI 1.0 Advanced, som också avvisar allt utom PS256 eller ES256. En namngiven auktoriseringsserver kan ha en egen (access_token_signing_alg). De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av signerar realmens standardalgoritm i stället."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3491,6 +3499,14 @@
     "en": "c94aa6306d1eaa03",
     "text": "Hur länge ett software statement som den här sfären UTFÄRDAR är giltigt — dess `exp`, i sekunder efter utfärdandet — om inte utfärdandebegäran anger en egen livslängd. Ett år som standard, eftersom ett statement levereras med en version av programvaran snarare än att hämtas per registrering. NOLL utfärdar ett statement utan någon `exp` alls, vilket RFC 7591 tillåter. En ändring flyttar inte ett statement som redan utfärdats; dess `exp` ligger inom dess signatur."
   },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "Signeringsalgoritm för utfärdade software statements"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "JWS-algoritmen som ett software statement som denna realm UTFÄRDAR (RFC 7591 avsnitt 2.3) signeras med, med denna realms nyckel för den. RS256 som standard, som tidigare. De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. Endast den här tjänsten verifierar ett statement den har utfärdat, med den algoritm som statementet anger, så en ändring lämnar inget redan utfärdat statement strandsatt."
+  },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
     "text": "Låt en roterad klienthemlighet fortsätta fungera i (sekunder)"
@@ -3632,8 +3648,8 @@
     "text": "Algoritm som signed_metadata signeras med"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 erbjuds; SLH-DSA och de sammansatta algoritmerna gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, eller ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
+    "en": "d0f3b3c743e84a4a",
+    "text": "JWS-algoritmen för medlemmen `signed_metadata` i RFC 8414-dokumentet, OpenID Provider Configuration och OID4VCI-utfärdarens metadata. Varje värde är ett som den här sfären har en nyckel för, och varje nyckel finns i /oauth2/jwks under sin egen kid. ML-DSA-44, -65 och -87 och de sju sammansatta ML-DSA-algoritmerna erbjuds; SLH-DSA gör det inte, eftersom viss signerad metadata signeras på begärandetråden. Ett postkvantiskt värde kräver att keys.postQuantumSigning är på. Ett värde som sfären inte får signera med (RS256 under keys.pqcOnly, ett som keys.signingAlgorithms utelämnar) signerar i stället med sfärens standardalgoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller RS256, skrivet av uppgraderingsskriptet."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -5439,6 +5455,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "Hur länge efter signeringen statuslistan för åtkomsttokens säger att den är giltig (dess exp). En resursserver får inte använda en lista efter det."
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "Signeringsalgoritm för statuslistan för åtkomsttoken"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "6cbbe23648183891",
+    "text": "Algoritmen som realmens statuslista för åtkomsttoken signeras med, i både JWT- och CWT-form, med denna realms nyckel för den; token anger alg och kid, och nyckeln finns i /oauth2/jwks. RS256 som standard, som tidigare. ML-DSA-44, -65 och -87 är postkvantiska och kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. SLH-DSA och de sammansatta ML-DSA-algoritmerna erbjuds inte: CWT-formen har ingen identifierare för dem. Ett ändrat val får verkan vid nästa hämtning."
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "Största antal återkallade token-id:n som sparas per sfär"
@@ -5470,6 +5494,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "I RFC 9700-läget, låt en registrerad LOOPBACK-omdirigerings-URI (127.0.0.1, [::1] eller localhost) matcha på vilken port som helst — RFC 8252 avsnitt 7.3, eftersom en nativ applikation inte kan reservera någon. Allt annat i URI:n måste fortfarande matcha exakt, och värden måste vara samma literal. PÅSLAGET som standard eftersom RFC 9700 säger att en auktoriseringsserver MUST tillåta det; att stänga AV det gör den här servern avsiktligt icke-kompatibel, vilket är hur en klient för en nativ app får se vad som händer när den möter en server som har gjort fel här."
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "Signering av uppdateringstoken: algoritm (alg)"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "JWS-algoritmen för den signerade JWT:n inuti varje uppdateringstoken, med denna realms nyckel för den; JWE:n runt den är oauth2.refreshTokenEncryptionAlg och oauth2.refreshTokenEncryptionEnc. access-token, standardvärdet, signerar den med åtkomsttokens algoritm, som tidigare. En namngiven auktoriseringsserver kan ha en egen (refresh_token_signing_alg). De postkvantvalen (ML-DSA, SLH-DSA och de sammansatta ML-DSA-algoritmerna) kräver att keys.postQuantumSigning är på; när den är av signerar realmens standardalgoritm i stället. Under FAPI 1.0 Advanced ersätts allt utom PS256 eller ES256 med PS256. En uppdateringstoken som redan utfärdats löses in vad detta än säger."
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -8368,8 +8400,8 @@
     "text": "Algoritm för en DID-nyckel som sfären skapar"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519). I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller ES256, skrivet av uppgraderingsskriptet."
+    "en": "2e492d80e3cda756",
+    "text": "Algoritmen för en nyckel som sfären skapar för en persons DID, i förvaringslägena `realm` och `download`: ES256 (P-256), ES384 (P-384) eller EdDSA (Ed25519), eller ML-DSA-44, ML-DSA-65, ML-DSA-87 eller en av de sju sammansatta ML-DSA-algoritmerna, en AKP-nyckel (RFC 9964), som kräver att keys.postQuantumSigning är på och är ES384 så länge den är av. I förvaringsläget `wallet` väljer plånboken sin egen nyckel. En nyckel som redan publicerats behåller sin algoritm. ES384 som standard (2026-12-08, #2529): NSA:s CNSA 1.0 anger ECDSA P-384 som den klassiska signaturen; en installation som uppgraderats från 1.1 behåller ES256, skrivet av uppgraderingsskriptet."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",

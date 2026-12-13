@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "SAML 2.0 bearer अनुदान",
   "signingKey.thumbprint": "थंबप्रिंट",
   "signingKey.key": "कुंजी",
+  "signingKey.keyCa": "प्रमाणपत्र प्राधिकरण का (डिफ़ॉल्ट)",
   "signingKey.assertAs": "आप इस रूप में अभिकथन करते हैं",
   "signingKey.goodUntil": "तक मान्य",
   "signingKey.certificate": "आपका प्रमाणपत्र (सार्वजनिक — यह वह आधा है जो कोई भी रख सकता है)",

@@ -145,6 +145,12 @@ model FederationRelationship {
   @fromAttr(#{attr: "fedFapi"})
   `fapi`?: string;
 
+  @fromAttr(#{attr: "fedFapiSigningAlg"})
+  `fapiSigningAlg`?: string;
+
+  @fromAttr(#{attr: "fedDpopAlg"})
+  `dpopAlg`?: string;
+
   @fromAttr(#{attr: "fedInitiateLogin"})
   `initiateLogin`?: string;
 

@@ -524,6 +524,7 @@ Scope: `admin:read`.
 | `relationships[].fedClientSigningKey` | string |  |  |
 | `relationships[].fedContentEncryptionAlgorithm` | string |  |  |
 | `relationships[].fedDiscovery` | string |  |  |
+| `relationships[].fedDpopAlg` | string |  |  |
 | `relationships[].fedEmailsUrl` | string |  |  |
 | `relationships[].fedEnabled` | string |  |  |
 | `relationships[].fedEncryptionKey` | list |  |  |
@@ -531,6 +532,7 @@ Scope: `admin:read`.
 | `relationships[].fedEncryptionKeyType` | string |  |  |
 | `relationships[].fedEndSessionUrl` | string |  |  |
 | `relationships[].fedFapi` | string |  |  |
+| `relationships[].fedFapiSigningAlg` | string |  |  |
 | `relationships[].fedFirstSeen` | string |  |  |
 | `relationships[].fedHomeRealmDomain` | list |  |  |
 | `relationships[].fedHomeRealmDomain[]` | string |  |  |

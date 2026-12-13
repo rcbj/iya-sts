@@ -631,6 +631,14 @@
     "en": "4c24e750f8d05ea3",
     "text": "Ang RFC 9767 token format na ini-issue kapag walang mas tiyak na nagpapasya. Sa pagkakasunod, ang nagpapasya ay: isang naka-register na resource set na nagpapangalan sa mga format na tinatanggap ng resource server nito, ang gnapAccessTokenFormat ng resource server, ang gnapAccessTokenFormat ng client, saka ito."
   },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "Signing algorithm ng JWT access token"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "Ang JWS algorithm ng mga jwt-signed at jwt-encrypted na access token (RFC 9767), gamit ang key ng realm na ito para rito; pinapangalanan ng GET /gnap/keys ang alg at ang kid, at ang key ay nasa /oauth2/jwks. Ang default ay ang default algorithm ng realm (RS256, o ang post-quantum sa ilalim ng keys.pqcOnly), gaya ng dati. Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign. Ang token na nai-issue na ay vine-verify gamit ang algorithm na pinapangalanan nito."
+  },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
     "text": "Mga iniaalok na token format"
@@ -3072,8 +3080,8 @@
     "text": "Signing algorithm ng access token"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "dc6cd815c7fdfa1d",
-    "text": "Ang JWS algorithm na ginagamit sa pag-sign ng mga access token (at mga refresh token), gamit ang key ng realm na ito para rito — bawat isa ay nakalathala sa JWKS. ES384 bilang default (#2529, ang klasikong lagda ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Maaaring may sariling setting ang isang pinangalanang authorization server (access_token_signing_alg). Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign."
+    "en": "d4a144d325a65d54",
+    "text": "Ang JWS algorithm na ginagamit sa pag-sign ng mga access token (at mga refresh token, habang access-token ang oauth2.refreshTokenSigningAlg), gamit ang key ng realm na ito para rito — bawat isa ay nakalathala sa JWKS. ES384 bilang default (#2529, ang klasikong lagda ng CNSA 1.0; ang install na in-upgrade mula 1.1 ay nananatili sa default). Ang default ay RS256, at PS256 sa ilalim ng FAPI 1.0 Advanced, na tumatanggi rin sa anumang hindi PS256 o ES256. Maaaring may sariling setting ang isang pinangalanang authorization server (access_token_signing_alg). Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign."
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3491,6 +3499,14 @@
     "en": "c94aa6306d1eaa03",
     "text": "Gaano katagal valid ang software statement na INI-ISSUE ng realm na ito — ang `exp` nito, sa segundo matapos itong i-issue — maliban kung nagpapangalan ng sariling lifetime ang issue request. Isang taon bilang default, dahil kasama ng isang release ng software ang statement sa halip na kinukuha bawat registration. Ang ZERO ay nag-iissue ng statement na walang anumang `exp`, na pinapayagan ng RFC 7591. Hindi ginagalaw ng pagbabago rito ang statement na na-issue na; nasa loob ng signature nito ang `exp` nito."
   },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "Signing algorithm ng mga nai-issue na software statement"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "Ang JWS algorithm na ginagamit sa pag-sign ng software statement na INI-ISSUE ng realm na ito (RFC 7591 section 2.3), gamit ang key ng realm na ito para rito. RS256 bilang default, gaya ng dati. Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning; kapag naka-off ito, o kapag naka-on ang keys.pqcOnly para sa RS256, ang default algorithm ng realm ang magsa-sign. Ang serbisyong ito lamang ang nagve-verify ng statement na ini-issue nito, gamit ang algorithm na pinapangalanan ng statement, kaya walang statement na nai-issue na ang maiiwang hindi magagamit dahil sa pagbabago."
+  },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
     "text": "Panatilihing gumagana ang na-rotate na client secret nang (segundo)"
@@ -3632,8 +3648,8 @@
     "text": "Algorithm na ipinipirma sa signed_metadata"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87; hindi ang SLH-DSA at ang mga composite, dahil may signed metadata na pinipirmahan sa request thread. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, o isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
+    "en": "d0f3b3c743e84a4a",
+    "text": "Ang JWS algorithm ng `signed_metadata` member ng RFC 8414 document, ng OpenID Provider Configuration at ng OID4VCI issuer metadata. Bawat value ay may key na hawak ang realm na ito, at bawat key ay nasa /oauth2/jwks sa ilalim ng sarili nitong kid. Iniaalok ang ML-DSA-44, -65 at -87 at ang pitong composite ML-DSA algorithm; hindi ang SLH-DSA, dahil may signed metadata na pinipirmahan sa request thread. Ang post-quantum na value ay nangangailangan na naka-on ang keys.postQuantumSigning. Ang value na hindi maaaring gamitin ng realm sa pagpirma (RS256 sa ilalim ng keys.pqcOnly, isang hindi nakalista sa keys.signingAlgorithms) ay pumipirma sa halip gamit ang default algorithm ng realm. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa RS256, na isinulat ng upgrade script."
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -5439,6 +5455,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "Gaano katagal pagkatapos itong pirmahan sinasabi ng access-token status list na valid ito (ang exp nito). Hindi dapat gamitin ng resource server ang listahang lampas na rito."
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "Signing algorithm ng status list ng access token"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "6cbbe23648183891",
+    "text": "Ang algorithm na ginagamit sa pag-sign ng status list ng access token ng realm, sa anyong JWT at sa anyong CWT nito, gamit ang key ng realm na ito para rito; pinapangalanan ng token ang alg at ang kid, at ang key ay nasa /oauth2/jwks. RS256 bilang default, gaya ng dati. Ang ML-DSA-44, -65 at -87 ay post-quantum at nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, o kapag naka-on ang keys.pqcOnly para sa RS256, ang default algorithm ng realm ang magsa-sign. Hindi iniaalok ang SLH-DSA at ang mga composite ML-DSA algorithm: walang identifier para sa mga ito ang anyong CWT. Magkakabisa ang binagong pagpili sa susunod na fetch."
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "Pinakamaraming revoked token id na itinatago bawat realm"
@@ -5470,6 +5494,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "Sa RFC 9700 mode, payagan ang naka-register na LOOPBACK redirect URI (127.0.0.1, [::1] o localhost) na mag-match sa anumang port — RFC 8252 section 7.3, dahil hindi makakapag-reserve ng isa ang native application. Ang lahat ng iba pa tungkol sa URI ay dapat pa ring eksaktong mag-match, at dapat parehong literal ang host. NAKA-ON bilang default dahil sinasabi ng RFC 9700 na DAPAT itong payagan ng authorization server; ang pag-OFF dito ay sinasadyang ginagawang hindi compliant ang server na ito, na siyang paraan para ipakita sa native-app client kung ano ang nangyayari kapag nakatagpo ito ng server na mali rito."
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "Pag-sign ng refresh token: algorithm (alg)"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "Ang JWS algorithm ng signed JWT sa loob ng bawat refresh token, gamit ang key ng realm na ito para rito; ang JWE na nakapaligid dito ay oauth2.refreshTokenEncryptionAlg at oauth2.refreshTokenEncryptionEnc. Ang access-token, ang default, ay nagsa-sign dito gamit ang algorithm ng access token, gaya ng dati. Maaaring may sariling setting ang isang pinangalanang authorization server (refresh_token_signing_alg). Ang mga post-quantum na pagpipilian (ML-DSA, SLH-DSA at ang mga composite ML-DSA algorithm) ay nangangailangan na naka-on ang keys.postQuantumSigning; kapag naka-off ito, ang default algorithm ng realm ang magsa-sign. Sa ilalim ng FAPI 1.0 Advanced, anumang hindi PS256 o ES256 ay pinapalitan ng PS256. Ang refresh token na nai-issue na ay tinatanggap anuman ang sabihin nito."
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -8368,8 +8400,8 @@
     "text": "Algorithm ng susi ng DID na ginawa ng realm"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519). Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa ES256, na isinulat ng upgrade script."
+    "en": "2e492d80e3cda756",
+    "text": "Ang algorithm ng susing ginagawa ng realm para sa DID ng isang tao, sa mga custody mode na `realm` at `download`: ES256 (P-256), ES384 (P-384) o EdDSA (Ed25519), o ML-DSA-44, ML-DSA-65, ML-DSA-87 o isa sa pitong composite ML-DSA algorithm, isang AKP key (RFC 9964), na nangangailangan na naka-on ang keys.postQuantumSigning at ES384 habang naka-off ito. Sa custody na `wallet`, ang wallet ang pumipili ng sarili nitong susi. Pinananatili ng susing nailathala na ang algorithm nito. ES384 bilang default (2026-12-08, #2529): pinapangalanan ng CNSA 1.0 ng NSA ang ECDSA P-384 bilang classical na pirma; ang install na in-upgrade mula 1.1 ay nananatili sa ES256, na isinulat ng upgrade script."
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
