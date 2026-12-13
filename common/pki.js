@@ -1004,6 +1004,91 @@ function signingKeyAlgorithms(realmId, purposeId) {
   return out;
 }
 
+// THE FAMILY A PERSON IS SHOWN BESIDE A SIGNING KEY ALGORITHM (#2713). The
+// portal's key-algorithm choice drew the bare id (`ml-dsa-65`); the console
+// draws the registry's label, which names the algorithm but not what kind of
+// thing it is, and a person choosing a key wants to know whether it is
+// post-quantum, and if it is composite, what it is paired with. The answer is
+// a TOKEN, never words: the account API stays language-free and the
+// browser draws the token from its own catalog (`signingKey.keyFamily.*`),
+// so a new token owes a key in every portal catalog —
+// `tests/portal_key_algorithm_labels.js` fails otherwise. It is read off the
+// registry's descriptor (`family`, `use`, `kind`), never off a list written
+// here, so an algorithm added to the registry is classified or is null.
+/**
+ * The family token of a signing key algorithm.
+ *
+ * @param keyAlgId - the key algorithm id
+ * @returns `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`,
+ *   `composite-eddsa` or `composite-rsa`; null for an id that is unknown or
+ *   cannot sign (ML-KEM)
+ */
+function signingKeyFamily(keyAlgId) {
+  log.debug('Entering signingKeyFamily(). ' + keyAlgId);
+  const id = String(keyAlgId || '');
+  const desc = stsCrypto.keyMaterialKeyAlg(id);
+  let out = null;
+  if (!desc) {
+    out = null;
+  } else if (desc.kind !== 'pqc') {
+    // RSA, ECDSA and EdDSA: what every relying party has verified for years.
+    out = 'classical';
+  } else if (desc.use !== 'sig') {
+    // ML-KEM establishes keys and signs nothing.
+    out = null;
+  } else if (desc.family === 'ML-DSA') {
+    out = 'ml-dsa';
+  } else if (desc.family === 'SLH-DSA') {
+    out = 'slh-dsa';
+  } else if (desc.family === 'Composite ML-DSA') {
+    // The traditional half is named in the id after the ML-DSA parameter set
+    // (draft-ietf-lamps-pq-composite-sigs): `mldsa65-ecdsa-p384-sha512`,
+    // `mldsa44-ed25519-sha512`, `mldsa87-ed448-shake256`,
+    // `mldsa65-rsa3072-pss-sha512`.
+    const traditional = id.split('-')[1] || '';
+    out = traditional === 'ecdsa' ? 'composite-ecdsa'
+      : /^ed(25519|448)$/.test(traditional) ? 'composite-eddsa'
+      : /^rsa\d+$/.test(traditional) ? 'composite-rsa' : null;
+  }
+  log.debug('Leaving signingKeyFamily(). ' + out);
+  return out;
+}
+
+// WHAT A SIGNING KEY PAIR ASKED FOR WITH NO KEY ALGORITHM IS ISSUED WITH: the
+// Issuing CA's own, raised to the smallest RSA size the realm's floors admit
+// for the purpose when it is under one (#2543). `issueSigningKeyPair()`
+// decides it through this, and the portal names it on its default choice
+// (#2713), so the two cannot disagree about what "the certificate
+// authority's" is.
+/**
+ * The key algorithm an unnamed request would be issued with.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purposeId - `jwt` (the default) or `saml`
+ * @param keyAlgId - the Issuing CA's key algorithm, when the caller holds it
+ * @returns the id, or '' where the realm has no hierarchy
+ */
+function defaultSigningKeyAlg(realmId, purposeId, keyAlgId) {
+  log.debug('Entering defaultSigningKeyAlg().');
+  const id = realmIdOf(realmId);
+  const purpose = String(purposeId || 'jwt');
+  let chosen = String(keyAlgId || '');
+  if (!chosen) {
+    const chain = rawChainFor(id);
+    chosen = chain ? String(chain.keyAlg || '') : '';
+  }
+  const asIs = chosen ? stsCrypto.keyMaterialKeyAlg(chosen) : null;
+  if (asIs && signingKeyFloorProblem(id, purpose, asIs)) {
+    const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
+      return !signingKeyFloorProblem(id, purpose,
+                                     stsCrypto.keyMaterialKeyAlg(one));
+    })[0];
+    chosen = raised || chosen;
+  }
+  log.debug('Leaving defaultSigningKeyAlg(). ' + chosen);
+  return chosen;
+}
+
 // The signature algorithms a key of this kind can produce. Handed the KEY
 // algorithm id, because that is what a form has — offering ECDSA against an RSA
 // key produces a Web Crypto error naming neither.
@@ -4221,16 +4306,10 @@ async function issueSigningKeyPair(realmId, opts) {
   // (#2543): an upgraded realm's Issuing CA may be RSA-2048 under a 3072-bit
   // floor, and the portal and the console's default ask for "the CA's".
   // The smallest RSA size the floor admits keeps the family; the CA's key
-  // signs the leaf whatever the leaf's size.
+  // signs the leaf whatever the leaf's size. `defaultSigningKeyAlg()` is the
+  // one copy, which the portal's default choice names (#2713).
   if (!options.keyAlg && !encryption) {
-    const asIs = stsCrypto.keyMaterialKeyAlg(keyAlgId);
-    if (asIs && signingKeyFloorProblem(id, purpose.id, asIs)) {
-      const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
-        return !signingKeyFloorProblem(id, purpose.id,
-                                       stsCrypto.keyMaterialKeyAlg(one));
-      })[0];
-      keyAlgId = raised || keyAlgId;
-    }
+    keyAlgId = defaultSigningKeyAlg(id, purpose.id, keyAlgId) || keyAlgId;
   }
   const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
   if (!keyDesc) {
@@ -18705,6 +18784,8 @@ module.exports = {
   DEFAULT_SIG_ALG: DEFAULT_SIG_ALG,
   keyAlgorithms: keyAlgorithms,
   signingKeyAlgorithms: signingKeyAlgorithms,
+  signingKeyFamily: signingKeyFamily,
+  defaultSigningKeyAlg: defaultSigningKeyAlg,
   signatureAlgorithms: signatureAlgorithms,
   alternativeKeyAlgs: alternativeKeyAlgs,
   // Whether an alternative key's signatures fit the process listener's

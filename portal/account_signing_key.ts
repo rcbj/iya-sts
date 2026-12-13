@@ -196,29 +196,69 @@ class AccountSigningKey {
   // the portal offers nothing `issueSigningKeyPair()` would refuse. Without
   // a certificate authority there is nothing to offer and the form is not
   // drawn; the list is then empty rather than an error.
+  //
+  // EACH WITH ITS NAME AND ITS FAMILY (#2713), because the select drew the
+  // bare id (`ml-dsa-65`) and a person cannot be expected to know one. The
+  // name is the registry's label, the one the console's leaf form draws, and
+  // a proper noun in every language; the family is `pki.signingKeyFamily()`'s
+  // TOKEN, which the browser draws from its catalog — the API stays
+  // language-free. An algorithm with no family is left out: ML-KEM, which
+  // the console's application forms offer for an encryption certificate and
+  // which can sign no assertion, was on this list with #2694.
   /**
-   * The key algorithm ids a signing key pair of one profile may be issued
-   * with.
+   * The key algorithms a signing key pair of one profile may be issued
+   * with, each named and classified.
    *
    * @param purpose - the profile's id, `jwt` or `saml`
-   * @returns the ids
+   * @returns `[{ id, name, family }]`
    */
-  keyAlgsFor(purpose: string): string[] {
+  keyAlgChoicesFor(purpose: string): Json[] {
     const { log, pki } = this.deps;
-    log.debug("Entering AccountSigningKey.keyAlgsFor(). " + purpose);
-    let ids: string[] = [];
+    log.debug("Entering AccountSigningKey.keyAlgChoicesFor(). " + purpose);
+    let out: Json[] = [];
     try {
-      ids = (pki.signingKeyAlgorithms(undefined, purpose) || [])
-        .map(function (one: Json): string {
-          return String(one.id);
+      out = (pki.signingKeyAlgorithms(undefined, purpose) || [])
+        .map(function (one: Json): Json {
+          return { id: String(one.id),
+                   name: String(one.label || one.id)
+                     .replace(/ \(composite\)$/, ''),
+                   family: pki.signingKeyFamily(String(one.id)) };
+        })
+        .filter(function (one: Json): boolean {
+          return !!one.family;
         });
     } catch (e) {
-      log.debug("Caught in AccountSigningKey.keyAlgsFor(): " +
+      log.debug("Caught in AccountSigningKey.keyAlgChoicesFor(): " +
                 ((e && e.message) || e));
-      ids = [];
+      out = [];
     }
-    log.debug("Leaving AccountSigningKey.keyAlgsFor(). " + ids.length);
-    return ids;
+    log.debug("Leaving AccountSigningKey.keyAlgChoicesFor(). " + out.length);
+    return out;
+  }
+
+  // WHAT THE FORM'S FIRST CHOICE, "the certificate authority's", IS (#2713):
+  // the Issuing CA's key algorithm as `issueSigningKeyPair()` would raise it
+  // for this profile, so the default is named rather than implied. Empty
+  // without a hierarchy, when the form is not drawn anyway.
+  /**
+   * The key algorithm an unnamed request of one profile is issued with.
+   *
+   * @param purpose - the profile's id, `jwt` or `saml`
+   * @returns the id, or ''
+   */
+  defaultKeyAlgFor(purpose: string): string {
+    const { log, pki } = this.deps;
+    log.debug("Entering AccountSigningKey.defaultKeyAlgFor(). " + purpose);
+    let out = '';
+    try {
+      out = String(pki.defaultSigningKeyAlg(undefined, purpose) || '');
+    } catch (e) {
+      log.debug("Caught in AccountSigningKey.defaultKeyAlgFor(): " +
+                ((e && e.message) || e));
+      out = '';
+    }
+    log.debug("Leaving AccountSigningKey.defaultKeyAlgFor(). " + out);
+    return out;
   }
 
   // The signed-in person's `mail`, off their own entry, for the rfc822Name a
@@ -337,6 +377,7 @@ class AccountSigningKey {
       reasons: (personAssertions.REVOCATION_REASONS || []).slice(0),
       profiles: SIGNING_KEY_PROFILES.map(function (profile) {
         const mine = self.heldProfile(held, profile);
+        const choices = self.keyAlgChoicesFor(profile.id);
         return { id: profile.id, rfc: profile.rfc,
                  grantType: profile.grantType,
                  held: mine,
@@ -344,7 +385,13 @@ class AccountSigningKey {
                  // this realm's floors admit for the profile, post-quantum
                  // ones among them; the form's first choice, empty, is the
                  // certificate authority's, as it always was.
-                 keyAlgs: self.keyAlgsFor(profile.id),
+                 keyAlgs: choices.map(function (one: Json): string {
+                   return one.id;
+                 }),
+                 // The same, named and classified, and the default the
+                 // empty choice stands for (#2713).
+                 keyAlgChoices: choices,
+                 defaultKeyAlg: self.defaultKeyAlgFor(profile.id),
                  // Every unexpired key pair counts, revoked ones too,
                  // but one a rotation replaced (#2373).
                  atCap: max > 0 && !!held &&
