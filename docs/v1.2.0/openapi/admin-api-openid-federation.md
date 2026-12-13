@@ -409,7 +409,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `delegation` | string |  | A trust-mark-delegation+jwt. |
+| `delegation` | string |  | A trust-mark-delegation+jwt. When given it is a trust-mark-delegation+jwt whose `trust_mark_type` is `type` and whose `sub` is this realm's Entity Identifier (7.2.1). |
 | `lifetimeS` | integer |  | Seconds each mark lives; oidfed.trustMarkLifetimeS when absent. |
 | `logoUri` | string |  |  |
 | `ref` | string |  |  |

@@ -124,7 +124,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | any JSON |  |  |
+| (the answer) | any JSON |  | Name the attribute in `attribute` or its alias `name`; one of them must be non-blank. |
 
 **200**: What is selected now, and what the sweep did.
 
@@ -351,7 +351,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | any JSON |  |  |
+| (the answer) | any JSON |  | Name the attribute in `attribute` or its alias `name`; one of them must be non-blank. |
 
 **200**: What is selected now.
 

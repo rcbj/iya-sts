@@ -29,7 +29,7 @@ using IyaSts.Api.Common;
       `name`:"cell",
       `in`:"query",
       `required`:false,
-      `schema`:#{`type`:"string"},
+      `schema`:#{`type`:"string",`pattern`:"^[^\\u0000-\\u001F\\u007F]*$"},
       `description`:"The cell to answer this request, where this service runs as several. Ignored in a service that runs as one."
     }
   ],
