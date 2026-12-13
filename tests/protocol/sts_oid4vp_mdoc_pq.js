@@ -417,4 +417,4 @@ async function test() {
 
 // Five checks per default run, five per choice, and per refusing setting
 // three plus one per held mdoc.
-K.main(test, 6 * 2 + 5 * CHOICES.length + 2 * (3 + CHOICES.length));
+K.main(test, 5 * 2 + 5 * CHOICES.length + 2 * (3 + CHOICES.length));

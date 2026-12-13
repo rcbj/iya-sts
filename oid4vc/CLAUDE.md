@@ -1126,8 +1126,13 @@ and the start's format list is the issuer's formats plus the Verifier's
   wallet is `tests/protocol/mdoc_wallet_kit.js` (its own CBOR, DER and
   session transcript; `pqc.js` for every post-quantum signature), held to
   this issuer and Verifier in process by `tests/mdoc_wallet_interop.js` so a
-  wallet bug fails without a stack. **The HAIP plan below cannot carry a
-  post-quantum mdoc**: its wallet and its mdoc's issuer are both the
+  wallet bug fails without a stack. Its first run found that **this
+  realm's own mdoc had its status fetched from its own public URL**, and
+  was refused wherever the service does not trust its own listener
+  certificate; the Verifier now passes `ownCose` where the mdoc chained to
+  one of this realm's IACAs and `vc_status.ts`'s `ownCwt()` reads the
+  index from the entries (`tests/vc_mdoc_own_status.js`). **The HAIP plan
+  below cannot carry a post-quantum mdoc**: its wallet and its mdoc's issuer are both the
   suite's, ES256 only, so no mdoc this realm issues reaches it.
 
 **The HAIP verifier plan** runs in `tests/protocol/sts_oid4vp_conformance.js`
