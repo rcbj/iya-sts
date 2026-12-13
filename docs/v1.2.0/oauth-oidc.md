@@ -1551,7 +1551,15 @@ same controls.
 
 Every refresh token is a **nested JWT**: signed, then encrypted as a JWE to this
 realm's own keys, so it is opaque to the client. It opens only in the realm that
-minted it. A refresh token that was not encrypted is refused. A refresh
+minted it. A refresh token that was not encrypted is refused. The JWE
+follows **CNSA 1.0** by default: A256KW key wrap and A256GCM content
+encryption (AES-256), and where an operator picks an RSA or ECDH algorithm,
+an RSA key of 3072 bits and an EC key on P-384, in every mode. ML-KEM and HPKE
+are selectable and are not the default. A named authorization server may
+carry its own `refresh_token_signing_alg`, `refresh_token_encryption_alg` and
+`refresh_token_encryption_enc` (#2712); without them it follows the realm.
+A token opens whatever sealed it, because the refresh grant reads the
+algorithm each token names. A refresh
 **hands on the grant it was given**: narrowing `scope` or `resource` narrows the
 new access token, and the rotated refresh token still carries the whole grant.
 A chain of refreshes has an absolute limit, `oauth2.refreshTokenMaxChainS`,
@@ -2549,10 +2557,10 @@ on [OAuth security](oauth-security.md#configuration).
 
 | Setting | Environment variable | Default | Runtime? | What it does |
 |---|---|---|---|---|
-| `oauth2.refreshTokenEncryptionAlg` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ALG` | `A256KW` (`RSA-OAEP-256` until 2026-10-21; a token sealed under it still opens) | yes | The JWE key management algorithm every refresh token is sealed under, to this realm's own keys. |
-| `oauth2.refreshTokenEncryptionEnc` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ENC` | `A256GCM` | yes | The JWE content encryption algorithm for refresh tokens. |
-| `oauth2.refreshTokenEncryptionKeyBits` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_KEY_BITS` | `2048` (`3072` in product) | yes | The size of each realm's RSA refresh-token encryption key; reaches keys made after the change. |
-| `oauth2.refreshTokenEncryptionCurve` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_CURVE` | `P-256` | yes | The curve of each realm's EC refresh-token encryption key; reaches keys made after the change. |
+| `oauth2.refreshTokenEncryptionAlg` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ALG` | `A256KW` (`RSA-OAEP-256` until 2026-10-21; a token sealed under it still opens) | yes | The JWE key management algorithm every refresh token is sealed under, to this realm's own keys. A256KW is AES-256 and meets CNSA 1.0; A128KW, A192KW and their GCM forms are below it. ML-KEM and HPKE are selectable. A named authorization server's `refresh_token_encryption_alg` replaces it for that server. |
+| `oauth2.refreshTokenEncryptionEnc` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ENC` | `A256GCM` | yes | The JWE content encryption algorithm for refresh tokens. A256GCM meets CNSA 1.0; the 128- and 192-bit choices are below it. A named authorization server's `refresh_token_encryption_enc` replaces it for that server. |
+| `oauth2.refreshTokenEncryptionKeyBits` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_KEY_BITS` | `3072` (until #2712, `2048` in development) | yes | The size of each realm's RSA refresh-token encryption key, CNSA 1.0's minimum by default; 2048 is accepted and is below it. Reaches keys made after the change; a rotation's retired keys still open the tokens they sealed. |
+| `oauth2.refreshTokenEncryptionCurve` | `STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_CURVE` | `P-384` (`P-256` until #2712) | yes | The curve of each realm's EC refresh-token encryption key, CNSA 1.0's by default; P-256 is accepted and is below it. Reaches keys made after the change. |
 
 ### Consent, permissions and claims
 
@@ -2823,7 +2831,7 @@ the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
   | What | Setting | Offers | Default |
   |---|---|---|---|
   | The signed JWT inside a refresh token | `oauth2.refreshTokenSigningAlg`, or a named authorization server's `refresh_token_signing_alg` | every asymmetric JWS algorithm | `access-token`: the access token's algorithm |
-  | The JWE around it | `oauth2.refreshTokenEncryptionAlg`, `oauth2.refreshTokenEncryptionEnc` | every key management algorithm the JWE engine has but PBES2, ML-KEM and HPKE included; every content encryption | `A256KW`, `A256GCM` |
+  | The JWE around it | `oauth2.refreshTokenEncryptionAlg`, `oauth2.refreshTokenEncryptionEnc`, or a named authorization server's `refresh_token_encryption_alg` and `refresh_token_encryption_enc` (#2712) | every key management algorithm the JWE engine has but PBES2, ML-KEM and HPKE included; every content encryption | `A256KW`, `A256GCM` (CNSA 1.0) |
   | The access-token status list, JWT and CWT | `oauth2.accessTokenStatusListSigningAlg` | classical and ML-DSA (the CWT form has no composite or SLH-DSA identifier) | RS256 |
   | `signed_metadata` | `oauth2.signedMetadataAlgorithm` | classical, ML-DSA and the seven composites | ES384 |
   | A software statement this realm issues | `oauth2.softwareStatementSigningAlg` | every asymmetric JWS algorithm | RS256 |
