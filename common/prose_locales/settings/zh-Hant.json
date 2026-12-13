@@ -5472,8 +5472,8 @@
     "text": "存取權杖狀態清單簽章演算法"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "本領域存取權杖狀態清單的簽章演算法，適用於其 JWT 與 CWT 兩種形式，使用本領域對應該演算法的金鑰；權杖列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。預設為 RS256，與以往相同。ML-DSA-44、-65 與 -87 為後量子演算法，需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。不提供 SLH-DSA 與複合 ML-DSA 演算法：CWT 形式沒有它們的識別碼。變更後的選擇於下次擷取時生效。"
+    "en": "f456182c33ad3ba7",
+    "text": "本領域存取權杖狀態清單的簽章演算法，適用於其 JWT 與 CWT 兩種形式，使用本領域對應該演算法的金鑰；權杖列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。預設為 RS256，與以往相同。ML-DSA-44、-65 與 -87 為後量子演算法，需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。具有 COSE 識別碼的五種複合 ML-DSA 演算法依相同條件提供；不提供 SLH-DSA 與其餘兩種複合演算法：CWT 形式沒有它們的識別碼。變更後的選擇於下次擷取時生效。"
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

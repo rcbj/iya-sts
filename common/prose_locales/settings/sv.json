@@ -5472,8 +5472,8 @@
     "text": "Signeringsalgoritm för statuslistan för åtkomsttoken"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "Algoritmen som realmens statuslista för åtkomsttoken signeras med, i både JWT- och CWT-form, med denna realms nyckel för den; token anger alg och kid, och nyckeln finns i /oauth2/jwks. RS256 som standard, som tidigare. ML-DSA-44, -65 och -87 är postkvantiska och kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. SLH-DSA och de sammansatta ML-DSA-algoritmerna erbjuds inte: CWT-formen har ingen identifierare för dem. Ett ändrat val får verkan vid nästa hämtning."
+    "en": "f456182c33ad3ba7",
+    "text": "Algoritmen som realmens statuslista för åtkomsttoken signeras med, i både JWT- och CWT-form, med denna realms nyckel för den; token anger alg och kid, och nyckeln finns i /oauth2/jwks. RS256 som standard, som tidigare. ML-DSA-44, -65 och -87 är postkvantiska och kräver att keys.postQuantumSigning är på, och en resursserver som verifierar dem; när den är av, eller när keys.pqcOnly är på för RS256, signerar realmens standardalgoritm i stället. De fem sammansatta ML-DSA-algoritmerna med en COSE-identifierare erbjuds på samma villkor; SLH-DSA och de två andra sammansatta algoritmerna gör det inte: CWT-formen har ingen identifierare för dem. Ett ändrat val får verkan vid nästa hämtning."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

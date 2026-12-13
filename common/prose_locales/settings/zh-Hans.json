@@ -5472,8 +5472,8 @@
     "text": "访问令牌状态列表签名算法"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。不提供 SLH-DSA 和复合 ML-DSA 算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
+    "en": "f456182c33ad3ba7",
+    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。具有 COSE 标识符的五种复合 ML-DSA 算法按相同条件提供；不提供 SLH-DSA 和其余两种复合算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

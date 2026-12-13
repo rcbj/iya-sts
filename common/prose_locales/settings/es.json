@@ -5472,8 +5472,8 @@
     "text": "Algoritmo de firma de la lista de estado de tokens de acceso"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "El algoritmo con el que se firma la lista de estado de tokens de acceso del dominio, tanto en su forma JWT como en su forma CWT, con la clave de este dominio para él; el token indica el alg y el kid, y la clave está en /oauth2/jwks. RS256 de forma predeterminada, como hasta ahora. ML-DSA-44, -65 y -87 son poscuánticos y requieren keys.postQuantumSigning activado y un servidor de recursos que los verifique; si está desactivado, o si keys.pqcOnly está activado para RS256, firma en su lugar el algoritmo predeterminado del dominio. No se ofrecen SLH-DSA ni los algoritmos ML-DSA compuestos: la forma CWT no tiene identificador para ellos. Una opción cambiada surte efecto en la siguiente obtención."
+    "en": "f456182c33ad3ba7",
+    "text": "El algoritmo con el que se firma la lista de estado de tokens de acceso del dominio, tanto en su forma JWT como en su forma CWT, con la clave de este dominio para él; el token indica el alg y el kid, y la clave está en /oauth2/jwks. RS256 de forma predeterminada, como hasta ahora. ML-DSA-44, -65 y -87 son poscuánticos y requieren keys.postQuantumSigning activado y un servidor de recursos que los verifique; si está desactivado, o si keys.pqcOnly está activado para RS256, firma en su lugar el algoritmo predeterminado del dominio. Los cinco algoritmos ML-DSA compuestos con identificador COSE se ofrecen en las mismas condiciones; SLH-DSA y los otros dos compuestos no: la forma CWT no tiene identificador para ellos. Una opción cambiada surte efecto en la siguiente obtención."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

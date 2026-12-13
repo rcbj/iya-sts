@@ -5472,8 +5472,8 @@
     "text": "Signing algorithm ng status list ng access token"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "Ang algorithm na ginagamit sa pag-sign ng status list ng access token ng realm, sa anyong JWT at sa anyong CWT nito, gamit ang key ng realm na ito para rito; pinapangalanan ng token ang alg at ang kid, at ang key ay nasa /oauth2/jwks. RS256 bilang default, gaya ng dati. Ang ML-DSA-44, -65 at -87 ay post-quantum at nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, o kapag naka-on ang keys.pqcOnly para sa RS256, ang default algorithm ng realm ang magsa-sign. Hindi iniaalok ang SLH-DSA at ang mga composite ML-DSA algorithm: walang identifier para sa mga ito ang anyong CWT. Magkakabisa ang binagong pagpili sa susunod na fetch."
+    "en": "f456182c33ad3ba7",
+    "text": "Ang algorithm na ginagamit sa pag-sign ng status list ng access token ng realm, sa anyong JWT at sa anyong CWT nito, gamit ang key ng realm na ito para rito; pinapangalanan ng token ang alg at ang kid, at ang key ay nasa /oauth2/jwks. RS256 bilang default, gaya ng dati. Ang ML-DSA-44, -65 at -87 ay post-quantum at nangangailangan na naka-on ang keys.postQuantumSigning, at ng resource server na nagve-verify sa mga ito; kapag naka-off ito, o kapag naka-on ang keys.pqcOnly para sa RS256, ang default algorithm ng realm ang magsa-sign. Iniaalok sa parehong mga kondisyon ang limang composite ML-DSA algorithm na may COSE identifier; hindi iniaalok ang SLH-DSA at ang dalawa pang composite: walang identifier para sa mga ito ang anyong CWT. Magkakabisa ang binagong pagpili sa susunod na fetch."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

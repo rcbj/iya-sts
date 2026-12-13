@@ -5472,8 +5472,8 @@
     "text": "Signaturalgorithmus der Statusliste für Zugriffstoken"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "Der Algorithmus, mit dem die Statusliste für Zugriffstoken des Bereichs signiert wird, sowohl in ihrer JWT- als auch in ihrer CWT-Form, mit dem Schlüssel dieses Bereichs dafür; das Token nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. Standardmäßig RS256, wie bisher. ML-DSA-44, -65 und -87 sind Post-Quanten-Algorithmen und erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. SLH-DSA und die zusammengesetzten ML-DSA-Algorithmen werden nicht angeboten: Die CWT-Form hat keinen Bezeichner für sie. Eine geänderte Auswahl wirkt beim nächsten Abruf."
+    "en": "f456182c33ad3ba7",
+    "text": "Der Algorithmus, mit dem die Statusliste für Zugriffstoken des Bereichs signiert wird, sowohl in ihrer JWT- als auch in ihrer CWT-Form, mit dem Schlüssel dieses Bereichs dafür; das Token nennt alg und kid, und der Schlüssel liegt in /oauth2/jwks. Standardmäßig RS256, wie bisher. ML-DSA-44, -65 und -87 sind Post-Quanten-Algorithmen und erfordern eingeschaltetes keys.postQuantumSigning und einen Ressourcenserver, der sie prüft; ist es ausgeschaltet oder ist für RS256 keys.pqcOnly eingeschaltet, signiert stattdessen der Standardalgorithmus des Bereichs. Die fünf zusammengesetzten ML-DSA-Algorithmen mit einem COSE-Bezeichner werden unter denselben Bedingungen angeboten; SLH-DSA und die anderen beiden zusammengesetzten Algorithmen nicht: Die CWT-Form hat keinen Bezeichner für sie. Eine geänderte Auswahl wirkt beim nächsten Abruf."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

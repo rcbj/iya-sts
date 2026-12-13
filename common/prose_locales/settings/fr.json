@@ -5472,8 +5472,8 @@
     "text": "Algorithme de signature de la liste de statut des jetons d'accès"
   },
   "oauth2.accessTokenStatusListSigningAlg|description": {
-    "en": "6cbbe23648183891",
-    "text": "L'algorithme avec lequel la liste de statut des jetons d'accès du domaine est signée, sous sa forme JWT comme sous sa forme CWT, par la clé de ce domaine pour cet algorithme ; le jeton indique l'alg et le kid, et la clé figure dans /oauth2/jwks. RS256 par défaut, comme auparavant. ML-DSA-44, -65 et -87 sont post-quantiques et exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, ou si keys.pqcOnly est activé pour RS256, l'algorithme par défaut du domaine signe à la place. SLH-DSA et les algorithmes ML-DSA composites ne sont pas proposés : la forme CWT n'a pas d'identifiant pour eux. Un choix modifié prend effet à la prochaine récupération."
+    "en": "f456182c33ad3ba7",
+    "text": "L'algorithme avec lequel la liste de statut des jetons d'accès du domaine est signée, sous sa forme JWT comme sous sa forme CWT, par la clé de ce domaine pour cet algorithme ; le jeton indique l'alg et le kid, et la clé figure dans /oauth2/jwks. RS256 par défaut, comme auparavant. ML-DSA-44, -65 et -87 sont post-quantiques et exigent keys.postQuantumSigning activé, et un serveur de ressources qui les vérifie ; s'il est désactivé, ou si keys.pqcOnly est activé pour RS256, l'algorithme par défaut du domaine signe à la place. Les cinq algorithmes ML-DSA composites dotés d'un identifiant COSE sont proposés aux mêmes conditions ; SLH-DSA et les deux autres composites ne le sont pas : la forme CWT n'a pas d'identifiant pour eux. Un choix modifié prend effet à la prochaine récupération."
   },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",

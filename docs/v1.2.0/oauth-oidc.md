@@ -2824,7 +2824,7 @@ the seven composite ML-DSA algorithms of draft-ietf-jose-pq-composite-sigs.
   |---|---|---|---|
   | The signed JWT inside a refresh token | `oauth2.refreshTokenSigningAlg`, or a named authorization server's `refresh_token_signing_alg` | every asymmetric JWS algorithm | `access-token`: the access token's algorithm |
   | The JWE around it | `oauth2.refreshTokenEncryptionAlg`, `oauth2.refreshTokenEncryptionEnc` | every key management algorithm the JWE engine has but PBES2, ML-KEM and HPKE included; every content encryption | `A256KW`, `A256GCM` |
-  | The access-token status list, JWT and CWT | `oauth2.accessTokenStatusListSigningAlg` | classical and ML-DSA (the CWT form has no composite or SLH-DSA identifier) | RS256 |
+  | The access-token status list, JWT and CWT | `oauth2.accessTokenStatusListSigningAlg` | classical, ML-DSA and the five COSE composites (the CWT form has no SLH-DSA or -03 composite identifier) | RS256 |
   | `signed_metadata` | `oauth2.signedMetadataAlgorithm` | classical, ML-DSA and the seven composites | ES384 |
   | A software statement this realm issues | `oauth2.softwareStatementSigningAlg` | every asymmetric JWS algorithm | RS256 |
 

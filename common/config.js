@@ -11449,11 +11449,12 @@ const SETTINGS = [
   // (`signingKeyForAsync()`, `signJwsAsync()`, the CWT's
   // `statusListCwtAsync()`). ONE ALGORITHM SIGNS BOTH FORMS, so the list is
   // what both can sign: the status list's COSE table (`cose.status`), which
-  // is every classical asymmetric JWS algorithm and ML-DSA-44, -65 and -87
-  // (RFC 9964). SLH-DSA has no COSE identifier there, and a Status List
-  // Token is exempt from the hybrids (#2635, `vc_status_codec.ts`'s
-  // `cwtInput()`): an algorithm the CWT form could not sign would fail every
-  // resource server that asks for that form. The token's header names the
+  // is every classical asymmetric JWS algorithm, ML-DSA-44, -65 and -87
+  // (RFC 9964) and, since #2686, the five draft -07 composites at their
+  // provisional COSE numbers, which `vc_status_codec.ts`'s `cwtInput()`
+  // signs. SLH-DSA and the two -03 composites have no COSE identifier, and
+  // an algorithm the CWT form could not sign would fail every resource
+  // server that asks for that form, so they are not offered. The token's header names the
   // alg and the published kid of the key that signed it, which is in
   // /oauth2/jwks.
   { key: 'oauth2.accessTokenStatusListSigningAlg', group: 'OAuth 2.0 / OIDC',
@@ -11473,8 +11474,10 @@ const SETTINGS = [
                  'keys.postQuantumSigning on, and a resource server that ' +
                  'verifies them; with it off, or with keys.pqcOnly on for ' +
                  'RS256, the realm\'s default algorithm signs instead. ' +
-                 'SLH-DSA and the composite ML-DSA algorithms are not ' +
-                 'offered: the CWT form has no identifier for them. A ' +
+                 'The five composite ML-DSA algorithms with a COSE ' +
+                 'identifier are offered on the same terms; SLH-DSA and ' +
+                 'the other two composites are not: the CWT form has no ' +
+                 'identifier for them. A ' +
                  'changed choice takes effect at the next fetch.' },
 
   { key: 'oauth2.maxRevokedJtis', group: 'OAuth 2.0 / OIDC',
