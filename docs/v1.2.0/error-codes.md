@@ -6833,6 +6833,7 @@ Raised from: portal/.
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
 | `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, to an attribute an access policy, identity assurance or the attribute policy relies on (#2484), or to a name that page does not edit (#2452). | HTTP 400 JSON |
 | `STS-PORTAL-0642` | Overview could not read the realm's stored policies or the person's identity-assurance records, which say what it must not offer to change, so it offered no attribute for that request (#2484). | none — logged; Overview draws every attribute read-only |
+| `STS-PORTAL-0643` | A person asked /portal/signing-key for a signing key pair of a key algorithm the profile does not offer — one that signs nothing (ML-KEM), one under the realm's RSA floor, or one this service does not know — and nothing was generated (#2713). | HTTP 400 (account API) |
 
 ## STS-ACCOUNT
 

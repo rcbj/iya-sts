@@ -27,11 +27,17 @@
 //      back to, shows no raw id as a choice's label and no catalog key, and
 //      its first choice names the default and the default's family;
 //   E. the named default is `pki.defaultSigningKeyAlg()`, the Issuing CA's
-//      algorithm, and is among the offered ids.
+//      algorithm, and is among the offered ids;
+//   F. the `generate` act refuses a `key_alg` the profile does not offer —
+//      ML-KEM, which signs nothing, and an id nobody knows — with a 400 and
+//      STS-PORTAL-0643 before anything is generated, and still issues an
+//      offered one (ML-DSA-65, the key's algorithm read back off the issued
+//      certificate by node) and an empty one (the certificate authority's).
 //
 // Mutants: a family token without a catalog word (C, D), the bare id drawn
 // again (D), ML-KEM left in the offer (A), a composite classified by its
-// ML-DSA half only (B), the default not named (D, E).
+// ML-DSA half only (B), the default not named (D, E), the act's check
+// removed or run against `keyAlgs` with ML-KEM in it (F1, F2).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -44,6 +50,8 @@ const keystore = require('../common/keystore');
 const realms = require('../common/realms');
 const keyMaterial = require('../common/crypto_impl/key_material');
 const messages = require('../common/web_messages');
+const errorCodes = require('../common/error_codes');
+const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({
   name: 'portal_key_algorithm_labels',
@@ -129,6 +137,94 @@ function optionsOf(html) {
     m = re.exec(html);
   }
   log.debug("Leaving optionsOf(). " + out.length);
+  return out;
+}
+
+// THE ACT, DRIVEN WITH ITS DOORS STUBBED (F). The person's register is
+// answered here — no lock to contend, no cap, nothing written — so the act
+// reaches `issueSigningKeyPair()`, which is the real one and is watched.
+function actDoor(AccountSigningKey, seen) {
+  log.debug("Entering actDoor().");
+  const deps = AccountSigningKey.defaultDeps();
+  const realPa = deps.personAssertions;
+  const realPki = deps.pki;
+  deps.personAssertions = Object.assign(Object.create(realPa), {
+    holderLock: async function () {
+      return { ok: true };
+    },
+    releaseHolderLock: async function () {
+      return undefined;
+    },
+    atCap: function () {
+      return false;
+    },
+    issuanceBegun: function () {
+      return undefined;
+    },
+    issuanceEnded: function () {
+      return undefined;
+    },
+    write: function () {
+      return { ok: true };
+    },
+    recordFor: function () {
+      return null;
+    }
+  });
+  deps.pki = Object.assign(Object.create(realPki), {
+    issueSigningKeyPair: async function (realmId, opts) {
+      seen.push(opts);
+      const out = await realPki.issueSigningKeyPair(realmId, opts);
+      seen[seen.length - 1].result = out;
+      return out;
+    }
+  });
+  log.debug("Leaving actDoor().");
+  return new AccountSigningKey(deps);
+}
+
+// One `generate`, answered into `{ status, code, body }`.
+async function generate(door, keyAlg) {
+  log.debug("Entering generate(). " + keyAlg);
+  const out = { status: 0, code: '', body: null };
+  const ctx = {
+    audit: { record: function () {
+      return undefined;
+    } },
+    websecurity: {
+      attemptShared: async function () {
+        return { ok: true };
+      },
+      addressOf: function () {
+        return '192.0.2.1';
+      }
+    },
+    errorCodes: errorCodes,
+    baseUrlOf: function () {
+      return 'https://sts.example';
+    },
+    translatorFor: function () {
+      return { text: function (key) {
+        return key;
+      } };
+    },
+    refuse: function (res, status, code, why) {
+      out.status = status;
+      out.code = code;
+      out.body = { why: why };
+      return undefined;
+    },
+    json: function (res, status, body) {
+      out.status = status;
+      out.body = body;
+      return undefined;
+    }
+  };
+  await door.act(ctx, {}, {}, { username: 'pkal-' + process.pid,
+                                realm: '' },
+                 { action: 'generate', purpose: 'jwt', label: 'pkal',
+                   key_alg: keyAlg });
+  log.debug("Leaving generate(). " + out.status);
   return out;
 }
 
@@ -258,12 +354,50 @@ async function run(t) {
           profile.keyAlgs.indexOf(profile.defaultKeyAlg) >= 0,
           'E1. the named default is the Issuing CA\'s algorithm and is offered',
           profile.defaultKeyAlg + ' ' + chainAlg);
+  const seen = [];
+  const door2 = actDoor(AccountSigningKey, seen);
+  const kem = await generate(door2, 'ml-kem-768');
+  const unknown = await generate(door2, 'rsa-1024-nonsense');
+  t.check(kem.status === 400 && kem.code === 'STS-PORTAL-0643' &&
+          unknown.status === 400 && unknown.code === 'STS-PORTAL-0643' &&
+          seen.length === 0,
+          'F1. an ML-KEM key_alg and an unknown one are refused 400 ' +
+          'STS-PORTAL-0643, and nothing is generated',
+          JSON.stringify([kem.status, kem.code, unknown.status, unknown.code,
+                          seen.length]));
+  const offered = await generate(door2, 'ml-dsa-65');
+  const issued = seen.length === 1 && seen[0].result && seen[0].result.ok
+    ? seen[0].result.issued : null;
+  let algorithm = '';
+  try {
+    algorithm = issued
+      ? String(new nodeCrypto.X509Certificate(issued.certificatePem)
+          .publicKey.asymmetricKeyType || '') : '';
+  } catch (e) {
+    log.debug("Caught in run(): " + ((e && e.message) || e));
+    // node too old to name ML-DSA: the issued record's own word stands.
+    algorithm = '';
+  }
+  t.check(offered.status === 200 && seen.length === 1 &&
+          seen[0].keyAlg === 'ml-dsa-65' && issued &&
+          issued.keyAlg === 'ml-dsa-65' &&
+          (!algorithm || algorithm === 'ml-dsa-65'),
+          'F2. an offered key_alg (ml-dsa-65) still issues a key pair of it',
+          JSON.stringify([offered.status, offered.code,
+                          (offered.body || {}).why, seen.length,
+                          issued && issued.keyAlg, algorithm]));
+  const empty = await generate(door2, '');
+  t.check(empty.status === 200 && seen.length === 2 &&
+          seen[1].keyAlg === undefined,
+          'F3. an empty key_alg is the certificate authority\'s, as before',
+          JSON.stringify([empty.status, empty.code, (empty.body || {}).why]));
   log.debug("Leaving run().");
 }
 
 module.exports = {
   name: 'portal_key_algorithm_labels',
   describe: 'the portal\'s signing-key algorithm choice is a name and a ' +
-            'family in every catalog language, and names its default (#2713)',
+            'family in every catalog language, names its default, and the ' +
+            'act issues nothing it does not offer (#2713)',
   run: run
 };

@@ -514,7 +514,8 @@ could. Each choice is shown by its name and what kind of key it is, in the
 portal's language — *ML-DSA-65 — post-quantum, ML-DSA*, *MLDSA65-ECDSA-P384-SHA512
 — composite: ML-DSA + ECDSA*, *ECDSA P-256 — classical* — and the first
 names the algorithm the certificate authority's default stands for (#2713).
-ML-KEM, which signs nothing, is not offered. `GET /account-api/signing-key`
+ML-KEM, which signs nothing, is not offered, and a `key_alg` the card does
+not offer is refused (`STS-PORTAL-0643`). `GET /account-api/signing-key`
 answers the same per profile as `keyAlgChoices` (`id`, `name`, `family`) and
 `defaultKeyAlg`; `family` is a token (`classical`, `ml-dsa`, `slh-dsa`,
 `composite-ecdsa`, `composite-eddsa`, `composite-rsa`) the portal words from

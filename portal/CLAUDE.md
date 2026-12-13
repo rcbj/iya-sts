@@ -1623,8 +1623,11 @@ language-free) and names the default on the first choice
 portal catalog**; `tests/portal_key_algorithm_labels.js` fails otherwise, and
 also holds the classification against its own reading of the ids. ML-KEM is
 left out of the offer, since it signs nothing; the console's application
-forms keep it, for an encryption certificate. The act itself still passes
-any `key_alg` to `issueSigningKeyPair()`, which does not refuse ML-KEM.
+forms keep it, for an encryption certificate. **The `generate` act holds
+`key_alg` to the same list** and refuses anything else 400 `STS-PORTAL-0643`
+before the lock, the cap and the rate limit, so nothing is generated; the
+check is here and not in `issueSigningKeyPair()`, which the console issues
+encryption certificates through.
 
 ## A TLS CLIENT CERTIFICATE, THE THIRD CARD ON `/portal/signing-key` (2026-09-13)
 

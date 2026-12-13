@@ -588,6 +588,26 @@ class AccountSigningKey {
         log.debug("Leaving AccountSigningKey.act(). Label refused.");
         return refuse(400, 'STS-PKI-0225', labelSaid);
       }
+      // ONLY WHAT THE FORM OFFERS IS ISSUED (#2713). `issueSigningKeyPair()`
+      // takes any key algorithm the registry can generate, ML-KEM among
+      // them, because the console issues encryption certificates through
+      // it; a signing key pair that signs nothing is no use to anybody who
+      // asked here. So the act holds `key_alg` to `keyAlgChoicesFor()`, the
+      // same list the view sends, before the lock, the cap and the rate
+      // limit — a refusal generates nothing and spends no generation.
+      // Empty is the certificate authority's, as it always was.
+      const keyAlg = String(body.key_alg || '').trim();
+      const offered = self.keyAlgChoicesFor(profile.id)
+        .map(function (one: Json): string {
+          return String(one.id);
+        });
+      if (keyAlg && offered.indexOf(keyAlg) < 0) {
+        log.debug("Leaving AccountSigningKey.act(). Key algorithm refused.");
+        return refuse(400, 'STS-PORTAL-0643', '"' + keyAlg + '" is not a ' +
+          'key algorithm this ' + profile.rfc + ' signing key may be issued ' +
+          'with here. Choose one the form offers, or leave it empty for ' +
+          'the certificate authority\'s.');
+      }
       // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): the
       // count below and the write that follows it are not raced by another
       // door — another tab, `/admin/pki`, a remote PEP's rotation.
@@ -636,7 +656,7 @@ class AccountSigningKey {
           // among them; empty is the certificate authority's, as before.
           // `pki.js` refuses an unknown one (STS-PKI-0002) or one under the
           // realm's floor (STS-PKI-0328).
-          keyAlg: String(body.key_alg || '').trim() || undefined,
+          keyAlg: keyAlg || undefined,
           days: config.value('pki.leafLifetimeDays')
         });
         if (!issued.ok) {
