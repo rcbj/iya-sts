@@ -1404,8 +1404,8 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `attestationCertificate` | string |  | The slot's attestation certificate, PEM (ykman piv keys attest). |
 | `attestationIssuer` | string |  | The f9 attestation certificate, PEM (ykman piv certificates export f9), and any intermediate after it. |
-| `csr` | string | yes | The PKCS#10 certificate request, PEM. |
-| `profile` | string | yes | piv-auth, piv-sign, piv-key-management or piv-card-auth. |
+| `csr` | string | yes | The PKCS#10 certificate request, PEM. A PEM `CERTIFICATE REQUEST` block (or base64 DER) holding a readable PKCS#10 request, as `ykman piv certificates request` writes it. |
+| `profile` | one of `piv-auth`, `piv-sign`, `piv-key-management`, `piv-card-auth` | yes | piv-auth, piv-sign, piv-key-management or piv-card-auth. |
 | `username` | string | yes | The person the certificate is for. |
 
 **200**: The certificate issued.
@@ -1552,7 +1552,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `password` | string |  | The password, for a file protected by one. |
 | `preSharedKey` | string |  | The pre-shared key (16, 24 or 32 octets), in hexadecimal or base64, for a file encrypted under one. |
-| `pskc` | string | yes | The seed file's XML text. |
+| `pskc` | string | yes | The seed file's XML text. Well-formed XML with no DOCTYPE or entity declarations: an RFC 6030 `KeyContainer` (version 1.0, namespace urn:ietf:params:xml:ns:keyprov:pskc) holding from 1 to 2000 `KeyPackage` elements. |
 
 **200**: What was imported and what was skipped.
 
@@ -1688,7 +1688,7 @@ Scope: `admin:write`.
 | `lifetimeS` | integer, or string |  | Certificate lifetime in seconds, or the console's text of one; empty or absent is pki.sshSoftwareLifetimeSeconds. At most that for an ordinary key, and pki.sshHardwareLifetimeSeconds with verified hardware evidence. |
 | `principals` | list, or string |  |  |
 | `principals[]` | string |  |  |
-| `publicKey` | string | yes | One OpenSSH public key line; certificate keys and authorized-key options are not accepted. |
+| `publicKey` | string | yes | One OpenSSH public key line; certificate keys and authorized-key options are not accepted. Exactly one line of an OpenSSH public key of a supported type (`<type> <base64> [comment]`, the first word matching the key's own type); an OpenSSH certificate, or a key with authorized-keys options, is refused. |
 | `username` | string | yes | The person the certificate is issued to. |
 
 **200**: The certificate, issued and written onto the person's entry.
@@ -3997,7 +3997,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `caCertificates` | string |  | vault: PEM certificates of the CA its listener chains to. |
-| `credential` | string |  | The WRITE credential, write-only: never returned, drawn or logged. aws: JSON {accessKeyId, secretAccessKey[, sessionToken]}; gcp: a service account key's JSON; azure: JSON {tenantId, clientId, clientSecret}; vault: a token. Required for every provider but file. On a change, empty keeps the one set. |
+| `credential` | string |  | The WRITE credential, write-only: never returned, drawn or logged. aws: JSON {accessKeyId, secretAccessKey[, sessionToken]}; gcp: a service account key's JSON; azure: JSON {tenantId, clientId, clientSecret}; vault: a token. Required for every provider but file. On a change, empty keeps the one set. vault: one word, with no white space. |
 | `directory` | string |  | file: the absolute directory a secret name is a file in. Required for file. |
 | `endpoint` | string |  | azure: the vault URL; vault: its address. https only. Required for azure and vault. |
 | `field` | string |  | vault, password payload: the field written; value when empty. |
