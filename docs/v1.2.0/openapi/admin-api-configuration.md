@@ -646,7 +646,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `key` | string | yes |  |
+| `key` | string | yes | Must be a setting key GET /admin-api/config lists; any other is refused as unknown. |
 
 **200**: The setting as it now stands, in `setting`.
 
@@ -894,7 +894,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `key` | string | yes | The dot path, as GET /admin-api/config lists it. |
+| `key` | string | yes | The dot path, as GET /admin-api/config lists it. Must be a setting key GET /admin-api/config lists; any other is refused as unknown. |
 | `value` | any JSON | yes | A string is always accepted and is coerced to the setting's type, so the environment spelling works here too; a JSON number, boolean or array of strings is accepted where the type takes one. |
 
 **200**: The setting as it now stands, in `setting`.
