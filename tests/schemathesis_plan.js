@@ -319,11 +319,11 @@ function codeMemberSection(t) {
     return source.slice(at, source.indexOf("\n};", at));
   };
   const named = new Set();
-  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}(get[A-Za-z]+):/gm) || [])
+  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}([a-z][A-Za-z]+):/gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace(":", ""));
     });
-  (table("DRAWN_PLAIN_CODES").match(/^ {2}'(get[A-Za-z]+) /gm) || [])
+  (table("DRAWN_PLAIN_CODES").match(/^ {2}'([a-z][A-Za-z]+) /gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace("'", ""));
     });

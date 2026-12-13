@@ -35638,7 +35638,7 @@ op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `reques
   })
 op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"A realm id, `*process`, or omitted for the realm this request arrived in. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."
+      `description`:"A realm id, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The key algorithm every CA in this branch is generated with."
@@ -35683,7 +35683,7 @@ op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `reissuePkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{
       `description`:"One of `jose`, `xml`, `assertions`, `spiffe`, `pep-tls` (a realm) or `tls` (the process). Asking for one in the wrong scope is refused and the refusal says which scope it belongs to."
     }) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
@@ -35719,7 +35719,7 @@ op `reissuePkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `req
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `recertifyPkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case to renew."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
@@ -35766,7 +35766,7 @@ op `importPkiCa`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"`*service` for the Root, otherwise a realm id or `*process`. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."
+      `description`:"`*service` for the Root, otherwise a realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{`description`:"`root`, or one of the use cases."}) `useCase`: "root" | "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{`description`:"The CA certificate. A PEM CA certificate whose private key is `privateKeyPem`; unparseable text is refused."}) `certificatePem`: string;
@@ -35816,7 +35816,7 @@ op `pinPkiKeyPair`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{
       `description`:"The algorithm, as it appears in that use case’s certified list — `RS256`, `ES256:P-256`, `EdDSA:Ed25519`."
@@ -35864,7 +35864,7 @@ op `pinPkiKeyPair`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `unpinPkiKeyPair`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose",`slot`:"ES256:P-256"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id; empty for this realm. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."}) `scope`?: string;
+    @js(#{`description`:"A realm id; empty for this realm. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{`description`:"The slot the key was pinned in."}) `slot`: string
   },
@@ -35904,7 +35904,7 @@ op `unpinPkiKeyPair`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose",`slot`:"ES
   })
 op `rekeyPkiCaIntoHsm`(@js(#{`examples`:#[#{`scope`:"",`tier`:"issuing",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"A realm id or `*process`; empty for this realm. Ignored for the Root. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."
+      `description`:"A realm id or `*process`; empty for this realm. Ignored for the Root. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{`description`:"Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs."}) `tier`: "root" | "intermediate" | "issuing";
     @js(#{`description`:"The Issuing CA's use case, for `issuing`."}) `useCase`?: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
@@ -35956,7 +35956,7 @@ op `revokePkiCertificate`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."
+      `description`:"Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The issuing authority, as `GET /admin-api/pki` names it in `revocation`: `root`, `intermediate`, or a use case id for an Issuing CA. **A revocation is made BY AN ISSUER** — a serial is only unique within one, which is why there is a list per CA and not one per realm."
@@ -36004,7 +36004,7 @@ op `revokePkiCertificate`(@js(#{
   })
 op `releasePkiCertificateHold`(@js(#{`examples`:#[#{`ca`:"intermediate",`serialHex`:"0a1b2c3d"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in. Only `*service`, `*process`, `default`, empty or omitted (this request's own realm), or the id of the realm the request is made in is accepted; another realm's id is refused (STS-PKI-0112) - switch to that realm and call again."
+      `description`:"As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The issuing authority the hold is on. It has to be the same one that took it — a serial is only unique within an issuer."
