@@ -1350,6 +1350,19 @@ class VcStatus {
   // Status List Token in CWT form, signed by a certificate in the token's
   // own `x5chain` that chains to the mdoc's anchors, so the key is not known
   // until the token is in hand: `cwtKeyFor` finds it.
+  //
+  // AN mdoc THIS REALM ISSUED IS LOOKED UP, NOT FETCHED (#2716), by the
+  // rule in this file's header. `own` does not say so for an mdoc — its
+  // MSO is signed by a document signer's certificate, as a foreign one's
+  // is — so the Verifier says it separately: `ownCose`, true where the
+  // mdoc chained to one of this realm's own IACAs (`vc_verifier.ts`). Its
+  // list is the realm's bitstring under another signature, so the index is
+  // read from the entries, as `ownTsl()` reads a JOSE one. Until #2716 it
+  // was fetched from this realm's own public URL, which refused this
+  // realm's mdoc wherever the service does not trust its own listener's
+  // certificate or cannot reach its own public name — the first wallet to
+  // present one over the wire (`tests/protocol/sts_oid4vp_mdoc_pq.js`) met
+  // SELF_SIGNED_CERT_IN_CHAIN.
   // ---------------------------------------------------------------------------
   /**
    * Checks a presented credential's status: this realm's own from its store, a
@@ -1358,8 +1371,9 @@ class VcStatus {
    *
    * @param opts - `own`, `format`, `claims`, `credentialStatus`, `key`, `algs`,
    *   `policy` (`all`, `own-only` or `off`) and `exempt`; for an mdoc,
-   *   `coseReference` (`{ idx, uri }`) and `cwtKeyFor`, which answers the
-   *   key a fetched CWT is verified with
+   *   `coseReference` (`{ idx, uri }`), `cwtKeyFor`, which answers the
+   *   key a fetched CWT is verified with, and `ownCose`, true for an mdoc
+   *   that chained to this realm's own IACA, whose index is read here
    * @returns `{ checked, ok, status, detail, errorCode }`
    */
   async checkPresented(opts: { own: boolean; format: string; claims?: any;
@@ -1368,7 +1382,8 @@ class VcStatus {
                                exempt?: boolean;
                                coseReference?: { idx: number; uri: string }
                                  | null;
-                               cwtKeyFor?: (cwt: Buffer) => Promise<any>
+                               cwtKeyFor?: (cwt: Buffer) => Promise<any>;
+                               ownCose?: boolean
                              }): Promise<any> {
     const { log } = this.deps;
     log.debug("Entering VcStatus.checkPresented(). own=" + opts.own +
@@ -1402,7 +1417,8 @@ class VcStatus {
                             : await this.foreignTsl(tsl, opts));
     }
     if (cose) {
-      answers.push(await this.foreignCwt(cose, opts));
+      answers.push(opts.ownCose ? this.ownCwt(cose)
+                                : await this.foreignCwt(cose, opts));
     }
     for (let i = 0; i < bitstrings.length; i++) {
       answers.push(opts.own ? this.ownBitstring(bitstrings[i])
@@ -1493,6 +1509,24 @@ class VcStatus {
     const value = this.statusOf(ref.idx);
     const name = STATUS_NAMES[value] || String(value);
     log.debug("Leaving VcStatus.ownTsl(). " + name);
+    return { ok: value === VALID, status: name,
+             detail: 'Token Status List index ' + ref.idx + ' is ' + name };
+  }
+
+  // An mdoc's reference to this realm's own CWT list (#2716): its path
+  // must be this realm's mdoc list (the `?alg=` of a post-quantum one is a
+  // query, the same bitstring), and the answer is the entry itself.
+  private ownCwt(ref: any): any {
+    const { log } = this.deps;
+    log.debug("Entering VcStatus.ownCwt().");
+    if (!this.ownPathOk(ref.uri, MDOC_TSL_PATH)) {
+      log.debug("Leaving VcStatus.ownCwt(). Not this realm's list.");
+      return { ok: false, status: '', detail: 'its Token Status List "' +
+               ref.uri + '" is not one this realm publishes' };
+    }
+    const value = this.statusOf(ref.idx);
+    const name = STATUS_NAMES[value] || String(value);
+    log.debug("Leaving VcStatus.ownCwt(). " + name);
     return { ok: value === VALID, status: name,
              detail: 'Token Status List index ' + ref.idx + ' is ' + name };
   }
