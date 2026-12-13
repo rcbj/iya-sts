@@ -506,6 +506,13 @@ composite ML-DSA algorithm, and the issuer's key published as an `AKP` JWK.
 `assertion_signing_alg_values_supported` lists them while
 `keys.postQuantumSigning` is on.
 
+**A person's own signing key may be post-quantum** (#2694). The portal's
+signing-key card offers every key algorithm the realm admits for the
+profile, ML-DSA and composite ML-DSA included, beside the certificate
+authority's (the default); the console's leaf form at `/admin/pki` always
+could. **A software statement this realm issues** is signed with
+`oauth2.softwareStatementSigningAlg`, RS256 by default.
+
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related

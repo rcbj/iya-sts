@@ -10159,6 +10159,23 @@ function jwkThumbprintUri(jwk) {
 // ---------------------------------------------------------------------------
 /** The algorithms `generateSigningJwkPair()` takes. */
 const SIGNING_JWK_PAIR_ALGS = ['ES256', 'ES384', 'EdDSA'];
+// ---------------------------------------------------------------------------
+// AND THE POST-QUANTUM ONES (#2694), for the callers that sign with the key
+// themselves through this module: a person's realm-generated DID key
+// (`did.personKeyAlgorithm`) and the one-sign-in DPoP keys federation makes
+// for a FAPI or atproto partner. ML-DSA-44, -65 and -87 (RFC 9964) and the
+// seven JOSE composites of draft-ietf-jose-pq-composite-sigs, each an AKP
+// JWK whose `priv` is the ML-DSA seed (and, for a composite, the
+// traditional private key after it, `pq_jose.generate()`'s note). SLH-DSA
+// is NOT here: both callers sign on the request thread, where an SLH-DSA
+// signature costs hundreds of milliseconds. `SIGNING_JWK_PAIR_ALGS` stays
+// the classical three, because an application's DID key is read back by
+// `privateKeyFrom()` to sign its Domain Linkage Credential, which takes no
+// AKP key; a caller that can sign one asks for the longer list.
+// ---------------------------------------------------------------------------
+/** The post-quantum algorithms `generateSigningJwkPair()` also takes. */
+const PQ_SIGNING_JWK_PAIR_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames());
 
 /**
  * Generates a post-quantum signing key through `pq_jose.js`.
@@ -10184,18 +10201,31 @@ function generatePqKeyPair(alg) {
 
 /**
  * Generates a signing key pair and returns both halves as JWKs, with the
- * private half also as PKCS#8 PEM.
+ * private half also as PKCS#8 PEM. A post-quantum pair (#2694) is two AKP
+ * JWKs (RFC 9964 section 3), and has no PEM: `privateKeyPem` is null.
  *
- * @param alg - ES256, ES384 or EdDSA
+ * @param alg - ES256, ES384 or EdDSA, or one of `PQ_SIGNING_JWK_PAIR_ALGS`
  * @returns `{ alg, kid, publicJwk, privateJwk, privateKeyPem }`
  */
 function generateSigningJwkPair(alg) {
   log.debug("Entering generateSigningJwkPair(). alg=" + alg);
   const which = String(alg || 'ES256');
+  if (PQ_SIGNING_JWK_PAIR_ALGS.indexOf(which) >= 0) {
+    const made = generatePqKeyPair(which);
+    const open = pqJose.akpPublicJwk(which, made.pub);
+    const pqKid = jwkThumbprint(open);
+    const publicPq = Object.assign({ kid: pqKid }, open);
+    const privatePq = Object.assign({}, publicPq,
+      { priv: Buffer.from(made.priv).toString('base64url') });
+    log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
+    return { alg: which, kid: pqKid, publicJwk: publicPq,
+             privateJwk: privatePq, privateKeyPem: null };
+  }
   if (SIGNING_JWK_PAIR_ALGS.indexOf(which) < 0) {
     log.debug("Leaving generateSigningJwkPair(). Unknown algorithm.");
     throw new Error('the algorithm must be one of ' +
-                    SIGNING_JWK_PAIR_ALGS.join(', ') + ', not ' + which + '.');
+                    SIGNING_JWK_PAIR_ALGS.concat(PQ_SIGNING_JWK_PAIR_ALGS)
+                      .join(', ') + ', not ' + which + '.');
   }
   const pair = which === 'EdDSA'
     ? nodeCrypto.generateKeyPairSync('ed25519')
@@ -27634,6 +27664,7 @@ module.exports = {
   JWK_THUMBPRINT_URI_PREFIX: JWK_THUMBPRINT_URI_PREFIX,
   jwkThumbprintUri: jwkThumbprintUri,
   SIGNING_JWK_PAIR_ALGS: SIGNING_JWK_PAIR_ALGS,
+  PQ_SIGNING_JWK_PAIR_ALGS: PQ_SIGNING_JWK_PAIR_ALGS,
   generateSigningJwkPair: generateSigningJwkPair,
   generatePqKeyPair: generatePqKeyPair,
   certificateThumbprint: certificateThumbprint,

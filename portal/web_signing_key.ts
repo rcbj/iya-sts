@@ -270,12 +270,24 @@ class SigningKeyPages {
           { n: active.length, rfc: rfc }));
       } else {
         const id = kit.esc(profile.id) + '-label';
+        const algId = kit.esc(profile.id) + '-key-alg';
         controls = SigningKeyPages.form('generate', purpose +
             '<label for="' + id + '">' +
             t.html('portal.signingKey.labelName') + '</label>' +
             '<input type="text" id="' + id + '" name="label" ' +
             'maxlength="40" placeholder="' +
             kit.esc(t.text('portal.signingKey.labelPlaceholder')) + '">' +
+            // The key algorithm (#2694), drawn as the TLS card draws its
+            // own: the certificate authority's first, then every one the
+            // realm admits for this profile.
+            '<label for="' + algId + '">' +
+            t.html('portal.signingKey.key') + '</label>' +
+            '<select id="' + algId + '" name="key_alg"><option value="">' +
+            t.html('portal.signingKey.keyCa') + '</option>' +
+            (profile.keyAlgs || []).map(function (one: string): string {
+              return '<option value="' + kit.esc(one) + '">' +
+                kit.esc(one) + '</option>';
+            }).join('') + '</select>' +
             '<button>' + t.html('portal.signingKey.generateMine',
                                 { rfc: rfc }) + '</button>') +
           SigningKeyPages.fold(t.html('portal.signingKey.several',

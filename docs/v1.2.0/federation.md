@@ -1124,6 +1124,18 @@ is named on the page and the relationship refuses until it is filled.
   others; its default names every post-quantum algorithm.
 * **This service's own federation keys** (a relationship's signing key)
   may be ML-DSA or any of the seven JOSE composites.
+* **This service as a FAPI client** (#2694): a relationship's
+  `fedFapiSigningAlg` signs its `private_key_jwt` and request object (PS256
+  by default, or ES256, ML-DSA-44/65/87 or a JOSE composite), and is what
+  self-registration names; `fedDpopAlg` is the algorithm of the key each
+  sign-in's DPoP proofs are signed with, for a FAPI 2.x or a Bluesky
+  relationship (ES256 by default, or ES384, EdDSA, ML-DSA or a composite).
+  No FAPI profile names a post-quantum algorithm: choose one only for a
+  partner that takes it. A Bluesky server whose metadata does not list the
+  DPoP algorithm refuses the sign-in by name (`STS-FED-0270`); the AT
+  Protocol's servers list ES256 alone. With `keys.postQuantumSigning` off a
+  post-quantum choice is PS256 or ES256. Both are fields of the
+  relationship at `/admin/federation` and through `setFederationField`.
 
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [XML Signature](supported-algorithms.md#xml-signature) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 

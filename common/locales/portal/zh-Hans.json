@@ -383,6 +383,7 @@
   "signingKey.samlTitle": "SAML 2.0 持有者许可",
   "signingKey.thumbprint": "指纹",
   "signingKey.key": "密钥",
+  "signingKey.keyCa": "证书颁发机构的（默认）",
   "signingKey.assertAs": "您断言的身份",
   "signingKey.goodUntil": "有效期至",
   "signingKey.certificate": "您的证书（公开——这是任何人都可以持有的那一半）",

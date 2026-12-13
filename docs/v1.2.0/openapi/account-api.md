@@ -12656,6 +12656,8 @@ Scope: `account:manage`.
 | `profiles[].held.keys[].state` | string |  |  |
 | `profiles[].held.valid` | integer |  |  |
 | `profiles[].id` | string |  |  |
+| `profiles[].keyAlgs` | list |  |  |
+| `profiles[].keyAlgs[]` | string |  |  |
 | `profiles[].rfc` | string |  |  |
 | `reasons` | list |  |  |
 | `reasons[]` | string |  |  |
@@ -12758,7 +12760,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `action` | empty, or one of `generate`, `revoke`, `generate-tls-client`, `revoke-tls-client` |  | `generate` a signing key pair (for `purpose`) or `revoke` one of yours (by `handle`); `generate-tls-client` or `revoke-tls-client` a TLS client certificate. |
 | `handle` | string |  | For `revoke`: the key pair's `kid` (RFC 7523) or certificate thumbprint (RFC 7522), one of yours. |
-| `key_alg` | empty, or one of `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384` |  | For `generate-tls-client`: the key algorithm. |
+| `key_alg` | empty, or one of `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa-sha2-128s`, `slh-dsa-sha2-128f`, `slh-dsa-sha2-192s`, `slh-dsa-sha2-192f`, `slh-dsa-sha2-256s`, `slh-dsa-sha2-256f`, `slh-dsa-shake-128s`, `slh-dsa-shake-128f`, `slh-dsa-shake-192s`, `slh-dsa-shake-192f`, `slh-dsa-shake-256s`, `slh-dsa-shake-256f`, `mldsa44-rsa2048-pss-sha256`, `mldsa44-rsa2048-pkcs15-sha256`, `mldsa44-ed25519-sha512`, `mldsa44-ecdsa-p256-sha256`, `mldsa65-rsa3072-pss-sha512`, `mldsa65-rsa3072-pkcs15-sha512`, `mldsa65-rsa4096-pss-sha512`, `mldsa65-rsa4096-pkcs15-sha512`, `mldsa65-ecdsa-p256-sha512`, `mldsa65-ecdsa-p384-sha512`, `mldsa65-ecdsa-brainpoolp256r1-sha512`, `mldsa65-ed25519-sha512`, `mldsa87-ecdsa-p384-sha512`, `mldsa87-ecdsa-brainpoolp384r1-sha512`, `mldsa87-ed448-shake256`, `mldsa87-rsa3072-pss-sha512`, `mldsa87-rsa4096-pss-sha512`, `mldsa87-ecdsa-p521-sha512`, `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` |  | For `generate-tls-client` (rsa-2048, rsa-3072, ec-p256 or ec-p384) and `generate` (one of the profile's `keyAlgs`; empty is the certificate authority's): the key algorithm. |
 | `label` | string |  | For `generate`: what you call the key pair. For `generate-tls-client`: what you call the device. |
 | `purpose` | empty, or one of `jwt`, `saml` |  | For `generate` and `revoke`: RFC 7523's `jwt` key pairs (the default) or RFC 7522's `saml` ones. |
 | `reason` | empty, or one of `cessationOfOperation`, `keyCompromise` |  | For `revoke` and `revoke-tls-client`: why. |
@@ -12826,6 +12828,8 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgs` | list |  |  |
+| `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
 | `view.reasons` | list |  |  |
 | `view.reasons[]` | string |  |  |
@@ -12905,6 +12909,8 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgs` | list |  |  |
+| `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
 | `view.reasons` | list |  |  |
 | `view.reasons[]` | string |  |  |
@@ -13002,6 +13008,8 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgs` | list |  |  |
+| `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
 | `view.reasons` | list |  |  |
 | `view.reasons[]` | string |  |  |
@@ -13081,6 +13089,8 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgs` | list |  |  |
+| `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
 | `view.reasons` | list |  |  |
 | `view.reasons[]` | string |  |  |
@@ -13160,6 +13170,8 @@ Scope: `account:manage`.
 | `view.profiles[].held.keys[].state` | string |  |  |
 | `view.profiles[].held.valid` | integer |  |  |
 | `view.profiles[].id` | string |  |  |
+| `view.profiles[].keyAlgs` | list |  |  |
+| `view.profiles[].keyAlgs[]` | string |  |  |
 | `view.profiles[].rfc` | string |  |  |
 | `view.reasons` | list |  |  |
 | `view.reasons[]` | string |  |  |
