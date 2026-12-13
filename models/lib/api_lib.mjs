@@ -556,7 +556,8 @@ function withEveryOperation(paths, everyOperation) {
 //   * A QUERY VALUE HOLDS NO CONTROL CHARACTER. `common/validation.js`'s guard
 //     refuses one in any query parameter of any path (STS-HTTP-0011), before
 //     an endpoint sees it, in every mode. Every string query parameter of
-//     every document is given the pattern, unless it states one of its own.
+//     every document this service serves (`SERVED_HERE`, not the remote
+//     PEP's) is given the pattern, unless it states one of its own.
 //   * A MANAGEMENT REQUEST INTEGER IS WITHIN ±Number.MAX_SAFE_INTEGER.
 //     `AdminApi.structureOnly()` bounds every request integer that names no
 //     tighter bound (#1347); this writes the same bound into the management
@@ -564,6 +565,15 @@ function withEveryOperation(paths, everyOperation) {
 //     documents' doors add no such bound, so theirs get none.
 // ---------------------------------------------------------------------------
 const QUERY_TEXT = '^[^\\u0000-\\u001F\\u007F]*$';
+
+// THE DOCUMENTS THIS SERVICE SERVES, AND ONLY THEY, carry the query rule: the
+// guard is this node process's (`common/validation.js`). `documents()` also
+// builds the remote PEP's from `models/pep/` (`generate_pep.mjs`), and that
+// Rust container holds no such rule, so writing it there would publish a
+// refusal its server does not make (model_pep caught it after the merge with
+// develop, 2026-12-12).
+const SERVED_HERE = ['account', 'authn', 'console', 'gnap', 'management',
+                     'report'];
 
 /**
  * Gives every string query parameter the control-character pattern the
@@ -872,8 +882,9 @@ export function documents(program) {
     delete document['x-iya-doc'];
     const everyOperation = document['x-iya-every-operation'];
     delete document['x-iya-every-operation'];
-    document.paths = withEveryOperation(
-      withQueryText(pathsIn(program, namespace)), everyOperation);
+    const paths = pathsIn(program, namespace);
+    document.paths = withEveryOperation(SERVED_HERE.indexOf(name) >= 0 ?
+      withQueryText(paths) : paths, everyOperation);
     const schemas = withSharedComponents(program, document.paths,
       withOperationKeyed(document.paths, componentsIn(program, namespace)),
       shared);
