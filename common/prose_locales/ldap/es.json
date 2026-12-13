@@ -1516,8 +1516,8 @@
     "text": "UNA CLAVE PÚBLICA QUE PUBLICA EL DOCUMENTO DID DE LA APLICACIÓN, un JWK por valor, cada uno un método de verificación JsonWebKey2020 nombrado por su kid (su huella RFC 7638 cuando no lleva ninguno) y listado bajo authentication y assertionMethod. Solo miembros públicos: un valor que lleve d, p, q, dp, dq, qi, oth, k o priv se rechaza. Genere un par de claves en la página de la aplicación y la mitad privada se entrega una vez y no se guarda aquí."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "LAS MITADES PRIVADAS DE LAS CLAVES DID QUE GENERÓ ESTE SERVICIO, como un array JSON de JWK privados, SELLADAS en reposo bajo la clave de cifrado de claves como el par de claves RFC 7523 de una aplicación. Se guardan para que este servicio pueda firmar bajo demanda las Domain Linkage Credentials de la aplicación (la DIF Well-Known DID Configuration); una clave pegada a mano en didPublicKeyJwk no tiene mitad privada aquí y no puede firmar ninguna. Solo lo escribe Generar un par de claves."
+    "en": "22ba739887e79f53",
+    "text": "LAS MITADES PRIVADAS DE LAS CLAVES DID QUE GENERÓ ESTE SERVICIO, como un array JSON de JWK privados (EC u OKP, o AKP con la semilla ML-DSA en priv para una clave poscuántica, #2714), SELLADAS en reposo bajo la clave de cifrado de claves como el par de claves RFC 7523 de una aplicación. Se guardan para que este servicio pueda firmar bajo demanda las Domain Linkage Credentials de la aplicación (la DIF Well-Known DID Configuration); una clave pegada a mano en didPublicKeyJwk no tiene mitad privada aquí y no puede firmar ninguna. Solo lo escribe Generar un par de claves."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",
