@@ -224,7 +224,10 @@ function checkDidKeys(t, stsCrypto) {
         ? nobleVerifies(alg, jws, pair.publicJwk.pub)
         : stsCrypto.verifyCompactJws(jws, pair.publicJwk,
           { algorithms: [alg] }).claims.sub === 'c';
-      if (!ok || pair.publicJwk.kty !== 'AKP' || pair.privateKeyPem !== null ||
+      // Since #2714 the pair carries a seed-form PKCS#8 PEM too, for an
+      // application's DID key (tests/application_did_pq.js reads it).
+      if (!ok || pair.publicJwk.kty !== 'AKP' ||
+          !/^-----BEGIN PRIVATE KEY-----/.test(String(pair.privateKeyPem)) ||
           pair.kid !== stsCrypto.jwkThumbprint(pair.publicJwk)) {
         failures.push(alg);
       }
