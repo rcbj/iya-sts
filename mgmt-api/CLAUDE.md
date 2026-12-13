@@ -2310,8 +2310,8 @@ both are refused (STS-AUTHN-0161) where the person has no password and a
 passkey is their way in. `begin-passkey-enrolment` still ACCEPTS a `role`
 and ignores it, and `savePostLoginPolicy` still accepts `noPasskeyRole`
 and ignores it — each declared in its schema as ignored, because
-`additionalProperties: false` would otherwise refuse a body written before,
-and the vendored protocol jobs must never be edited. No answer carries a
+`additionalProperties: false` would otherwise refuse a body written before
+#1135. The protocol jobs are maintained here since #430. No answer carries a
 key's `role` any more; `primaryKeys` and `mfaKeys` on the user and MFA
 views are the same keys counted by what the realm lets a key do.
 

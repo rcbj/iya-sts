@@ -43,7 +43,7 @@
 //   JWE                        `stsCrypto.JWE_ALGS`, `JWE_DECRYPT_ALGS`,
 //                              `JWE_ENCS`
 //   XML signature / digest /   `xmldsig.SIG_METHODS`, `DIGEST_METHODS`,
-//   canonicalization           `C14N_METHODS` — the VENDORED module, which is
+//   canonicalization           `C14N_METHODS` — `xmldsig.js`, own since #363,
 //                              the other end of most of these exchanges
 //   XML encryption             `stsCrypto.BLOCK_CIPHERS`, `KEY_TRANSPORTS`
 //   Kerberos encryption types  `krb5crypto.ETYPES`, and the decode-only names
@@ -114,7 +114,7 @@
 // of them is already loaded, so every require below is a cache hit that
 // registers nothing and moves nothing:
 //
-//   common/crypto, common/pq_jose, the vendored xmldsig and bbs2023   leaves
+//   common/crypto, common/pq_jose, xmldsig and bbs2023 (own files)    leaves
 //   kerberos/krb5_crypto                loaded at 15 by krb5_kdc
 //   authn/webauthn                      loaded at 8 by authn.js
 //   oauth-oidc/{oauth2,dpop,client_auth,mtls}   loaded at 9
@@ -169,20 +169,22 @@
 //     instance is installed. A process without the root builds a default
 //     instance at load, as loading this module always did.
 //   * **THE FOUR REQUIRES THAT CAME AFTER `module.exports`** — node's
-//     `crypto`, the vendored `key_material.js`, `common/pki` (twice, under two
-//     names) and `common/keystore` — are in the import block now. They are
-//     leaves that register nothing and are already loaded by 18a, so reading
-//     them before the routes rather than after changes nothing.
+//     `crypto`, `key_material.js` (this service's own since #1280),
+//     `common/pki` (twice, under two names) and `common/keystore` — are in
+//     the import block now. They are leaves that register nothing and are
+//     already loaded by 18a, so reading them before the routes rather than
+//     after changes nothing.
 //   * **THE SLOT STATE** — the list `setProtocolFamilies()` was given — stays
 //     a module-level `let` with one writer, the setter, now a method.
 // ---------------------------------------------------------------------------
 
 import app = require('../common/app');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+// THE BBS SUITE (this service's own since #663), REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 import config = require('../common/config');
 // The signer groups' table (#68), a leaf: the model and the group ids.
@@ -208,9 +210,10 @@ import admin = require('./admin');
 // from 18 onwards — it registers no route and moves none.
 import adminViews = require('../admin-core/admin_views');
 // THE ONE PLACE THIS SERVICE SIGNS, VERIFIES, ENCRYPTS AND DECRYPTS, and
-// therefore the source of most of this page. `stsCrypto.xmldsig` is the
-// vendored module re-exported, which is taken from here rather than required
-// again so that there stays exactly one spelling of it in the process.
+// therefore the source of most of this page. `stsCrypto.xmldsig` is
+// `xmldsig.js` re-exported — this service's own since #363 — taken from
+// here rather than required again so that there stays exactly one spelling
+// of it in the process.
 import stsCrypto = require('../common/crypto');
 // The BBS suite, through crypto.js's lazy door (#1368).
 const bbs2023: Bbs2023 = stsCrypto.bbs;
@@ -273,14 +276,16 @@ import ssfAuth = require('../ssf/ssf_auth');
 
 // THE KEY PAIRS' OWN REQUIRES, which sat below `module.exports` in the
 // JavaScript — see the TypeScript header above for why they are here now.
-// The debugger's own keystore code, vendored. Named `keystore` here because
-// `keyMaterial()` below is this file's REPORT on the keys and this is the
-// thing that EXPORTS them — two different jobs that would otherwise share a
-// name three hundred lines apart.
+// `key_material.js`, this service's own since #1280. Named `keystore` here
+// because `keyMaterial()` below is this file's REPORT on the keys and this
+// is the thing that EXPORTS them — two different jobs that would otherwise
+// share a name three hundred lines apart.
 import keystore = require('../common/crypto_impl/key_material.js');
 // THE CERTIFICATE AUTHORITY'S OWN REPORT. A LIBRARY (rule 3) requiring
-// `config`, `crypto`, `keystore`, `realms` and the two vendored PKI modules —
-// it registers no route, so this require can move nothing and close nothing.
+// `config`, `crypto`, `keystore` and `realms`. The X.509 engines are this
+// service's own since #1280 and are reached through `crypto.js`, not
+// required here (#2647). It registers no route, so this require can move
+// nothing and close nothing.
 import pki = require('../common/pki');
 // **AND `stsKeystore` FOR THIS SERVICE'S OWN, WHICH IS A THIRD NAME IN THE
 // SAME NEIGHBOURHOOD ON PURPOSE.** `keyMaterial()` reports on the keys,
@@ -329,9 +334,9 @@ import serverProse = require('../common/server_prose');
 // Encryption applied the same way. This service does NEITHER of those, and
 // saying so plainly is the point of the row: what it does is put a SIGNED SAML
 // ASSERTION inside a SOAP body, which is the SAML Token Profile and not
-// message-level security. The vendored `xmldsig.js` can produce a real
-// `<wsse:Security>` signature — `signSoapMessage()` is in it, and the debugger
-// uses it — and nothing here calls it.
+// message-level security. `xmldsig.js`, this service's own since #363, can
+// produce a real `<wsse:Security>` signature — `signWsSecurity()` is in it,
+// and the debugger uses it — and nothing here calls it.
 // ---------------------------------------------------------------------------
 /**
  * The cryptographic standards the page describes (JWS, JWE, XMLDSIG, XML
@@ -965,7 +970,7 @@ interface CryptoMetadataDeps {
   admin: typeof admin;
   adminViews: typeof adminViews;
   stsCrypto: typeof stsCrypto;
-  // `stsCrypto.xmldsig`, the vendored module re-exported.
+  // `stsCrypto.xmldsig`, `xmldsig.js` re-exported (own since #363).
   xmldsig: typeof stsCrypto.xmldsig;
   pqJose: typeof pqJose;
   bbs2023: typeof bbs2023;
@@ -1055,8 +1060,8 @@ class CryptoMetadata {
   //     which would translate the chip;
   //   * a `where` that is only a name (`PKCE \`S256\``, `RFC 7638 JWK
   //     Thumbprint`) — kept when it has a word of prose in it;
-  //   * the vendored XML tables' labels, the hashes, the states and every
-  //     other identifier.
+  //   * the XML tables' labels, the hashes, the states and every other
+  //     identifier.
   // -------------------------------------------------------------------------
   /**
    * Extracts the crypto namespace (#543 phase 2c): the families' verbs and
@@ -1294,12 +1299,12 @@ class CryptoMetadata {
         exportKey: instance.exportKey.bind(instance)
       });
     } else {
-      // An older copy of admin.js, which is a real possibility while this
-      // repository is vendored into another one. The PAGE still works — its
-      // route is registered by the composition root through
-      // `registerRoutes()` and does not go through the slot — and only the API
-      // mirror is missing, which is what this line says rather than leaving a
-      // 404 to be explained.
+      // An admin.js without the slot. The PAGE still works — its route is
+      // registered by the composition root through `registerRoutes()` and
+      // does not go through the slot — and only the API mirror is missing,
+      // which is what this line says rather than leaving a 404 to be
+      // explained. The branch was for this repository vendored into another
+      // one, which ended at #1280.
       log.error(errorCodes.tag('STS-ADMIN-0596') +
                 'crypto metadata: this build of admin-ui/admin.ts offers no ' +
                 'setCryptoReporter(), so /admin/crypto-metadata is drawn and ' +
@@ -3196,9 +3201,9 @@ class CryptoMetadata {
         } },
       // ===== EST family (est/) ===== EST (RFC 7030, 2026-09-13). The tables
       // are read LAZILY from the modules that use them — est/est_codec.ts for
-      // what csrattrs advertises, the vendored key-material module for what
-      // /serverkeygen generates — because est/ is required at 23f and this file
-      // at 20a.
+      // what csrattrs advertises, and `key_material.js` (own since #1280)
+      // for what /serverkeygen generates — because est/ is required at 23f
+      // and this file at 20a.
       { name: 'EST',
         signs: 'Every certificate it hands out, with this realm\'s EST ' +
                'Issuing CA key, through common/pki.js\'s issueEnrolled() — ' +
@@ -3683,13 +3688,13 @@ class CryptoMetadata {
   // THE KERBEROS ENCRYPTION TYPES, READ BACK OUT OF THE CODEC RATHER THAN
   // COPIED.
   //
-  // `kerberos/` is VENDORED — those eight modules are not editable here — so
-  // the decode-only names cannot be exported and must not be transcribed. They
-  // ARE reachable: `etypeName()` answers for anything either table knows and
-  // returns `etype-N` for anything neither does, and `isSupportedEtype()` says
-  // which of the two tables answered. So walking the assigned range and keeping
-  // what is named is the codec's own list, obtained without editing it and
-  // without a second copy to drift.
+  // The eight codec modules are this service's own since #1280, so they
+  // could export the decode-only names. They are still read back rather than
+  // transcribed: `etypeName()` answers for anything either table knows and
+  // returns `etype-N` for anything neither does, and `isSupportedEtype()`
+  // says which of the two tables answered. Walking the assigned range and
+  // keeping what is named is the codec's own list, with no second copy to
+  // drift.
   //
   // The range is 1..26 because that is where every etype this codec has heard
   // of lives; a number outside it simply produces no row, which is the honest
@@ -4394,14 +4399,13 @@ class CryptoMetadata {
   // the one page where reading IS taking.
   //
   // **THE EXPORT IS `common/crypto_impl/key_material.js`'s, NOT A SECOND ONE.**
-  // That is the debugger's own keystore code, vendored here, and it already
-  // does the four formats with a password: PEM, DER, JWK and PKCS#12. Writing a
-  // second exporter beside it would be the thing this repository argues against
-  // everywhere — and it would be the WORSE copy, because that one is what the
-  // debugger's PKI page has been exercised through.
+  // That module is this service's own since #1280, and it already does the
+  // four formats with a password: PEM, DER, JWK and PKCS#12. Writing a
+  // second exporter beside it would be the thing this repository argues
+  // against everywhere.
   //
   // **PKCS#12 IS OFFERED ONLY WHERE THERE IS A CERTIFICATE**, and the refusal
-  // is the vendored module's own rather than a rule invented here: a .p12 wraps
+  // is the exporter's own rather than a rule invented here: a .p12 wraps
   // a private key in a certificate, and this service holds one for the RSA
   // signing key, the TLS key and (since 2026-09-11) the curve keys, and for
   // nothing else — the post-quantum keys' certificates travel with their JWK,
@@ -4614,7 +4618,7 @@ class CryptoMetadata {
   // PKCS#1 IN, PKCS#8 OUT, ALWAYS, AND A REAL BUG IS WHY.
   //
   // `selfSignedRsaCertificate()` builds its key with forge, and forge writes
-  // `-----BEGIN RSA PRIVATE KEY-----` — PKCS#1. The vendored exporter documents
+  // `-----BEGIN RSA PRIVATE KEY-----` — PKCS#1. The exporter documents
   // its input as PKCS#8 and means it: PEM passed through untouched and looked
   // fine, while JWK came back "Invalid keyData" and PKCS#12 came back "Cannot
   // create 'PrivateKeyInfo' from ASN.1 object". Two of four formats failing
@@ -4748,7 +4752,7 @@ class CryptoMetadata {
     }
 
     // The post-quantum keys are a JWK and nothing else, and they are not a PEM
-    // pair, so they do not go through the vendored exporter at all.
+    // pair, so they do not go through the exporter at all.
     if (row.kty === 'AKP') {
       const made = (stsKeysFor().pqKeys || []).filter(function (k) {
         return k.alg === row.alg;
@@ -4826,7 +4830,7 @@ class CryptoMetadata {
                 " file(s).");
       return { ok: true, files: result.files, status: result.status };
     } catch (e) {
-      // The vendored module's own refusals — a PKCS#12 with no password, an
+      // The exporter's own refusals — a PKCS#12 with no password, an
       // unreadable key — reach the page as themselves. They are better
       // sentences than anything this file would write over the top of them.
       log.debug("Leaving CryptoMetadata.exportKey(). The exporter refused: " +

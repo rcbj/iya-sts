@@ -1987,11 +1987,12 @@ class AdminViews {
     return report;
   }
 
-  // The export, for admin_api.js. Returns the vendored exporter's own answer —
+  // The export, for admin_api.js. Returns `key_material.js`'s own answer —
   // `{ok, files, status}` or `{ok: false, errors}` — and decides nothing, so
-  // the API and the page cannot refuse different things.
+  // the API and the page cannot refuse different things. That exporter is
+  // this service's own since #1280.
   /**
-   * Exports one key through the vendored exporter, deciding nothing itself.
+   * Exports one key through `key_material.js`, deciding nothing itself.
    *
    * @param key - which key
    * @param format - the export format

@@ -76,8 +76,8 @@ const path = require('path');
 const errorCodes = require('../common/error_codes');
 
 // This driver's own logger. It is a leaf and requires nothing that could hand
-// it the service's, so the level is read the way the vendored modules read
-// theirs: STS_LOG_LEVEL, then CONFIG_FILE's logLevel, then info.
+// it the service's, so the level is read directly: STS_LOG_LEVEL, then
+// CONFIG_FILE's logLevel, then info.
 let logLevelProblem = null;
 const log = require('bunyan').createLogger({
   name: 'sts-persistence-ldif',

@@ -321,7 +321,8 @@ function udpMaxReplyBytes() {
 // to listen on 127.0.0.1 still offered its KDC on every interface — wrong in
 // every mode, and the default is unchanged. Read from `config` rather than
 // through `helpers.listenHost()` because this module takes only `log` from
-// helpers, and the parent project's in-process Kerberos jobs load it.
+// helpers. (Shaping that for the parent project's COPY set was an
+// obligation until #1280.)
 function listenHost() {
   log.debug("Entering listenHost().");
   log.debug("Leaving listenHost().");
@@ -721,7 +722,7 @@ function claimsForTicket(opts) {
 // ---------------------------------------------------------------------------
 // A PAC carried into a SERVICE ticket loses the two buffers that describe a
 // TGT (buildPacFor() says which and why); one carried into a TGT keeps them.
-// The vendored re-signer keeps every content buffer it is given, so the trim
+// The re-signer keeps every content buffer it is given, so the trim
 // is done here, before it: the buffers are re-laid out by the codec's own
 // assemblePac() and the old signatures, which resignPac() replaces anyway,
 // travel with them.
@@ -2528,9 +2529,10 @@ async function resolveS4u(ctx) {
   };
 }
 
-// [MS-SFU] section 2.2.1's S4UByteArray. Duplicated deliberately from the
-// client's copy — the two ends have to agree, and the parent project's
-// tests/krb5_codec_sync.js compares them.
+// [MS-SFU] section 2.2.1's S4UByteArray. It was duplicated from the parent
+// project's client so the two ends agreed; that project's
+// tests/krb5_codec_sync.js compared them until #1280, and this copy is not
+// re-synced.
 function s4uByteArray(userName, userRealm, authPackage) {
   log.debug("Entering s4uByteArray().");
   const parts = [Uint8Array.from([
@@ -2582,10 +2584,10 @@ function refuseS4u(intent, code, options) {
 // write a second row for a KdcProxy refusal the call log already records.
 const REFUSAL = Symbol('krb5.kdc.refusal');
 
-// RFC 6560's PA-OTP-REQUEST, which the vendored codec's PA_TYPE table does not
+// RFC 6560's PA-OTP-REQUEST, which the codec's PA_TYPE table does not
 // name (it has RFC 6113's FAST types). #173.
 const PA_OTP_REQUEST = 142;
-// RFC 4556's PA-PK-AS-REQ, which the vendored codec's table does not name
+// RFC 4556's PA-PK-AS-REQ, which the codec's table does not name
 // either (#179), and RFC 4120's AD-IF-RELEVANT, which AD-INITIAL-VERIFIED-CAS
 // rides in.
 const PA_PK_AS_REQ = 16;
@@ -2802,7 +2804,7 @@ function listsNewerEtype(etypes) {
 }
 
 // ETYPE-INFO-ENTRY ::= SEQUENCE { etype [0] Int32, salt [1] OCTET STRING
-// OPTIONAL } (RFC 4120 section 5.2.7.4). The vendored codec reads ETYPE-INFO
+// OPTIONAL } (RFC 4120 section 5.2.7.4). The codec reads ETYPE-INFO
 // and does not write it, so the encoder is here; its salt is the same bytes
 // ETYPE-INFO2 carries as a KerberosString, and arcfour's entry carries none.
 function encEtypeInfo(entries) {
@@ -6660,9 +6662,9 @@ function answerMessage(bytes, transport, client) {
 // `spiffe_grpc.ts`'s `registerWorkerMethod()` carries the argument and the
 // test it cost: requiring `common/request_worker.ts` pulls
 // `common/service_state.ts` in at module scope, and in any other process that
-// is half the service's start-up machinery loaded for a table nothing reads —
-// here it would also be a new require reaching the parent project's
-// in-process copies of this file, which never set `STS_REQUEST_WORKER`. Run
+// is half the service's start-up machinery loaded for a table nothing reads.
+// (Reaching the parent project's in-process copies of this file, which never
+// set `STS_REQUEST_WORKER`, was an obligation until #1280.) The require runs
 // at the foot of this file, at load, which in a worker is
 // `protocol_stack.ts`'s require of it; idempotent, because `register()`
 // throws on a second registration.
@@ -7011,9 +7013,9 @@ registerWorkerOperation();
 //     the partner's KDC holds to check them with.
 //
 // NO REQUIRE WAS ADDED: every function this calls is in this file or in a
-// module it already requires, so the parent project's COPY closure is what
-// it was. `krb5_tokens.ts`, which calls this, is reached from WS-Trust and
-// the token endpoint, neither of which is in that closure.
+// module it already requires. (Keeping the parent project's COPY closure
+// unchanged was an obligation until #1280.) `krb5_tokens.ts`, which calls
+// this, is reached from WS-Trust and the token endpoint.
 //
 // `spec`: { client: { name, realm }, service: { name }, forwardable,
 // forwarded, delegationInfo, carriedPac, lifetimeSeconds, etypes }.

@@ -39,9 +39,10 @@ import InstanceSlot = require('../common/instance_slot');
 // EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE IS IN ONE MODULE SINCE
 // 2026-08-27, and this file is where two of the four families used to live.
 //
-// The SIGNING moved out and is now the parent project's own signer, vendored
-// and shared, so both ends of a SAML exchange canonicalize with the same code —
-// see `common/crypto.js` for why that is worth having. The ENCRYPTION moved
+// The SIGNING moved out to `common/crypto.js`, over
+// `common/crypto_impl/xmldsig.js` (this service's own since #363), so both
+// ends of a SAML exchange canonicalize with the same code — see
+// `common/crypto.js` for why that is worth having. The ENCRYPTION moved
 // with it unchanged, code and comments both: it was already one implementation
 // with two callers, and what it has that a shared one did not is the diagnosis
 // a mock exists to give. It is re-exported at the bottom of this file, so
@@ -656,7 +657,7 @@ class Saml2Assertions {
   // have meant "all of it except that one" — which is the shape of exception
   // that stops being true.
   //
-  // **IT WAS NOT REPLACED BY THE VENDORED `encryptXml()`/`decryptXml()`, and
+  // **IT WAS NOT REPLACED BY `xmldsig.js`'s `encryptXml()`/`decryptXml()`, and
   // that is argued at the top of Section 2 over there rather than here** —
   // briefly, the two produce byte-compatible documents so there was no interop
   // gap to close, and this one answers rather than throwing, checks the

@@ -36,7 +36,7 @@
 // resource server in the realm declares until `usePeer()` — a grant for it
 // is refused `invalid_request` (STS-GNAP-0904).
 //
-// It is a LOCAL HELPER (tests/vendored/MANIFEST.js), owned here. Its
+// It is a LOCAL HELPER (tests/protocol/MANIFEST.js), owned here. Its
 // requires are `assert`, node's crypto, `gnap_client.js` and `test_peer.js`.
 // ---------------------------------------------------------------------------
 

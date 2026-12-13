@@ -33,8 +33,9 @@
 //   * **THE RFC 3962 VECTORS NEED A CHOSEN ITERATION COUNT**, which nothing
 //     over the wire may name.
 //
-// Every AS-REQ is built here with the vendored codec and a key derived here,
-// so the KDC runs every one of its checks against a client it did not write.
+// Every AS-REQ is built here with the codec (own since #1280) and a key
+// derived here, so the KDC runs every one of its checks against a client
+// it did not write.
 // The keytab is read by a READER WRITTEN IN THIS FILE, independently of
 // `krb5_keytab.js`: a writer checked only by the reader beside it is an
 // implementation agreeing with itself.

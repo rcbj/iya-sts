@@ -200,7 +200,7 @@ function publishedDefault(key) {
 // list without it (RFC 8429) — see `configuredEtypes()` and
 // `etypePermitted()` below.
 //
-// A number the vendored codec does not implement is REFUSED rather than
+// A number the Kerberos codec does not implement is REFUSED rather than
 // dropped: a list that silently lost an entry would be a KDC offering less than
 // its configuration says, and the first symptom would be KDC_ERR_ETYPE_NOSUPP
 // for a client that asked for exactly what the operator wrote down.

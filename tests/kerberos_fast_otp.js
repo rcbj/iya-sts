@@ -793,7 +793,7 @@ async function productChild() {
   }
   // What a service ticket's authorization data holds, opened with the key
   // the service holds — the test reads the CAMMAC itself, with the codec,
-  // and checks the svc-verifier with the vendored checksum.
+  // and checks the svc-verifier with the codec's checksum.
   async function indicatorsIn(ticket, key) {
     const part = msgs.readEncTicketPart(await kcrypto.etypeById(
       ticket.encPart.etype).decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET,

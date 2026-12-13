@@ -3723,7 +3723,7 @@ async function theSignOutButtonSignsYouOut(driver) {
 //
 // The API's side of that control is in the same position:
 // `/admin-api/realms/remove` is driven only by its REFUSAL over in
-// tests/vendored/sts_admin_api_operations.js, whose ledger counts a refusal as
+// tests/protocol/sts_admin_api_operations.js, whose ledger counts a refusal as
 // DRIVEN — that file carries the paragraph.
 // ---------------------------------------------------------------------------
 function theRealmIsLeftBehind() {

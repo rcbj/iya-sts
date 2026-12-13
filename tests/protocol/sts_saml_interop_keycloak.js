@@ -35,7 +35,7 @@
 // A SCENARIO PASSES WHEN Keycloak ends where it should AND its server log
 // gained no WARN or ERROR while it ran.
 //
-// `local: true`, `samlPeer: 'keycloak'` (tests/vendored/MANIFEST.js).
+// `local: true`, `samlPeer: 'keycloak'` (tests/protocol/MANIFEST.js).
 // ===========================================================================
 
 "use strict";

@@ -129,7 +129,7 @@
 // decoded — so the protocols' chains can be compared side by side. No
 // private key and no secret is in it. Unset, nothing is written.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");

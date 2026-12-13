@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 // WHAT IT FOUND ON THE DAY IT WAS WRITTEN, WHICH IS THE ARGUMENT FOR IT.
 //
-// `tests/vendored/sts_pki_revocation.js` fetched `/pki/crl/<scope>/<ca>` by
+// `tests/protocol/sts_pki_revocation.js` fetched `/pki/crl/<scope>/<ca>` by
 // building the path itself, and `tests/pki_revocation.js` read the addresses
 // out of `distributionPoints()` in process. Both were green while every one
 // of these was wrong:
@@ -133,7 +133,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

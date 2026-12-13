@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 //
 // ===========================================================================
-// tests/vendored/krb5_wire.js — A KERBEROS CLIENT OVER THE NETWORK, FOR A JOB
+// tests/protocol/krb5_wire.js — A KERBEROS CLIENT OVER THE NETWORK, FOR A JOB
 // THAT HAS TO TALK TO THE KDC THE WAY A REAL CLIENT DOES.
 //
 // **THIS IS NOT A TEST.** It is the client half `sts_kerberos_spnego.js`
 // drives: the AS exchange, the TGS exchange and an AP-REQ wrapped for SPNEGO,
 // over EITHER of the two transports a client can reach this KDC by from
 // outside — raw TCP (RFC 4120 section 7.2.2) and MS-KKDCP (`POST /KdcProxy`).
-// A LOCAL HELPER (tests/vendored/MANIFEST.js's LOCAL_HELPERS), owned here.
+// A LOCAL HELPER (tests/protocol/MANIFEST.js's LOCAL_HELPERS), owned here.
 //
 // ---------------------------------------------------------------------------
 // WHY NOT `krb5_drive.js`, WHICH ALREADY DOES AN AS EXCHANGE.
@@ -20,13 +20,14 @@
 // key was derived at — is inside what it discards. It speaks only MS-KKDCP.
 // And it throws on a KRB-ERROR, where half of what the job asserts IS a
 // KRB-ERROR: a refusal read as an exception cannot be asserted on by code.
-// It is not edited here (the owner's rule for this job), so this file is
-// the second client rather than a change to the first.
+// Those three are why this file is the second client rather than a change
+// to the first. `krb5_drive.js` is maintained here (#430); a parent sync
+// does not own it.
 //
 // ---------------------------------------------------------------------------
 // WHY THE SERVICE'S OWN CODEC, AND WHAT THAT DOES NOT PROVE.
 //
-// The ASN.1 and RFC 3961 code is the service's vendored codec, loaded from
+// The ASN.1 and RFC 3961 code is the service's own codec, loaded from
 // the tree the job runs in (`../../kerberos/`, which is `/usr/src/sts/kerberos`
 // in the tests image) — `tests/CLAUDE.md` records the same decision for every
 // in-process Kerberos job: hand-rolling a second DER encoder to test the first
@@ -50,8 +51,9 @@ const path = require("path");
 const log = require("bunyan").createLogger({ name: "krb5_wire",
   level: process.env.LOG_LEVEL || "info" });
 
-// THE SERVICE'S VENDORED CODEC, from the tree this file sits in. A path
-// rather than `module_paths.mockStsModule()`, because that function's search
+// THE SERVICE'S OWN CODEC since #1280 (2026-11-02) — not a vendored parent
+// copy — from the tree this file sits in. A path, rather than
+// `module_paths.mockStsModule()`, because that function's search
 // order is the PARENT project's (a submodule named `sts/`, then a sibling
 // checkout), and here the codec is two directories up in every place this job
 // runs: a checkout of this repository and the tests image alike.
@@ -744,13 +746,13 @@ async function readNegotiate(header, ticket, built) {
 // `kerberos/krb5_fast.ts` and `krb5_fast_codec.ts` with the PRF in
 // `common/crypto.js`; none of those is used here. The DER below is written
 // out from RFC 6113 section 5.4, RFC 6560 section 4 and RFC 7751/8129 on the
-// vendored codec's tag-length-value primitives, and the pseudo-random
+// service codec's tag-length-value primitives, and the pseudo-random
 // function and KRB-FX-CF2 from RFC 3961 section 5.1, RFC 3962 section 4, RFC
 // 8009 section 5 and RFC 6113 section 5.1 — n-fold as the RFC describes it
 // (rotate thirteen bits per copy, add with end-around carry) over BigInt,
 // rather than MIT's byte loop the service uses. So an assembly mistake the
 // KDC makes cannot make this client agree with it. What IS shared is the
-// vendored codec's encodings of the RFC 4120 structures, as for the rest of
+// service codec's encodings of the RFC 4120 structures, as for the rest of
 // this file.
 // ===========================================================================
 const nodeCrypto = require("crypto");

@@ -155,7 +155,7 @@ var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = (process.env.OID4VCI_ISSUER_URL ||
             stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 
-// The repository root, from this file. `tests/vendored/` -> `../..`.
+// The repository root, from this file. `tests/protocol/` -> `../..`.
 const ROOT = path.resolve(__dirname, "..", "..");
 
 // The authorization-server profile section 4 names. See the header for why
@@ -614,7 +614,7 @@ const DOCUMENTS = [
   // introspection or registration — both of which it must then proof with its
   // own key, which is exactly the bootstrap order this file exists to protect.
   // The grant endpoint's own discovery is OPTIONS /gnap, which is not a GET and
-  // is driven by tests/vendored/sts_gnap_core.js.
+  // is driven by tests/protocol/sts_gnap_core.js.
   { family: "GNAP", spec: "RFC 9767", path: "/.well-known/gnap-as-rs",
     type: JSON_TYPE, json: true, badCredential: "ignored",
     must: function (d) {

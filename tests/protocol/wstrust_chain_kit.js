@@ -141,7 +141,7 @@
 // semantics, so neither pair can be shared with the other. The entries are
 // LEFT BEHIND, for the picture, and a rerun reconciles them.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ---------------------------------------------------------------------------
 
 // An address compared by parsing it, not searched for as text

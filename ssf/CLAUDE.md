@@ -1089,11 +1089,12 @@ this service sends, and on nothing else: CAEP and SSF's own events keep
 
 ---
 
-## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE AND NOT VENDORED
+## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE
 
-`common/crypto_impl/` holds byte-identical copies of the parent project's files,
-and `kerberos/`'s eight codec modules are vendored for a reason this file's
-`ssf_subjects.js` deliberately does not follow: **one wire codec must not exist
+`common/crypto_impl/` and `kerberos/`'s eight codec modules began as copies of
+the parent project's files, so one wire codec would not exist twice. Both are
+this service's own since #1280 and are not re-synced. `ssf_subjects.js`
+deliberately does not follow that copy: **one wire codec must not exist
 twice.**
 
 A subject identifier is not a wire codec. It is JSON, and the defect that

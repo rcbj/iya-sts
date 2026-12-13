@@ -25,7 +25,7 @@
 //      a format left out cannot answer;
 //   5. THE PARENT PROJECT'S WALLET SHAPES: a Key Binding JWT and a VP JWT
 //      built exactly as `client/src/sd_jwt_vp.js` builds them, signed through
-//      the VENDORED `tests/protocol/jws.js` that wallet signs with, sign in;
+//      `tests/protocol/jws.js` (maintained here since #430), sign in;
 //      its `ldp_vc` envelope — a bare bbs-2023 derived proof, no holder proof
 //      at all — is refused by name.
 //
@@ -279,9 +279,10 @@ function childMain() {
     // `client/src/sd_jwt_vp.js` signs a Key Binding JWT with
     // `{ typ: "kb+jwt", alg: "ES256" }` over `{ iat, aud, nonce, sd_hash }`,
     // and a VP JWT with `{ typ: "JWT", alg: "ES256" }` over `{ iss, aud,
-    // nonce, iat, vp }` — through `jws.signJwsAsync()`, which is VENDORED
-    // here byte for byte. Both are built with that module below, so this is
-    // the parent wallet's signing code and its exact payloads.
+    // nonce, iat, vp }` — through `jws.signJwsAsync()` in
+    // `tests/protocol/jws.js` (maintained here since #430). Both are built
+    // with that module below, in the parent wallet's shape and with its
+    // exact payloads.
     // ==================================================================
     const vendoredJws = require(ROOT + '/tests/protocol/jws.js');
     const parentKey = w.holderKey();

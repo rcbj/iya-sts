@@ -12,23 +12,25 @@
 //
 // It is a LIBRARY (rule 3): it registers no route, so its position in the
 // require order does not matter, and it requires `helpers.js`, `config.js`,
-// `spiffe_id.ts` and the two vendored PKI modules — none of which requires it
-// back, so it cannot join a cycle.
+// `spiffe_id.ts` and the two PKI modules in `common/crypto_impl/` — none of
+// which requires it back, so it cannot join a cycle.
 //
 // ---------------------------------------------------------------------------
 // THE PKI CODE HERE IS NOT NEW, AND THAT IS THE POINT
 //
-// `x509.js`, `key_material.js`, `jose_jwe.js` and `crypto_bytes.js` are
-// VENDORED COPIES of the OAuth2/OIDC Debugger's own modules — byte-identical,
-// the way `bbs2023.js` and `krb5_spnego.js` already are in this repository.
-// They are the code behind that project's PKI page, and the reason to take them
-// rather than to write a fifth certificate builder here is `tests/pki_x509.js`
-// over there: it drives roughly 240 certificates — every key algorithm against
-// every signature algorithm, every X.509v3 extension, a four-deep chain — and
-// checks each one with OPENSSL rather than by reading back what the same code
-// just wrote. Four real defects were found by it, and all four produced
-// certificates that parsed perfectly and were refused by something else with a
-// message about a signature.
+// `x509.js`, `key_material.js`, `jose_jwe.js` and `crypto_bytes.js` are this
+// service's own, in `common/crypto_impl/`, since #1280 (2026-11-02). They
+// began as copies of the OAuth2/OIDC Debugger's modules — `bbs2023.js` became
+// this service's own on #663, and the Kerberos codecs on #1280, on the same
+// terms — and they are edited here. The reason to use that PKI code, rather
+// than to write a fifth certificate builder here, is still one encoder with
+// tested shapes: `tests/pki_x509.js` over there drives roughly 240
+// certificates — every key algorithm against every signature algorithm, every
+// X.509v3 extension, a four-deep chain — and checks each one with OPENSSL
+// rather than by reading back what the same code just wrote. Four real
+// defects were found by it, and all four produced certificates that parsed
+// perfectly and were refused by something else with a message about a
+// signature.
 //
 // What that buys here specifically: **EC P-256 is the default**, which is what
 // SPIRE issues and what the X509-SVID specification recommends. `node-forge` —
@@ -38,10 +40,7 @@
 // and would have interoperated; it would simply not have been what a client
 // author sees in front of a real SPIRE deployment.
 //
-// **Do not edit the four vendored files** (they are in `common/crypto_impl/`). A
-// change here that is not also made there is a fork nobody else can consume,
-// and nothing checks these four for drift automatically — see
-// `common/crypto_impl/CLAUDE.md`.
+// One encoder, edited in `common/crypto_impl/`. `common/crypto_impl/CLAUDE.md`.
 //
 // ---------------------------------------------------------------------------
 // WHAT IS GENERATED PER START, AND WHAT IS NOT ANY MORE (2026-09-11)
@@ -1016,10 +1015,10 @@ class SpiffeCa {
     return stsCrypto.jwkThumbprint(jwk, { truncate: 16 });
   }
 
-  // A public key PEM as a JWK. Node's own converter rather than one of the
-  // vendored modules' — it handles RSA, EC and OKP, it is in the standard
-  // library, and there is nothing here for a second implementation to disagree
-  // with.
+  // A public key PEM as a JWK. Node's own converter rather than one of
+  // `common/crypto_impl/`'s — it handles RSA, EC and OKP, it is in the
+  // standard library, and there is nothing here for a second implementation
+  // to disagree with.
   /**
    * Converts a public key PEM to a JWK.
    *
@@ -1808,7 +1807,7 @@ class SpiffeCa {
   //     it.
   //   * the subject may be anything. SPIRE writes `C=US, O=SPIRE` and so does
   //     this, through `spiffe.svidSubject`, because a certificate with an empty
-  //     subject is refused by the vendored issuer and — more to the point — is
+  //     subject is refused by `x509.js` and — more to the point — is
   //     rendered as a blank line by every tool a person might inspect it with.
   //
   // The KEY IS GENERATED HERE and handed back with the certificate, because
@@ -3356,8 +3355,9 @@ class SpiffeCa {
   }
 
   // ---------------------------------------------------------------------------
-  // SMALL CONVERSIONS. Here rather than in `jose_jwe.js` because that file is
-  // vendored and must stay byte-identical to the parent project's copy.
+  // SMALL CONVERSIONS. Kept in this module. `jose_jwe.js` was a byte-identical
+  // copy of the parent's until #1280 and is this service's own now; these
+  // two helpers stay with the authority that calls them.
   // ---------------------------------------------------------------------------
   /**
    * Converts a PEM to DER.

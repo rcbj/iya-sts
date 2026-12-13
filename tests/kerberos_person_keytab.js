@@ -19,9 +19,9 @@
 //
 //   * **THE KEYTAB SIGNS IN.** Every keytab is read by an INDEPENDENT reader
 //     written in this file, and its key — not the password — pre-authenticates
-//     a real AS-REQ built here with the vendored codec, and opens the AS-REP.
-//     That is `kinit -k` in miniature; the MIT client itself is driven by
-//     `tests/protocol/sts_kerberos_keytab.js`.
+//     a real AS-REQ built here with the codec (own since #1280), and opens
+//     the AS-REP. That is `kinit -k` in miniature; the MIT client itself is
+//     driven by `tests/protocol/sts_kerberos_keytab.js`.
 //   * **PRODUCT MODE, IN A CHILD PROCESS**, because the principal database is
 //     built at require time in the process's mode (kerberos_person_keys.js's
 //     reason): the keytab from the right password at the current kvno and no

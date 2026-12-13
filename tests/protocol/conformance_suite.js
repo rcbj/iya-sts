@@ -481,10 +481,11 @@ function suiteCaFile() {
 }
 
 // An EC P-256 key and a self-signed certificate for it, made HERE at run
-// time with this repository's own encoder (`common/vendored/x509.js`, which
-// the tests image carries): the private JWK with an `x5c`, for a key the
-// suite signs with — a credential issuer's, a key attester's — and the PEM
-// the realm is told to trust. No key material in git.
+// time with this service's own encoder (`common/crypto_impl/x509.js`, its
+// own since #1280, which the tests image carries): the private JWK with an
+// `x5c` for a key the suite signs with — a credential issuer's, a key
+// attester's — and the PEM the realm is told to trust. No key material
+// in git.
 async function selfSignedKey(label) {
   log.debug("Entering selfSignedKey(). " + label);
   const repo = require("path").join(__dirname, "..", "..");
