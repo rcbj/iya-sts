@@ -38,6 +38,11 @@
 //      kept key beside it signs with that.
 //   E. THE CLASSICAL DEFAULT UNCHANGED: no algorithm is ES256 on P-256 with
 //      a PEM node reads, and its linkage verifies under ES256.
+//   F. TWO GENERATIONS AT ONCE: one overtaken by another process's commit
+//      (the store's guard answering `held: false` with the winner's values
+//      put back) reads again, merges and writes again, so every key is
+//      kept; overtaken on every attempt it is refused (STS-ADMIN-0837) and
+//      the winner's keys are untouched.
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
@@ -292,7 +297,7 @@ function childMain() {
     for (const alg of ALL) {
       const id = 'adpq-' + alg.toLowerCase();
       declare(id);
-      const g = act({ action: 'generate-did-key', application: id,
+      const g = await act({ action: 'generate-did-key', application: id,
                       algorithm: alg });
       const r = await get(port, docPath(id));
       const doc = r.json || {};
@@ -363,9 +368,9 @@ function childMain() {
     // --- C. Rotation and regeneration -----------------------------------
     const rot = 'adpq-rotate';
     declare(rot);
-    const first = act({ action: 'generate-did-key', application: rot,
+    const first = await act({ action: 'generate-did-key', application: rot,
                         algorithm: 'ML-DSA-65' });
-    const second = act({ action: 'generate-did-key', application: rot,
+    const second = await act({ action: 'generate-did-key', application: rot,
                          algorithm: 'ML-DSA-87', replace: 'yes' });
     let r = await get(port, docPath(rot));
     let l = link(rot);
@@ -384,13 +389,13 @@ function childMain() {
          kept[0].kid === second.kid && kept[0].kty === 'AKP' &&
          !!kept[0].priv,
          'C2. only the new key\'s private half is kept, as an AKP JWK');
-    const third = act({ action: 'generate-did-key', application: rot,
+    const third = await act({ action: 'generate-did-key', application: rot,
                         algorithm: 'ML-DSA-44-ES256' });
     r = await get(port, docPath(rot));
     note(third.ok && (r.json.verificationMethod || []).length === 2,
          'C3. a second key without replace leaves two',
          (r.json.verificationMethod || []).length);
-    const back = act({ action: 'generate-did-key', application: rot,
+    const back = await act({ action: 'generate-did-key', application: rot,
                        algorithm: 'ES256', replace: true });
     r = await get(port, docPath(rot));
     l = link(rot);
@@ -402,12 +407,12 @@ function childMain() {
     // --- D. keys.postQuantumSigning off ---------------------------------
     const off = 'adpq-off';
     declare(off);
-    const pqKept = act({ action: 'generate-did-key', application: off,
+    const pqKept = await act({ action: 'generate-did-key', application: off,
                          algorithm: 'ML-DSA-65' });
     config.setOverride('keys.postQuantumSigning', false);
     try {
       const before = (await get(port, docPath(off))).json;
-      const refused = act({ action: 'generate-did-key', application: off,
+      const refused = await act({ action: 'generate-did-key', application: off,
                             algorithm: 'ML-DSA-87', replace: 'yes' });
       const after = (await get(port, docPath(off))).json;
       note(refused.ok === false &&
@@ -429,7 +434,7 @@ function childMain() {
              String((onlyPq.done.errors || [])[0])),
            'D3. a linkage whose only kept key is post-quantum is refused, ' +
            'naming the switch', JSON.stringify(onlyPq.done.errors));
-      const ec = act({ action: 'generate-did-key', application: off,
+      const ec = await act({ action: 'generate-did-key', application: off,
                        algorithm: 'ES384' });
       const both = link(off);
       note(ec.ok && both.done.ok && headerOf(both.jwt).alg === 'ES384' &&
@@ -439,10 +444,110 @@ function childMain() {
       config.clearOverride('keys.postQuantumSigning');
     }
 
+    // --- F. Two generations at once (#2714) ---------------------------
+    // The store's guard is what decides a race between two processes, and
+    // one process cannot race itself, so the slot's `guardWrite` is
+    // replaced by one that answers as the store does when ANOTHER process's
+    // generation committed first: the winner's values put back in this
+    // process's memory, then `held: false`. Both generations read the old
+    // state; the winner's key is written into the "store" only after the
+    // loser has written its own.
+    const real = applications.directoryInstalled();
+    const putBack = function (id, publics, privates) {
+      [].concat(applications.get(id).fields.didPublicKeyJwk || [])
+        .forEach(function (old) {
+          applications.updateApplication(id, { mode: 'remove',
+            attribute: 'didPublicKeyJwk', value: old });
+        });
+      publics.forEach(function (one) {
+        applications.updateApplication(id, { mode: 'add',
+          attribute: 'didPublicKeyJwk', value: JSON.stringify(one) });
+      });
+      applications.updateApplication(id, { mode: 'set',
+        attribute: 'didPrivateKeys', value: JSON.stringify(privates) });
+    };
+    const race = 'adpq-race';
+    declare(race);
+    const base = await act({ action: 'generate-did-key', application: race,
+                             algorithm: 'ES256' });
+    const oldPrivate = JSON.parse(String(applications.get(race).fields
+      .didPrivateKeys || '[]'));
+    const winner = stsCrypto.generateSigningJwkPair('ML-DSA-44');
+    let asked = 0;
+    applications.setDirectory(Object.assign({}, real, {
+      guardWrite: function () {
+        asked += 1;
+        if (asked === 1) {
+          putBack(race, [base.publicJwk, winner.publicJwk],
+                  oldPrivate.concat([winner.privateJwk]));
+          return Promise.resolve({ held: false,
+            conflicts: ['didprivatekeys', 'didpublickeyjwk'] });
+        }
+        return Promise.resolve({ held: true, conflicts: [] });
+      }
+    }));
+    let loser = null;
+    try {
+      loser = await act({ action: 'generate-did-key', application: race,
+                          algorithm: 'ML-DSA-65' });
+    } finally {
+      applications.setDirectory(real);
+    }
+    const raced = (await get(port, docPath(race))).json || {};
+    const raceKept = JSON.parse(String(applications.get(race).fields
+      .didPrivateKeys || '[]')).map(function (one) {
+      return one.kid;
+    });
+    const raceKids = (raced.verificationMethod || []).map(function (m) {
+      return m.id.slice(raced.id.length + 1);
+    });
+    note(loser.ok === true && asked === 2 &&
+         [base.kid, winner.kid, loser.kid].every(function (kid) {
+           return raceKept.indexOf(kid) >= 0 && raceKids.indexOf(kid) >= 0;
+         }) && raceKept.length === 3,
+         'F1. a generation overtaken by another reads again and writes ' +
+         'again: the first key, the winner\'s and its own are all kept ' +
+         'and published', JSON.stringify({ asked: asked, kept: raceKept }));
+    const lostLink = link(race);
+    note(lostLink.done.ok === true,
+         'F2. and the application still signs its linkage');
+    // Overtaken every time: refused, and nothing of it kept.
+    const before = JSON.parse(String(applications.get(race).fields
+      .didPrivateKeys || '[]'));
+    const beforePublic = [].concat(applications.get(race).fields
+      .didPublicKeyJwk || []).map(function (text) {
+      return JSON.parse(text);
+    });
+    asked = 0;
+    applications.setDirectory(Object.assign({}, real, {
+      guardWrite: function () {
+        asked += 1;
+        putBack(race, beforePublic, before);
+        return Promise.resolve({ held: false, conflicts: [] });
+      }
+    }));
+    let refusedRace = null;
+    try {
+      refusedRace = await act({ action: 'generate-did-key',
+                                application: race, algorithm: 'ML-DSA-87',
+                                replace: 'yes' });
+    } finally {
+      applications.setDirectory(real);
+    }
+    const after = JSON.parse(String(applications.get(race).fields
+      .didPrivateKeys || '[]'));
+    note(refusedRace.ok === false &&
+         errorCodes.codeOf(refusedRace) === 'STS-ADMIN-0837' &&
+         asked === actions.AdminActions.DID_KEY_ATTEMPTS &&
+         JSON.stringify(after) === JSON.stringify(before),
+         'F3. overtaken on every attempt, it is refused (STS-ADMIN-0837) ' +
+         'and the keys kept are the other generations\', untouched',
+         JSON.stringify({ asked: asked, errors: refusedRace.errors }));
+
     // --- E. The classical default ------------------------------------
     const plain = 'adpq-default';
     declare(plain);
-    const g = act({ action: 'generate-did-key', application: plain });
+    const g = await act({ action: 'generate-did-key', application: plain });
     r = await get(port, docPath(plain));
     const vm = (r.json.verificationMethod || [])[0] || {};
     l = link(plain);

@@ -920,6 +920,11 @@ families and this service advertises a W3C DID for it:
   offers the post-quantum algorithms only while `keys.postQuantumSigning` is
   on; while it is off, a request for one is **refused**
   (`STS-ADMIN-0837`) and nothing changes, rather than made as ES256.
+  Two generations for one application at the same moment, on two workers or
+  two nodes, both keep their keys: the write is checked against the store
+  and, when another one landed first, made again on top of it. If that keeps
+  happening the request is refused (`STS-ADMIN-0837`) and its key is not
+  kept.
 * **Domain linkage.** For each `LinkedDomains` service, *Download
   did-configuration.json* (or `POST
   /admin-api/applications/sign-domain-linkage` with the `origin`) signs a

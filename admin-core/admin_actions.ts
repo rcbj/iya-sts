@@ -7942,6 +7942,134 @@ class AdminActions {
              message: message };
   }
 
+  // ---------------------------------------------------------------------
+  // AN APPLICATION'S DID KEY PAIR, WRITTEN UNDER A GUARD (#2714).
+  //
+  // `didPrivateKeys` is ONE sealed value holding every kept private key, so
+  // adding a key is a read, a merge and a set. Two generations at the same
+  // moment on two request workers or two nodes each read the old array, each
+  // set their own, and the flush that commits second used to win: the first
+  // caller had been handed a private key this service no longer kept, and
+  // its public half was published with nothing able to sign for it.
+  //
+  // So the write is the store's compare-and-swap, `guardDirectoryWrite()`
+  // (persistence/CLAUDE.md, *A guarded directory write*): the act writes
+  // both attributes in one synchronous turn, then asks whether
+  // `didPrivateKeys` and `didPublicKeyJwk` were still what this process read
+  // when the flush carrying the write met the stored row. On `held: false`
+  // the store has already put the winner's values back in this process's
+  // memory, so the act READS AGAIN, merges its key into what is there now
+  // (or, with replace, takes off what is there now) and writes again — up
+  // to `DID_KEY_ATTEMPTS` times, after which it is refused (STS-ADMIN-0837)
+  // and nothing of it is kept. The same key pair is written on every
+  // attempt: the reply hands back the one that was kept. A store no other
+  // process writes (memory, ldif) decides at once, as one process always did.
+  // ---------------------------------------------------------------------
+  /**
+   * Writes a generated DID key pair onto an application, under the store's
+   * guard, retrying a lost race.
+   *
+   * @param identifier - the application
+   * @param pair - `generateSigningJwkPair()`'s answer
+   * @param replace - whether the keys there now are taken off
+   * @param base - the realm's base URL, for the DID in the reply
+   * @param attempt - this attempt's number, from 1
+   * @returns a promise of the act's reply
+   */
+  writeDidKeyPair(identifier: string, pair: any, replace: boolean,
+                  base: string, attempt: number): Promise<any> {
+    const { log, applications } = this.deps;
+    log.debug("Entering AdminActions.writeDidKeyPair(). attempt=" + attempt);
+    const self = this;
+    const entry = applications.get(identifier);
+    if (!entry) {
+      log.debug("Leaving AdminActions.writeDidKeyPair(). Gone.");
+      return Promise.resolve(this.refused('STS-ADMIN-0837', { ok: false,
+        errors: ['There is no application called "' + identifier +
+                 '".'] }));
+    }
+    if (replace) {
+      [].concat((entry.fields || {}).didPublicKeyJwk || [])
+        .forEach(function (old) {
+          applications.updateApplication(identifier, {
+            mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
+        });
+    }
+    const write = applications.updateApplication(identifier, {
+      mode: 'add', attribute: 'didPublicKeyJwk',
+      value: JSON.stringify(pair.publicJwk) });
+    if (!write.ok) {
+      log.debug("Leaving AdminActions.writeDidKeyPair(). " +
+                "The write was refused.");
+      return Promise.resolve(this.refusedBy('STS-ADMIN-0837', write));
+    }
+    // THE PRIVATE HALF, KEPT. The keys already kept stay unless replace
+    // took their public halves off; a kept key whose public half is gone
+    // signs nothing (applicationDomainLinkage() matches on the document).
+    let kept = [];
+    try {
+      kept = replace ? [] : JSON.parse(String(
+        (entry.fields || {}).didPrivateKeys || '[]'));
+    } catch (e) {
+      log.debug("Caught in AdminActions.writeDidKeyPair(): " +
+                ((e && e.message) || e));
+      kept = [];
+    }
+    const keep = applications.updateApplication(identifier, {
+      mode: 'set', attribute: 'didPrivateKeys',
+      value: JSON.stringify([].concat(Array.isArray(kept) ? kept : [])
+        .concat([pair.privateJwk])) });
+    if (!keep.ok) {
+      log.debug("Leaving AdminActions.writeDidKeyPair(). " +
+                "The private key was not kept.");
+      return Promise.resolve(this.refusedBy('STS-ADMIN-0837', keep));
+    }
+    // In the SAME synchronous turn as the writes, or the flush that carries
+    // them could be decided without the guard.
+    const decided = applications.guardApplicationWrite(identifier,
+      ['didPrivateKeys', 'didPublicKeyJwk']);
+    log.debug("Leaving AdminActions.writeDidKeyPair(). Waiting for the " +
+              "store.");
+    return decided.then(function (verdict: any) {
+      log.debug("Entering AdminActions.writeDidKeyPair()'s verdict.");
+      if (verdict && verdict.held) {
+        const did = vcDid.applicationDid(base, identifier);
+        log.debug("Leaving AdminActions.writeDidKeyPair()'s verdict. " +
+                  "Kept, kid=" + pair.kid);
+        return {
+          ok: true,
+          did: did, kid: pair.kid, algorithm: pair.alg,
+          verificationMethod: did + '#' + pair.kid,
+          documentUrl: helpers.rebaseTo(base, 'oid4vc') + '/applications/' +
+                       encodeURIComponent(identifier) + '/did.json',
+          publicJwk: pair.publicJwk, privateJwk: pair.privateJwk,
+          privateKeyPem: pair.privateKeyPem, replaced: replace,
+          application: applications.get(identifier),
+          why: 'A ' + pair.alg + ' key pair was generated for ' + did +
+               '. Its public key is in the DID document; its private key ' +
+               'is kept sealed so this service can sign the application\'s ' +
+               'Domain Linkage Credentials.'
+        };
+      }
+      if (attempt < AdminActions.DID_KEY_ATTEMPTS) {
+        log.debug("Leaving AdminActions.writeDidKeyPair()'s verdict. " +
+                  "Overtaken; again.");
+        return self.writeDidKeyPair(identifier, pair, replace, base,
+                                    attempt + 1);
+      }
+      log.debug("Leaving AdminActions.writeDidKeyPair()'s verdict. " +
+                "Overtaken every time.");
+      return self.refused('STS-ADMIN-0837', { ok: false,
+        errors: ['The DID keys of "' + identifier + '" were changed by ' +
+                 'another request ' + attempt + ' times while this key ' +
+                 'pair was being kept, so it was not kept. Nothing of it ' +
+                 'is in the document; generate it again.'] });
+    });
+  }
+
+  /** How many times `writeDidKeyPair()` writes before it gives up. */
+  static readonly DID_KEY_ATTEMPTS = 4;
+
   // THE ALGORITHMS AN APPLICATION'S DID KEY MAY BE GENERATED WITH (#2714):
   // the classical three, ES256 first because it is the default, then the
   // post-quantum ones `crypto.js` generates as AKP JWKs. `all` asks for
@@ -8807,60 +8935,14 @@ class AdminActions {
           errors: ['No ' + alg + ' key pair could be generated: ' +
           ((e && e.message) || e) + '.'] });
       }
-      if (replace) {
-        [].concat((entry.fields || {}).didPublicKeyJwk || [])
-          .forEach(function (old) {
-            applications.updateApplication(identifier, {
-              mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
-          });
-      }
-      const write = applications.updateApplication(identifier, {
-        mode: 'add', attribute: 'didPublicKeyJwk',
-        value: JSON.stringify(pair.publicJwk) });
-      if (!write.ok) {
-        log.debug("Leaving AdminActions.applicationsAction(). " +
-                  "generate-did-key: the write was refused.");
-        return this.refusedBy('STS-ADMIN-0837', write);
-      }
-      // THE PRIVATE HALF, KEPT. The keys already kept stay unless replace
-      // took their public halves off; a kept key whose public half is gone
-      // signs nothing (applicationDomainLinkage() matches on the document).
-      let kept = [];
-      try {
-        kept = replace ? [] : JSON.parse(String(
-          (entry.fields || {}).didPrivateKeys || '[]'));
-      } catch (e) {
-        log.debug("Caught in AdminActions.applicationsAction(): " +
-                  ((e && e.message) || e));
-        kept = [];
-      }
-      const keep = applications.updateApplication(identifier, {
-        mode: 'set', attribute: 'didPrivateKeys',
-        value: JSON.stringify([].concat(Array.isArray(kept) ? kept : [])
-          .concat([pair.privateJwk])) });
-      if (!keep.ok) {
-        log.debug("Leaving AdminActions.applicationsAction(). " +
-                  "generate-did-key: the private key was not kept.");
-        return this.refusedBy('STS-ADMIN-0837', keep);
-      }
-      const base = String((context || {}).base || '');
-      const did = vcDid.applicationDid(base, identifier);
+      // THE WRITE, GUARDED (#2714): `writeDidKeyPair()` writes both
+      // attributes and has the store decide whether another process changed
+      // them first, retrying on a lost race. So this act answers a PROMISE,
+      // which both surfaces already await (`refresh-metadata`'s note).
       log.debug("Leaving AdminActions.applicationsAction(). " +
-                "generate-did-key ok, kid=" + pair.kid);
-      return {
-        ok: true,
-        did: did, kid: pair.kid, algorithm: pair.alg,
-        verificationMethod: did + '#' + pair.kid,
-        documentUrl: helpers.rebaseTo(base, 'oid4vc') + '/applications/' +
-                     encodeURIComponent(identifier) + '/did.json',
-        publicJwk: pair.publicJwk, privateJwk: pair.privateJwk,
-        privateKeyPem: pair.privateKeyPem, replaced: replace,
-        application: keep.application,
-        why: 'A ' + pair.alg + ' key pair was generated for ' + did +
-             '. Its public key is in the DID document; its private key is ' +
-             'kept sealed so this service can sign the application\'s ' +
-             'Domain Linkage Credentials.'
-      };
+                "generate-did-key: writing, guarded.");
+      return this.writeDidKeyPair(identifier, pair, replace,
+                                  String((context || {}).base || ''), 1);
     }
 
     // ---------------------------------------------------------------------
