@@ -1421,6 +1421,16 @@ const JOBS = [
   // name that is not the Response URI's host. `local: true`: this
   // repository's Verifier.
   { file: 'sts_oid4vp_x509.js',          browser: false },
+  // A POST-QUANTUM mdoc OVER THE WIRE (#2716, after #2687): a throwaway
+  // development realm's oid4vci.mdocSigningAlgorithm set to ML-DSA-65 and
+  // then ML-DSA-87-ES384; an mso_mdoc issued through OpenID4VCI to a device
+  // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
+  // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
+  // that algorithm and accepted; refused under the wallet compatibility mode
+  // and with keys.postQuantumSigning off; the ES256 default before and
+  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // this repository's issuer and Verifier.
+  { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):
   // the device secret and its ou=devices entry, the section 4 exchange and
   // its refusals, RFC 8693's token types, a session ending, revocation.
@@ -3495,6 +3505,11 @@ const LOCAL_HELPERS = [
   // the act, with the CSRF binding — what every job that signs somebody in
   // at /authn/login goes through since the screen became a static surface.
   'authn_signin.js',
+  // #2716: an ISO/IEC 18013-5 mdoc holder — CBOR, enough DER for a
+  // certificate chain, ES256, ML-DSA and composite device keys through
+  // pqc.js, the OpenID4VP session transcript and the DeviceResponse — for
+  // sts_oid4vp_mdoc_pq.js. Requires nothing of the service.
+  'mdoc_wallet_kit.js',
   // The wallet's pages over `/authn-api/wallet` (#574): the start, the wait
   // page's view, the collection and the Digital Credentials API's answer,
   // with the same binding — what `sts_oid4vp_wallet.js` and `sts_siop.js`
