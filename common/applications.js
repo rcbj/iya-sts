@@ -1251,14 +1251,24 @@ function didValueProblem(attribute, value) {
       log.debug("Caught in didValueProblem(): " + ((e && e.message) || e));
       keys = null;
     }
+    // An EC or OKP key's private member is `d`; a post-quantum one's
+    // (#2714) is an AKP JWK whose `priv` is the seed (RFC 9964 section 3),
+    // for one of the algorithms Generate a key pair makes.
     const ok = Array.isArray(keys) && keys.every(function (one) {
-      return one && typeof one === 'object' && typeof one.d === 'string' &&
+      if (!one || typeof one !== 'object') {
+        return false;
+      }
+      if (String(one.kty) === 'AKP') {
+        return typeof one.priv === 'string' &&
+          stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(String(one.alg)) >= 0;
+      }
+      return typeof one.d === 'string' &&
         ['EC', 'OKP'].indexOf(String(one.kty)) >= 0;
     });
     log.debug("Leaving didValueProblem(). Private keys " +
               (ok ? 'ok' : 'refused') + ".");
-    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC or ' +
-      'OKP JWKs, written by Generate a key pair.';
+    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC, ' +
+      'OKP or AKP JWKs, written by Generate a key pair.';
   }
   if (attribute === 'didPublicKeyJwk') {
     let jwk = null;

@@ -12214,7 +12214,11 @@ class AdminViews {
           }) : [],
         origins: document.ok ? (document.document.service || [])
           .filter(function (one) { return one.type === 'LinkedDomains'; })
-          .map(function (one) { return String(one.serviceEndpoint); }) : []
+          .map(function (one) { return String(one.serviceEndpoint); }) : [],
+        // THE ALGORITHMS *Generate a key pair* OFFERS NOW (#2714): the act's
+        // own list, so the post-quantum ones are not drawn while
+        // keys.postQuantumSigning is off and the act would refuse them.
+        keyAlgorithms: adminActions.AdminActions.didKeyAlgorithms(false)
       },
       credentials: credentials,
       signals: states.signals,

@@ -10162,16 +10162,18 @@ const SIGNING_JWK_PAIR_ALGS = ['ES256', 'ES384', 'EdDSA'];
 // ---------------------------------------------------------------------------
 // AND THE POST-QUANTUM ONES (#2694), for the callers that sign with the key
 // themselves through this module: a person's realm-generated DID key
-// (`did.personKeyAlgorithm`) and the one-sign-in DPoP keys federation makes
-// for a FAPI or atproto partner. ML-DSA-44, -65 and -87 (RFC 9964) and the
-// seven JOSE composites of draft-ietf-jose-pq-composite-sigs, each an AKP
-// JWK whose `priv` is the ML-DSA seed (and, for a composite, the
-// traditional private key after it, `pq_jose.generate()`'s note). SLH-DSA
-// is NOT here: both callers sign on the request thread, where an SLH-DSA
-// signature costs hundreds of milliseconds. `SIGNING_JWK_PAIR_ALGS` stays
-// the classical three, because an application's DID key is read back by
-// `privateKeyFrom()` to sign its Domain Linkage Credential, which takes no
-// AKP key; a caller that can sign one asks for the longer list.
+// (`did.personKeyAlgorithm`), the one-sign-in DPoP keys federation makes
+// for a FAPI or atproto partner and, since #2714, an application's
+// generated DID key, which signs its Domain Linkage Credentials. ML-DSA-44,
+// -65 and -87 (RFC 9964) and the seven JOSE composites of
+// draft-ietf-jose-pq-composite-sigs, each an AKP JWK whose `priv` is the
+// ML-DSA seed (and, for a composite, the traditional private key after it,
+// `pq_jose.generate()`'s note). SLH-DSA is NOT here: every caller signs on
+// the request thread, where an SLH-DSA signature costs hundreds of
+// milliseconds. `SIGNING_JWK_PAIR_ALGS` stays the classical three, because
+// it is the list a caller offers BY DEFAULT and a default never moves to
+// post-quantum; a caller that offers the longer list asks for it, and asks
+// `postQuantumSigningOn()` first.
 // ---------------------------------------------------------------------------
 /** The post-quantum algorithms `generateSigningJwkPair()` also takes. */
 const PQ_SIGNING_JWK_PAIR_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
@@ -10202,7 +10204,9 @@ function generatePqKeyPair(alg) {
 /**
  * Generates a signing key pair and returns both halves as JWKs, with the
  * private half also as PKCS#8 PEM. A post-quantum pair (#2694) is two AKP
- * JWKs (RFC 9964 section 3), and has no PEM: `privateKeyPem` is null.
+ * JWKs (RFC 9964 section 3); its PEM (#2714) is the seed form, RFC 9881
+ * section 6's `seed` arm for ML-DSA and the composite draft's raw
+ * serialization for a composite, under the key's X.509 algorithm.
  *
  * @param alg - ES256, ES384 or EdDSA, or one of `PQ_SIGNING_JWK_PAIR_ALGS`
  * @returns `{ alg, kid, publicJwk, privateJwk, privateKeyPem }`
@@ -10217,9 +10221,19 @@ function generateSigningJwkPair(alg) {
     const publicPq = Object.assign({ kid: pqKid }, open);
     const privatePq = Object.assign({}, publicPq,
       { priv: Buffer.from(made.priv).toString('base64url') });
+    // THE PEM, IN SEED FORM (#2714). An application's DID key is handed back
+    // once as a JWK AND as PKCS#8, as its classical keys always were, so a
+    // tool that reads only PEM (OpenSSL 3.5, node) can take it. The seed is
+    // what RFC 9881 section 6 RECOMMENDS and the 32 octets the JWK's `priv`
+    // already is, so the two forms hold one secret; a composite's octets are
+    // RFC 10073's private key, the same bytes its X.509 handle reads. The
+    // X.509 name is the registry's `pki` spelling, the id `pqc_x509.js`
+    // encodes under.
+    const pqPem = pqcX509.privatePem(
+      String(algorithmRegistry.spelling(which, 'pki')), made.priv);
     log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
     return { alg: which, kid: pqKid, publicJwk: publicPq,
-             privateJwk: privatePq, privateKeyPem: null };
+             privateJwk: privatePq, privateKeyPem: pqPem };
   }
   if (SIGNING_JWK_PAIR_ALGS.indexOf(which) < 0) {
     log.debug("Leaving generateSigningJwkPair(). Unknown algorithm.");

@@ -7942,6 +7942,29 @@ class AdminActions {
              message: message };
   }
 
+  // THE ALGORITHMS AN APPLICATION'S DID KEY MAY BE GENERATED WITH (#2714):
+  // the classical three, ES256 first because it is the default, then the
+  // post-quantum ones `crypto.js` generates as AKP JWKs. `all` asks for
+  // every algorithm the act knows; without it, the ones it takes NOW, which
+  // leaves the post-quantum ones out while keys.postQuantumSigning is off.
+  // One list, so the act's refusal and the console's choice cannot differ
+  // (`admin_views.ts` draws `page.did.keyAlgorithms` from it).
+  /**
+   * The algorithms `generate-did-key` knows, or takes now.
+   *
+   * @param all - every algorithm, whatever keys.postQuantumSigning says
+   * @returns the JOSE names, ES256 first
+   */
+  static didKeyAlgorithms(all: boolean): string[] {
+    helpers.log.debug("Entering AdminActions.didKeyAlgorithms().");
+    const classical = stsCrypto.SIGNING_JWK_PAIR_ALGS.slice();
+    const out = all || stsCrypto.postQuantumSigningOn()
+      ? classical.concat(stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS) : classical;
+    helpers.log.debug("Leaving AdminActions.didKeyAlgorithms(). " +
+                      out.length);
+    return out;
+  }
+
   // THE GRANT IN ONE SENTENCE (#1210), English as every message here is:
   // who was granted, who already held it, and who could not be, with why.
   static pepGrantSentence(peps: any): string {
@@ -8740,18 +8763,50 @@ class AdminActions {
           'declared for the Decentralized Identifier (DID) family. Tick it ' +
           'first; its DID is advertised only then.'] });
       }
+      // THE ALGORITHM (#2714): ES256 by default, as before, or ES384,
+      // EdDSA, ML-DSA-44/65/87 or one of the seven JOSE composites, an AKP
+      // key (RFC 9964) that signs the Domain Linkage Credential as well.
+      // A post-quantum choice while keys.postQuantumSigning is off is
+      // REFUSED, not turned into ES256: this is one explicit act whose
+      // reply shows the key it made, and a key of another algorithm than
+      // the one asked for would be a surprise an administrator might not
+      // read. (`did.personKeyAlgorithm` falls back instead, because it is
+      // a SETTING read at every later generation, the access token's rule.)
       const alg = String(body.algorithm || 'ES256');
-      if (stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) < 0) {
+      const offered = AdminActions.didKeyAlgorithms(true);
+      if (offered.indexOf(alg) < 0) {
         log.debug("Leaving AdminActions.applicationsAction(). " +
                   "generate-did-key: unknown algorithm.");
         return this.refused('STS-ADMIN-0837', { ok: false,
-          errors: ['algorithm must be one of ' +
-          stsCrypto.SIGNING_JWK_PAIR_ALGS.join(', ') + ', not "' + alg +
-          '".'] });
+          errors: ['algorithm must be one of ' + offered.join(', ') +
+          ', not "' + alg + '".'] });
+      }
+      if (AdminActions.didKeyAlgorithms(false).indexOf(alg) < 0) {
+        log.debug("Leaving AdminActions.applicationsAction(). " +
+                  "generate-did-key: post-quantum signing is off.");
+        return this.refused('STS-ADMIN-0837', { ok: false,
+          errors: [alg + ' is a post-quantum algorithm, and ' +
+          'keys.postQuantumSigning is off, so this realm signs nothing ' +
+          'with one. Turn it on, or choose ES256, ES384 or EdDSA.'] });
       }
       const replace = body.replace === true ||
         String(body.replace || '') === 'yes' ||
         String(body.replace || '') === 'true';
+      // THE PAIR FIRST, THEN THE REPLACE (#2714): a post-quantum key can fail
+      // to generate (a runtime without ML-DSA), and a replace that had
+      // already taken the old keys off would leave the document with none.
+      let pair = null;
+      try {
+        pair = stsCrypto.generateSigningJwkPair(alg);
+      } catch (e) {
+        log.debug("Caught in AdminActions.applicationsAction(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving AdminActions.applicationsAction(). " +
+                  "generate-did-key: the key pair was not made.");
+        return this.refused('STS-ADMIN-0837', { ok: false,
+          errors: ['No ' + alg + ' key pair could be generated: ' +
+          ((e && e.message) || e) + '.'] });
+      }
       if (replace) {
         [].concat((entry.fields || {}).didPublicKeyJwk || [])
           .forEach(function (old) {
@@ -8759,7 +8814,6 @@ class AdminActions {
               mode: 'remove', attribute: 'didPublicKeyJwk', value: old });
           });
       }
-      const pair = stsCrypto.generateSigningJwkPair(alg);
       const write = applications.updateApplication(identifier, {
         mode: 'add', attribute: 'didPublicKeyJwk',
         value: JSON.stringify(pair.publicJwk) });
