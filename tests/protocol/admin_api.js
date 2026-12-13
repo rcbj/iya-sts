@@ -75,7 +75,7 @@ const CONSOLE_USER = "admin-api-test";
 // on the console's nav because a reader wants it there — it has been a page of
 // the console proper since 2026-08-24, and was at /sts-metadata before that —
 // but it is the whole service's index rather than one of the console's own
-// pages, and it is already asserted by tests/vendored/sts_metadata.js.
+// pages, and it is already asserted by tests/protocol/sts_metadata.js.
 const NOT_MIRRORED = ["/admin/sts-metadata"];
 
 // Properties a schema documents that a healthy reply may legitimately omit,
@@ -780,8 +780,8 @@ async function revokingHereReachesIntrospection(consoleClient) {
   // THE CONSOLE'S SIGN-ON SESSION IS REUSED (2026-09-26): the console account
   // holds Admin Write, and since #246 an administrator with no second factor
   // is OFFERED one at every password sign-in. `console_signin.js` presses
-  // Ignore on that step; the vendored `sts_applications.js` helper does not
-  // know it, so a second password sign-in here stopped on the offer. The
+  // Ignore on that step; `sts_applications.js` does not know it, so a
+  // second password sign-in here stopped on the offer. The
   // session the console sign-in established is what a browser would carry to
   // the authorization endpoint anyway.
   const clientSecret = "admin-api-test-client-secret";

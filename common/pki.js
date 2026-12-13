@@ -30,13 +30,13 @@
 // leaf whose issuer is gone is a leaf that stopped verifying and there is no
 // honest way to hide that.
 //
-// The three tiers are the debugger's own `root-ca`, `intermediate-ca` and
-// `issuing-ca` PROFILES, taken from `common/crypto_impl/x509.js` rather than
-// written out again — same `pathLen` (null, 1, 0), same key usages, same
-// default lifetimes. That module is byte-identical to the parent project's, so
-// a certificate issued here and one issued on that project's PKI / X.509 page
-// are built by ONE encoder, and a difference between them is a difference in
-// the arguments rather than in two implementations that drifted.
+// The three tiers are the `root-ca`, `intermediate-ca` and `issuing-ca`
+// PROFILES, taken from `common/crypto_impl/x509.js` rather than written
+// out again — same `pathLen` (null, 1, 0), same key usages, same default
+// lifetimes. That module is this service's own since #1280, previously a
+// copy of the parent project's, and it is not re-synced. A certificate
+// issued here is built by that one encoder, so a difference is a
+// difference in the arguments rather than in two implementations here.
 //
 // ---------------------------------------------------------------------------
 // WHERE THE PRIVATE KEYS LIVE, AND WHY IT IS NOT A STORE OF THIS MODULE'S OWN.
@@ -71,10 +71,12 @@
 // signing key" and the second one unreadable.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `crypto`,
-// `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs`
-// and four vendored modules (`x509`, `key_material`, `pqc_x509`, `pqc`) —
-// none of which requires it back — so it is a LEAF and anything here may
-// require it.
+// `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities` and
+// `pkijs` — none of which requires it back — so it is a LEAF and anything
+// here may require it. The engines (`x509`, `key_material`, `pqc_x509`,
+// `pqc`) are not required here: they are reached through `crypto.js`
+// (#2647 P3). They are this service's own since #1280 (`pqc.js` and
+// `pqc_x509.js` since #363), previously copies, and are not re-synced.
 // ===========================================================================
 
 // A LOGGER OF ITS OWN rather than helpers.js's, for `keystore.js`'s reason one
@@ -97,8 +99,8 @@ const log = bunyan.createLogger({
 // THE ONE PLACE THIS SERVICE SIGNS AND HASHES. Used here for the thumbprints,
 // the JWK canonicalisation, and since #453 for every certificate parse, key
 // import and digest this file makes — node's own `crypto` is not required
-// here. The certificate encoding is the vendored module's, which is the point
-// of vendoring it.
+// here. The certificate encoding is x509.js's, reached through crypto.js
+// (below). One encoder, not a second written in this file.
 const stsCrypto = require('./crypto');
 const keystore = require('./keystore');
 const realms = require('./realms');
@@ -164,10 +166,10 @@ const asn1js = require('asn1js');
 const capabilities = require('../cluster/cluster_capabilities');
 
 // ---------------------------------------------------------------------------
-// THE THREE TIERS. The `profile` names an entry in the vendored module's
-// PROFILES table, which is where the basicConstraints, the key usages and the
-// default lifetime come from — so a change to what an Intermediate CA IS
-// happens in one place and reaches the debugger's page and this one together.
+// THE THREE TIERS. The `profile` names an entry in `x509.js`'s PROFILES
+// table, which is where the basicConstraints, the key usages and the
+// default lifetime come from, so a change to what an Intermediate CA IS
+// happens in that one table.
 //
 // `order` is the position from the ROOT downwards, which is the order they are
 // built in and the reverse of the order they are sent in a chain. Both
@@ -176,7 +178,8 @@ const capabilities = require('../cluster/cluster_capabilities');
 // ---------------------------------------------------------------------------
 /**
  * The three tiers of the hierarchy (Root, Intermediate, Issuing), each with
- * the vendored profile it is issued under and its `order` from the Root down.
+ * the `x509.js` profile it is issued under and its `order` from the Root
+ * down.
  */
 const TIERS = [
   { id: 'root', order: 0, profile: 'root-ca', label: 'Root CA',
@@ -355,7 +358,7 @@ const USE_CASES = [
   // **AND A USE CASE WITH A KEY ALGORITHM OF ITS OWN** (the TLS listeners'
   // and SCEP's are the others, since #2529), for the reason
   // `spiffe/spiffe_ca.ts`'s header gives at length and which is why the
-  // vendored encoder is here at all: EC P-256 is what SPIRE issues and what
+  // `x509.js` is here at all: EC P-256 is what SPIRE issues and what
   // the X509-SVID specification recommends, and `node-forge` — what this
   // service used before that module arrived — cannot sign with an EC key at
   // all. It is a PREFERENCE and not an override: an operator who chose an
@@ -721,7 +724,7 @@ const DEFAULT_ORGANISATION = 'iya-sts';
 // over the preTBSCertificate — made with that key's private half. The
 // extensions are non-critical, so a validator that has never heard of them
 // sees an ordinary classical chain; one that has, checks both. The encoder
-// and the verifier are the vendored `x509.js`'s (`issueCertificate()`'s
+// and the verifier are `x509.js`'s (`issueCertificate()`'s
 // `subjectAltPublicKey` and `altSignature`, `verifyChain()`'s
 // `link.alternative`); what is HERE is which key, where it is held, and the
 // policy `alternativeProblem()` enforces.
@@ -844,10 +847,12 @@ async function issueSigned(ca, altSigner, spec) {
 //
 // `leafLifetimeDays()` is `pki.leafLifetimeDays`, read in ONE place for both
 // doors that issue a leaf. `configuredTierYears()` is the three
-// `pki.*LifetimeYears` rows, where ZERO means "the vendored profile's own
-// number" — so an unedited service builds the twenty, ten and five it always
-// did, and a change to a profile in the parent project still reaches this
-// service instead of being frozen into a default here.
+// `pki.*LifetimeYears` rows, where ZERO means "the profile's own
+// number" — so an unedited service builds the twenty, ten and five it
+// always did. The profiles live in `common/crypto_impl/x509.js`, this
+// service's own since #1280 (previously a copy of the parent's, not
+// re-synced), so a change to one is an edit there, not a pull from the
+// parent.
 //
 // `tierYearsFrom()` exists because the three builders were handed `years` in
 // TWO shapes and read one of them. `buildScope()` passes the `{ root,
@@ -1042,7 +1047,7 @@ function signatureAlgorithms(keyAlgId) {
  */
 function defaultSignatureAlgorithmFor(keyAlgId) {
   log.debug("Entering defaultSignatureAlgorithmFor().");
-  // The vendored module's own answer, not a first-non-weak scan: for an EC key
+  // `x509.js`'s own answer, not a first-non-weak scan: for an EC key
   // the right digest is decided by the CURVE (P-384 wants SHA-384) and a scan
   // over its list would hand a P-521 key SHA-256, which is legal, verifies,
   // and is nobody's intention.
@@ -1095,7 +1100,7 @@ function realmIdOf(realmId) {
 // the preference stands; under a parent it is the parent's, and a preference
 // its key cannot produce is REPLACED rather than refused — the caller asked
 // for an EC *hierarchy*, and the tier they asked for is EC whatever signed it.
-// A SHA-1 value (`weak` in the vendored table) is passed over the same way in
+// A SHA-1 value (`weak` in `x509.js`'s table) is passed over the same way in
 // PRODUCT (#181, `mode.usesBrokenAlgorithms()`): a tier or a leaf under an
 // authority a development realm built with SHA-1 is signed with the key's
 // default once the realm is switched, rather than refused — the refusal is
@@ -1128,7 +1133,7 @@ function signatureForIssuer(parent, preferred, subjectKeyAlg) {
 // signs itself.
 //
 // It is a function rather than three because the three differ ONLY in the
-// profile and the parent, and the vendored PROFILES table already holds every
+// profile and the parent, and x509.js's PROFILES table already holds every
 // other difference — the basicConstraints, the pathLen, the key usages and the
 // default lifetime. Writing them out here would be a second table that agrees
 // with that one until somebody edits one of them.
@@ -1155,14 +1160,12 @@ function signatureForIssuer(parent, preferred, subjectKeyAlg) {
 // the OpenID Connect back channel puts exactly that certificate in its
 // truststore to dial itself.
 //
-// **IT IS FIXED HERE AND NOT IN THE ENCODER**, and that is a rule rather than
-// a preference: `common/crypto_impl/x509.js` is a byte-identical copy of the
-// parent project's file and the root CLAUDE.md says not to edit one here. The
-// encoder writing what it is handed is defensible; handing it a time with
-// milliseconds in it is what this module was doing wrong. The parent project
-// should still drop fractional seconds on the way out — that is its bug to
-// fix, and `docs/v1.2.0/parent-project-migration.md` is where this repository
-// records what it owes that one.
+// **IT IS FIXED HERE AND NOT IN THE ENCODER.** The encoder writes the
+// Date it is handed; handing it a time with milliseconds in it is what
+// this module was doing wrong. `common/crypto_impl/x509.js` is this
+// service's own since #1280, previously a copy of the parent project's,
+// and it is not re-synced. Stripping the fractional seconds stays at
+// this door, which is the caller that passed `new Date()`.
 // ---------------------------------------------------------------------------
 function certificateInstant(at) {
   log.debug("Entering certificateInstant().");
@@ -4256,7 +4259,7 @@ async function issueSigningKeyPair(realmId, opts) {
   // issuer's algorithm that constrains it and not the subject's. Getting this
   // the wrong way round produces a certificate whose declared algorithm and
   // actual signature disagree, which `openssl verify` reports as a bad
-  // signature naming neither — the vendored module's header says so at length.
+  // signature naming neither — `x509.js`'s header says so at length.
   if (options.signatureAlg &&
       (stsCrypto.x509SigAlg(String(options.signatureAlg)) || {}).weak &&
       !mode.usesBrokenAlgorithms()) {
@@ -6064,7 +6067,7 @@ function pathValidityProblem(path, now, skewMs) {
 }
 
 // Did `issuer` sign `cert`? Names first — the RDN lists compared as section
-// 7.1 compares them — then the signature, with the vendored engine, which
+// 7.1 compares them — then the signature, with `x509.js`, which
 // reads ML-DSA, SLH-DSA and Ed25519 as well as what pkijs reads.
 async function pathSigned(cert, issuer) {
   log.debug("Entering pathSigned().");
@@ -6917,7 +6920,7 @@ function selfSignedCert(cert) {
   } catch (e) {
     log.debug("Caught in selfSignedCert(): " + ((e && e.message) || e));
     // A key node cannot read: the names say self-issued, and verifyChain()
-    // below checks the self-signature with the vendored engine.
+    // below checks the self-signature with `x509.js`.
     log.debug("Leaving selfSignedCert(). Unverifiable here.");
     return true;
   }
@@ -7922,9 +7925,10 @@ function thumbprintOf(pem) {
   return stsCrypto.certificateThumbprint(pem, { format: 'hex' });
 }
 
-// A certificate PEM as DER. Here rather than in one of the vendored modules
-// because those are byte-identical to the parent project's and must stay so;
-// `spiffe/spiffe_ca.ts` has the same three lines for the same reason.
+// A certificate PEM as DER. It stays in this module, beside the other
+// small certificate helpers. `common/crypto_impl/x509.js` is this
+// service's own since #1280, previously a copy of the parent's, and is
+// not re-synced; `spiffe/spiffe_ca.ts` has the same three lines.
 function pemToDer(pem) {
   log.debug("Entering pemToDer().");
   log.debug("Leaving pemToDer().");
@@ -8971,7 +8975,7 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
 // **THE CALLER ENCODES THE NAME.** The id-pkinit-san's value is a Kerberos
 // KRB5PrincipalName, which `kerberos/krb5_pkinit_codec.ts` writes; this
 // module takes its DER and puts it in an otherName, so the certificate
-// authority learns nothing about Kerberos. (The vendored encoder's `krb5`
+// authority learns nothing about Kerberos. (`x509.js`'s `krb5`
 // kind writes a UTF8String there, which no PKINIT client reads as a name —
 // the reason the raw `otherName` kind is used instead.)
 //
@@ -9770,7 +9774,7 @@ async function issueUnder(scopeId, useCaseId, spec) {
   try {
     issued = await issueSigned(ca, ca, Object.assign({
       // A STRING OR A LIST, both passed straight through. `spiffe.svidSubject`
-      // is the string `C=US,O=SPIRE` and the vendored encoder parses one; the
+      // is the string `C=US,O=SPIRE` and `x509.js` parses one; the
       // realm's own tiers build a list. One parameter rather than two shapes
       // to reconcile here.
       subject: spec.subject,
@@ -10433,12 +10437,12 @@ function joseSlotsOf(keys) {
 // `common/crypto_impl/CLAUDE.md` says DO NOT WIRE `pq_jose.js` TO THE CERTIFICATE
 // ENCODER, and the danger it names is specific: a key GENERATED by this
 // service's own reading of the constructions handed to a module that expects
-// the vendored reading's BYTE LAYOUT. That is still not done. The key is still
-// generated, held, signed with and published by `pq_jose.js` alone; the worker
-// pool still runs that file; no private key of these eleven ever reaches a
-// vendored module. **What a certificate needs is the PUBLIC key, and only the
-// public key crosses** — out of the AKP JWK `/oauth2/jwks` already publishes,
-// into a SubjectPublicKeyInfo.
+// `pqc_x509.js`'s BYTE LAYOUT. That is still not done. The key is still
+// generated, held, signed with and published by `pq_jose.js` alone; the
+// worker pool still runs that file; no private key of these eleven ever
+// reaches `x509.js` or `pqc_x509.js`. **What a certificate needs is the
+// PUBLIC key, and only the public key crosses** — out of the AKP JWK
+// `/oauth2/jwks` already publishes, into a SubjectPublicKeyInfo.
 //
 // **THE ONE PLACE THE TWO READINGS DIFFERED IS WRITTEN OUT HERE, NOT
 // INFERRED.** For ML-DSA and SLH-DSA the JOSE `pub` and the X.509 BIT STRING
@@ -10452,7 +10456,7 @@ function joseSlotsOf(keys) {
 //
 // **AND THE CROSSING IS WHERE THE TWO READINGS ARE CHECKED AGAINST EACH OTHER,
 // WHICH IS THE INDEPENDENCE BEING USED RATHER THAN SPENT.** A signature made by
-// `pq_jose.js` must verify under the vendored X.509 reading against the key in
+// `pq_jose.js` must verify under `pqc_x509.js` against the key in
 // the certificate — `tests/pq_key_certification.js` asserts exactly that for
 // every ML-DSA and composite algorithm here. A misunderstanding shared by both
 // would still pass; a misunderstanding in EITHER is now a failure, where
@@ -10475,14 +10479,14 @@ function joseSlotsOf(keys) {
 // subject key can still build and verify the path.
 // ===========================================================================
 
-// JOSE `alg` → the vendored registry's id for the same algorithm in X.509.
+// JOSE `alg` → `pqc_x509.js`'s id for the same algorithm in X.509.
 // `ecField` is set for the composites whose traditional half is ECDSA: the
 // field length of the curve, so the JOSE `x || y` can be recognised and given
 // its prefix. `tests/pq_key_certification.js` holds this table against
 // `pq_jose.PQ_ALGS` in both directions and against both files' domain-separator
 // labels, so a twelfth algorithm cannot arrive in one and not the other.
 /**
- * Maps each post-quantum JOSE `alg` to the vendored registry's X.509 id,
+ * Maps each post-quantum JOSE `alg` to `pqc_x509.js`'s X.509 id,
  * with `ecField` set for the ECDSA composites.
  */
 const PQ_JOSE_IN_X509 = {
@@ -14741,8 +14745,8 @@ function prose() {
 
 // ---------------------------------------------------------------------------
 // THE REPORT `/admin/crypto-metadata` DRAWS. Every table in it is read from the
-// module that performs the algorithm — which for the encoding is the vendored
-// x509 module and for the hashing is `crypto.js` — rather than written here.
+// module that performs the algorithm — which for the encoding is `x509.js`
+// and for the hashing is `crypto.js` — rather than written here.
 // That is `crypto_metadata.js`'s own rule applied to its newest family.
 // ---------------------------------------------------------------------------
 /**
@@ -14831,7 +14835,7 @@ function report(realmId) {
 // attestors copy. Since #201 it BACKTRACKS over every issuer whose name
 // matches and whose key verifies — it took the first name match and stopped,
 // until x509-limbo's path-building cases — checks each signature with the
-// vendored engine, which reads ML-DSA, SLH-DSA and composite signatures, and
+// `x509.js`, which reads ML-DSA, SLH-DSA and composite signatures, and
 // holds the path to `pathRuleProblem()` and `pathValidityProblem()`, the one
 // set of RFC 5280 rules every path here is held to (see the section header
 // above `pathRuleProblem()`). The path must end at a certificate in the
@@ -15019,7 +15023,7 @@ function rsaKeyBits(one) {
   return bits;
 }
 
-// The described extensions of one certificate, from the vendored engine.
+// The described extensions of one certificate, from `x509.js`.
 async function extensionsOf(one) {
   log.debug("Entering extensionsOf().");
   const described = await stsCrypto.x509DescribeCertificate(one.pem);

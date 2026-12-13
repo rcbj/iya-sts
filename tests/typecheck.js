@@ -21,9 +21,9 @@
 // Two more things are held here, because each is how the step would quietly
 // stop meaning anything:
 //
-//   * every non-vendored file in a directory that has opted in carries the
-//     marker, so a NEW file is checked from its first commit, and
-//     `tsconfig.json` includes every such directory;
+//   * every file in a directory that has opted in carries the marker, aside
+//     from the exemption below, so a NEW file is checked from its first
+//     commit, and `tsconfig.json` includes every such directory;
 //   * `tsc` is really there. It is a dependency of `tests/package.json` — the
 //     root package omits devDependencies (see `.npmrc`) — and a missing
 //     compiler FAILS naming that file rather than passing an empty check.
@@ -52,9 +52,10 @@ const compiledTree = require('../common/compiled_tree');
 // service runs from since 2026-09-16 — and the one JavaScript root module.
 // The other root module, `sts_metadata.ts`, is TypeScript (#50) and needs no
 // marker; `ROOT_SOURCES` is what holds `tsconfig.json` to including it. The
-// files under them that are not this repository's to change stay unchecked: the
-// root CLAUDE.md names `common/crypto_impl/` (a directory, never listed here
-// because it is not read) and the eight Kerberos codec copies.
+// files under them that this check exempts stay unmarked. The walk is one
+// directory deep, so `common/crypto_impl/` is never read. NOT_OURS names the
+// eight Kerberos codec modules, so the marker is not required of them. They
+// are this service's own since #1280; the list is this check's exemption.
 const CHECKED_DIRS = ['account-api', 'acme', 'admin-core', 'admin-ui',
                       'attribute-sources', 'authn', 'authzen', 'cluster',
                       'common', 'debugger', 'est', 'federation', 'gnap',
@@ -112,7 +113,7 @@ function run(t) {
   const unmarked = unmarkedFiles();
   t.equal(unmarked.join(', '), '',
           'every file in the ' + CHECKED_DIRS.length + ' checked ' +
-          'directories (vendored copies aside) and ' +
+          'directories (NOT_OURS aside) and ' +
           CHECKED_FILES.join(' and ') +
           ' starts with // @ts-check');
 

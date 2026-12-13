@@ -65,9 +65,9 @@
 // key* — and it draws NO HTML, which is `admin-ui/pki_admin.ts`'s.
 //
 // A LIBRARY (rule 3): it registers no route, so its position in the require
-// order is not a position. It requires `config`, `pki`, `error_codes` and the
-// two vendored PKI modules; none of them requires it back, so it cannot close
-// a cycle.
+// order is not a position. It requires `config`, `pki` and `error_codes`;
+// none of them requires it back, so it cannot close a cycle. The X.509
+// engines are reached through `crypto.js` (#2647 P3).
 //
 // ---------------------------------------------------------------------------
 // ONE COST IS REAL AND IS SAID OUT LOUD RATHER THAN DISCOVERED.
@@ -90,8 +90,8 @@
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `PkiAuthoring` takes the logger,
-// `config`, `pki`, `error_codes`, node's `crypto` and the two vendored PKI
-// modules through its constructor, as `PkiAuthoringDeps`; every function this
+// `config`, `pki`, `error_codes` and `crypto` through its constructor,
+// as `PkiAuthoringDeps`; every function this
 // file had is a method of it, and the small helpers (`textOf()`, `flagOf()`,
 // `asShown()` and the rest nobody outside called) are private. The TABLES —
 // `FIELDS`, `DN_FIELDS`, `PQ_MODES` and their derivatives — stay module-level
@@ -374,8 +374,8 @@ interface Logger {
   error(message: string): void;
 }
 
-// What the pane needs from the rest of the service. The vendored modules and
-// `pki.js` are JavaScript, and are described by their own module types.
+// What the pane needs from the rest of the service. `pki.js` and
+// `crypto.js` are JavaScript, and are described by their own module types.
 interface PkiAuthoringDeps {
   log: Logger;
   config: { value(key: string): any };
@@ -1403,8 +1403,8 @@ class PkiAuthoring {
   }
 
   // PEM unless the JWK box is ticked. The conversion is key material only — the
-  // same key either way — and it goes through the vendored module so that the
-  // two pages produce the same JWK for the same key.
+  // same key either way — and it goes through `crypto.js`'s key
+  // material, so the two pages produce the same JWK for the same key.
   //
   // **A POST-QUANTUM PAIR IS SHOWN AS PEM WHATEVER THE BOX SAYS.** The AKP JWK
   // (RFC 9964) exists, but the pane's two boxes are also the INPUT for a reuse,

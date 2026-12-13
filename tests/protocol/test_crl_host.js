@@ -21,7 +21,7 @@
 //
 // **THE LIST IS A REAL ONE, SIGNED BY THE AUTHORITY IT IS ABOUT.** An empty
 // RFC 5280 CRL, v2, with a cRLNumber and the authority key identifier, signed
-// with the CA's own key through pkijs (the library `common/vendored/x509.js`
+// with the CA's own key through pkijs (the library `common/crypto_impl/x509.js`
 // builds the certificates with, reached through the same install so the Web
 // Crypto engine `key_material.js` sets up is the one that signs). The service
 // fetches it, verifies it against the issuer it walked to, and answers GOOD —
@@ -62,8 +62,8 @@ const log = require("bunyan").createLogger({ name: "test_crl_host",
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 // Required for its side effect as well: it installs the Web Crypto engine the
-// pkijs below signs with. The same install `x509.js` uses, resolved from the
-// vendored directory so that it IS the same instance.
+// pkijs below signs with. The same install `x509.js` uses, resolved from
+// `common/crypto_impl` so that it IS the same instance.
 require(path.join(REPO, "common", "crypto_impl", "key_material.js"));
 const VENDORED = path.join(REPO, "common", "crypto_impl");
 const pkijs = require(require.resolve("pkijs", { paths: [VENDORED] }));

@@ -26,8 +26,8 @@
 // **Its own DER, a dozen lines of it**, rather than the service's codec:
 // the companion requires nothing of the service (`CLAUDE.md`), and a
 // KRB-ERROR is one fixed SEQUENCE of integers, a time and strings.
-// `tests/companion.js` decodes what this writes with the service's vendored
-// codec, so the two are held to each other there.
+// `tests/companion.js` decodes what this writes with the service's own
+// Kerberos codec (since #1280), so the two are held to each other there.
 // ===========================================================================
 
 const util = require("./companion_util.js");

@@ -94,9 +94,9 @@ const mode = require('../common/mode');
 // THE ONE PLACE THIS SERVICE VERIFIES A SIGNATURE, `common/crypto.js`
 // (2026-09-10). `verifySet()` below is what reads a SET back, and it goes
 // through that module like every other verification here. It is a LEAF (rule
-// 3r) — it requires npm packages, the vendored `xmldsig.js`, `config` and a
-// few leaves of its own, none of which requires this file — so this stays a
-// library that cannot join a cycle.
+// 3r) — it requires npm packages, `xmldsig.js` (this service's own since
+// #363), `config` and a few leaves of its own, none of which requires this
+// file — so this stays a library that cannot join a cycle.
 const stsCrypto = require('../common/crypto');
 const subjects = require('./ssf_subjects');
 // The catalogue, the lists and the common members (#1579).

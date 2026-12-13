@@ -60,7 +60,7 @@ const config = require('./config');
 const bunyan = require("bunyan");
 // ---------------------------------------------------------------------------
 // THE ONE PLACE THIS SERVICE SIGNS, VERIFIES, ENCRYPTS AND DECRYPTS, since
-// 2026-08-27. It is a LEAF — it requires npm packages, the vendored XML signer
+// 2026-08-27. It is a LEAF — it requires npm packages, `xmldsig.js`
 // and `config.js`, which requires nothing here — so this require is downward
 // and cannot close a cycle. **IT MUST STAY THAT WAY**: `crypto.js` may never
 // require this file back, which is why every function over there takes the key
@@ -127,7 +127,7 @@ const log = bunyan.createLogger({ name: 'sts',
                                 level: config.value('global.logLevel') });
 
 /**
- * Returns the vendored BBS suite, requiring it the first time (#348).
+ * Returns the BBS suite, requiring it the first time (#348).
  *
  * @returns {typeof import('./crypto_impl/bbs2023.js')} the suite
  */
@@ -142,7 +142,8 @@ function bbs2023Suite() {
 // /admin/config could change the setting and every line after it would still be
 // written at the level the process started with. This is the logger every
 // protocol module destructures, so it is nearly all of them; see the note in
-// config.js for the eight vendored krb5_* modules that cannot be registered.
+// config.js for the eight krb5_* codec modules, this service's own since
+// #1280 and not re-synced, which still do not register a logger.
 config.registerLogger(log);
 log.info("Log initialized. logLevel=" + log.level());
 
@@ -3199,8 +3200,9 @@ const stsKeysFor = realms.keyed(function (realm) {
   // signs already destructures `STS` from this file, so the eight call sites
   // needed nothing new imported. `privateKeyPem` is still what the XML
   // signer reads (made at each read since #2361, below) — `crypto.js`'s
-  // `signXml()` hands a PEM to the vendored signer (it was three xml-crypto signers when this was written) — so
-  // nothing that read it before had to change.
+  // `signXml()` hands a PEM to `xmldsig.js` (it was three xml-crypto
+  // signers when this was written) — so nothing that read it before
+  // had to change.
   //
   // It is derived rather than stored: there is exactly one private key per
   // realm and this is the same one, so the two cannot drift apart.

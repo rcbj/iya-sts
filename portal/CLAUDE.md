@@ -561,8 +561,9 @@ nothing about it. What this directory does about it:
 * **The old fields are still ACCEPTED and IGNORED**: `role` on
   `POST /account-api/keys`, and `key_role` on `POST /account-api/activation`,
   whose `primary` and `mfa` both mean "register a passkey" and `none` means
-  not. The parent project's vendored protocol jobs send them, and those copies
-  are never edited here. No answer carries `role` or `keyRole` any more; the
+  not. Accepting them keeps a body written before #1135 from being refused.
+  The protocol jobs are maintained here since #430. No answer carries `role`
+  or `keyRole` any more; the
   activation views carry `passkey` and `secondStep`.
 * **The audit rows are role-free**: *created a passkey*, *registered a passkey
   while activating*, and no `role` in any `detail`. The device link's

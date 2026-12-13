@@ -9,22 +9,23 @@
 // AN ACME CLIENT WRITTEN FROM RFC 8555, RFC 9773 AND RFC 7638, WITH NOTHING
 // FROM acme/ (2026-09-13).
 //
-// `tests/vendored/sts_acme_enrollment.js` and the in-process
+// `tests/protocol/sts_acme_enrollment.js` and the in-process
 // `tests/acme_protocol.js` drive the service's ACME server with this module,
 // and the worth of both rests on it being a SECOND READING of the RFCs rather
 // than the server's own envelope code called from a test: a JWS the server's
 // codec builds and the server's codec accepts proves only that one
 // implementation agrees with itself.
 //
-// So it requires nothing from `acme/`, `common/cert_enrollment.js` or any other
-// server module. The JWS (flattened JSON serialization, RS256 / PS256 / ES256 /
+// So it requires nothing from `acme/` or `common/cert_enrollment.js`. The JWS
+// (flattened JSON serialization, RS256 / PS256 / ES256 /
 // ES384 / EdDSA), the RFC 7638 thumbprint, the External Account Binding MAC,
 // nonce handling with the one badNonce retry section 6.5 invites, the key
 // change's nested JWS and RFC 9773's certificate identifier are written out
-// here over node's own `crypto`. The PKCS#10 requests are built with the parent
-// project's vendored `x509.js` and `key_material.js` — the independent PKI code
-// `sts_user_credentials.js` builds its certificates with — and certificates are
-// read with `pkijs`, a library, never the server's reader.
+// here over node's own `crypto`. The PKCS#10 requests are built with this
+// service's `common/crypto_impl/x509.js` and `key_material.js` (its own
+// since #1280, not a vendored parent copy) — the encoder
+// `sts_user_credentials.js` builds its certificates with — and certificates
+// are read with `pkijs`, a library, never the server's reader.
 // ===========================================================================
 
 const nodeCrypto = require("crypto");
@@ -522,7 +523,7 @@ function upnOf(pem) {
 }
 
 // ---------------------------------------------------------------------------
-// PKCS#10, WITH THE VENDORED ENCODER.
+// PKCS#10, WITH common/crypto_impl (this service's encoder since #1280).
 //   spec.keyAlg   a key_material id: rsa-2048, ec-p256, ed25519, …
 //   spec.cn       the subject common name
 //   spec.sans     [{ kind: 'dns'|'ip'|'email'|'uri'|'upn', value }]

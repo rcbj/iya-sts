@@ -36,9 +36,10 @@
 // **THE ALGORITHMS ARE THE SPECIFICATION'S STEPS, IMPLEMENTED HERE**, not
 // `@digitalbazaar/ecdsa-sd-2023-cryptosuite`: the W3C suite derives and
 // checks with that library, and a verifier built from it would agree with it
-// by construction — `vendored/bbs2023.js`'s argument for a second
-// implementation, made again. What IS shared, and must be, is the canonical
-// form: `vc_jsonld.ts`'s RDFC-1.0 over the same closed context set.
+// by construction — `common/crypto_impl/bbs2023.js`'s argument for a second
+// implementation, made again. That file is this service's own since #663.
+// What IS shared, and must be, is the canonical form: `vc_jsonld.ts`'s
+// RDFC-1.0 over the same closed context set.
 // `tests/vc_ecdsa_sd.js` holds this file to the specification's own test
 // vectors (its Appendix A.7, fetched with the other corpora).
 //

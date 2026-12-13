@@ -6,12 +6,12 @@
 //
 // File: spnego.js
 //
-// NOTE ON THE NAME. The RFC 4178 codec beside this file is krb5_spnego.js and
-// is VENDORED — a byte-identical copy of common/krb5/krb5_spnego.js in the
-// parent project, kept honest by that project's tests/krb5_codec_sync.js.
-// This file is the mock's own, so it is named for the protocol like wsfed.js
-// and wstrust.js rather than for the codec. Do not merge the two: one is
-// somebody else's file.
+// NOTE ON THE NAME. The RFC 4178 codec beside this file is krb5_spnego.js.
+// It is this service's own since #1280 — not a copy the parent's
+// tests/krb5_codec_sync.js overwrites. This file is the sign-in shell, so
+// it is named for the protocol like wsfed.js and wstrust.js rather than
+// for the codec. Do not merge the two: one is the codec and one is the
+// protocol, not because one is somebody else's file.
 //
 // ---------------------------------------------------------------------------
 // The SPNEGO sign-in's page shell (#595; until then also a SPNEGO-protected

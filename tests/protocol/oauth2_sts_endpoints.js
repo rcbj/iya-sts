@@ -587,9 +587,9 @@ async function testLoginScreen(meta, verify) {
   // The mock STS's `sub` was `urn:sts:user:<username>` and is
   // `urn:uuid:<entryUUID>` since 2026-09-14 — the directory entry's
   // identifier, which a rename does not change and a re-created account does
-  // not inherit. Either form is accepted, because this suite runs against the
-  // pinned `sts/` gitlink and the vendored copy against the current tree; what
-  // holds for both is that the access token and the ID Token name ONE subject.
+  // not inherit. Either form is still accepted. This file is maintained here
+  // (#430); it does not run as a vendored copy against a pinned gitlink.
+  // What holds is that the access token and the ID Token name ONE subject.
   assert.ok(at.sub.indexOf(username) !== -1 ||
             /^urn:uuid:[0-9a-f-]{36}$/.test(String(at.sub)),
     "the subject should be derived from the username signed in with, or be " +
@@ -601,8 +601,9 @@ async function testLoginScreen(meta, verify) {
   // access token is issued, and in the ID Token only for
   // response_type=id_token. The mock STS put them in every ID Token until
   // iya-sts #118 (2026-09-22) and answers from UserInfo since, so the claims
-  // are read from the ID Token where it carries them (the pinned `sts/`
-  // gitlink) and from UserInfo otherwise (the vendored copy's current tree).
+  // are read from the ID Token where it carries them and from UserInfo
+  // otherwise (this service, since iya-sts #118). There is no second,
+  // vendored, tree.
   const described = await profileClaims(meta, it, set.access_token);
   assert.strictEqual(described.preferred_username, username,
                      "the ID token or UserInfo should name that user too.");

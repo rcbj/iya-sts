@@ -65,13 +65,14 @@ interface DocumentSettingsDeps {
   xmlSignatureChoice(): { name: string };
 }
 
-// The URIs, taken from the vendored engine's own names where it has them so
+// The URIs, taken from the engine's own names where it has them so
 // there is one spelling in the process. RSA only: the key every one of these
-// documents is signed with is this realm's RSA key, and the vendored enveloped
-// signer's digest table (`sigAlgSpec()`) is the RSA family.
+// documents is signed with is this realm's RSA key, and the enveloped
+// signer's digest table (`sigAlgSpec()`, `common/crypto_impl/xmldsig.js`)
+// is the RSA family. The file is this service's own since #363.
 const XMLDSIG_MORE = 'http://www.w3.org/2001/04/xmldsig-more#';
 // THE W3C xmldsig-more DRAFT's post-quantum identifiers (#68 phase 4b) — the
-// vendored registry's, so there is one spelling. A DRAFT, which is why none
+// registry in that file, so there is one spelling. A DRAFT, which is why none
 // of them is ever the default.
 const XMLDSIG_MORE_2026 = 'http://www.w3.org/2026/08/xmldsig-more#';
 

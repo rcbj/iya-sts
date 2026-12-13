@@ -283,10 +283,11 @@ const bunyan = require('bunyan');
 // obligation until #1280):
 //
 // * every logger is covered: the shared `sts` logger, the hundred or so that
-//   modules make for themselves, child loggers, and the vendored and
-//   parent-owned modules' loggers (the eight krb5 codecs included), none of
-//   which is edited. A method is looked up on the prototype at each call, so
-//   a logger made BEFORE this ran is covered as well;
+//   modules make for themselves, child loggers, and the eight krb5 codec
+//   loggers. Those codecs are this service's own since #1280, previously
+//   copies of the parent's, and are not re-synced; they still build a
+//   logger of their own. A method is looked up on the prototype at each
+//   call, so a logger made BEFORE this ran is covered as well;
 // * the level is read at the CALL, not cached, so `logger.level()` at runtime
 //   (applyLogLevel() below, STS_LOG_LEVEL, the console) takes effect at once in
 //   both directions, and a child that bunyan gave a level of its own is judged
@@ -9978,10 +9979,11 @@ const SETTINGS = [
   // The console's Build form has always taken years per tier. The startup
   // auto-build, a realm created at runtime and the repair `certify()` makes
   // on a stale branch take no form, so until these rows they could only ever
-  // build the vendored profiles' twenty, ten and five. ZERO means exactly that
-  // — the profile's own number — so an unedited service builds what it did,
-  // and a change to what an Intermediate CA IS still reaches this service from
-  // the parent project's table rather than being frozen in a default here.
+  // build the profiles' twenty, ten and five. ZERO means exactly that —
+  // the profile's own number in `common/crypto_impl/x509.js` — so an
+  // unedited service builds what it did. That module is this service's own
+  // since #1280, previously a copy of the parent's, and is not re-synced;
+  // a change to a profile is an edit there, not a pull from the parent.
   // ---------------------------------------------------------------------
   { key: 'pki.rootLifetimeYears', group: 'PKI',
     label: 'Root CA lifetime (years, 0 = the profile\'s)',
@@ -23900,8 +23902,8 @@ const SETTINGS = [
     // longer than the lifetime less one heartbeat costs the node its
     // membership. The largest such computation a supported console action
     // still makes on the thread is an SLH-DSA-SHAKE-128s signature on
-    // /admin/pki's authoring pane — 13.7s measured with the vendored signer
-    // — past 10000 − 2000 and inside 30000 − 2000 with twice its length to
+    // /admin/pki's authoring pane — 13.7s measured — past 10000 − 2000
+    // and inside 30000 − 2000 with twice its length to
     // spare. The cost is a crashed ACTIVE-PASSIVE node's takeover (up to 30s
     // rather than 10s); a clean stop hands its lease over in one heartbeat
     // either way. `cluster/CLAUDE.md`, *A node's thread and its lifetime*.
@@ -26842,15 +26844,16 @@ function text(key) {
 // logger in helpers.js that every protocol module destructures. Several
 // libraries that make a logger of their own (realms.js, persistence.js, the
 // cluster modules among them) register it here too; one that does not keeps
-// the level it started with. **The eight `krb5_*` codec modules are the
-// exception and cannot be included**: they are byte-identical copies of the
-// parent project's `common/krb5/*` files, kept honest by its
-// `tests/krb5_codec_sync.js`, so a line added to them here would fail that
-// test. Each builds its own logger from
-// CONFIG_FILE at load and therefore keeps the level the process STARTED with —
-// which is ASN.1 and crypto tracing, not the service's account of what it did.
-// Say so rather than quietly leaving a gap: somebody who turns the level down
-// to quieten a run and still sees krb5_asn1 lines is looking at this paragraph.
+// the level it started with. **The eight `krb5_*` codec modules are not
+// registered here.** Each builds its own logger from CONFIG_FILE at load
+// and therefore keeps the level the process STARTED with — ASN.1 and
+// crypto tracing, not the service's account of what it did. They are this
+// service's own since #1280, previously copies of the parent project's
+// `common/krb5/*`, and are not re-synced. The parent's
+// `tests/krb5_codec_sync.js` is that project's and is not in this tree.
+// Say so rather than quietly leaving a gap: somebody who turns the level
+// down to quieten a run and still sees krb5_asn1 lines is looking at this
+// paragraph.
 // ---------------------------------------------------------------------------
 const loggers = [];
 

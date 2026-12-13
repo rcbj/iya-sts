@@ -13,23 +13,26 @@
 // operator does with an issued certificate is import it somewhere else, which
 // means a keystore file.
 //
-// So this is the one implementation, and jwt_tools.js is now a caller of it
-// rather than the place it lives. A second copy would not have stayed a copy:
+// So this is the one implementation of those encodings. It was extracted
+// from the parent project's jwt_tools.js and is this service's own since
+// #1280, previously a copy, and not re-synced. A second implementation
+// would not have stayed in step:
 // these encodings are read by OpenSSL, keytool and somebody else's TLS stack,
 // and "close enough" is not a thing a wire format can be.
 //
 // TWO THINGS ARE DELIBERATELY NOT HERE.
 //
-//   * Certificates. Authoring an X.509 certificate is client/src/x509.js, which
+//   * Certificates. Authoring an X.509 certificate is `./x509.js`, which
 //     requires this module and not the other way round — one direction, so
 //     neither can pull the other into a bundle that wanted only keys.
 //     buildPkcs12() therefore takes the certificates it is to wrap rather than
 //     minting one, which is also what lets the PKI page put a real chain in a
-//     .p12 where jwt_tools puts the self-signed cert it makes for the purpose.
+//     .p12 where the parent's jwt_tools page put the self-signed
+//     certificate it made for the purpose.
 //   * The DOM. Everything below works on strings and bytes, and exportKeyPair()
 //     RETURNS the files rather than downloading them, so the whole export
-//     matrix is checkable in node (tests/pki_key_formats.js does exactly that,
-//     against OpenSSL). triggerDownload() is the one browser-only function
+//     matrix is checkable in node, against OpenSSL. triggerDownload()
+//     is the one browser-only function
 //     here, and it is what a page calls with what exportKeyPair() returned.
 // ---------------------------------------------------------------------------
 
@@ -93,9 +96,10 @@ var concatBytes = jose.concatBytes;
 // The key algorithms this project generates.
 //
 // Keyed by the id a page's dropdown carries. `kind` is the family every
-// function below switches on, and it is the SAME vocabulary jwt_tools.js's
-// certDescriptor() has always produced ('rsa' | 'ec' | 'okp' | 'hmac') — so a
-// descriptor from either source is accepted anywhere here.
+// function below switches on, and it is the SAME vocabulary
+// certDescriptor() below has always produced ('rsa' | 'ec' | 'okp' |
+// 'hmac') — so a descriptor from either source is accepted anywhere
+// here.
 //
 // Ed25519 is Web Crypto's only Edwards curve; Ed448 is defined by RFC 8032 and
 // is not available in any browser, so it is absent rather than listed and
@@ -181,7 +185,7 @@ function keyAlg(id) {
 // ---------------------------------------------------------------------------
 // Describe how to import a private key for signing, from a JOSE `alg`.
 //
-// This is jwt_tools.js's certDescriptor(), moved here unchanged in behaviour:
+// Moved from the parent project's jwt_tools.js, unchanged in behaviour:
 // RSA keys (RS*/PS*/RSA-OAEP*) sign with RSASSA-PKCS1-v1_5/SHA-256, EC keys
 // (ES*/ECDH-ES) with ECDSA over the curve's natural hash.
 // ---------------------------------------------------------------------------
@@ -217,7 +221,7 @@ function certDescriptor(alg) {
 // works in. `spec` is a KEY_ALGS id or a descriptor object.
 //
 // HMAC is not a key pair and is refused here rather than returned as one: a
-// page that offers a symmetric secret (jwt_tools does) reads generateSecret()
+// caller that wants a symmetric secret reads generateSecret()
 // instead, so nothing downstream has to check whether `publicPem` is really a
 // public key.
 async function generateKeyPair(spec) {
@@ -669,8 +673,8 @@ async function encryptedPkcs8Der(privDer, password) {
 
 // A certificate, however the caller has it, as a pkijs.Certificate. Accepts a
 // pkijs object, DER bytes, or PEM — which is what makes buildPkcs12() usable
-// both by jwt_tools (which has just minted one) and by the PKI page (which has
-// a chain in storage as PEM).
+// both by a caller that has just minted a pkijs certificate and by a
+// caller that has a chain in storage as PEM.
 function asCertificate(cert) {
   log.debug("Entering asCertificate().");
   if (cert && typeof cert.toSchema === 'function') {
@@ -689,9 +693,10 @@ function asCertificate(cert) {
 // the leaf first, then as much of its chain as the caller wants to ship.
 //
 // `certs` is REQUIRED and is the whole reason this function is here rather than
-// in jwt_tools.js: that page mints a self-signed certificate for the purpose,
-// the PKI page has the real one, and a keystore built around the wrong
-// certificate imports and then fails to authenticate anything.
+// in the parent's jwt_tools.js: that page minted a self-signed
+// certificate for the purpose, this service's PKI page has the real
+// one, and a keystore built around the wrong certificate imports and
+// then fails to authenticate anything.
 async function buildPkcs12(options) {
   log.debug("Entering buildPkcs12().");
   var opts = options || {};
@@ -845,11 +850,11 @@ async function exportKeyPair(options) {
 
   if (format === 'pkcs12') {
     // Ed25519 used to be refused here, and the refusal was misattributed:
-    // PKCS#12 carries an Ed25519 key perfectly well (OpenSSL reads both bags —
-    // tests/pki_key_formats.js checks exactly that). What failed was building
-    // the self-signed CERTIFICATE the keystore has to wrap it in, because
-    // pkijs cannot import an Ed25519 public key. client/src/x509.js does that
-    // by hand now, so the format works and the refusal has gone.
+    // PKCS#12 carries an Ed25519 key perfectly well (OpenSSL reads both
+    // bags). What failed was building the self-signed CERTIFICATE the
+    // keystore has to wrap it in, because pkijs cannot import an Ed25519
+    // public key. x509.js does that by hand, so the format works and the
+    // refusal has gone.
     if (!opts.password) {
       log.debug("Leaving exportKeyPair(). PKCS#12 needs a password.");
       throw new Error('PKCS#12 requires a password. Enter one in the ' +
