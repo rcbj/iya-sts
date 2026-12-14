@@ -583,6 +583,22 @@
     "en": "d4a21d654747ddc9",
     "text": "Itinatala, sa process na ito, ang buod ng run kasama ang role at memory nito: resident size, heap na nagamit at kabuuan, ang heap limit, external memory at array buffers. Debug ang log line (#341)."
   },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
+  },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
     "text": "Paglilinis ng pagbuo ng report"

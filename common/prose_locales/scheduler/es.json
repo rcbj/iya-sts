@@ -583,6 +583,22 @@
     "en": "d4a21d654747ddc9",
     "text": "Registra, en este proceso, el resumen de la ejecución con su rol y su memoria: tamaño residente, heap usado y total, el límite del heap, la memoria externa y los array buffers. La línea de registro es de depuración (#341)."
   },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
+  },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
     "text": "Limpieza de construcciones de informes"

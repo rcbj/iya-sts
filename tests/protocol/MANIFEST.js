@@ -245,6 +245,11 @@ const JOBS = [
   // (every product mode). `local: true`: the listener and its gate are ours.
   // Its client and person are deleted on a pass.
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
+  // REALM SELF-REGISTRATION (#1395). Discovery, a native create, a
+  // collision, a poisoned body and a social start that names no
+  // provider. `local: true`: the routes and the switches are ours.
+  // The people it creates are deleted, and the switches are put back.
+  { file: 'registration.js',             browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets

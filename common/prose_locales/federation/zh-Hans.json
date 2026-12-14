@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "动态预配：此伙伴第一次让某人登录时创建目录条目。在开发模式下创建关系时写入 TRUE，在产品模式下写入 FALSE（mode.defaultsFederatedAutocreate()）；两者都未存储的关系按同样方式解读。关闭表示该人员必须已经在此处拥有条目——事先通过 SCIM 或手动预配——没有条目的人员登录会被拒绝，因为会话需要一个条目作为其主体。（在 2026-09-14 之前，关闭会产生没有条目的会话；稳定的主体使这种状态不再可能。）"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "在每次登录时根据最新的断言或令牌更新此人的目录属性。默认开启，这也是本服务一直以来的做法。关闭则只在此次登录创建了条目时才写入伙伴的属性，因此预先预配的人——或之后被人编辑过的人——会保留目录中的内容。无论如何，此人经由哪个关系和颁发者而来都会被记录。"
