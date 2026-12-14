@@ -225,8 +225,8 @@ function isGroupSlot(slot) {
 // THE XML GROUP'S SIGNATURE ALGORITHMS (#68 phase 4b): each value of
 // `saml.signatureAlgorithm` and the XML group member that signs it. The RSA
 // family all sign with the RSA-3072 key; ECDSA with the P-256 or P-384 key
-// (through the vendored GENERAL engine, rcbj's D8); ML-DSA and SLH-DSA with
-// the group's own post-quantum keys under the W3C xmldsig-more DRAFT
+// (through `xmldsig.js`); ML-DSA and SLH-DSA with the group's own
+// post-quantum keys under the W3C xmldsig-more DRAFT
 // identifiers, each with a plain certificate of its own for KeyInfo (D7).
 // Anything but the RSA family needs a `hybrid-groups` realm: the
 // per-algorithm model has an RSA key for XML and nothing else.

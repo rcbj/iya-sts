@@ -279,15 +279,12 @@ class SigningKeyPages {
             kit.esc(t.text('portal.signingKey.labelPlaceholder')) + '">' +
             // The key algorithm (#2694), drawn as the TLS card draws its
             // own: the certificate authority's first, then every one the
-            // realm admits for this profile.
+            // realm admits for this profile — each by its name and its
+            // family, never its id (#2713).
             '<label for="' + algId + '">' +
             t.html('portal.signingKey.key') + '</label>' +
-            '<select id="' + algId + '" name="key_alg"><option value="">' +
-            t.html('portal.signingKey.keyCa') + '</option>' +
-            (profile.keyAlgs || []).map(function (one: string): string {
-              return '<option value="' + kit.esc(one) + '">' +
-                kit.esc(one) + '</option>';
-            }).join('') + '</select>' +
+            '<select id="' + algId + '" name="key_alg">' +
+            SigningKeyPages.keyAlgOptions(profile, t) + '</select>' +
             '<button>' + t.html('portal.signingKey.generateMine',
                                 { rfc: rfc }) + '</button>') +
           SigningKeyPages.fold(t.html('portal.signingKey.several',
@@ -300,6 +297,49 @@ class SigningKeyPages {
       (active.length
         ? SigningKeyPages.fold(t.html('portal.signingKey.revokingIs')) : '') +
       '</div>';
+  }
+
+  // THE SIGNING-KEY FORM'S KEY ALGORITHMS, NAMED (#2713). Each choice is the
+  // registry's name (the console's leaf form draws the same) and its family,
+  // a token the API sends and this page's catalog words —
+  // `signingKey.keyFamily.<token>` — so the API stays language-free. The
+  // first, empty choice is the certificate authority's, and names the
+  // algorithm it stands for and that it is the default. A family no catalog
+  // has a word for would draw its key; `tests/portal_key_algorithm_labels.js`
+  // holds that none is missing.
+  /**
+   * The `<option>`s of a signing-key profile's key algorithm select.
+   *
+   * @param profile - one of `view.profiles`
+   * @param t - the translator
+   * @returns the options' HTML
+   */
+  static keyAlgOptions(profile: Json, t: Json): string {
+    const choices: Json[] = Array.isArray(profile.keyAlgChoices)
+      ? profile.keyAlgChoices
+      : (profile.keyAlgs || []).map(function (one: string): Json {
+          return { id: one, name: one, family: '' };
+        });
+    const labelOf = function (one: Json): string {
+      return one.family
+        ? t.text('portal.signingKey.keyChoice', {
+            name: String(one.name || one.id),
+            family: t.text('portal.signingKey.keyFamily.' + one.family) })
+        : String(one.name || one.id);
+    };
+    const fallback = profile.defaultKeyAlg
+      ? choices.filter(function (one: Json): boolean {
+          return one.id === profile.defaultKeyAlg;
+        })[0] || { id: profile.defaultKeyAlg, name: profile.defaultKeyAlg }
+      : null;
+    const first = fallback
+      ? t.html('portal.signingKey.keyCaNamed', { choice: labelOf(fallback) })
+      : t.html('portal.signingKey.keyCa');
+    return '<option value="">' + first + '</option>' +
+      choices.map(function (one: Json): string {
+        return '<option value="' + kit.esc(one.id) + '">' +
+          kit.esc(labelOf(one)) + '</option>';
+      }).join('');
   }
 
   /**

@@ -214,7 +214,7 @@ const EXPECTED = {
   // framed from the suite's origin is refused, and with the OP's origin
   // added it loads, runs the iframe's script and answers. The module never
   // gets its `session_result`; the iframe's answers are checked in
-  // tests/session_management.js and tests/vendored/sts_session_management.js.
+  // tests/session_management.js and tests/protocol/sts_session_management.js.
   "session/oidcc-session-management-rp-initiated-logout": "HtmlUnit " +
     "checks frame-ancestors against the framed document's own origin, so " +
     "the suite's browser never loads the OP iframe (3bp)"

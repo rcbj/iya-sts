@@ -595,9 +595,10 @@ class CachesAdmin {
 // EJECTING WHAT HAS EXPIRED IS A SCHEDULER JOB (#49 P5): `caches.eject-expired`,
 // a QUIET PER-PROCESS job every minute — every process holds its own copy of
 // every store — calling `cacheRegistry.ejectExpired()`, which calls each
-// store's own `eject()`. HERE, beside the page that reports the stores,
-// because `cache_registry.js` is a leaf the parent project loads and may not
-// reach the scheduler. Switched off, like any job, by `scheduler.disabledJobs`.
+// store's own `eject()`. HERE, beside the page that reports the stores. It
+// sat here because `cache_registry.js` was in the parent project's COPY
+// closure and could not reach the scheduler; nothing is owed there since
+// #1280. Switched off, like any job, by `scheduler.disabledJobs`.
 // ---------------------------------------------------------------------------
 const EJECT_JOB = 'caches.eject-expired';
 

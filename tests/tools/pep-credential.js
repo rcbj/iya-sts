@@ -47,10 +47,10 @@
 // from a path, which it already did.
 //
 // ---------------------------------------------------------------------------
-// THE ENGINE IS THE VENDORED ONE, AND THAT IS THE POINT OF USING IT
+// THE ENGINE IS THIS SERVICE'S X.509 ENCODER, AND THAT IS THE POINT
 //
-// `common/crypto_impl/x509.js` is the debugger's own PKI code, byte-identical,
-// already in this repository and already the thing `spiffe/spiffe_ca.ts` runs
+// `common/crypto_impl/x509.js` is this service's own since #1280 (it began
+// as the debugger's encoder) and is already what `spiffe/spiffe_ca.ts` runs
 // its certificate authority on. Over there it is held to roughly 240
 // certificates by `tests/pki_x509.js` — every key algorithm against every
 // signature algorithm, every X.509v3 extension, a four-deep chain — and each
@@ -1058,7 +1058,7 @@ async function storeFromCli(opts, leafPem) {
 // ---------------------------------------------------------------------------
 // --assertion (#1827's follow-up, phase 3): see the header. THE KEY AND THE
 // REQUEST ARE MADE IN `utilities/pep-assertion-request.js` since 2026-11-16,
-// with the same vendored engine the chain above is: the operator's
+// with the same X.509 encoder the chain above is: the operator's
 // `utilities/register-remote-pep.js` needs them too and runs from the
 // service image, which ships no tests/, so the code moved to where both can
 // reach it rather than being copied. These two names are re-exported below

@@ -6,28 +6,24 @@
 // The symmetric primitives: block ciphers, their modes, one stream cipher, and
 // the MAC constructions built on top of them.
 //
-// It exists because two pages need the same engines. The Digital Signature
-// page's three symmetric-MAC panes had AES-CMAC, AES-CBC-MAC, AES-GMAC,
-// Poly1305 and SipHash-2-4 written inside the page bundle; the Encryption /
-// Decryption page needs AES, 3DES, DES and ChaCha20-Poly1305, and
-// ChaCha20-Poly1305 needs that same Poly1305. A second Poly1305 would have
-// been a second reading of RFC 8439 section 2.5, and the failure mode of
-// getting one of those subtly wrong is a tag that verifies against your own
-// implementation and nobody else's — which is precisely the class of defect
-// this tree keeps its wire formats in one place to avoid.
+// It began as the shared engine for the parent project's Digital
+// Signature page and its Encryption / Decryption page, so those panes
+// would not each carry a Poly1305. A second reading of RFC 8439 section
+// 2.5 fails as a tag that verifies against one implementation and nobody
+// else's, which is why the wire format stays in this one file. This
+// file is this service's own since #1280, previously a copy, and is not
+// re-synced.
 //
-// NO DOM. Everything takes and returns bytes, so tests/crypto_engines.js drives
-// all of it in node against the RFCs' own vectors.
+// NO DOM. Everything takes and returns bytes, so node can drive all of
+// it against the RFCs' own vectors.
 //
 // WHY node-forge RATHER THAN THE WEB CRYPTO API, deliberately and for all of
 // it. crypto.subtle offers AES in GCM, CBC and CTR and nothing else — no CFB,
 // no OFB, no ECB, no DES, no 3DES — and Chrome refuses every AES-192 operation
-// outright (jose_jwe.js carries a capability probe for exactly that, and
-// docs/encryption.md records it). A page whose point is to show what a mode
-// does cannot offer three of the six and refuse a key size, so the block
-// ciphers here are forge's pure-JS implementations throughout, which behave
-// identically in every browser and in node. ChaCha20 is written out below
-// because forge does not have it.
+// outright (`jose_jwe.js` sends 192 through this file by a fixed rule,
+// not by a probe). The block ciphers here are forge's pure-JS
+// implementations throughout, which behave the same in a browser and in
+// node. ChaCha20 is written out below because forge does not have it.
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");
@@ -58,9 +54,9 @@ var concatBytes = bytes.concatBytes;
 var bytesEqual = bytes.bytesEqual;
 var randomBytes = bytes.randomBytes;
 
-// BigInt LITERALS ARE FORBIDDEN in client/src — envify's esprima predates them
-// and rejects the file, in whichever bundle happens to require it. See
-// client/CLAUDE.md. Hoisted here for Poly1305 and SipHash below.
+// BigInt literals were forbidden while this file was copied into the parent
+// debugger's client bundle: envify's esprima rejected them. That copy ended
+// at #1280. The constants stay hoisted for Poly1305 and SipHash below.
 var _B0 = BigInt(0), _B1 = BigInt(1), _B5 = BigInt(5), _B8 = BigInt(8);
 var _B64 = BigInt(64), _B128 = BigInt(128), _B130 = BigInt(130);
 var _BFF = BigInt(0xff);
@@ -386,8 +382,8 @@ function expandDesKey(spec, key) {
 // ---------------------------------------------------------------------------
 // ChaCha20 and Poly1305 — RFC 8439.
 //
-// Written out because forge has no ChaCha, and checked against the RFC's own
-// vectors in tests/crypto_engines.js. The quarter-round and the block function
+// Written out because forge has no ChaCha, against the RFC's own
+// vectors. The quarter-round and the block function
 // are the one HOT PATH in this file: chacha20Block() runs once per 64 bytes of
 // message and quarterRound() eighty times inside each of those, so neither
 // carries the Entering/Leaving pair the house style asks for. That omission is

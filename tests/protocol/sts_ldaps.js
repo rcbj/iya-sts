@@ -46,7 +46,7 @@
 // product mode requires of everybody it signs in. The /admin-api token is
 // attached by the runner (tests/tools/attach-admin-token.js).
 //
-// A LOCAL JOB (tests/vendored/MANIFEST.js): this repository's own directory
+// A LOCAL JOB (tests/protocol/MANIFEST.js): this repository's own directory
 // and its own sockets.
 // ---------------------------------------------------------------------------
 const assert = require("assert");

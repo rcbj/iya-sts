@@ -21,11 +21,11 @@
 // alternate between the nodes, which is what a client behind a real load
 // balancer, or several clients, do to a cluster.
 //
-// **A PRELOAD, BECAUSE MOST OF THE CLIENTS ARE IN VENDORED FILES.** The jobs
-// under tests/protocol/ are copies of the parent project's and may not be
-// edited here (tests/CLAUDE.md), and they call `fetch()` and `https.request()`
-// directly rather than through one helper. `attach-admin-token.js` is the
-// precedent for changing what every job's client does without touching a job.
+// **A PRELOAD, BECAUSE THE CLIENTS ARE MANY JOBS.** The jobs under
+// tests/protocol/ are maintained here since #430 (2026-10-23), and they call
+// `fetch()` and `https.request()` directly rather than through one helper.
+// `attach-admin-token.js` is the precedent for changing what every job's
+// client does without touching a job.
 //
 // WHAT IT CHANGES, and all of it is the transport:
 //

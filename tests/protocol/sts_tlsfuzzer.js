@@ -11,7 +11,7 @@
 // tlsfuzzer is the TLS protocol conformance and robustness suite: some 170
 // scripts covering version negotiation, extension handling, record-layer
 // limits, renegotiation, certificate requests and known attacks. This job
-// runs every script that applies — tests/vendored/tlsfuzzer_kit.js holds the
+// runs every script that applies — tests/protocol/tlsfuzzer_kit.js holds the
 // PLAN, what is not applicable and why, and every expected failure with its
 // reason — against the two TLS listeners a test stack publishes. The third,
 // the embedded debugger's, is bound by no stack and is driven in process
@@ -37,7 +37,7 @@
 // name a key keeps the RSA plan; when one listener names one and the other
 // does not, both use the key that was named. The handshake, the curve
 // name, the borrowed key and the decline sentence are
-// tests/vendored/tlsfuzzer_kit.js's, which tests/tlsfuzzer_plan.js calls.
+// tests/protocol/tlsfuzzer_kit.js's, which tests/tlsfuzzer_plan.js calls.
 //
 // WHETHER A LISTENER STAPLES IS WORKED OUT FROM THE SETTING (#2265), as
 // the service works it out: `tls.ocspStapling` and `global.mode` from

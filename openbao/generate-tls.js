@@ -22,8 +22,8 @@
 // image this repository already builds.
 //
 // **WHICH BUYS THE PROPERTY WORTH HAVING: ONE ENCODER FOR EVERY CERTIFICATE IN
-// THE STACK.** `common/crypto_impl/x509.js` is the parent project's PKI code,
-// byte-identical, and it is what mints this service's own TLS pair, every
+// THE STACK.** `common/crypto_impl/x509.js` is this service's own PKI code
+// since #1280, and it is what mints this service's own TLS pair, every
 // certificate authority on /admin/pki and every assertion key pair it issues.
 // The secret store's listener is now one more certificate from the same
 // encoder rather than the one certificate in the stack made by a shell script

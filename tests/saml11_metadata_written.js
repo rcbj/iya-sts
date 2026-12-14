@@ -9,9 +9,10 @@
 // A RELYING PARTY'S METADATA WRITTEN TO AN ENTRY THAT ALREADY EXISTS IS
 // CONSUMED, AND ITS SHIRE'S BINDING PICKS THE SAML 1.1 PROFILE (run 22).
 //
-// The vendored `tests/protocol/sts_saml11.js` registers its relying party
-// with a metadata document whose `acs` is browser-post and `artifactAcs` is
-// artifact-01, the way a Shibboleth SP's /SAML/POST and /SAML/Artifact are,
+// `tests/protocol/sts_saml11.js` (maintained here since #430) registers its
+// relying party with a metadata document whose `acs` is browser-post and
+// `artifactAcs` is artifact-01, the way a Shibboleth SP's /SAML/POST and
+// /SAML/Artifact are,
 // and then signs in with `shire=artifactAcs`, expecting a 303 carrying
 // SAMLart. In a development service the entry already EXISTS by then — the
 // job's own GET /saml11/metadata/{rp} filed it — so the job's registry

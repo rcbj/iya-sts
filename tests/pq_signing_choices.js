@@ -58,6 +58,11 @@ const COMPOSITES = ['ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
                     'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
                     'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'];
 const ML_DSA = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+// The composites with a provisional COSE number (#2686), which the status
+// list's CWT form can sign; the two -03 composites have none.
+const COSE_COMPOSITES = ['ML-DSA-44-ES256', 'ML-DSA-65-ES256',
+                         'ML-DSA-65-ES384', 'ML-DSA-87-ES384',
+                         'ML-DSA-44-Ed25519'];
 
 // The settings rows by key.
 function rowOf(config, key) {
@@ -131,11 +136,16 @@ function checkSettings(t, config) {
   t.check(!!status && status.dflt === 'RS256' &&
           ML_DSA.every(function (alg) {
             return status.enumValues.indexOf(alg) >= 0;
+          }) && COSE_COMPOSITES.every(function (alg) {
+            return status.enumValues.indexOf(alg) >= 0;
           }) && status.enumValues.every(function (alg) {
-            return COMPOSITES.indexOf(alg) < 0 && !/^SLH-DSA/.test(alg);
+            return (COMPOSITES.indexOf(alg) < 0 ||
+                    COSE_COMPOSITES.indexOf(alg) >= 0) &&
+              !/^SLH-DSA/.test(alg);
           }),
-          'A5. the status list offers ML-DSA, no composite and no SLH-DSA ' +
-          '(the CWT form has no identifier for them), RS256 by default',
+          'A5. the status list offers ML-DSA and the five composites with a ' +
+          'COSE identifier (#2686), not SLH-DSA or the two -03 composites, ' +
+          'which the CWT form has no identifier for; RS256 by default',
           status && status.enumValues.join(', '));
   const metadata = rowOf(config, 'oauth2.signedMetadataAlgorithm');
   t.check(ML_DSA.concat(COMPOSITES).every(function (alg) {

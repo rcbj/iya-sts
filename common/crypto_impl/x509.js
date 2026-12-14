@@ -5,16 +5,19 @@
 // ---------------------------------------------------------------------------
 // X.509 certificates: authoring one, describing one, and checking a chain.
 //
-// This is the protocol half of the PKI workflow (client/public/pki.html) and it
-// has NO DOM in it, which is the point: the whole matrix — every key algorithm
-// against every signature algorithm, every extension, a four-deep chain — is
-// driven from node by tests/pki_x509.js and checked against OpenSSL, which is
-// the only way "every combination" can mean anything. A page that built its
-// certificates inside its own event handlers could only ever be tested one
-// click at a time.
+// This is the protocol half of the PKI workflow and it has NO DOM in it,
+// which is the point: the whole matrix — every key algorithm against every
+// signature algorithm, every extension, a four-deep chain — is driven from
+// node and checked against OpenSSL, which is the only way "every
+// combination" can mean anything. A page that built its certificates
+// inside its own event handlers could only ever be tested one click at a
+// time.
 //
-// Keys are client/src/key_material.js's job and stay there; this module takes
-// PEM in and gives DER/PEM out. The dependency runs one way only.
+// Keys are `./key_material.js`'s job and stay there; this module takes
+// PEM in and gives DER/PEM out. The dependency runs one way only. This
+// file is this service's own since #1280, previously a copy of the parent
+// project's (`client/public/pki.html` over `client/src/x509.js`), and it
+// is not re-synced.
 //
 // ---------------------------------------------------------------------------
 // THREE THINGS THAT ARE NOT OBVIOUS AND COST TIME IF REDISCOVERED
@@ -1836,8 +1839,8 @@ async function certificationRequest(spec) {
 //     ...asn1 encoding routines:ASN1_item_verify_ctx:EVP lib
 //
 // — a message that names neither the encoding nor the curve, on one certificate
-// in a few hundred. tests/pki_x509.js caught it as an intermittent failure of
-// one cell of its algorithm matrix.
+// in a few hundred. The parent project's tests/pki_x509.js caught it as
+// an intermittent failure of one cell of its algorithm matrix.
 // ---------------------------------------------------------------------------
 function minimalDerInteger(bytes) {
   log.debug("Entering minimalDerInteger().");
@@ -3184,9 +3187,9 @@ module.exports = {
   verifyBytes: verifyBytes,
   ecdsaRawToDer: ecdsaRawToDer,
   ecdsaDerToRaw: ecdsaDerToRaw,
-  // Exported for tests/pki_x509.js: the case it guards against appears in
-  // roughly one P-521 signature in 256, so a check that waits for a real one
-  // is a check that reports green most of the time.
+  // Exported so a caller can re-encode a P-521 signature. The case it
+  // guards against appears in roughly one signature in 256, so a check
+  // that waits for a real one reports green most of the time.
   minimalEcdsaSignature: minimalEcdsaSignature,
   bytesToHex: bytesToHex,
   colonHex: colonHex

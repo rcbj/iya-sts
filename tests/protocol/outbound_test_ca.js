@@ -39,11 +39,11 @@
 // that need one SKIP, saying so, rather than fail. A mount that is set but not
 // seen by the service is a misconfiguration and does fail, on STS-CORE-0104.
 //
-// The certificates are built by `common/vendored/x509.js` and the keys by
-// `common/vendored/key_material.js` — the PKI encoder this repository vendors
-// from the debugger, which `sts_application_credentials.js` builds its
-// external hierarchy with too — so there is one certificate encoder and no
-// test-local one. Nothing from the service itself.
+// The certificates are built by `common/crypto_impl/x509.js` and the keys by
+// `common/crypto_impl/key_material.js` — this service's own encoder since
+// #1280, not a copy vendored from the debugger — which
+// `sts_application_credentials.js` builds its external hierarchy with too,
+// so there is one certificate encoder and no test-local one.
 // ===========================================================================
 
 const fs = require("fs");

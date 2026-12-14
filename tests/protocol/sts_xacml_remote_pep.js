@@ -18,7 +18,7 @@
 //     the Dockerfile's COPY set against `engine.js`, and the two `enforce()`
 //     implementations over seven decisions. It never starts the PEP, never
 //     pulls anything and never makes an HTTP request.
-//   * `tests/vendored/sts_xacml_endpoints.js` drives `POST
+//   * `tests/protocol/sts_xacml_endpoints.js` drives `POST
 //     /xacml/pep/register`, `GET /xacml/pep/policies` and `POST
 //     /xacml/pep/heartbeat` over HTTP — but the caller there is the TEST
 //     impersonating a PEP. It asserts the bytes of the pull; nothing evaluates
@@ -248,7 +248,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -266,7 +266,7 @@ var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = process.env.OID4VCI_ISSUER_URL || stsUrl.replace(/\/sts\/?$/, "");
 base = String(base).replace(/\/+$/, "");
 
-// THE REPOSITORY ROOT. `tests/vendored/` is two levels below it, and the image
+// THE REPOSITORY ROOT. `tests/protocol/` is two levels below it, and the image
 // is built from there because `xacml-pep/Dockerfile` copies the engine out of
 // `xacml/` — building from inside that directory fails on the first COPY,
 // which is the right way for it to fail.

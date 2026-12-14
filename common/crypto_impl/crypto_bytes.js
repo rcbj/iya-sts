@@ -22,8 +22,7 @@
 //
 // NO DOM AND NO CRYPTOGRAPHY. Everything here is a pure function of its
 // arguments except randomBytes(), which is the one line that needs a Web Crypto
-// global — so the whole module loads in node, which is what lets
-// tests/crypto_engines.js drive it and everything built on it with no browser.
+// global — so the whole module loads in node, with no browser.
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");

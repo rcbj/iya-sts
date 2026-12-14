@@ -26,7 +26,7 @@
 // roster, a group the reader is in and one they are not, and an application.
 // The realms are left behind, as every job's throwaway realm is.
 //
-// A LOCAL JOB (tests/vendored/MANIFEST.js): this repository's own directory
+// A LOCAL JOB (tests/protocol/MANIFEST.js): this repository's own directory
 // and its own sockets. It needs LDAPS reachable — STS_LDAPS_URL where the
 // launcher sets it, otherwise the service's host on 636.
 // ---------------------------------------------------------------------------

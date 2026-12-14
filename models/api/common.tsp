@@ -2224,7 +2224,11 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithOkErrorsErrorEtc410 { `ok`: boolean; `errors`: (string)[]; `error`?: string; `view`?: WithProvidersConnectedNoticeEtc4 }
 
-@hoisted model WithIdRfcGrantTypeEtc5 { `id`?: string; `rfc`?: string; `grantType`?: string; `atCap`?: boolean; `keyAlgs`?: (string)[]; `held`?: WithKeysValidIssuers }
+// A key algorithm the portal's signing-key form offers, named and classified
+// (#2713): `name` is the registry's label, `family` a token the browser draws
+// from its catalog, so the answer stays language-free.
+@hoisted model PortalKeyAlgChoice { `id`: string; `name`: string; @js(#{`description`:"classical (RSA, ECDSA, EdDSA), ml-dsa, slh-dsa, or composite ML-DSA paired with ECDSA, EdDSA or RSA."}) `family`: "classical" | "ml-dsa" | "slh-dsa" | "composite-ecdsa" | "composite-eddsa" | "composite-rsa" }
+@hoisted model WithIdRfcGrantTypeEtc5 { `id`?: string; `rfc`?: string; `grantType`?: string; `atCap`?: boolean; `keyAlgs`?: (string)[]; @js(#{`description`:"The profile's `keyAlgs`, each with its name and family (#2713)."}) `keyAlgChoices`?: (PortalKeyAlgChoice)[]; @js(#{`description`:"The key algorithm an empty `key_alg` is issued with: the Issuing CA's, raised to the realm's RSA floor; empty without a hierarchy (#2713)."}) `defaultKeyAlg`?: string; `held`?: WithKeysValidIssuers }
 
 @hoisted model WithOkErrorsErrorEtc411 { `ok`: boolean; `errors`: (string)[]; `error`?: string; `view`?: WithUsernameVerifiesCredentialsTotpEtc8 }
 

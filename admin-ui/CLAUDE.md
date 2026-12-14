@@ -1817,15 +1817,16 @@ That is `sts_metadata.ts`'s argument one layer down, and it is the design rather
 than a nicety. That page walks the live router because a hand-kept list of
 routes goes stale the first time somebody adds one and the failure is silent in
 the worst direction — the page still looks complete. An algorithm table is the
-same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are
-the vendored `xmldsig.js`'s three tables, the Kerberos encryption types are read
-back through the codec's own `etypeName()` (those modules are VENDORED and
-cannot be edited to export a list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
+same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are `xmldsig.js`'s
+three tables (this service's own since #363), the Kerberos encryption types
+are read back through the codec's own `etypeName()` (the codecs are this
+service's own since #1280; the page asks each type's name rather than keeping
+a second list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
 and so on for eleven modules.
 
 **`crypto_metadata.ts` is required at 20a, after `tls/tls_server`, and that is
 the constraint that decides the line.** It reads an algorithm table out of
-eleven modules — `common/crypto`, `pq_jose`, the vendored `xmldsig`,
+eleven modules — `common/crypto`, `pq_jose`, `xmldsig`,
 `krb5_crypto`, `webauthn`, `oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
 `scim_auth` and `tls_server` — and requiring one it has not yet loaded would
 have REGISTERED ITS ROUTES THERE (rule 1). Since #50's R1 that is still true of

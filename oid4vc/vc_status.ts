@@ -87,6 +87,7 @@ import InstanceSlot = require('../common/instance_slot');
 import clusterClaims = require('../cluster/cluster_claims');
 import fedHttp = require('../federation/federation_http');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 // The Data Integrity signer, for the JSON-LD form of the Bitstring Status
 // List credential (#197). A library that requires nothing in this directory
 // but `vc_jsonld.ts`.
@@ -1050,16 +1051,70 @@ class VcStatus {
       return slot.token;
     }
     const signer = await this.signerAsync();
+    const refusal = this.cwtRefusal(signer.alg);
+    if (refusal) {
+      log.debug("Leaving VcStatus.tslCwt(). Not as a CWT: " + refusal.code);
+      // The refusal's own code, marked on the error here and on the
+      // response by `failed()`, which answers 406.
+      throw errorCodes.mark(Object.assign(new Error(refusal.message),
+                                          { notAcceptable: true }),
+                            refusal.code);
+    }
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
       sub: this.tslUri(this.deps.baseUrlOf(req)), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: this.deps.baseUrlOf(req) + AGGREGATION_PATH,
-      key: signer.key, alg: signer.alg, kid: signer.headerKid });
+      key: signer.key, alg: signer.alg, kid: signer.headerKid,
+      signContext: { chosenBy: 'oid4vci.credentialSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslCwt().");
     return token;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHY THE LIST IS NOT PUBLISHED AS A CWT IN THIS REALM (#2686), or null.
+  //
+  // The CWT is signed with the key and algorithm the credentials are
+  // (draft-ietf-oauth-status-list section 11.3, `signerAsync()`). Most of
+  // those algorithms have a COSE identifier, the five composites of
+  // draft-ietf-jose-pq-composite-sigs-07 among them since #2686, and those
+  // sign it. SLH-DSA has none (draft-ietf-cose-sphincs-plus requests one
+  // and IANA has assigned none), nor have the two -03 composites, which no
+  // COSE draft names. FALLING BACK to another algorithm was considered and
+  // refused: the list would then be signed with a key other than the
+  // credentials', which is what section 11.3 asks an issuer not to make a
+  // verifier resolve, and it would be signed in an algorithm this realm's
+  // administrator did not choose. So the CWT form is REFUSED, 406 with the
+  // code, and the JWT form, signed in the credentials' algorithm, is what
+  // this realm publishes; a verifier of these credentials reads JOSE
+  // already. The policy's own refusal (a `cose.algorithms` that names other
+  // algorithms, `keys.postQuantumSigning` off) is answered the same way,
+  // under the policy's code, rather than as a failure to build the list.
+  // ---------------------------------------------------------------------------
+  /**
+   * Says why the Token Status List is not published as a CWT in the
+   * ambient realm, signed in `alg`.
+   *
+   * @param alg - the algorithm the credentials are signed in
+   * @returns `{ code, message }`, or null where the CWT may be signed
+   */
+  cwtRefusal(alg: string): { code: string; message: string } | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtRefusal(). " + alg);
+    if (codec.COSE_ALGS[String(alg)] === undefined) {
+      log.debug("Leaving VcStatus.cwtRefusal(). No COSE identifier.");
+      return { code: 'STS-VC-0189',
+               message: 'this realm signs its credentials with ' + alg +
+                 ', which has no COSE identifier, so its Token Status List ' +
+                 'is published as ' + JWT_TYPE + ' only.' };
+    }
+    const cause = stsCrypto.signaturePolicy.signCause('cose', String(alg),
+      { chosenBy: 'oid4vci.credentialSigningAlgorithm' });
+    log.debug("Leaving VcStatus.cwtRefusal(). " +
+              (cause ? cause.code : 'Signable.'));
+    return cause;
   }
 
   // The same bitstring, signed by the document signer with its
@@ -1515,12 +1570,33 @@ class VcStatus {
                      ' is ' + name };
   }
 
+  // The algorithms a fetched Token Status List CWT may be signed in: the
+  // status list's own, a provisional composite only while
+  // `keys.postQuantumSigning` is on (#2686).
+  /**
+   * Returns the algorithms a fetched Token Status List CWT may be signed in.
+   *
+   * @returns the JOSE names
+   */
+  cwtAlgorithmsAccepted(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtAlgorithmsAccepted().");
+    const provisional = algorithmRegistry.provisionalCoseIds().ids;
+    const pqOn = stsCrypto.signaturePolicy.postQuantumOn();
+    const out = Object.keys(codec.COSE_ALGS).filter(function (name) {
+      return pqOn || provisional[name] === undefined;
+    });
+    log.debug("Leaving VcStatus.cwtAlgorithmsAccepted(). " + out.length);
+    return out;
+  }
+
   // An mdoc's Token Status List, in CWT form (#935): fetched as
   // `application/statuslist+cwt`, its key the leaf of its own `x5chain`
   // once that chains to the mdoc's anchors (`opts.cwtKeyFor`), and read as
   // the JWT form is — `sub` the URI, the expiry, the index.
   private async foreignCwt(ref: any, opts: any): Promise<any> {
     const { log, now } = this.deps;
+    const self = this;
     log.debug("Entering VcStatus.foreignCwt().");
     const list = await this.fetchList(ref.uri, CWT_TYPE,
       async function (body: Buffer): Promise<any> {
@@ -1529,8 +1605,11 @@ class VcStatus {
                           'signed with here');
         }
         const key = await opts.cwtKeyFor(body);
+        // A COMPOSITE IS ACCEPTED WHILE `keys.postQuantumSigning` IS ON
+        // (#2686, "accept on"), as a JWS in one is; the ML-DSA rows are
+        // accepted as they were before.
         const read = await codec.readStatusListCwtAsync(body, key,
-          { algorithms: Object.keys(codec.COSE_ALGS),
+          { algorithms: self.cwtAlgorithmsAccepted(),
             now: Math.floor(now() / 1000) });
         if (read.sub !== ref.uri) {
           throw new Error('the list\'s sub is "' + read.sub + '", not "' +
@@ -1646,6 +1725,23 @@ class VcStatus {
   private failed(res: any, e: any): void {
     const { log, errorCodes } = this.deps;
     log.debug("Entering VcStatus.failed().");
+    // NOT A FAILURE (#2686): the CWT form asked for, in a realm whose
+    // credentials' algorithm cannot sign one (`cwtRefusal()`). 406, the
+    // refusal's own code, and where the list is.
+    if (e && e.notAcceptable) {
+      log.warn(errorCodes.tag(errorCodes.codeOf(e) || 'STS-VC-0189') +
+               'vc_status: the Token Status List was asked for as a CWT ' +
+               'and is not published as one here: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-VC-0189');
+        res.status(406).set('Vary', 'Accept').type('text/plain')
+          .send('This issuer publishes its Token Status List as ' +
+                JWT_TYPE + ' only: the algorithm its credentials are ' +
+                'signed with is not signed as a CWT here.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not acceptable.");
+      return;
+    }
     log.error(errorCodes.tag('STS-VC-0076') + 'vc_status: a status list ' +
               'could not be served: ' + ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
@@ -1860,5 +1956,7 @@ export = {
   tslMdocCwt: slot.forward('tslMdocCwt'),
   bitstringUri: slot.forward('bitstringUri'),
   checkPresented: slot.forward('checkPresented'),
-  forgetFetched: slot.forward('forgetFetched')
+  forgetFetched: slot.forward('forgetFetched'),
+  cwtRefusal: slot.forward('cwtRefusal'),
+  cwtAlgorithmsAccepted: slot.forward('cwtAlgorithmsAccepted')
 };

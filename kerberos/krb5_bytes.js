@@ -49,10 +49,10 @@ if (logLevelProblem) {
 //
 // `toBytes`, `utf8` and `fromHex` are per-call byte plumbing: every field of
 // every message passes through them, so one Kerberos exchange makes thousands
-// of calls. Measured on this tree at `logLevel: "debug"` — which
-// client/src/env/local.js and docker-tests.js both set, so the browser bundles
-// really do run this way — logging them took 2,000 encode/decode round trips
-// from 72ms to 947ms, a 13x cost for a trace nobody can read anyway. The whole
+// of calls. Measured on this tree at `logLevel: "debug"` (the appconfig
+// files ship `info`; this is the debug run) logging them took 2,000
+// encode/decode round trips from 72ms to 947ms, a 13x cost for a trace
+// nobody can read anyway. The whole
 // codec measured 27x before the exemption below and 1.5x after it.
 //
 // This is the same call the codebase already makes for cbor.js's item decoder.

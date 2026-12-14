@@ -642,9 +642,9 @@ function claimsOf(token, what) {
 // came back "Authentication failed" with the right password — the parent
 // test met the same refusal from headless Chrome and gives the browser a
 // desktop agent for it (`browser_flags.addDesktopUserAgent()`).
-// `sts_applications.js` is vendored from the parent and is not edited here,
-// and its walk takes no headers, so the walk is repeated rather than the
-// helper changed.
+// `sts_applications.js` is maintained here (#571, #430), not a vendored
+// copy left unedited. Its walk takes no User-Agent, so this walk is
+// repeated rather than the helper's.
 // ---------------------------------------------------------------------------
 const DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) " +
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";

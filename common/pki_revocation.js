@@ -58,8 +58,9 @@
 // second thing to seal, purge with the realm, and share with a request worker.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `pki`,
-// `crypto`, `realms`, `error_codes` and the two vendored PKI modules plus
-// pkijs and asn1js; none of them requires it back.
+// `crypto`, `realms`, `error_codes`, `keystore`, pkijs and asn1js; none
+// of them requires it back. The X.509 engines are reached through
+// `crypto.js` (#2647 P3), not required here.
 // ===========================================================================
 
 const bunyan = require('bunyan');
