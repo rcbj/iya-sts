@@ -1890,6 +1890,36 @@ Until then, an outside call a unit must make mid-operation (a federation
 token call, a provider command whose answer is reported) is made inside
 the unit. If a later step fails, the call's effect at the partner stands.
 
+
+### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)
+
+**A scheduler run stays writer 0** (rcbj's Q6). A sweep's rows are
+independent, and *No lost revocations* wants one poison row to lose only
+itself. But an item that takes several steps is `writeScope.item(name,
+fn)`: a unit of its own, undone when `fn` throws or answers `{ ok: false }`.
+A commit the store refuses, because the item wrote on top of a unit that
+was rolled back, answers `{ ok: false }` with the cascade's code and is not
+a rejection, so the job goes on to its next item.
+
+| Job | The item |
+|---|---|
+| krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
+| Kerberos service keys | each `rotateServicePrincipal()` |
+| CA renewal | each `renewCaCertificate()`, tier by tier |
+| credential signers | each family's `rotateFamilyAsync()` |
+| request-decryption keys | `rotateEncryptionKeys()`, the kinds together |
+| signing rotation | the refresh-token keys and every generation's promotion, as one item. An emergency's revocations come before the item and its ended sessions after it, so both always stand |
+
+**The service-account rotation is not an item.** It pushes the new password
+to its destination first and commits it second (3cd/3ce). Undoing the
+commit after the push would leave the destination holding a password the
+directory does not, and its own `failed()` records are what must stand.
+`tests/unit_job_items.js` holds the item semantics and these sites.
+
+**Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
+the cell half). It needs one transaction per tier's flush, which is P4a's
+second part.
+
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
 **The realm and settings save runs ahead of the directory and the minted rows,

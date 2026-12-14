@@ -1793,6 +1793,43 @@ function unit(name, fn) {
 }
 
 /**
+ * Runs one item of a multi-step job as a unit of its own (#1590 P7, rcbj's
+ * Q6): a rotation, a renewal. A job stays writer 0, so one item's failure
+ * is only that item's, and what the item had written before it failed is
+ * undone with it: when `fn` throws, and when it answers `{ ok: false }`,
+ * the register's way of saying it was refused. A commit the store refuses
+ * (a unit this one wrote on top of rolled back) answers `{ ok: false }`
+ * with the refusal's code, never a rejection: the job goes on to its next
+ * item. With `persistence.atomicUnits` off it runs `fn` as before.
+ * @param name - what the item is, for the log
+ * @param fn - the item's work, synchronous or not
+ * @returns a promise of what `fn` answers
+ */
+function item(name, fn) {
+  log.debug("Entering item(). " + name);
+  if (!atomicUnits()) {
+    log.debug("Leaving item(). Units are off.");
+    return Promise.resolve().then(fn);
+  }
+  const done = Promise.resolve(unit(name, async function () {
+    const result = await fn();
+    if (result && result.ok === false) {
+      abort(name + ' was refused');
+    }
+    return result;
+  }));
+  log.debug("Leaving item().");
+  return done.catch(function (e) {
+    log.debug("Caught in item(): " + ((e && e.message) || e));
+    if (!(e && e.unitRefused)) {
+      throw e;
+    }
+    // Rolled back by the store, not by the item: its refusal, as a result.
+    return { ok: false, code: e.code, errors: [String(e.message)] };
+  });
+}
+
+/**
  * Marks the unit the caller runs in to be rolled back at its end: an
  * operation that decided to undo what it wrote, and answers as it chose.
  * @param reason - for the log
@@ -2090,6 +2127,7 @@ module.exports = {
   begin: begin,
   end: end,
   unit: unit,
+  item: item,
   ready: ready,
   waiting: waiting,
   refusal: refusal,
