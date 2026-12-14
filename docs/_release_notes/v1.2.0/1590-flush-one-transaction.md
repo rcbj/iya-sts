@@ -1,6 +1,6 @@
 ---
 title: "realm, settings and directory changes are written to PostgreSQL in one transaction"
-kind: fix
+kind: fixed
 issue: 1590
 ---
 
