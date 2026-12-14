@@ -4636,6 +4636,29 @@ class FederationSp {
         Sentence.say('refusals.federation.what.authenticationFailed'),
         Sentence.say('refusals.federation.noSessionStarted'));
     }
+    // A STEP-UP CONDITIONAL ACCESS ASKED FOR (#1396). The factor string is
+    // a note; the door always asks for a second factor held here.
+    if (!session && said.conditionalAccessStepUp &&
+        decision.create !== true && !result.steppedUp &&
+        said.refusedWith === 'STS-CA-0004') {
+      log.debug("Leaving FederationSp.startFederatedSession(). A " +
+                "conditional-access step-up.");
+      return this.beginStepUp(req, res, record, result, decision, assessed,
+                              'mfa');
+    }
+    // A hard denial keeps its own code. A step-up code that did not take
+    // the trip above is included, so neither falls through to 0044.
+    if (!session && String(said.refusedWith || '').indexOf('STS-CA-') === 0) {
+      log.info('federation: a session for ' + username + ' arriving ' +
+               'through ' + record.fedId + ' was refused by conditional ' +
+               'access.');
+      errorCodes.mark(res, said.refusedWith);
+      log.debug("Leaving FederationSp.startFederatedSession(). Conditional " +
+                "access.");
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.noSessionStarted'));
+    }
     if (!session) {
       log.info('federation: the issuance policy refused a session for ' +
                username + ' arriving through ' + record.fedId + '.');

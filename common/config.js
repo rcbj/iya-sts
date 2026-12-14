@@ -18636,6 +18636,23 @@ const SETTINGS = [
                  'untouched either way, so turning this back on decides ' +
                  'against the same policies it did before.' },
 
+  // OFF BY DEFAULT (#1396). On means this realm enforces its conditional
+  // access policies in development and in product. There is no
+  // development-observe switch: a policy's own mode is report-only or
+  // audit-only when the operator wants a decision recorded and not
+  // applied. The switch is a row of this group, so it is drawn on
+  // /admin/xacml with the other XACML settings. It does not add a page.
+  { key: 'conditionalAccess.enabled', group: 'XACML',
+    label: 'Conditional access',
+    env: 'STS_CONDITIONAL_ACCESS_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'OFF BY DEFAULT. When on, this realm enforces its ' +
+                 'conditional access policies in both development and ' +
+                 'product mode. There is no development-observe switch. ' +
+                 'A report-only or audit-only policy still does not ' +
+                 'enforce. Off, an issuance the role policy allowed is ' +
+                 'unchanged.' },
+
   { key: 'xacml.maxPolicies', group: 'XACML',
     label: 'Policies the repository may hold',
     env: 'STS_XACML_MAX_POLICIES', type: 'int', dflt: 200, runtime: true,

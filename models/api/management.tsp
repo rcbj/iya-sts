@@ -51928,4 +51928,157 @@ op `postAdminTransactionsProbeNavigation`(
   `responses/409/content/application~1json/schema`: `RefusalFailure`,
   `responses/503/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access",
+  "get",
+  #{
+    `operationId`:"getConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"This realm's conditional access policies",
+    `description`:"The documents and whether conditionalAccess.enabled is on. The switch is a setting of the XACML group, drawn on /admin/xacml. There is no conditional-access page. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The documents, the switch and the realm.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `getConditionalAccess`(
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/save",
+  "post",
+  #{
+    `operationId`:"saveConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Save one conditional access policy",
+    `description`:"Checks the document and stores it in this realm. The actor is the access token's caller. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The stored document.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The document was refused and nothing was stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `saveConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/remove",
+  "post",
+  #{
+    `operationId`:"removeConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Remove one conditional access policy",
+    `description`:"Removes the document with that id. An unknown id is refused and nothing else is removed. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The id that was removed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"No policy has that id.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `removeConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/import",
+  "post",
+  #{
+    `operationId`:"importConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Import conditional access policies",
+    `description`:"Every document is checked before replace clears anything. An unknown export version is refused and does not clear. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The documents now stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The import was refused and the store was left as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `importConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/export",
+  "post",
+  #{
+    `operationId`:"exportConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Export conditional access policies",
+    `description`:"Version 1 of this realm's documents. The body is ignored. Nothing is changed.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The export.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The export was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `exportConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/simulate",
+  "post",
+  #{
+    `operationId`:"simulateConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Simulate a conditional access decision",
+    `description`:"Explains a hypothetical context. It does not record a decision, end a session, challenge, issue a token, or change a stored restriction. It runs while the feature is off. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The explanation. hypothetical is true.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The context was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `simulateConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/history",
+  "post",
+  #{
+    `operationId`:"historyConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Recent conditional access decisions",
+    `description`:"Newest first. A row names the subject, the decision and the policies. It does not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The rows.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The read was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `historyConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ActionResult`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

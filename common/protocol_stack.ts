@@ -1836,6 +1836,13 @@ class ProtocolStack {
     // the handlers lazily.
     this.build('mgmt-api/branding_api',
                require('../mgmt-api/branding_api'), 'BrandingApi');
+    // #1396: the conditional-access operations, spread by admin_api.
+    // The service is built at 23c, after the PDP, and a handler reaches
+    // it lazily. Building the API here, before admin_api, is what makes
+    // ROUTES exist when that spread runs.
+    this.build('mgmt-api/conditional_access_api',
+               require('../mgmt-api/conditional_access_api'),
+               'ConditionalAccessApi');
     // #552: the outbound SCIM clients' operations; the client itself is built
     // at 22, beside the SCIM server, and reached from here lazily.
     this.build('mgmt-api/scim_clients_api',
@@ -2309,6 +2316,13 @@ class ProtocolStack {
     this.build('xacml/xacml', require('../xacml/xacml'), 'XacmlSurface');
     this.register(app, require('../xacml/xacml_admin'), 'xacml/xacml_admin');
     this.register(app, require('../xacml/xacml'), 'xacml/xacml');
+    // #1396: conditional access, after the PDP it evaluates through.
+    // Its wire step fills issuance_gate.setConditionalAccess() (rule
+    // 3e). Before it the slot is empty and an issuance is the role
+    // answer, unchanged. The management API above reaches this module
+    // lazily, from a handler, so it can be built here and not there.
+    this.build('conditional-access/ca_service',
+               require('../conditional-access/ca_service'), 'CaService');
 
     // 23c-ii. AUTHZEN AUTHORIZATION API 1.0 (#563). After the XACML family,
     // whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls

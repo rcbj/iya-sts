@@ -3971,12 +3971,25 @@ class OAuth2Server {
   // `applications.get()` resolves an identifier or any of the per-family
   // identifiers to one entry. So the same entry a person edits on
   // /admin/applications is the one read here.
-  private accessTokenTtl(clientId: Json): Json {
+  private accessTokenTtl(clientId: Json, subject?: string): Json {
     const { log, config, applications } = this.deps;
     log.debug("Entering OAuth2Server.accessTokenTtl().");
+    const base = applications.settingFor(clientId || '',
+      'oauth2.accessTokenTtlS', config);
+    let capped = base;
+    try {
+      capped = require('../conditional-access/ca_service').capLifetime(
+        base, subject || '');
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.accessTokenTtl(): " +
+                ((e && e.message) || e));
+      log.error(require('../common/error_codes').tag('STS-CA-0002') +
+        'oauth2: the token lifetime cap could not be read, so the ' +
+        'application\'s own lifetime stands: ' + ((e && e.message) || e));
+      capped = base;
+    }
     log.debug("Leaving OAuth2Server.accessTokenTtl().");
-    return applications.settingFor(clientId || '', 'oauth2.accessTokenTtlS',
-                                   config);
+    return capped;
   }
 
   private idTokenTtl(clientId: Json): Json {
@@ -4433,10 +4446,12 @@ class OAuth2Server {
       return opts;
     }
     const jti = cellLocator.stamp(randomId(16));
+    const subject = opts.username ||
+      (opts.user && opts.user.username) || '';
     const ref = await accessTokenStatus.allocate({
       jti: jti, kind: 'oauth', base: base,
-      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id))) *
-        1000 });
+      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id,
+                                                        subject))) * 1000 });
     log.debug("Leaving OAuth2Server.reserveAccessToken(). idx=" + ref.idx);
     return Object.assign({}, opts, { access_jti: jti, status_ref: ref });
   }
@@ -4509,14 +4524,18 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.accessTokenUnsigned().");
     const iat = nowSec();
     const user = opts.user || userFor(opts.username);
+    // A client_credentials token is about no person, so it takes no
+    // person's lifetime cap (#1396). Every other grant names the person.
+    const caSubject = opts.grant === 'client_credentials' ? ''
+      : String((user && user.username) || opts.username || '');
     // The jti and the status-list index — see reserveAccessToken().
     const accessJti = String(opts.access_jti || '') ||
       cellLocator.stamp(randomId(16));
     const statusRef = opts.status_ref ||
       accessTokenStatus.allocateInProcess({
         jti: accessJti, kind: 'oauth', base: base,
-        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id))) *
-          1000 });
+        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id,
+                                                     caSubject))) * 1000 });
     if (!statusRef) {
       log.error(errorCodes.tag('STS-OAUTH-0820') + 'oauth2: an access token ' +
                 'was asked for without a reserved status-list index, in a ' +
@@ -4548,7 +4567,7 @@ class OAuth2Server {
       // token, or a UserInfo request, reaches the cell that holds its
       // session through this.
       jti: accessJti, iat: iat, nbf: iat,
-      exp: iat + self.accessTokenTtl(opts.client_id),
+      exp: iat + self.accessTokenTtl(opts.client_id, caSubject),
       // draft-ietf-oauth-status-list section 6.1 (#432): where a resource
       // server that checks this token on its own learns it was revoked.
       status: { status_list: { idx: statusRef.idx, uri: statusRef.uri } }
@@ -4566,8 +4585,24 @@ class OAuth2Server {
     // Section 2.2.3: the scope claim describes what was granted, so a token
     // granted nothing carries no claim — not `scope: ""`, a member every reader
     // had to learn meant the same as its absence.
-    if (opts.scope) {
-      payload.scope = opts.scope;
+    // A stored scope list (#1396) intersects what was granted. The feature
+    // off, or no list, returns the same value. An empty intersection is
+    // no claim, the same as a grant of nothing.
+    let scope = opts.scope;
+    if (caSubject) {
+      try {
+        scope = require('../conditional-access/ca_service').constrainScopes(
+          caSubject, scope);
+      } catch (e) {
+        log.debug("Caught in OAuth2Server.accessTokenUnsigned(): " +
+                  ((e && e.message) || e));
+        log.error(errorCodes.tag('STS-CA-0002') +
+          'oauth2: the scope restriction could not be read, so the granted ' +
+          'scope stands: ' + ((e && e.message) || e));
+      }
+    }
+    if (scope) {
+      payload.scope = scope;
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -6439,7 +6474,9 @@ class OAuth2Server {
       token_type: opts.jkt ? 'DPoP' : 'Bearer',
       // The lifetime the token CARRIES, so FAPI's cap (#138), applied in
       // accessToken() by whether the token has a cnf, is the one reported.
-      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id)),
+      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id,
+        opts.grant === 'client_credentials' ? '' : (opts.username ||
+          (opts.user && opts.user.username) || ''))),
       // RFC 6749 section 5.1: `scope` describes the ACCESS TOKEN that was
       // issued, and this one no longer carries the value that became its
       // audience. It is therefore not identical to what was requested, which is
@@ -10644,7 +10681,8 @@ class OAuth2Server {
         claims: claimsRequest,
         claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales });
       out.token_type = 'Bearer';
-      out.expires_in = self.accessTokenTtl(String(query.client_id || ''));
+      out.expires_in = self.accessTokenTtl(String(query.client_id || ''),
+        user && user.username ? String(user.username) : '');
       // What the ACCESS TOKEN carries, which is RFC 6749 section 5.1's rule
       // read through section 4.2.2 — and the code beside it in a hybrid
       // response is unaffected: `authzCodes` above holds the scope as

@@ -566,7 +566,12 @@ const SUBSYSTEMS = [
            'account-api/account_transactions.ts',
     what: 'One transaction identifier redeemed once for the installation: ' +
           'creating it, redeeming it, settling its outcome, revoking it, ' +
-          'and the sweeps that expire and tombstone it (#2447).' }
+          'and the sweeps that expire and tombstone it (#2447).' },
+  { id: 'CA', label: 'Conditional access',
+    where: 'conditional-access/, common/issuance_gate.js',
+    what: 'Realm-scoped conditional access over the XACML PDP: a ' +
+          'policy document, a decision at issuance, a step-up, a ' +
+          'restriction, and a reevaluation after a signal (#1396).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -34588,7 +34593,85 @@ const CODES = [
   { code: 'STS-TXN-0028',
     summary: 'A POST under /admin-api/transactions named an action other ' +
       'than status, revoke, probe or probe-navigation.',
-    spec: 'HTTP 400 { ok: false, errors }' }
+    spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-CA-0001',
+    summary: 'A conditional access policy document was refused. Nothing ' +
+      'was stored.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0002',
+    summary: 'Conditional access threw while deciding. Development ' +
+      'leaves the role answer and records the fault. Product refuses ' +
+      'the issuance. The client sees the catalog sentence.',
+    spec: 'Audit row and log line. The client sees the catalog ' +
+      'sentence, never the code.' },
+  { code: 'STS-CA-0003',
+    summary: 'An enforcing conditional access policy denied the ' +
+      'issuance, or revoked the session.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0004',
+    summary: 'Conditional access requires a step-up the sign-in can ' +
+      'still ask for.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0005',
+    summary: 'Conditional access requires a step-up this issuance ' +
+      'cannot perform, so the issuance is refused.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0006',
+    summary: 'A report-only conditional access policy would have ' +
+      'denied. The issuance is allowed and the decision is recorded.',
+    spec: 'Audit row on an allow.' },
+  { code: 'STS-CA-0007',
+    summary: 'A conditional access condition was indeterminate because ' +
+      'a signal it needs was missing, and the policy fails closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0008',
+    summary: 'A conditional access simulation was refused. Nothing was ' +
+      'decided, recorded or changed.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0009',
+    summary: 'A conditional access import was refused. The realm\'s ' +
+      'policies were not cleared.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0010',
+    summary: 'An ongoing conditional access reevaluation ended the ' +
+      'subject\'s sessions.',
+    spec: 'Audit row. No client is waiting on this decision.' },
+  { code: 'STS-CA-0011',
+    summary: 'A conditional access condition was indeterminate for a ' +
+      'reason other than a missing attribute, and the policy fails ' +
+      'closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0012',
+    summary: 'A conditional access policy id is not in this realm.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0013',
+    summary: 'POST /admin-api/conditional-access named an action other ' +
+      'than save, remove, import, export, simulate or history.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0014',
+    summary: 'The conditional access signal store could not be read, ' +
+      'and a policy that asks about a signal fails closed.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0015',
+    summary: 'The session is older than the cap conditional access ' +
+      'stored for it, so the issuance is refused.',
+    spec: 'Audit row. The client sees the catalog sentence, never the ' +
+      'code.' },
+  { code: 'STS-CA-0016',
+    summary: 'An audit-only conditional access policy would have ' +
+      'denied. The issuance is allowed and the decision is recorded.',
+    spec: 'Audit row on an allow.' }
   // ===== END ===============================================================
 ];
 

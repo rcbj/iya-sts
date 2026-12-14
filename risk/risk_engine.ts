@@ -2537,6 +2537,19 @@ class RiskEngine {
              (decided.reactions.join(', ') || 'nothing') +
              (observed.length ? ' (observed only: ' + observed.join(', ') +
                                 ')' : '') + '.');
+    // ONGOING EVALUATION (#1396). A risk change asks conditional access
+    // again. A throw here must not reject respond(): the reactions above
+    // already ran.
+    try {
+      lazy('../conditional-access/ca_service').reevaluate(change.username,
+        (change.signals || []).join(','));
+    } catch (e) {
+      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
+      // This class's logger has warn, not error. The code stays on the line.
+      log.warn(errorCodes.tag('STS-CA-0002') +
+        'risk: conditional access could not be reevaluated for ' +
+        change.username + ': ' + ((e && e.message) || e));
+    }
     log.debug("Leaving RiskEngine.respond().");
     return { reactions: decided.reactions, taken: taken, observed: observed,
              failed: failed, alreadySent: alreadySent };

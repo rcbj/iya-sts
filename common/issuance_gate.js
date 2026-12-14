@@ -153,6 +153,13 @@ const FAMILIES_OF_KIND = {
 
 let decider = null;
 
+// Conditional access (#1396). A second decider, not a second copy of the
+// role question: the shortcuts below waive roles and still ask this one.
+// Empty means the feature's module is not loaded, and the answer is the
+// role answer unchanged. Filled from `conditional-access/ca_service`,
+// which requires this file only inside its wire step.
+let caDecider = null;
+
 /**
  * Installs the function that decides issuance: the embedded PEP,
  * `xacml/xacml_role_pep.ts`.
@@ -179,6 +186,29 @@ function deciderInstalled() {
   log.debug("Entering deciderInstalled().");
   log.debug("Leaving deciderInstalled().");
   return decider;
+}
+
+/**
+ * Installs conditional access. Anything but a function empties the slot,
+ * and issuance is then decided only by the role PEP.
+ *
+ * @param fn - `(asked, result) => finding | null`
+ */
+function setConditionalAccess(fn) {
+  log.debug('Entering setConditionalAccess().');
+  caDecider = typeof fn === 'function' ? fn : null;
+  log.debug('Leaving setConditionalAccess().');
+}
+
+/**
+ * Returns the conditional-access decider now installed.
+ *
+ * @returns the decider, or null
+ */
+function caDeciderInstalled() {
+  log.debug('Entering caDeciderInstalled().');
+  log.debug('Leaving caDeciderInstalled().');
+  return caDecider;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,9 +331,13 @@ function check(request) {
     }, 'STS-AUTHN-0201');
   }
   if (!decider) {
-    log.debug('Leaving check(). No decider is installed, so nothing is gated.');
-    return allow('The XACML role subsystem is not loaded in this process, ' +
-                 'so issuance is not gated.');
+    const opened = applyCa(asked, allow(
+      'The XACML role subsystem is not loaded in this process, ' +
+      'so issuance is not gated.'));
+    log.debug('Leaving check(). ' + (opened.allowed
+      ? 'No decider is installed, so nothing is gated.'
+      : 'REFUSED: ' + opened.why));
+    return opened;
   }
   // -------------------------------------------------------------------------
   // THE TWO SHORTCUTS WAIVE THE ROLE QUESTION AND NOTHING ELSE (#62 P3,
@@ -388,15 +422,21 @@ function check(request) {
   const hardwareToken = hardwareTokenFactsOf(asked);
   if (!enforceRoles && !risk && !deviceMatters && !protocolMatters &&
       !mechanisms && !mfa && !deviceBoundMatters) {
-    log.debug('Leaving check(). Enforcement is switched off.');
-    return allow('roles.enforceIssuance is off, so the decision was not ' +
-                 'asked for.');
+    const waived = applyCa(asked, allow(
+      'roles.enforceIssuance is off, so the decision was not asked for.'));
+    log.debug('Leaving check(). ' + (waived.allowed
+      ? 'Enforcement is switched off.'
+      : 'REFUSED: ' + waived.why));
+    return waived;
   }
   if (!asked.application && !risk && !deviceMatters &&
       !deviceBoundMatters) {
-    log.debug('Leaving check(). No application to decide about.');
-    return allow('Nothing named an application, so there is no requirement ' +
-                 'to check.');
+    const unnamed = applyCa(asked, allow(
+      'Nothing named an application, so there is no requirement to check.'));
+    log.debug('Leaving check(). ' + (unnamed.allowed
+      ? 'No application to decide about.'
+      : 'REFUSED: ' + unnamed.why));
+    return unnamed;
   }
   const question = Object.assign({}, named, {
     protocol: asked.protocol || PROTOCOL_OF_KIND[String(asked.kind)] || '',
@@ -439,16 +479,21 @@ function check(request) {
               (require('./mode').failsOpenOnPolicyFault()
                 ? 'ALLOWED (development)' : 'REFUSED (product)') + ': ' +
               error.message);
-    log.debug("Leaving check().");
-    return noDecision(allow('The embedded PEP threw, which is a defect ' +
-                            'rather than a decision: ' + error.message));
+    const fault = applyCa(asked, noDecision(allow(
+      'The embedded PEP threw, which is a defect rather than a decision: ' +
+      error.message)));
+    log.debug('Leaving check(). ' + (fault.allowed ? 'Allowed.' :
+              'REFUSED: ' + fault.why));
+    return fault;
   }
-  const result = answer || noDecision(allow('The embedded PEP answered ' +
-                                            'nothing.'));
+  const result = applyCa(asked, answer || noDecision(allow(
+    'The embedded PEP answered nothing.')));
   // ARMED ON FIRST PROOF (#2179): an administrative credential ALLOWED from
   // a compliant device of a console administrator's own arms the realm's
   // requirement, which until then is in force and not in the bag. The
   // module decides whether every condition holds; a preview never arms.
+  // Conditional access has already narrowed `allowed`, so a denial here
+  // does not arm the requirement.
   if (result.allowed && adminSurface && !dryRunRequested(asked)) {
     adminDeviceRequirement().noteAllowed(asked, device);
   }
@@ -463,6 +508,63 @@ function dryRunRequested(asked) {
   log.debug("Entering dryRunRequested().");
   log.debug("Leaving dryRunRequested().");
   return !!(asked && asked.preview);
+}
+
+// Conditional access (#1396) sees every answer that is still an issuance:
+// the three role shortcuts, a development-mode PEP throw, and the PEP's
+// own answer. A retiring realm and a disabled account returned above and
+// are not asked. A preview (`dryRunRequested`) is left exactly as it was.
+// The decider returns null when the feature is off or nothing matched, and
+// this then returns the same object with nothing attached. It only ever
+// narrows an allow. It never throws: a throw here is the same fault the
+// role PEP's throw is, observed in development and refused in product.
+function applyCa(asked, result) {
+  log.debug('Entering applyCa().');
+  if (!caDecider || dryRunRequested(asked) || !result) {
+    log.debug('Leaving applyCa(). Not asked.');
+    return result;
+  }
+  let ca = null;
+  try {
+    ca = caDecider(asked, result);
+  } catch (e) {
+    log.debug('Caught in applyCa(): ' + ((e && e.message) || e));
+    const open = require('./mode').failsOpenOnPolicyFault() === true;
+    log.error(errorCodes.tag('STS-CA-0002') +
+      'issuance_gate: conditional access threw, and the issuance was ' +
+      (open ? 'left as the role decision had it' : 'refused') + ': ' +
+      ((e && e.message) || e));
+    if (open) {
+      log.debug('Leaving applyCa(). Observed.');
+      return result;
+    }
+    const sentence = require('./sentence').say('refusals.authn.failed');
+    result.allowed = false;
+    result.decision = 'Deny';
+    result.why = sentence;
+    result.conditionalAccess = {
+      applied: true, allowed: false, enforced: true, action: 'deny',
+      code: 'STS-CA-0002', why: sentence,
+      explanation: 'Conditional access could not be evaluated.'
+    };
+    errorCodes.mark(result, 'STS-CA-0002');
+    log.debug('Leaving applyCa(). Refused.');
+    return result;
+  }
+  if (ca && ca.applied) {
+    result.conditionalAccess = ca;
+    if (ca.enforced && ca.allowed === false) {
+      result.allowed = false;
+      result.decision = 'Deny';
+      result.why = ca.why ||
+        require('./sentence').say('refusals.authn.failed');
+      if (ca.code) {
+        errorCodes.mark(result, ca.code);
+      }
+    }
+  }
+  log.debug('Leaving applyCa().');
+  return result;
 }
 
 // `common/admin_device_requirement.ts` (#2179), required LAZILY for
@@ -1682,6 +1784,8 @@ module.exports = {
   KINDS: KINDS,
   setDecider: setDecider,
   deciderInstalled: deciderInstalled,
+  setConditionalAccess: setConditionalAccess,
+  caDeciderInstalled: caDeciderInstalled,
   check: textAnswering(check),
   checkScopes: textAnswering(checkScopes),
   checkGnapRights: textAnswering(checkGnapRights),
