@@ -50,7 +50,6 @@ const check = K.check;
 const PASSWORD = "Gnap-Rev-Passw0rd!-" + String(Date.now()).slice(-6);
 const TYPE = "grv-photos";
 
-let realm = null;
 let h = null;
 let rs = null;
 let c = null;
@@ -260,7 +259,6 @@ async function deleted() {
 async function test() {
   log.debug("Entering test().");
   const made = await G.gnapRealm("grv", "product", {}, PASSWORD);
-  realm = made.id;
   h = made.h;
   rs = G.client();
   await G.resourceServer(h, "grv-rs-" + K.STAMP, rs,

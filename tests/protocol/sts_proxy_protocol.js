@@ -65,7 +65,6 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
-const crypto = require("crypto");
 const net = require("net");
 const tls = require("tls");
 const credentials = require("../tools/pep-credential.js");

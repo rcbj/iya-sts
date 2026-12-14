@@ -651,20 +651,6 @@ function claimsOf(token, what) {
 const DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) " +
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
-function setCookieHeader(response) {
-  log.debug("Entering setCookieHeader().");
-  const lines = typeof response.headers.getSetCookie === "function"
-    ? response.headers.getSetCookie()
-    : [String(response.headers.get("set-cookie") || "")];
-  const cookie = lines.map(function (line) {
-    return String(line).split(";")[0];
-  }).filter(function (pair) {
-    return /=./.test(pair);
-  }).join("; ");
-  log.debug("Leaving setCookieHeader().");
-  return cookie;
-}
-
 async function authorizationCode(base, opts) {
   log.debug("Entering authorizationCode(). " + opts.clientId);
   const consentScreen = require("./consent_screen.js");

@@ -119,7 +119,6 @@ const REALM = ("uma-" + STAMP).slice(0, 40);
 const PREFIX = "/realm/" + REALM;
 const REALM_BASE = base + PREFIX;
 const GRANT = "urn:ietf:params:oauth:grant-type:uma-ticket";
-const PROTECTION = "urn:sts:uma-protection-api:uma_protection";
 const OWNER = "uma-owner";
 const PARTY = "uma-party";
 const STRANGER = "uma-stranger";

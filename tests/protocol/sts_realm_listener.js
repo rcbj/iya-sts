@@ -371,7 +371,7 @@ async function main() {
     // only node-b answered.
     const nodes = new Set();
     const until = Date.now() + 20000;
-    for (let i = 0; Date.now() < until && nodes.size < 2; i += 1) {
+    while (Date.now() < until && nodes.size < 2) {
       const r = await request("GET", OWN_BASE + "/realm/" + REALM +
                               "/admin-api/cluster");
       const self = r.json && r.json.status && r.json.status.self;

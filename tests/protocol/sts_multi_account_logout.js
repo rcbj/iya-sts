@@ -93,7 +93,6 @@ const TAG = STAMP.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
 const REALM = "mal-" + TAG;
 const ALICE = names.usernameFor("ma-alice");
 const BOB = names.usernameFor("ma-bob");
-const NOBODY = names.usernameFor("ma-nobody");
 // The other people a section signs in, each its own (D12).
 function person(tag) {
   log.debug("Entering person(). " + tag);
@@ -347,15 +346,6 @@ async function openPicker(b, where) {
            text: r.text };
 }
 
-function keyOf(view, username) {
-  log.debug("Entering keyOf(). " + username);
-  const found = (view.accounts || []).filter(function (one) {
-    return one.username === username;
-  })[0];
-  log.debug("Leaving keyOf().");
-  return found ? String(found.key) : "";
-}
-
 async function pickerAct(b, opened, op, body) {
   log.debug("Entering pickerAct(). " + op);
   const answer = await b.act("/authn-api/pending/" +
@@ -424,22 +414,6 @@ async function oidc(b, extra, person) {
   const out = await atClient(r, asked.verifier);
   out.verifier = asked.verifier;
   log.debug("Leaving oidc().");
-  return out;
-}
-
-// The picker chose `username`: its select, and the request it resumes.
-async function choose(b, opened, username, verifier) {
-  log.debug("Entering choose(). " + username);
-  const answer = await pickerAct(b, opened, "select",
-                                 { account: keyOf(opened.view, username) });
-  assert.ok(answer.status === HttpStatus.OK && answer.next === "redirect" &&
-            answer.location,
-            "selecting " + username + " should resume the request: " +
-            answer.status + " " + String(answer.text).slice(0, 300));
-  const r = await follow(b, answer.location);
-  const out = verifier === undefined ? r : await atClient(r, verifier);
-  out.ticketed = /[?&]sts_account=/.test(answer.location);
-  log.debug("Leaving choose().");
   return out;
 }
 
@@ -512,37 +486,6 @@ function unescapeHtml(text) {
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
-// The Response a POST form carries: its status codes and its XML.
-function samlOf(page) {
-  log.debug("Entering samlOf().");
-  const m = /name="SAMLResponse"\s+value="([^"]*)"/.exec(String(page || ""));
-  if (!m) {
-    log.debug("Leaving samlOf(). No Response.");
-    return null;
-  }
-  const xml = Buffer.from(unescapeHtml(m[1]), "base64").toString("utf8");
-  const codes = [];
-  const re = /StatusCode[^>]*Value="[^"]*:status:([A-Za-z]+)"/g;
-  let one = re.exec(xml);
-  while (one) {
-    codes.push(one[1]);
-    one = re.exec(xml);
-  }
-  log.debug("Leaving samlOf(). " + codes.join(","));
-  return { codes: codes, xml: xml };
-}
-
-// Whose assertion a SAML Response or a WS-Federation token is: the one of
-// the two people its text names, '' where it names neither or both.
-function whose(text) {
-  log.debug("Entering whose().");
-  const t = String(text || "");
-  const a = t.indexOf(ALICE) >= 0;
-  const b = t.indexOf(BOB) >= 0;
-  log.debug("Leaving whose().");
-  return a === b ? "" : (a ? ALICE : BOB);
-}
-
 // ---------------------------------------------------------------------------
 // THE REALM.
 // ---------------------------------------------------------------------------
@@ -602,15 +545,6 @@ function stateOf(list, username) {
   })[0];
   log.debug("Leaving stateOf().");
   return found ? String(found.state) : "absent";
-}
-
-// Whether `username` is still signed in to this browser, asked as a relying
-// party asks: prompt=none naming them answers a code, or login_required.
-async function silently(b, username) {
-  log.debug("Entering silently(). " + username);
-  const r = await oidc(b, { prompt: "none", login_hint: username }, null);
-  log.debug("Leaving silently(). " + (r.error || "a code"));
-  return r;
 }
 
 

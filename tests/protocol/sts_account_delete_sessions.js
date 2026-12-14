@@ -188,30 +188,6 @@ function browser(name) {
   return self;
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function pkce() {
-  log.debug("Entering pkce().");
-  const verifier = nodeCrypto.randomBytes(32).toString("base64url");
-  log.debug("Leaving pkce().");
-  return { verifier: verifier,
-           challenge: nodeCrypto.createHash("sha256").update(verifier)
-             .digest("base64url") };
-}
-
 // Where a redirect to REDIRECT put its parameters: `{ where, params }`, or
 // null when it went anywhere else.
 function atClient(r, redirect) {

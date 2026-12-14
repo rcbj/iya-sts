@@ -226,31 +226,6 @@ async function createPerson(realm, username, extra) {
   return body;
 }
 
-// How many of a realm's audit rows carry `code`.
-async function codeCount(realm, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await api(realm, "GET", "/audit?per=500&code=" +
-                      encodeURIComponent(code));
-  const b = r.body && typeof r.body === "object" ? r.body : {};
-  const rows = b.rows || b.events || [];
-  const n = typeof b.matched === "number" ? b.matched : rows.length;
-  log.debug("Leaving codeCount(). " + n);
-  return n;
-}
-
-// Whether a new row with `code` arrived since `before`: the row is written
-// as the response finishes, so the read after it may need a moment.
-async function newRowWith(realm, code, before) {
-  log.debug("Entering newRowWith(). " + code);
-  let after = await codeCount(realm, code);
-  for (let i = 0; i < 30 && after <= before; i += 1) {
-    await sleep(200);
-    after = await codeCount(realm, code);
-  }
-  log.debug("Leaving newRowWith(). " + before + " -> " + after);
-  return after > before;
-}
-
 // A browser: a cookie jar (a plain object, which `authn_signin.js` writes
 // back into) and redirects left to the caller.
 function browser() {

@@ -92,7 +92,6 @@ const CLEAR_EVIDENCE = "Protocol job: identity checked against the " +
 // Suffixed per run, because the directory is append-only in practice and two
 // runs against one long-lived mock must not see each other's people.
 var OWNER = usernameFor("backup-owner");
-var INTRUDER = usernameFor("backup-intruder");
 
 var checks = 0;
 function check(what, fn) {

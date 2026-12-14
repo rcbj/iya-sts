@@ -368,7 +368,6 @@ async function ensureClient(client) {
   log.debug("Leaving ensureClient().");
 }
 
-var gateIsOn = false;    // what the service actually did, rather than assumed
 var screenshotDir = "";  // --screenshot-dir, for a person debugging a failure
 
 // ---------------------------------------------------------------------------
@@ -428,21 +427,6 @@ function recordResponse(event) {
     at: Date.now()
   });
   log.debug("Leaving recordResponse().");
-}
-
-// The LAST response the browser received for exactly this URL. Last rather than
-// first because a page visited twice — which the filter sections do on purpose
-// — must be read as the visit that just happened.
-function responseFor(url) {
-  log.debug("Entering responseFor().");
-  for (let i = responses.length - 1; i >= 0; i -= 1) {
-    if (responses[i].url === url) {
-      log.debug("Leaving responseFor().");
-      return responses[i];
-    }
-  }
-  log.debug("Leaving responseFor().");
-  return null;
 }
 
 // Every response recorded since a mark, in order. `mark()` is taken before an
@@ -1644,7 +1628,6 @@ async function theGateBehaves(driver) {
     return r.url === root("/admin/tokens");
   })[0] || chain[0];
   const landed = await driver.getCurrentUrl();
-  gateIsOn = true;
   check("a browser GET of a console page is answered the console's " +
         "document", function () {
     assert.strictEqual(first.status, HttpStatus.OK,
@@ -4241,7 +4224,7 @@ async function theTokensPageRevokesWhatItDraws(driver) {
   });
   for (const one of kinds) {
     await open(driver, realm("/admin/tokens"));
-    const pressed = await fillAndPress(driver, one.form, {});
+    await fillAndPress(driver, one.form, {});
     const landed = await driver.getCurrentUrl();
     check("the " + one.kind + " button reports on its own kind", function () {
       const notice = outcomeOf(landed, "notice") + outcomeOf(landed, "error");
@@ -4486,14 +4469,14 @@ async function everyWriteRoundTrips(driver) {
   let pressed = 0;
 
   for (const one of writeForms(stamp)) {
-    const page = await open(driver, realm(one.path));
+    await open(driver, realm(one.path));
     const form = await formIndexFilling(driver, Object.keys(one.values));
     if (form < 0) {
       skipped.push(one.path + " (no form draws " +
                    Object.keys(one.values).join(", ") + ")");
       continue;
     }
-    const pressedForm = await fillAndPress(driver, form, one.values,
+    await fillAndPress(driver, form, one.values,
         { buttonText: one.button || undefined });
     const landed = await driver.getCurrentUrl();
     const refusal = outcomeOf(landed, "error");
@@ -7043,7 +7026,7 @@ async function theTwoDrawingsAreServerSide(driver) {
   // script on it, which is the same thing the other two have to be.
   for (const path of ["/admin/delegation/map", "/admin/delegation/allowed",
                       "/admin/federation/map"]) {
-    const page = await open(driver, realm(path));
+    await open(driver, realm(path));
     const drawn = await driver.executeScript(`
       const svg = document.querySelectorAll('svg');
       let nodes = 0;
@@ -7328,35 +7311,6 @@ async function pressAndBeRefused(driver, path, fields, values, expect, what) {
       ", which does not match " + expect);
   });
   log.debug("Leaving pressAndBeRefused().");
-}
-
-// ---------------------------------------------------------------------------
-// AND THE ONE PAGE THAT IS NOT THE CONSOLE'S OWN: /admin/sts-metadata.
-//
-// It is built by walking the live Express router, by a module that has to be
-// the LAST one server.js loads — so it is the one page here drawn by something
-// other than admin.js, through the shell that file exports. What is checked is
-// that it is still part of this console, rather than what it lists, which
-// sts_metadata.js owns.
-// ---------------------------------------------------------------------------
-async function theMetadataPageIsStillInTheConsole(driver) {
-  log.debug("Entering theMetadataPageIsStillInTheConsole().");
-  const page = await open(driver, root("/admin/sts-metadata"));
-  check("/admin/sts-metadata is drawn in the console's shell", function () {
-    assert.ok(page.nav > 0 && page.crumb,
-      "/admin/sts-metadata should be drawn in the console shell with a " +
-      "breadcrumb, the same as every other page. It is built by a module " +
-      "OUTSIDE admin.js — sts_metadata.js, which must be the last thing " +
-      "server.js loads or it would be the reason a route is missing from its " +
-      "own list — so it is the one page whose chrome can be lost without any " +
-      "of the console's own code changing.");
-    assert.strictEqual(page.scripts, 0,
-      "and it must have no script on it, like every other page here.");
-  });
-  log.info("[metadata] OK — /admin/sts-metadata is still drawn in the " +
-           "console's shell, by the one module outside admin.js that draws a " +
-           "console page.");
-  log.debug("Leaving theMetadataPageIsStillInTheConsole().");
 }
 
 // ---------------------------------------------------------------------------

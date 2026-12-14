@@ -301,49 +301,6 @@ async function authenticator(model, aaguid, usages) {
 // ---------------------------------------------------------------------------
 // THE BROWSER, THE SIGN-IN AND THE ENROLMENT.
 // ---------------------------------------------------------------------------
-function browser() {
-  log.debug("Entering browser().");
-  const jar = {};
-  const self = {
-    async go(method, path, body) {
-      log.debug("Entering go(). " + method + " " + path);
-      const headers = {};
-      const cookie = Object.keys(jar).map(function (k) {
-        return k + "=" + jar[k];
-      }).join("; ");
-      if (cookie) {
-        headers.cookie = cookie;
-      }
-      if (body !== undefined) {
-        headers["Content-Type"] = "application/x-www-form-urlencoded";
-      }
-      const url = /^https?:\/\//i.test(path) ? path : base + path;
-      const r = await fetch(url, { method: method, redirect: "manual",
-                                   headers: headers, body: body });
-      (r.headers.getSetCookie ? r.headers.getSetCookie() : [])
-        .forEach(function (one) {
-          const pair = String(one).split(";")[0];
-          const at = pair.indexOf("=");
-          if (at <= 0) {
-            return;
-          }
-          const value = pair.slice(at + 1);
-          if (value === "") {
-            delete jar[pair.slice(0, at)];
-          } else {
-            jar[pair.slice(0, at)] = value;
-          }
-        });
-      const text = await r.text();
-      log.debug("Leaving go(). status=" + r.status);
-      return { status: r.status, location: r.headers.get("location") || "",
-               text: text };
-    }
-  };
-  log.debug("Leaving browser().");
-  return self;
-}
-
 function hiddenFields(html) {
   log.debug("Entering hiddenFields().");
   const out = {};

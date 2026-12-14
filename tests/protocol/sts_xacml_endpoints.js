@@ -141,7 +141,6 @@ const https = require("https");
 const serviceTrust = require("../tools/service_trust.js");
 const { URL } = require("url");
 const { Command, Option } = require("commander");
-const forge = require("node-forge");
 const names = require("./random_username.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -283,16 +282,6 @@ function postJson(url, payload) {
   return fetchJson(url, { method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify(payload || {}) });
-}
-
-// A raw body, for malformed requests like section 4's. `JSON.stringify`
-// cannot produce them, which is the point.
-function postRaw(url, raw) {
-  log.debug("Entering postRaw().");
-  log.debug("Leaving postRaw().");
-  return fetchJson(url, { method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: raw });
 }
 
 // An /admin-api action that must have worked. The refusal is quoted whole:
@@ -609,24 +598,6 @@ function xPostRaw(path, raw, identity) {
   return pepRequest("POST", path.indexOf("http") === 0 ? path : realmUrl(path),
                     identity === undefined ? xacmlUser : identity,
                     undefined, raw);
-}
-
-function selfSignedFor(commonName) {
-  log.debug("Entering selfSignedFor(). cn=" + commonName);
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const certificate = forge.pki.createCertificate();
-  certificate.publicKey = keys.publicKey;
-  certificate.serialNumber = "01" + Date.now().toString(16);
-  certificate.validity.notBefore = new Date(Date.now() - 60 * 1000);
-  certificate.validity.notAfter = new Date(Date.now() + 24 * 3600 * 1000);
-  const attributes = [{ name: "commonName", value: commonName },
-                      { name: "organizationName", value: "iya-sts tests" }];
-  certificate.setSubject(attributes);
-  certificate.setIssuer(attributes);
-  certificate.sign(keys.privateKey, forge.md.sha256.create());
-  log.debug("Leaving selfSignedFor().");
-  return { cert: forge.pki.certificateToPem(certificate),
-           key: forge.pki.privateKeyToPem(keys.privateKey) };
 }
 
 function postWithCertificate(url, payload, identity) {

@@ -73,7 +73,6 @@
 // ===========================================================================
 
 const assert = require("assert");
-const nodeCrypto = require("crypto");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
 const HttpStatus = require('../../common/http_status');
@@ -103,12 +102,6 @@ function who(name) {
   log.debug("Entering who(). " + name);
   log.debug("Leaving who().");
   return (name + "-" + k.STAMP).slice(0, 30);
-}
-
-function sha256(data) {
-  log.debug("Entering sha256().");
-  log.debug("Leaving sha256().");
-  return nodeCrypto.createHash("sha256").update(data).digest();
 }
 
 // A passwordless first use at the screen (development's enrolment): the

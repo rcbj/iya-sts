@@ -384,7 +384,7 @@ function probeAesSupport() {
 // one place they were most likely to be needed. An algorithm this file can do
 // is never reported as unavailable.
 // ---------------------------------------------------------------------------
-function algUnsupportedReason(alg, support) {
+function algUnsupportedReason(alg, _support) {
   log.debug("Entering algUnsupportedReason(). alg=" + alg);
   if (supportedAlgs().indexOf(alg) === -1) {
     log.debug("Leaving algUnsupportedReason(). Not offered at all.");
@@ -394,7 +394,7 @@ function algUnsupportedReason(alg, support) {
   return "";
 }
 
-function encUnsupportedReason(enc, support) {
+function encUnsupportedReason(enc, _support) {
   log.debug("Entering encUnsupportedReason(). enc=" + enc);
   if (!ENC_KEY_BYTES[enc]) {
     log.debug("Leaving encUnsupportedReason(). Unknown.");

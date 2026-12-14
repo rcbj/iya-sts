@@ -75,7 +75,6 @@
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require('./authn_signin');
 const ownPassword = require('./own_password');
-const assert = require('assert');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -149,14 +148,7 @@ function request(method, path, body, headers) {
   });
 }
 
-const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 const JSON_H = { 'Content-Type': 'application/json' };
-
-function form(obj) {
-  return Object.keys(obj).map(function (k) {
-    return encodeURIComponent(k) + '=' + encodeURIComponent(obj[k]);
-  }).join('&');
-}
 
 function api(path, payload) {
   return request('POST', '/admin-api' + path, JSON.stringify(payload), JSON_H)
@@ -476,10 +468,6 @@ async function signInTo(sp, user) {
 }
 
 const configured = [];
-function setSetting(key, value) {
-  if (configured.indexOf(key) < 0) configured.push(key);
-  return api('/config/set', { key: key, value: String(value) });
-}
 
 async function restoreSettings() {
   for (const key of configured) {

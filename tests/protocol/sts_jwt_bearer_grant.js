@@ -1169,8 +1169,8 @@ async function test() {
   const onceIssued = await ok(realmApi + "/pki/issue",
                               { identifier: ONCE, keyAlg: "rsa-3072" },
                               "issued it a signing key pair");
-  const onceView = await get(realmApi + "/applications?application=" +
-                             encodeURIComponent(ONCE));
+  await get(realmApi + "/applications?application=" +
+            encodeURIComponent(ONCE));
   const onceKey = await revealed(ONCE, "oauthAssertionPrivateKey");
   assert.ok(onceKey, "the issued private key is not on " + ONCE + "'s entry");
   // The same party is trusted to assert as a GRANT, so one document can be

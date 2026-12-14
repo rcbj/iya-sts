@@ -78,8 +78,6 @@ var nobleSha384 = require("@noble/hashes/sha512").sha384;
 var nobleSha512 = require("@noble/hashes/sha512").sha512;
 var nobleShake256 = require("@noble/hashes/sha3").shake256;
 var nobleSha3_256 = require("@noble/hashes/sha3").sha3_256;
-var nobleSha3_512 = require("@noble/hashes/sha3").sha3_512;
-var nobleShake128 = require("@noble/hashes/sha3").shake128;
 var bytes = require("./crypto_bytes");
 
 // A node consumer (the tests load this module directly) may have no

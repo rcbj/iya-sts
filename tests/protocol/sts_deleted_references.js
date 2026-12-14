@@ -94,27 +94,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
-function form(o) {
-  log.debug("Entering form().");
-  log.debug("Leaving form().");
-  return new URLSearchParams(o).toString();
-}
-
-function absolute(location) {
-  log.debug("Entering absolute().");
-  log.debug("Leaving absolute().");
-  return /^https?:\/\//i.test(String(location || ""))
-    ? String(location) : base + String(location || "");
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -149,38 +128,6 @@ async function ok(url, payload, what) {
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
-}
-
-// A refusal: a 400 whose answer names no code.
-async function refused(url, payload, what) {
-  log.debug("Entering refused().");
-  const r = await postJson(url, payload);
-  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
-    .ok === false,
-    "POST " + url + " should have refused " + what + "; it answered " +
-    r.status + " " + String(r.raw).slice(0, 400));
-  assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
-  log.debug("Leaving refused().");
-  return r.body;
-}
-
-async function codeCount(api, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(api + "/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(api, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(api, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(api, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
 }
 
 function key(dn) {

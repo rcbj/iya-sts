@@ -368,7 +368,7 @@ async function productPass() {
 async function developmentPass() {
   log.debug("Entering developmentPass().");
   log.info("=== I4: a development realm ===");
-  const { id, h } = await G.gnapRealm("gid", "development", {}, PASSWORD);
+  const { h } = await G.gnapRealm("gid", "development", {}, PASSWORD);
   const SPA = "gi-spa-" + K.STAMP;
   await G.resourceServer(h, "gi-rs-" + K.STAMP, G.client(),
                          "https://gi-rs.gnap.test/api",

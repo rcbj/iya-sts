@@ -103,14 +103,6 @@ function must(condition, message) {
   log.debug("Leaving must().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 function realmBase(realm) {
   log.debug("Entering realmBase().");
   log.debug("Leaving realmBase().");

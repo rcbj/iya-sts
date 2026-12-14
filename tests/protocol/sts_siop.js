@@ -215,13 +215,6 @@ async function hop(who, method, url, opts) {
                                 "" };
 }
 
-function unescapeHtml(text) {
-  log.debug("Entering unescapeHtml().");
-  log.debug("Leaving unescapeHtml().");
-  return String(text).replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
 function pkce() {
   log.debug("Entering pkce().");
   const verifier = crypto.randomBytes(32).toString("base64url");

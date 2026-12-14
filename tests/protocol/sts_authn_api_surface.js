@@ -173,25 +173,6 @@ function realmSet(id, key, value) {
     value: String(value) }, "set " + key + " on " + id);
 }
 
-async function codeCount(rb, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(rb + "/admin-api/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(rb, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(rb, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(rb, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
 // RFC 6238 with HMAC-SHA-1, six digits, thirty seconds.
 function totp(secret, offset) {
   log.debug("Entering totp().");
