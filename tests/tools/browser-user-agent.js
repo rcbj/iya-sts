@@ -21,10 +21,10 @@
 // `fetch()`, which sends `User-Agent: node`, and with Selenium's headless
 // Chrome, which sends `HeadlessChrome/…` — both of which `isbot` names.
 //
-// **A PRELOAD, BECAUSE THE CLIENTS ARE IN VENDORED FILES**, for
+// **A PRELOAD, BECAUSE THE CLIENTS ARE MANY JOBS**, for
 // `fresh-connections.js`'s reason: the jobs under tests/protocol/ and their
-// helpers (`browser_flags.js`) are the parent project's copies and may not be
-// edited here.
+// helpers (`browser_flags.js`) are maintained here since #430 (2026-10-23),
+// and each calls `fetch()` itself, so one preload changes every client.
 //
 // WHAT IT CHANGES, and only where a job said nothing:
 //

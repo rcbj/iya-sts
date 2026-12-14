@@ -1054,8 +1054,9 @@ class ProtocolStack {
     // KDC's own handler answers exactly as it did. It is not inside
     // krb5_kdc.js, which kept the KDC's require closure (then copied by the
     // parent's tests image, an obligation until #1280) from growing.
-    // It requires only the vendored codec (a leaf set) at load and the
-    // principal database lazily, so nothing moves and no cycle closes.
+    // It requires only the Kerberos codec (a leaf set, this service's own
+    // since #1280 and not re-synced) at load and the principal database
+    // lazily, so nothing moves and no cycle closes.
     // -------------------------------------------------------------------------
     require('../kerberos/krb5_home');
     this.register(app, require('../kerberos/krb5_home'), 'kerberos/krb5_home');
@@ -1068,11 +1069,14 @@ class ProtocolStack {
     // whole service down; a route cannot.
     const krb5 = require('../kerberos/krb5_kdc');
     // #430: the Kerberos trust register, a library the KDC and the
-    // principal database reach LAZILY (so the parent project's copy of the
-    // KDC's closure loads it only on a cross-realm name). Built HERE, before
+    // principal database reach LAZILY (a cross-realm name is what loads
+    // it). Until #1280 that also kept the parent's copy of the KDC from
+    // loading the register at startup; a require added here owes that
+    // image nothing now. Built HERE, before
     // the directory (21) fills its slot through a facade call — a facade
     // called first would build a default instance this root could not
-    // replace. It requires `common/` leaves and the vendored codec only.
+    // replace. It requires `common/` leaves and the Kerberos codec only
+    // (this service's own since #1280, not re-synced).
     this.build('kerberos/krb5_trusts', require('../kerberos/krb5_trusts'),
                'Krb5Trusts');
     // 14c's second half (#588): the KDC handed to `krb5_home`, which
@@ -1081,8 +1085,8 @@ class ProtocolStack {
     // they answer, so a message whose client is homed in another cell is
     // answered there. Handed in rather than required from `krb5_home`, whose
     // require of the JavaScript KDC would register its routes ahead of
-    // 14c's; and the KDC requires nothing new, so the parent project's COPY
-    // closure does not move.
+    // 14c's. The parent's COPY closure ended at #1280; a require added
+    // here owes that image nothing.
     require('../kerberos/krb5_home').install(krb5);
     // The acceptor `/authn/spnego` uses, and its replay cache. Since #595 it
     // registers no route and binds no socket: its demonstration view

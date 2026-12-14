@@ -17043,7 +17043,9 @@ const CODES = [
     spec: '[MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13)' },
   { code: 'STS-KRB-0171',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER checksum did not ' +
-      'verify under the TGT session key at key usage 26 (#186).',
+      'verify at key usage 26 under the TGS-REQ Authenticator\'s subkey, ' +
+      'or under the TGT session key when the Authenticator carried none ' +
+      '(#186, #2704).',
     spec: '[MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41)' },
   { code: 'STS-KRB-0172',
     summary: 'An S4U2Self request\'s PA-S4U-X509-USER carried a nonce that ' +
@@ -20562,6 +20564,17 @@ const CODES = [
       'one realm\'s (#2478), and only a service administrator in the ' +
       'default realm may change it.',
     spec: 'HTTP 400 { ok: false, errors }' },
+  { code: 'STS-TLS-0103',
+    summary: 'A list of TLS server certificate algorithms names two of one ' +
+      'key type — two RSA sizes, or two ECDSA curves — which one listener ' +
+      'cannot serve: OpenSSL keeps one certificate per key type, so the ' +
+      'second would replace the first (#2681). Refused at a write of a ' +
+      'custom listener\'s certificateAlgorithms (and by ' +
+      'tls.certificateAlgorithms\' write rule), and at startup for ' +
+      'tls.certificateAlgorithms from the environment or a file, which ' +
+      'stops the service.',
+    spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
+      'logged (fatal) and the process exits' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -32510,6 +32523,12 @@ const CODES = [
       'offer to change, so it offered no attribute for that request ' +
       '(#2484).',
     spec: 'none — logged; Overview draws every attribute read-only' },
+  { code: 'STS-PORTAL-0643',
+    summary: 'A person asked /portal/signing-key for a signing key pair of a ' +
+      'key algorithm the profile does not offer — one that signs nothing ' +
+      '(ML-KEM), one under the realm\'s RSA floor, or one this service does ' +
+      'not know — and nothing was generated (#2713).',
+    spec: 'HTTP 400 (account API)' },
   { code: 'STS-ACCOUNT-0001',
     summary: 'A request to /account-api presented no access token.',
     spec: 'RFC 6750 section 3.1 (401, WWW-Authenticate: DPoP)' },

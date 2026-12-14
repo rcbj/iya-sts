@@ -13,14 +13,14 @@
 // it (the directory rule `tests/CLAUDE.md` describes).
 //
 // WHY IT SIGNS WITH NODE DIRECTLY. The service verifies with node's OpenSSL
-// behind the vendored canonicalizer; these helpers produce the signature
-// VALUE with node too, but from a table written here — per algorithm, the
-// hash, the padding, the salt and the r||s encoding — so a mistake in the
-// service's table (a wrong hash for a URI, DER where XMLDSig 1.1 says r||s,
-// the wrong PSS salt) is a signature that does not verify rather than one
-// that agrees with itself. The XML around the value is the vendored general
-// engine's `signXml()`, whose digests the service registers, which is the
-// same engine the parent project's debugger signs with.
+// behind xmldsig.js (this service's own since #363); these helpers produce
+// the signature VALUE with node too, but from a table written here — per
+// algorithm, the hash, the padding, the salt and the r||s encoding — so a
+// mistake in the service's table (a wrong hash for a URI, DER where XMLDSig
+// 1.1 says r||s, the wrong PSS salt) is a signature that does not verify
+// rather than one that agrees with itself. The XML around the value is
+// xmldsig.js's `signXml()`, whose digests the service registers, which is
+// the same engine the parent project's debugger signs with.
 //
 // AND THE FAKE REQUEST AND RESPONSE the SAML route handlers are driven with,
 // straight off the express router, so no port is bound — the arrangement

@@ -20,9 +20,9 @@
 // `script-src 'none'` (every page of it but `/admin/api-explorer`), so a page
 // of that shape is not available here at any price. What is mirrored is the
 // MODEL — the same three CA tiers, the same profiles, the same encoder, from
-// `common/crypto_impl/x509.js`, which is that project's own file byte-identical —
-// and what is different is that every choice is a form field and every
-// computation is on the server.
+// `common/crypto_impl/x509.js`, this service's own since #1280, not that
+// project's file byte-identical — and what is different is that every choice
+// is a form field and every computation is on the server.
 //
 // **THE `script-src` ARGUMENT IS MADE HERE FROM SCRATCH AND IS NOT INHERITED**,
 // because `admin-ui/CLAUDE.md`'s rule says the argument has to be made each

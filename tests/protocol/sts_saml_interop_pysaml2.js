@@ -37,7 +37,7 @@
 // ECP is not claimed by this service (PAOS is refused by name,
 // saml/CLAUDE.md), so it is not exercised; #190 records that.
 //
-// `local: true`, `samlPeer: 'pysaml2'` (tests/vendored/MANIFEST.js).
+// `local: true`, `samlPeer: 'pysaml2'` (tests/protocol/MANIFEST.js).
 // ===========================================================================
 
 "use strict";

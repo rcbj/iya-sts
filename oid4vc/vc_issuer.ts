@@ -74,10 +74,11 @@ import ClosedSets = require('../common/closed_sets');
 import app = require('../common/app');
 import config = require('../common/config');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+// THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 const bbs2023: Bbs2023 = stsCrypto.bbs;
 import InstanceSlot = require('../common/instance_slot');

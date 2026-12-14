@@ -13,13 +13,13 @@
 // that makes such a job worth running is that the two ends of the exchange are
 // INDEPENDENT implementations: a signature base built by the same function on
 // both sides verifies perfectly and interoperates with nobody
-// (`tests/vendored/sts_dpop.js` makes this argument and writes its own DPoP
+// (`tests/protocol/sts_dpop.js` makes this argument and writes its own DPoP
 // client for it). So this file builds RFC 9421 signature bases, RFC 9530
 // digests, RFC 8941 serialisations, detached and attached JWS proofs and the
 // RFC 9635 section 4.2.3 interaction hash from the RFCs, with node's crypto and
 // nothing from the service's tree. Its only requires are node built-ins.
 //
-// It is a LOCAL HELPER (tests/vendored/MANIFEST.js), owned here: there is no
+// It is a LOCAL HELPER (tests/protocol/MANIFEST.js), owned here: there is no
 // copy in the parent project to sync from.
 // ---------------------------------------------------------------------------
 

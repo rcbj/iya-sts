@@ -13,7 +13,7 @@
 // iss to the redirect URI — never a GET link carrying them in the URL; and for
 // form_post.jwt, the one `response` field. In a throwaway realm with RFC 9700
 // mode on, with no sign-in, so it runs in every mode. The successful form_post
-// response is tests/vendored/sts_oidc_core.js section o.
+// response is tests/protocol/sts_oidc_core.js section o.
 //
 // OWNED HERE (local: true): this repository's own OpenID Provider.
 // ---------------------------------------------------------------------------

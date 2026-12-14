@@ -79,8 +79,8 @@ const OIDS = {
 // classical three, Ed25519, ML-DSA's three parameter sets and, since #2634,
 // the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 under their RFC 10073 OIDs
 // (read from the registry, which `x509.verifyBytes()` verifies through) — not
-// every algorithm the vendored encoder knows, because a long list tells a
-// client nothing about which to prefer.
+// every algorithm this service's own encoder (`x509.js`, since #1280)
+// knows, because a long list tells a client nothing about which to prefer.
 /**
  * The signature algorithms the CSR attributes response offers a client to sign
  * its request with: ECDSA with SHA-256 and SHA-384, RSA with SHA-256, Ed25519,

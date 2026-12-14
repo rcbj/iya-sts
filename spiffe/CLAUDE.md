@@ -580,8 +580,9 @@ ECDSA, EdDSA and the post-quantum families, and TPM 2.0 `tpmKdfa()` and
 `tpmMakeCredential()`). What stays here is `spiffe_tpm.ts`, a CODEC for the
 TPM's byte layout that hands every signature and derivation to `crypto.js`,
 and `spiffe_agent_path.ts`, which is SPIRE's template language and no kind of
-crypto. The vendored `x509.js` is where the chain signatures are finally
-checked, and it is not edited here. Six things were decided rather than
+crypto. Chain signatures are finally checked in `common/crypto_impl/x509.js`,
+this service's own since #1280 (previously a copy of the parent's, and not
+re-synced). Six things were decided rather than
 copied, and each is the place to look first:
 
 * **A TRUST ANCHOR IS PEM TEXT IN A SETTING, NOT A FILE PATH.** SPIRE takes

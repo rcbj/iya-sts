@@ -3552,7 +3552,7 @@ Raised from: kerberos/.
 | `STS-KRB-0168` | A TGS-REQ's ticket or Authenticator carried AD-fx-fast-used (72) and the request was not armored with FAST. | RFC 6113 section 5.4.2: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0169` | A user-to-user TGS-REQ (ENC-TKT-IN-SKEY) was refused: no additional ticket, not a TGT of this realm, it did not open or had expired, it was issued to another server than the one named, or its session key is an enctype the mode withholds. | RFC 4120 section 3.3.3: KDC_ERR_BADOPTION (13), KRB_AP_ERR_BAD_INTEGRITY (31), KRB_AP_ERR_TKT_EXPIRED (32), KDC_ERR_SERVER_NOMATCH (26), KDC_ERR_ETYPE_NOSUPP (14) |
 | `STS-KRB-0170` | An S4U2Self request's PA-S4U-X509-USER did not decode (#186). | [MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13) |
-| `STS-KRB-0171` | An S4U2Self request's PA-S4U-X509-USER checksum did not verify under the TGT session key at key usage 26 (#186). | [MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41) |
+| `STS-KRB-0171` | An S4U2Self request's PA-S4U-X509-USER checksum did not verify at key usage 26 under the TGS-REQ Authenticator's subkey, or under the TGT session key when the Authenticator carried none (#186, #2704). | [MS-SFU] 2.2.2: KRB_AP_ERR_MODIFIED (41) |
 | `STS-KRB-0172` | An S4U2Self request's PA-S4U-X509-USER carried a nonce that is not the request body's (#186). | [MS-SFU] 2.2.2: KDC_ERR_BADOPTION (13) |
 | `STS-KRB-0173` | An S4U2Self request's PA-S4U-X509-USER certificate names nobody in this realm: not issued to a person by its certificate authority, revoked, or without clientAuth (#186). | [MS-SFU] 2.2.2: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0174` | An S4U2Self request's PA-S4U-X509-USER named one user and its certificate another (#186). | [MS-SFU] 2.2.2: KDC_ERR_CLIENT_NAME_MISMATCH (75) |
@@ -4322,6 +4322,7 @@ Raised from: tls/.
 | `STS-TLS-0100` | A write of global.publicBaseUrl or oauth2.issuer was refused because global.mtlsBaseUrl is set and the write would leave no pinned public host, or would pin the mutual-TLS base's own host (#2478). Nothing is stored. Clear global.mtlsBaseUrl first. | — |
 | `STS-TLS-0101` | GET or POST /tls/sign-in failed after placement: the placement rejected, or answering the certificate sign-in threw (#2478). Answered 500 unless something was already sent; a navigation token claimed by the request is released. | HTTP 500 { signedIn: false, error: server_error }; the code is not in the body |
 | `STS-TLS-0102` | global.mtlsBaseUrl was set or cleared while a trust realm other than the default was ambient. It is the service's, never one realm's (#2478), and only a service administrator in the default realm may change it. | HTTP 400 { ok: false, errors } |
+| `STS-TLS-0103` | A list of TLS server certificate algorithms names two of one key type — two RSA sizes, or two ECDSA curves — which one listener cannot serve: OpenSSL keeps one certificate per key type, so the second would replace the first (#2681). Refused at a write of a custom listener's certificateAlgorithms (and by tls.certificateAlgorithms' write rule), and at startup for tls.certificateAlgorithms from the environment or a file, which stops the service. | HTTP 400 { ok: false, errors }, nothing written; at startup, logged (fatal) and the process exits |
 
 ## STS-VC
 
@@ -6836,6 +6837,7 @@ Raised from: portal/.
 | `STS-PORTAL-0640` | Overview refused a change to a directory attribute because the matching portalPages.overview update switch is off (#2452). | HTTP 403 JSON |
 | `STS-PORTAL-0641` | Overview refused a change to uid, dn or cn, to a secret or binary value, to mail, to an attribute an access policy, identity assurance or the attribute policy relies on (#2484), or to a name that page does not edit (#2452). | HTTP 400 JSON |
 | `STS-PORTAL-0642` | Overview could not read the realm's stored policies or the person's identity-assurance records, which say what it must not offer to change, so it offered no attribute for that request (#2484). | none — logged; Overview draws every attribute read-only |
+| `STS-PORTAL-0643` | A person asked /portal/signing-key for a signing key pair of a key algorithm the profile does not offer — one that signs nothing (ML-KEM), one under the realm's RSA floor, or one this service does not know — and nothing was generated (#2713). | HTTP 400 (account API) |
 
 ## STS-ACCOUNT
 

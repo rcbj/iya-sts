@@ -28,8 +28,8 @@
     "text": "Escuchas personalizadas del servicio"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "Escuchas HTTPS junto al puerto principal, enlazadas en cada nodo, que responden a todos los dominios bajo su prefijo: un array JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id son letras minúsculas, dígitos y guiones; publicBaseUrl el origen https bajo el que responde su balanceador de carga, sobre el que se construyen las URL de todas las aplicaciones anunciadas en ella; hostnames los nombres DNS que lleva un certificado emitido (el host de publicBaseUrl si se omite); certificateFile y privateKeyFile un certificado del operador (ambos o ninguno; sin ellos, la autoridad de certificación del dominio predeterminado emite uno y lo renueva); clientAuth none, optional (el valor predeterminado) o required, que rechaza un handshake sin un certificado de cliente que encadene al almacén de confianza; tls los ajustes TLS por escucha con sus nombres cortos (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), cada uno heredando el del servicio si se omite. Vacío, el valor predeterminado, significa ninguna: el puerto principal responde a todo. No se puede eliminar una escucha que nombra listeners.applications. Ejemplo: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "Escuchas HTTPS junto al puerto principal, enlazadas en cada nodo, que responden a todos los dominios bajo su prefijo: un array JSON de { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id son letras minúsculas, dígitos y guiones; publicBaseUrl el origen https bajo el que responde su balanceador de carga, sobre el que se construyen las URL de todas las aplicaciones anunciadas en ella; hostnames los nombres DNS que lleva un certificado emitido (el host de publicBaseUrl si se omite); certificateFile y privateKeyFile un certificado del operador (ambos o ninguno; sin ellos, la autoridad de certificación del dominio predeterminado emite uno y lo renueva); certificateAlgorithms son entonces las claves de los certificados que emite, cualquiera de los valores de tls.certificateAlgorithms con como máximo un tamaño RSA y una curva ECDSA (ec-p256 si se omite); clientAuth none, optional (el valor predeterminado) o required, que rechaza un handshake sin un certificado de cliente que encadene al almacén de confianza; tls los ajustes TLS por escucha con sus nombres cortos (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...), cada uno heredando el del servicio si se omite. Vacío, el valor predeterminado, significa ninguna: el puerto principal responde a todo. No se puede eliminar una escucha que nombra listeners.applications. Ejemplo: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "Algoritmos del certificado de servidor"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "Qué certificados de servidor presentan el puerto principal y LDAPS: \"rsa\" (el predeterminado), y cualquiera de ml-dsa-44, ml-dsa-65 y ml-dsa-87. MÁS DE UNO ES EL AJUSTE INTERESANTE — OpenSSL 3.5 sirve el certificado que coincida con los algoritmos de firma que ofreció el CLIENTE, así que \"rsa,ml-dsa-65\" responde a un cliente normal con RSA y a uno poscuántico con ML-DSA en el mismo puerto, que es exactamente como se ejecuta una migración real. No es el predeterminado porque un certificado ML-DSA lo rechaza todo lo anterior a OpenSSL 3.5, incluido el binario openssl de estas imágenes."
+    "en": "df47aa1db59585c9",
+    "text": "Qué certificados de servidor presentan el puerto principal, LDAPS y el listener del depurador, en orden: \"rsa\" (el valor predeterminado; su tamaño es tls.selfSignedKeyBits), rsa-2048, rsa-3072 o rsa-4096 (ese tamaño, diga lo que diga tls.selfSignedKeyBits), ec-p256, ec-p384 o ec-p521 (ECDSA), ed25519 y ed448 (EdDSA), y ml-dsa-44, ml-dsa-65 y ml-dsa-87 (poscuánticos, RFC 9881). Cada uno lo emite la CA emisora TLS de este servicio. MÁS DE UNO ES LA CONFIGURACIÓN INTERESANTE: OpenSSL sirve el certificado que coincide con los algoritmos de firma que ofreció el CLIENTE, de modo que \"ec-p384,ml-dsa-87\" responde a un cliente corriente con ECDSA P-384 y a uno poscuántico con ML-DSA por el mismo puerto, que es como se hace una migración. OpenSSL guarda un certificado por tipo de clave, así que una lista puede nombrar como máximo un tamaño RSA y como máximo una curva ECDSA; dos impiden que el servicio arranque (STS-TLS-0103). No se ofrecen: SLH-DSA (OpenSSL 3.5 no tiene esquema de firma TLS para él), ML-DSA compuesto (OpenSSL no puede cargar una clave compuesta en un listener, STS-PKI-0273), brainpool y DSA (excluidos por política). El intercambio de claves es la otra mitad de una conexión poscuántica y corresponde a tls.groups. ML-DSA no es el valor predeterminado porque todo lo anterior a OpenSSL 3.5 lo rechaza. Se ignora mientras tls.certificateFile esté definido."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "los certificados se emiten cuando se enlazan las escuchas"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA, de tls.selfSignedKeyBits bits · todos los clientes · el valor predeterminado"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · todos los clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · todos los clientes · el tamaño de 128 bits de seguridad"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · todos los clientes · negociaciones más lentas"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · casi todos los clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · casi todos los clientes · la curva de CNSA 1.0, como ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · menos clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · clientes OpenSSL y Go, pocos navegadores"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · pocos clientes"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · poscuántico · clientes OpenSSL 3.5, solo TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · poscuántico · clientes OpenSSL 3.5, solo TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · poscuántico, el nivel de CNSA 2.0 · clientes OpenSSL 3.5, solo TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",

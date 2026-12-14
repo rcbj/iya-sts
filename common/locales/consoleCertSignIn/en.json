@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Left out (optional)",
   "listener.clientAuthNote": "none asks for no certificate; optional asks and accepts a handshake without one; required refuses a handshake without one that chains to the client truststore.",
   "listener.filesNote": "Both files or neither: without them this realm's certificate authority issues the listener's certificate and renews it.",
+  "listener.certificateAlgorithms": "Certificate algorithms",
+  "listener.certificateAlgorithmsNote": "Without certificate files: one issued certificate per key, at most one RSA size and one ECDSA curve — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Empty is ec-p256. Each client is handed the one its signature algorithms accept.",
   "listener.tlsHeading": "TLS settings of its own",
   "listener.tlsNote": "A per-listener TLS setting by its short name (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) and its value. One left out inherits the service-wide setting.",
   "listener.tlsName": "Setting",

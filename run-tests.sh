@@ -1097,9 +1097,9 @@ preflight || exit 1
 # THE SECOND KNOB IS THE APPCONFIG FILE, AND WITHOUT IT THIS WOULD LOOK LIKE IT
 # WORKED WHILE DOING ALMOST NOTHING. STS_LOG_LEVEL reaches the loggers
 # config.js registers — its own, and the `sts` logger in helpers.js that every
-# protocol module destructures. It does NOT reach the VENDORED modules under
+# protocol module destructures. It does NOT reach the modules under
 # common/crypto_impl/, which each build a bunyan logger at load from
-# `require(process.env.CONFIG_FILE).logLevel` and cannot be edited here. On the
+# `require(process.env.CONFIG_FILE).logLevel` and do not register it. On the
 # run that measured this, the level alone left 3,869 debug lines of 3,951 —
 # 3,582 of them from `xmldsig`, which is every canonicalization of every signed
 # document. `common/config.js`'s registerLogger() header says the same thing
@@ -1116,7 +1116,7 @@ preflight || exit 1
 # EVERY APPCONFIG FILE IN env/ IS AT `info` SINCE 2026-09-12, env/local.js and
 # env/docker-tests.js included, because every function now logs its entry and
 # exit at debug. So the file this block picks no longer changes the level: a
-# trace or debug run raises what STS_LOG_LEVEL reaches, and the vendored
+# trace or debug run raises what STS_LOG_LEVEL reaches, and the crypto_impl
 # modules stay at info unless CONFIG_FILE names a file that says otherwise.
 #
 # The branches rather than a `:-`: an EMPTY STS_LOG_LEVEL is not a harmless

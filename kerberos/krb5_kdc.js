@@ -321,7 +321,8 @@ function udpMaxReplyBytes() {
 // to listen on 127.0.0.1 still offered its KDC on every interface — wrong in
 // every mode, and the default is unchanged. Read from `config` rather than
 // through `helpers.listenHost()` because this module takes only `log` from
-// helpers, and the parent project's in-process Kerberos jobs load it.
+// helpers. (Shaping that for the parent project's COPY set was an
+// obligation until #1280.)
 function listenHost() {
   log.debug("Entering listenHost().");
   log.debug("Leaving listenHost().");
@@ -721,7 +722,7 @@ function claimsForTicket(opts) {
 // ---------------------------------------------------------------------------
 // A PAC carried into a SERVICE ticket loses the two buffers that describe a
 // TGT (buildPacFor() says which and why); one carried into a TGT keeps them.
-// The vendored re-signer keeps every content buffer it is given, so the trim
+// The re-signer keeps every content buffer it is given, so the trim
 // is done here, before it: the buffers are re-laid out by the codec's own
 // assemblePac() and the old signatures, which resignPac() replaces anyway,
 // travel with them.
@@ -1771,10 +1772,25 @@ async function resolveS4u(ctx) {
       });
     }
     let forUser;
-    // PA-S4U-X509-USER, when sent (#186): its checksum under the TGT session
-    // key, the request's nonce, and the user by name or by certificate.
+    // PA-S4U-X509-USER, when sent (#186): its checksum (under the key below),
+    // the request's nonce, and the user by name or by certificate.
     let x509 = null;
-    const tgtSessionKey = { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    // THE KEY PA-S4U-X509-USER IS CHECKSUMMED UNDER (#2704): [MS-SFU] 2.2.2,
+    // "the session key from the Authenticator in the TGS request, if
+    // present. Otherwise, ... the session key of the TGT", and the SAME key
+    // for the reply's copy. MIT's client keys it with the subkey it always
+    // sends (s4u_creds.c, build_pa_s4u_x509_user()) and MIT's KDC verifies
+    // with `tgs_subkey ? tgs_subkey : tgs_session` (kdc_util.c,
+    // kdc_process_s4u_x509_user()). ONE key, chosen by the request — never
+    // "whichever verifies". FAST changes nothing: the subkey is the
+    // PA-TGS-REQ Authenticator's, not the armor key. Until #2704 this was the
+    // session key alone, and every MIT `kvno -U` was refused STS-KRB-0171.
+    const s4uSubkey = ctx.authenticator && ctx.authenticator.subkey;
+    const s4uChecksumKey = s4uSubkey
+      ? { etype: s4uSubkey.etype, key: s4uSubkey.key }
+      : { etype: ticketPart.key.etype, key: ctx.sessionKey };
+    const s4uKeyName = s4uSubkey ? 'the TGS-REQ Authenticator\'s subkey'
+                                 : 'the TGT session key';
     if (x509Pa) {
       const delegationLib = krb5Delegation();
       try {
@@ -1794,19 +1810,22 @@ async function resolveS4u(ctx) {
         kind: 'PA-S4U-X509-USER',
         note: 'names the user by ' + (x509.certificate
           ? 'certificate' + (x509.cname ? ' and name' : '') : 'name') +
-          ', checksummed under the requester\'s TGT session key'
+          ', checksummed under ' + s4uKeyName
       });
-      if (!(await delegationLib.verifyS4uX509User(x509, tgtSessionKey))) {
+      if (!(await delegationLib.verifyS4uX509User(x509, s4uChecksumKey))) {
         log.info('krb5: the PA-S4U-X509-USER checksum does not verify for ' +
-                 requesterName);
+                 requesterName + ' under ' + s4uKeyName);
         log.debug("Leaving resolveS4u().");
         return refuseS4u(intent, 41, {
           errorCode: 'STS-KRB-0171',
           crealm: ticketPart.crealm, cname: ticketPart.cname,
           realm: ctx.answeringRealm, sname: body.sname,
-          eText: 'the PA-S4U-X509-USER checksum does not verify. It is the ' +
-                 'TGT session key\'s required checksum (HMAC-MD5 for RC4) at ' +
-                 'key usage 26, over the DER of the S4UUserID.'
+          eText: 'the PA-S4U-X509-USER checksum does not verify under ' +
+                 s4uKeyName + '. It is the required checksum (HMAC-MD5 ' +
+                 'for RC4) of the Authenticator\'s subkey when the ' +
+                 'TGS-REQ carries one, and of the TGT session key ' +
+                 'otherwise ([MS-SFU] 2.2.2), at key usage 26, over the ' +
+                 'DER of the S4UUserID.'
         });
       }
       if (x509.nonce !== body.nonce) {
@@ -1951,7 +1970,7 @@ async function resolveS4u(ctx) {
     // referral TGT that carries the user's PAC, and that PAC walked back to
     // the service's realm, which issues the ticket. See crossRealmSelf().
     const across = await crossRealmSelf(ctx, forUser, intent,
-      x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null);
+      x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null);
     if (across) {
       log.debug("Leaving resolveS4u(). Across a trust.");
       return across;
@@ -2021,7 +2040,7 @@ async function resolveS4u(ctx) {
       // #186: whether the ticket is FORWARDABLE, the policy's answer; and a
       // PA-S4U-X509-USER to answer in the reply.
       forwardable: !!selfDecision.allowed,
-      x509: x509 ? { parsed: x509, sessionKey: tgtSessionKey } : null,
+      x509: x509 ? { parsed: x509, sessionKey: s4uChecksumKey } : null,
       // Carried out to handleTgsReq(), which records it once the ticket has
       // actually been built — an act recorded here would be one this KDC had
       // decided to allow and might still fail to encode.
@@ -2528,9 +2547,10 @@ async function resolveS4u(ctx) {
   };
 }
 
-// [MS-SFU] section 2.2.1's S4UByteArray. Duplicated deliberately from the
-// client's copy — the two ends have to agree, and the parent project's
-// tests/krb5_codec_sync.js compares them.
+// [MS-SFU] section 2.2.1's S4UByteArray. It was duplicated from the parent
+// project's client so the two ends agreed; that project's
+// tests/krb5_codec_sync.js compared them until #1280, and this copy is not
+// re-synced.
 function s4uByteArray(userName, userRealm, authPackage) {
   log.debug("Entering s4uByteArray().");
   const parts = [Uint8Array.from([
@@ -2582,10 +2602,10 @@ function refuseS4u(intent, code, options) {
 // write a second row for a KdcProxy refusal the call log already records.
 const REFUSAL = Symbol('krb5.kdc.refusal');
 
-// RFC 6560's PA-OTP-REQUEST, which the vendored codec's PA_TYPE table does not
+// RFC 6560's PA-OTP-REQUEST, which the codec's PA_TYPE table does not
 // name (it has RFC 6113's FAST types). #173.
 const PA_OTP_REQUEST = 142;
-// RFC 4556's PA-PK-AS-REQ, which the vendored codec's table does not name
+// RFC 4556's PA-PK-AS-REQ, which the codec's table does not name
 // either (#179), and RFC 4120's AD-IF-RELEVANT, which AD-INITIAL-VERIFIED-CAS
 // rides in.
 const PA_PK_AS_REQ = 16;
@@ -2802,7 +2822,7 @@ function listsNewerEtype(etypes) {
 }
 
 // ETYPE-INFO-ENTRY ::= SEQUENCE { etype [0] Int32, salt [1] OCTET STRING
-// OPTIONAL } (RFC 4120 section 5.2.7.4). The vendored codec reads ETYPE-INFO
+// OPTIONAL } (RFC 4120 section 5.2.7.4). The codec reads ETYPE-INFO
 // and does not write it, so the encoder is here; its salt is the same bytes
 // ETYPE-INFO2 carries as a KerberosString, and arcfour's entry carries none.
 function encEtypeInfo(entries) {
@@ -4820,7 +4840,7 @@ async function answerTgsReq(request, state) {
       const early = await resolveS4u({
         request: request, body: body, ticketPart: ticketPart, service: null,
         answeringRealm: answeringRealm, sessionKey: sessionKey,
-        apReq: apReq,
+        apReq: apReq, authenticator: authenticator,
         kdcKey: { etype: ownEtype,
                   key: await principals.longTermKey(ownKrbtgt, ownEtype) }
       });
@@ -5317,6 +5337,8 @@ async function answerTgsReq(request, state) {
   const s4u = await resolveS4u({
     request: request, body: body, ticketPart: ticketPart, service: service,
     answeringRealm: answeringRealm, sessionKey: sessionKey, apReq: apReq,
+    // #2704: its subkey, when it carries one, is PA-S4U-X509-USER's key.
+    authenticator: authenticator,
     // #186: the krbtgt key an evidence ticket's PAC signatures verify with.
     kdcKey: { etype: krbtgtEtype,
               key: await principals.longTermKey(krbtgt, krbtgtEtype) }
@@ -5840,7 +5862,9 @@ async function answerTgsReq(request, state) {
   // the FAST padata and make this KDC look as if it had none.
   let replyPadata = null;
   // PA-S4U-X509-USER is answered in the reply ([MS-SFU] 2.2.2, #186): the
-  // request's S4UUserID with a checksum under the TGT session key.
+  // request's S4UUserID with a checksum under the key the request's was
+  // verified with — the Authenticator's subkey when it carried one, the TGT
+  // session key otherwise (#2704; MIT's kdc_make_s4u2self_rep()).
   const x509Reply = s4u.x509
     ? await krb5Delegation().replyS4uX509User(s4u.x509.parsed,
                                               s4u.x509.sessionKey)
@@ -6660,9 +6684,9 @@ function answerMessage(bytes, transport, client) {
 // `spiffe_grpc.ts`'s `registerWorkerMethod()` carries the argument and the
 // test it cost: requiring `common/request_worker.ts` pulls
 // `common/service_state.ts` in at module scope, and in any other process that
-// is half the service's start-up machinery loaded for a table nothing reads —
-// here it would also be a new require reaching the parent project's
-// in-process copies of this file, which never set `STS_REQUEST_WORKER`. Run
+// is half the service's start-up machinery loaded for a table nothing reads.
+// (Reaching the parent project's in-process copies of this file, which never
+// set `STS_REQUEST_WORKER`, was an obligation until #1280.) The require runs
 // at the foot of this file, at load, which in a worker is
 // `protocol_stack.ts`'s require of it; idempotent, because `register()`
 // throws on a second registration.
@@ -7011,9 +7035,9 @@ registerWorkerOperation();
 //     the partner's KDC holds to check them with.
 //
 // NO REQUIRE WAS ADDED: every function this calls is in this file or in a
-// module it already requires, so the parent project's COPY closure is what
-// it was. `krb5_tokens.ts`, which calls this, is reached from WS-Trust and
-// the token endpoint, neither of which is in that closure.
+// module it already requires. (Keeping the parent project's COPY closure
+// unchanged was an obligation until #1280.) `krb5_tokens.ts`, which calls
+// this, is reached from WS-Trust and the token endpoint.
 //
 // `spec`: { client: { name, realm }, service: { name }, forwardable,
 // forwarded, delegationInfo, carriedPac, lifetimeSeconds, etypes }.

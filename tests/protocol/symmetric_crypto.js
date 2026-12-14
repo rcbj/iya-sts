@@ -53,9 +53,9 @@ var concatBytes = bytes.concatBytes;
 var bytesEqual = bytes.bytesEqual;
 var randomBytes = bytes.randomBytes;
 
-// BigInt LITERALS ARE FORBIDDEN in client/src — envify's esprima predates them
-// and rejects the file, in whichever bundle happens to require it. See
-// client/CLAUDE.md. Hoisted here for Poly1305 and SipHash below.
+// BigInt literals were forbidden while this file was copied into the parent
+// debugger's client bundle: envify's esprima rejected them. That copy ended
+// at #1280. The constants stay hoisted for Poly1305 and SipHash below.
 var _B0 = BigInt(0), _B1 = BigInt(1), _B5 = BigInt(5), _B8 = BigInt(8);
 var _B64 = BigInt(64), _B128 = BigInt(128), _B130 = BigInt(130);
 var _BFF = BigInt(0xff);

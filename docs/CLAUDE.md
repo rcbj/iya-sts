@@ -393,7 +393,8 @@ holds them. Locally, `./run-jsdoc.sh` writes the same pages to `./apidocs/`.
   its own pinned TypeScript 6. The repository's TypeScript 7 has no JavaScript
   API for TypeDoc to call.
 - **What is covered:** `server.js`, `sts_metadata.ts` and every service
-  directory, never the vendored copies.
+  directory. The TypeDoc exclude list leaves out the eight Kerberos codecs,
+  `common/crypto_impl/` and `debugger/embedded/`.
 - **Page text:** a function's page shows its JSDoc block and nothing else.
   The `//` prose above it stays in the source.
 - **Rebuilds:** `pages.yml` no longer filters on `docs/**`, because a source
