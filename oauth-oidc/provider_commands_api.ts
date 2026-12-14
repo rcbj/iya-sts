@@ -21,7 +21,6 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import ResponseModelKit = require('../common/response_model_kit');
 
-type Req = any;
 type Res = any;
 type Json = any;
 
@@ -36,16 +35,6 @@ interface ProviderCommandsApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// The closed sets, declared as enums so both doors enforce them (#86).
-const ACCOUNT_COMMANDS = ['activate', 'maintain', 'suspend', 'reactivate',
-  'archive', 'restore', 'delete', 'audit', 'invalidate', 'migrate'];
-const ACCOUNT_ENUM = ACCOUNT_COMMANDS.concat(ACCOUNT_COMMANDS.map(
-  function (one: string): string {
-    return one + '_async';
-  }));
-const TENANT_ENUM = ['metadata', 'audit_tenant', 'suspend_tenant',
-                     'archive_tenant', 'delete_tenant', 'invalidate_tenant'];
 
 /**
  * The `/admin-api/commands` and `/admin-api/deliveries` operations: what each

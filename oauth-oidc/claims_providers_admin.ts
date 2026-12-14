@@ -25,7 +25,6 @@ import ClaimsProvidersPage = require('./web_claims_providers');
 
 type Json = any;
 
-const esc = admin.esc;
 /**
  * The page's path.
  */
@@ -115,12 +114,10 @@ class ClaimsProvidersAdmin {
   /**
    * Registers `GET` and `POST /admin/claim-providers`: the page, and its acts.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, providers, errorCodes,
-            baseUrlOf } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering ClaimsProvidersAdmin.registerRoutes().");
     log.debug("Leaving ClaimsProvidersAdmin.registerRoutes().");
   }

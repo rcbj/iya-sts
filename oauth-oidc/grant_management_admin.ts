@@ -37,9 +37,6 @@ import GrantsPage = require('./web_grants');
 
 type Json = any;
 
-const esc = admin.esc;
-const PAGE = '/admin/grants';
-
 interface GrantManagementAdminDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
@@ -121,11 +118,10 @@ class GrantManagementAdmin {
   /**
    * Registers `GET` and `POST /admin/grants`: the page, and its one act.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, grants, errorCodes } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering GrantManagementAdmin.registerRoutes().");
     log.debug("Leaving GrantManagementAdmin.registerRoutes().");
   }

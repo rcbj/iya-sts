@@ -21,8 +21,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Consent from the answer of `GET /admin-api/consent`: the consent
  * overrides per application and scope, every consent a person recorded, and

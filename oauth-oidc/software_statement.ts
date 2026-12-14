@@ -448,8 +448,8 @@ class SoftwareStatement {
    *   `errorCode`
    */
   async verify(statement: Json, opts: Json): Promise<Json> {
-    const { stsCrypto, pki, errorCodes, revocationStatus, validation, log, STS,
-            nowSec, assertionGrant, jwtAccessToken } = this.deps;
+    const { stsCrypto, errorCodes, revocationStatus, validation, log, nowSec,
+            assertionGrant, jwtAccessToken } = this.deps;
     const self = this;
     log.debug("Entering SoftwareStatement.verify().");
     const options = opts || {};
@@ -1160,7 +1160,7 @@ class SoftwareStatement {
    * @returns the description
    */
   describe(statement: Json): Json {
-    const { stsCrypto, log, STS } = this.deps;
+    const { stsCrypto, log } = this.deps;
     const self = this;
     log.debug("Entering SoftwareStatement.describe().");
     if (!statement) {

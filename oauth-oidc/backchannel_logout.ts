@@ -180,42 +180,11 @@ import OauthOidcProperties = require('./properties');
 const EXPIRY_MARGIN_S = OauthOidcProperties.EXPIRY_MARGIN_S;
 
 // One delivery — a row of the store: `outbound_delivery.ts`'s generic fields
-// and these. The token IS on it: a Logout Token is not a credential anybody
+// and this family's own (the session, the client, the Logout Token, its
+// `jti` and `exp`). The token IS on it: a Logout Token is not a credential anybody
 // can use to act as the person, it is a statement that a session ended, and
 // a retry after a restart must resend the same one. The store is sealed at
 // rest like every minted row; no page or answer shows it (`view()`).
-interface Delivery {
-  id: string;
-  realm: string;
-  sessionId: string;
-  clientId: string;
-  uri: string;
-  sessionRequired: boolean;
-  iss: string;
-  sub: string;
-  sid: string;
-  username: string;
-  via: string;
-  trigger: string;
-  state: string;
-  generation: number;
-  attempts: number;
-  inFlight: number;
-  fenceAt: number;
-  holder: string;
-  status: number;
-  errorCode: string;
-  why: string;
-  jti: string;
-  token: string;
-  tokenExp: number;
-  encrypted: string;
-  queuedAt: number;
-  nextAttemptAt: number;
-  lastAttemptAt: number;
-  finishedAt: number;
-  updatedAt: number;
-}
 
 interface PlanOptions {
   via?: string;

@@ -148,10 +148,12 @@ const revocationStatus = require('../common/revocation_status');
 // A LEAF (rule 3w): the WHOLE CHAIN of the registered certificate that verified
 // an assertion, validated at that moment (2026-09-13), and the registry its
 // refusal's code is read from. Neither requires this module back.
-const pki = require('../common/pki');
+// Required for its load-time effects only; the chain checks go through
+// `certificate_trust` now (#2744).
+require('../common/pki');
 const errorCodes = require('../common/error_codes');
 const config = require('../common/config');
-const { log, STS } = require('../common/helpers');
+const { log } = require('../common/helpers');
 
 // RFC 7522 section 2.1 and section 2.2. One value each, spelt once, because a
 // caller that sends the wrong one is told which is expected rather than being

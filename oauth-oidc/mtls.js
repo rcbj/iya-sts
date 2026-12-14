@@ -82,7 +82,7 @@
 
 // One thumbprint computation for the whole service since 2026-08-27.
 const stsCrypto = require('../common/crypto');
-const { log, b64u } = require('../common/helpers');
+const { log } = require('../common/helpers');
 const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
