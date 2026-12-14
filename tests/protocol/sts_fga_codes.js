@@ -56,19 +56,6 @@ const log = K.log;
 const check = K.check;
 const TYPE = "fgc_document";
 const LOCATION = "https://fgc-docs.example.net/api";
-const DENY_DELETE = [
-  "namespace fgcdeny {",
-  "    attribute act { category = actionCat",
-  "        id = \"urn:oasis:names:tc:xacml:1.0:action:action-id\"",
-  "        type = string }",
-  "    policy fgcDenyDelete {",
-  "        id = \"urn:test:fgc-deny-delete\"",
-  "        apply firstApplicable",
-  "        rule noDelete { deny target clause act == \"delete\" }",
-  "        rule rest { permit }",
-  "    }",
-  "}"
-].join("\n");
 
 let realm = null;
 let DOCS = "";

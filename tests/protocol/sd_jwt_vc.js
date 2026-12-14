@@ -31,7 +31,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -416,6 +416,7 @@ function ls() {
     log.debug("Leaving ls().");
     return window.localStorage;
   } catch (e) {
+    log.debug("Caught in ls(): " + ((e && e.message) || e));
     // Blocked (private mode, third-party restrictions): the workflow degrades
     // to "nothing was remembered" rather than failing.
     log.debug("Leaving ls().");
@@ -513,6 +514,7 @@ function set(key, value) {
   try {
     s.setItem(key, value);
   } catch (e) {
+    log.debug("Caught in set(): " + ((e && e.message) || e));
     // Over quota, or storage disabled: there is nothing to fall back to.
   }
   log.debug("Leaving set().");
@@ -528,6 +530,7 @@ function remove(key) {
   try {
     s.removeItem(key);
   } catch (e) {
+    log.debug("Caught in remove(): " + ((e && e.message) || e));
     // No storage in this context; nothing to remove.
   }
   log.debug("Leaving remove().");
@@ -544,6 +547,7 @@ function getJson(key) {
     log.debug("Leaving getJson().");
     return JSON.parse(raw);
   } catch (e) {
+    log.debug("Caught in getJson(): " + ((e && e.message) || e));
     // A value written by an older build, or hand-edited: treat it as absent.
     log.debug("Leaving getJson().");
     return null;
@@ -1482,6 +1486,7 @@ function credentialFormat(serialized) {
         return FORMAT_LDP_VC;
       }
     } catch (e) {
+      log.debug("Caught in credentialFormat(): " + ((e && e.message) || e));
       // Not JSON after all; fall through to the string formats below.
       log.debug("credentialFormat(): leading brace but not JSON.");
     }

@@ -18,10 +18,6 @@
 // do not define which repository owns or may edit them.
 // ===========================================================================
 
-const bunyan = require('bunyan');
-const log = bunyan.createLogger({ name: 'MANIFEST',
-  level: process.env.LOG_LEVEL || 'info' });
-
 // ---------------------------------------------------------------------------
 // THE JOBS. Each is spawned as its own process by `tools/run-report.js`, with
 // this directory as its cwd — which is what makes `CONFIG_FILE=./env/local.js`

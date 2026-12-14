@@ -196,13 +196,6 @@ async function makeRealm(stem, mode) {
   return id;
 }
 
-function setting(realm, key, value) {
-  log.debug("Entering setting(). " + key + "=" + value);
-  log.debug("Leaving setting().");
-  return apiOk(null, "/realms/set", { id: realm, key: key,
-    value: String(value) }, "set " + key + " on " + realm);
-}
-
 async function createPerson(realm, username, extra) {
   log.debug("Entering createPerson(). " + username);
   const body = await apiOk(realm, "/users/create", Object.assign({
@@ -296,14 +289,6 @@ function sentToSignIn(r) {
   log.debug("Leaving sentToSignIn().");
   return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
-}
-
-function decode(token) {
-  log.debug("Entering decode().");
-  const parts = String(token || "").split(".");
-  log.debug("Leaving decode().");
-  return JSON.parse(Buffer.from(parts[1] || "", "base64url")
-    .toString("utf8") || "{}");
 }
 
 function pkce() {

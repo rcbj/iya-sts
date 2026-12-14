@@ -499,7 +499,7 @@ function redeem(code, clientId) {
 // A client_credentials request, with or without the secret. The one grant in
 // which the CLIENT is the party the gate is asked about, which is what makes
 // the two application roles reachable at all.
-function clientCredentials(clientId, secret, resourceApp) {
+function clientCredentials(clientId, secret, _resourceApp) {
   log.debug("Entering clientCredentials().");
   const headers = { "Content-Type": "application/x-www-form-urlencoded" };
   if (secret) {

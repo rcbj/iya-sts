@@ -104,14 +104,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 function form(o) {
   log.debug("Entering form().");
   log.debug("Leaving form().");
@@ -159,45 +151,6 @@ async function ok(url, payload, what) {
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
-}
-
-// A refusal: a 400 whose answer names no code.
-async function refused(url, payload, what) {
-  log.debug("Entering refused().");
-  const r = await postJson(url, payload);
-  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
-    .ok === false,
-    "POST " + url + " should have refused " + what + "; it answered " +
-    r.status + " " + String(r.raw).slice(0, 400));
-  assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
-  log.debug("Leaving refused().");
-  return r.body;
-}
-
-async function codeCount(api, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(api + "/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(api, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(api, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(api, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
-function decode(token) {
-  log.debug("Entering decode().");
-  const parts = String(token).split(".");
-  log.debug("Leaving decode().");
-  return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
 }
 
 // One browser, with a cookie jar, signed in once and kept.
@@ -305,20 +258,6 @@ async function tokensFor(client, scope, who, extra) {
                      t.raw.slice(0, 400));
   log.debug("Leaving tokensFor().");
   return t.body;
-}
-
-async function accessFor(client, scope, who, extra) {
-  log.debug("Entering accessFor().");
-  const t = await tokensFor(client, scope, who || ALICE, extra);
-  log.debug("Leaving accessFor().");
-  return decode(t.access_token);
-}
-
-async function idFor(client, scope, who) {
-  log.debug("Entering idFor().");
-  const t = await tokensFor(client, scope, who || ALICE);
-  log.debug("Leaving idFor().");
-  return decode(t.id_token);
 }
 
 

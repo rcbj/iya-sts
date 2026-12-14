@@ -96,14 +96,12 @@ var realmBase = h.realmBase;
 var realmApi = h.realmApi;
 var GRANT = h.GRANT;
 var RS = h.RS;
-var FINISH = h.FINISH;
 var DEMO = h.DEMO;
 
 var OWNER = usernameFor("gnap-owner");
 var STRANGER = usernameFor("gnap-stranger");
 
 const check = h.check;
-const apiPost = h.apiPost;
 const ok = h.ok;
 const setting = h.setting;
 const refused = h.refused;

@@ -157,19 +157,6 @@ async function ok(url, payload, what) {
   return r.body;
 }
 
-// A refusal: a 400 whose answer names no code.
-async function refused(url, payload, what) {
-  log.debug("Entering refused().");
-  const r = await postJson(url, payload);
-  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
-    .ok === false,
-    "POST " + url + " should have refused " + what + "; it answered " +
-    r.status + " " + String(r.raw).slice(0, 400));
-  assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
-  log.debug("Leaving refused().");
-  return r.body;
-}
-
 async function codeCount(api, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(api + "/audit?per=500&code=" +

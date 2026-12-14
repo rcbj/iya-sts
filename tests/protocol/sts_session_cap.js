@@ -304,14 +304,6 @@ function sentToSignIn(r) {
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
-function decode(token) {
-  log.debug("Entering decode().");
-  const parts = String(token || "").split(".");
-  log.debug("Leaving decode().");
-  return JSON.parse(Buffer.from(parts[1] || "", "base64url")
-    .toString("utf8") || "{}");
-}
-
 function pkce() {
   log.debug("Entering pkce().");
   const verifier = nodeCrypto.randomBytes(32).toString("base64url");

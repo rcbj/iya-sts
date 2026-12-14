@@ -78,8 +78,6 @@ var nobleSha384 = require("@noble/hashes/sha512").sha384;
 var nobleSha512 = require("@noble/hashes/sha512").sha512;
 var nobleShake256 = require("@noble/hashes/sha3").shake256;
 var nobleSha3_256 = require("@noble/hashes/sha3").sha3_256;
-var nobleSha3_512 = require("@noble/hashes/sha3").sha3_512;
-var nobleShake128 = require("@noble/hashes/sha3").shake128;
 var bytes = require("./crypto_bytes");
 
 // A node consumer (the tests load this module directly) may have no
@@ -89,7 +87,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -892,6 +890,8 @@ function compositeEntry(name, cfg) {
                                   sigBytes.slice(0, mlSigLen),
                                   strBytes(cfg.label));
       } catch (e) {
+        log.debug("Caught in composite components(): " +
+                  ((e && e.message) || e));
         // A malformed component is a failed component, not an exception the
         // caller has to handle: the whole point of this function is to say
         // which half is bad.
@@ -901,6 +901,8 @@ function compositeEntry(name, cfg) {
         out.trad = tradVerify(t, pkBytes.slice(mlPubLen), mPrime,
                               sigBytes.slice(mlSigLen));
       } catch (e) {
+        log.debug("Caught in composite components(): " +
+                  ((e && e.message) || e));
         // Same reasoning as the ML-DSA half above.
         out.trad = false;
       }

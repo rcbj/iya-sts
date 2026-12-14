@@ -232,20 +232,6 @@ function postJson(url, payload) {
                           body: JSON.stringify(payload || {}) });
 }
 
-function postForm(url, fields) {
-  log.debug("Entering postForm().");
-  const body = Object.keys(fields).map(function (k) {
-    return encodeURIComponent(k) + "=" + encodeURIComponent(fields[k]);
-  }).join("&");
-  log.debug("Leaving postForm().");
-  return fetchJson(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body,
-    redirect: "manual"
-  });
-}
-
 // An /admin-api action that must have worked. The refusal is quoted whole:
 // these handlers answer `errors` with a sentence naming what they wanted, and
 // a test reporting only the status would throw that away.

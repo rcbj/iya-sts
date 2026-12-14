@@ -60,7 +60,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       // No CONFIG_FILE resolvable here — a node caller rather than a bundle.
       // A missing log level must not stop the module loading.
       return "info";
@@ -1701,6 +1701,8 @@ function keyLengthHint(input, header) {
       log.debug("Leaving keyLengthHint(). From a PEM.");
       return spkiPublicBits(pem);
     } catch (e) {
+      // An unreadable PEM has no length to hint.
+      log.debug("Caught in keyLengthHint(): " + ((e && e.message) || e));
       log.debug("Leaving keyLengthHint(). PEM unreadable.");
       return null;
     }

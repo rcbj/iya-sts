@@ -172,34 +172,6 @@ function b64Of(pem) {
   return String(pem).replace(/-----[^-]+-----|\s/g, "");
 }
 
-function pemOfB64(b64) {
-  log.debug("Entering pemOfB64().");
-  log.debug("Leaving pemOfB64().");
-  return "-----BEGIN CERTIFICATE-----\n" +
-         String(b64).match(/.{1,64}/g).join("\n") +
-         "\n-----END CERTIFICATE-----\n";
-}
-
-// The JWS signature verified with node's crypto against a public key, for
-// RS256 and ES256 (the two this job asks for).
-function jwsVerifies(token, publicKey) {
-  log.debug("Entering jwsVerifies().");
-  const parts = String(token).split(".");
-  const alg = headerOf(token).alg;
-  const input = Buffer.from(parts[0] + "." + parts[1]);
-  const sig = Buffer.from(parts[2], "base64url");
-  let good = false;
-  if (alg === "RS256") {
-    good = nodeCrypto.verify("sha256", input, publicKey, sig);
-  } else if (alg === "ES256") {
-    good = nodeCrypto.verify("sha256", input,
-                             { key: publicKey, dsaEncoding: "ieee-p1363" },
-                             sig);
-  }
-  log.debug("Leaving jwsVerifies(). " + good);
-  return good;
-}
-
 async function configRow(realm, key) {
   log.debug("Entering configRow(). " + key);
   const r = await send(base + "/realm/" + realm + "/admin-api/config");

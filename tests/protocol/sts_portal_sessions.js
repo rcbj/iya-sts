@@ -1622,7 +1622,7 @@ async function test() {
   // SECTION 7 RUNS BEFORE THE THREE SIGN-OUTS BELOW, in a browser of its own,
   // so that nothing it signs in is signed out from underneath the sections
   // above.
-  const appsBrowser = await theApplicationsPageIsDecidedByThePolicy();
+  await theApplicationsPageIsDecidedByThePolicy();
 
   // THE INTRUDER SIGNS IN AGAIN FIRST (2026-09-27). Section 3 has them change
   // their own password, which is CAEP credential-change (#231), and the

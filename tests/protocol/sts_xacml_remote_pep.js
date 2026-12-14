@@ -920,12 +920,7 @@ async function attachToThePep() {
 // same two directory writes a real second enforcement point costs, and
 // `ldap_server.js`'s seed comment describes them exactly ("a deployment using
 // a different common name adds its own member to this group").
-function containerSubject() {
-  log.debug("Entering containerSubject().");
-  log.debug("Leaving containerSubject().");
-  return "CN=" + PEP_NAME + ",OU=remote-peps,O=iya-sts tests";
-}
-
+//
 // The entry and the membership, in THIS RUN'S REALM — the directory is per
 // realm, so the seeded `remote-peps` group in the default realm is not the one
 // the PDP will read when it resolves this certificate.
@@ -2917,7 +2912,7 @@ async function theNudgeIsDelivered(polledMs) {
   // `xacml_store.js` picks the single flagged enabled policy — so this is
   // exactly one repository change and therefore exactly one nudge to measure.
   await act("enable", { name: POLICY_B }, "re-enabled the widened policy");
-  const arrived = await until(
+  await until(
     "the nudged PEP to enforce the change",
     async function () {
       const r = await askThePep({ subject: STAFF_PERSON, employeeType: "staff",

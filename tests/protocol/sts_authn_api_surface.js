@@ -173,25 +173,6 @@ function realmSet(id, key, value) {
     value: String(value) }, "set " + key + " on " + id);
 }
 
-async function codeCount(rb, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(rb + "/admin-api/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(rb, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(rb, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(rb, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
 // RFC 6238 with HMAC-SHA-1, six digits, thirty seconds.
 function totp(secret, offset) {
   log.debug("Entering totp().");
@@ -403,7 +384,7 @@ async function sectionScreen(rb, app) {
   check("A2. its policy keeps frame-ancestors and allows script and API " +
         "from 'self' only", function () {
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp), csp);
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp), csp);
     assert.ok(/connect-src 'self'/.test(csp), csp);
     assert.ok(!/unsafe-inline/.test(csp), csp);
   });
@@ -1072,7 +1053,7 @@ async function sectionConsent(rb) {
     assert.ok(shellText.indexOf("<noscript>") > 0);
     assert.ok(!/<form/.test(shellText));
     assert.ok(/frame-ancestors 'none'/.test(csp), csp);
-    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && !/unsafe-inline/.test(csp));
+    assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && !/unsafe-inline/.test(csp));
   });
   check("G2. its img-src names the registered logo's origin and nothing " +
         "wider", function () {

@@ -198,14 +198,6 @@ async function sawCode(code, before) {
   return false;
 }
 
-function pemOf(der, label) {
-  log.debug("Entering pemOf().");
-  log.debug("Leaving pemOf().");
-  return "-----BEGIN " + label + "-----\n" +
-    Buffer.from(der).toString("base64").replace(/(.{64})/g, "$1\n")
-      .replace(/\n$/, "") + "\n-----END " + label + "-----\n";
-}
-
 // Every PEM certificate in a text, each ending in a newline.
 function pemBlocks(text) {
   log.debug("Entering pemBlocks().");

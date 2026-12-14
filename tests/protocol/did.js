@@ -39,7 +39,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -666,6 +666,8 @@ function verificationMethods(doc) {
       try {
         jwk = didKeyToJwk("did:key:" + vm.publicKeyMultibase);
       } catch (e) {
+        log.debug("Caught in verificationMethods(): " +
+                  ((e && e.message) || e));
         // A multibase key this cannot decode (a BBS key, for instance) is still
         // worth listing: the pane shows the method, just without a JWK.
         log.debug("verificationMethods(): undecodable publicKeyMultibase on " +
@@ -924,6 +926,8 @@ function originOf(value) {
     log.debug("Leaving originOf().");
     return new URL(String(value)).origin;
   } catch (e) {
+    // Not a URL: the value is passed back as a string.
+    log.debug("Caught in originOf(): " + ((e && e.message) || e));
     log.debug("originOf(): " + value + " is not a URL.");
     log.debug("Leaving originOf().");
     return String(value || "");

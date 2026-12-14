@@ -57,7 +57,6 @@
 
 const assert = require("assert");
 const path = require("path");
-const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const signer = require("./saml_xmldsig.js");

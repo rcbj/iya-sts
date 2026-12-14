@@ -90,63 +90,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function payloadOf(jwt) {
-  log.debug("Entering payloadOf().");
-  log.debug("Leaving payloadOf().");
-  return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
-    .toString("utf8"));
-}
-
-// A cookie jar that keeps each cookie's Path, as a browser does: the two
-// realms are on one host, and their session cookies share names, so a jar
-// keyed by name alone lets the provider realm's sign-in overwrite the OP
-// realm's session.
-function jar() {
-  log.debug("Entering jar().");
-  const cookies = {};
-  log.debug("Leaving jar().");
-  return {
-    header: function header(url) {
-      log.debug("Entering header().");
-      const at = new URL(url).pathname;
-      const out = Object.keys(cookies).map(function (k) {
-        return cookies[k];
-      }).filter(function (c) {
-        return at === c.path || at.indexOf(c.path.replace(/\/?$/, "/")) ===
-          0 || c.path === "/";
-      }).sort(function (a, b) {
-        return b.path.length - a.path.length;
-      }).map(function (c) {
-        return c.name + "=" + c.value;
-      }).join("; ");
-      log.debug("Leaving header().");
-      return out;
-    },
-    take: function take(response, url) {
-      log.debug("Entering take().");
-      const set = typeof response.headers.getSetCookie === "function"
-        ? response.headers.getSetCookie() : [];
-      set.forEach(function (line) {
-        const pair = line.split(";")[0];
-        const eq = pair.indexOf("=");
-        const name = pair.slice(0, eq).trim();
-        const value = pair.slice(eq + 1).trim();
-        const p = (/;\s*path=([^;]*)/i.exec(line) || [])[1];
-        const cpath = p ? p.trim() :
-          new URL(url).pathname.replace(/\/[^/]*$/, "") || "/";
-        const key = name + " " + cpath;
-        if (/Max-Age=0/i.test(line) || value === "") {
-          delete cookies[key];
-        } else {
-          cookies[key] = { name: name, value: value, path: cpath };
-        }
-      });
-      log.debug("Leaving take().");
-      return set;
-    }
-  };
-}
-
 async function hop(who, method, url, opts) {
   log.debug("Entering hop(). " + method + " " + url);
   const o = opts || {};
@@ -183,27 +126,6 @@ async function hop(who, method, url, opts) {
   }
   return { status: r.status, text: text, json: json,
            location: location ? new URL(location, url).toString() : "" };
-}
-
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function csrfOf(html) {
-  log.debug("Entering csrfOf().");
-  log.debug("Leaving csrfOf().");
-  return (/name="csrf_token" value="([^"]+)"/.exec(html) || [])[1] || "";
 }
 
 async function ok(url, payload, what) {

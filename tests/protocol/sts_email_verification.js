@@ -185,12 +185,6 @@ async function arrived(address, subject, seen) {
   return { id: summary.ID, message: whole };
 }
 
-function codeIn(message) {
-  log.debug("Entering codeIn().");
-  log.debug("Leaving codeIn().");
-  return (String(message.Text || "").match(/\b(\d{6})\b/) || [])[1] || "";
-}
-
 function form(o) {
   log.debug("Entering form().");
   log.debug("Leaving form().");

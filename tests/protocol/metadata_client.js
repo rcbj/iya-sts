@@ -33,7 +33,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -125,6 +125,8 @@ function looksLikeJsonStructure(text) {
     log.debug("Leaving looksLikeJsonStructure().");
     return isJsonStructure(JSON.parse(t));
   } catch (e) {
+    // Not JSON, so not a JSON structure.
+    log.debug("Caught in looksLikeJsonStructure(): " + ((e && e.message) || e));
     log.debug("Leaving looksLikeJsonStructure().");
     return false;
   }
@@ -320,6 +322,7 @@ async function verifyJwsWithJwks(token, jwks, label) {
                 "(no kid)" };
       }
     } catch (e) {
+      log.debug("Caught in verifyJwsWithJwks(): " + ((e && e.message) || e));
       // wrong key for this alg — try the next one
     }
   }
@@ -387,6 +390,9 @@ function validateSignedMetadata(doc, options) {
       try {
         claims = b64uToJson(String(doc.signed_metadata).split(".")[1]);
       } catch (e) {
+        // An unreadable payload names no claims.
+        log.debug("Caught in validateSignedMetadata(): " +
+                  ((e && e.message) || e));
         claims = {};
       }
       var lines = [];
@@ -539,6 +545,8 @@ function createStore(infoKey, sourceKey) {
         log.debug("Leaving read().");
         return (info && typeof info === "object") ? info : null;
       } catch (e) {
+        // No storage, or a stored value that is not JSON.
+        log.debug("Caught in read(): " + ((e && e.message) || e));
         log.debug("Leaving read().");
         return null;
       }
@@ -549,6 +557,8 @@ function createStore(infoKey, sourceKey) {
         log.debug("Leaving readProvenance().");
         return JSON.parse(localStorage.getItem(sourceKey) || "null");
       } catch (e) {
+        // No storage, or a stored value that is not JSON.
+        log.debug("Caught in readProvenance(): " + ((e && e.message) || e));
         log.debug("Leaving readProvenance().");
         return null;
       }
@@ -559,6 +569,7 @@ function createStore(infoKey, sourceKey) {
         localStorage.removeItem(infoKey);
         localStorage.removeItem(sourceKey);
       } catch (e) {
+        log.debug("Caught in forget(): " + ((e && e.message) || e));
         // No storage: there was nothing stored to forget.
       }
       log.debug("Leaving forget().");
@@ -603,6 +614,8 @@ function documentForValidation(store, inMemory) {
   try {
     saved = store ? store.read() : null;
   } catch (e) {
+    // A store that cannot be read holds no copy.
+    log.debug("Caught in documentForValidation(): " + ((e && e.message) || e));
     saved = null;
   }
   if (saved && Object.keys(saved).length) {

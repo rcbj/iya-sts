@@ -82,13 +82,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function payloadOf(jwt) {
-  log.debug("Entering payloadOf().");
-  log.debug("Leaving payloadOf().");
-  return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
-    .toString("utf8"));
-}
-
 // A cookie jar that keeps each cookie's Path, as a browser does: the two
 // realms are on one host, and their session cookies share names, so a jar
 // keyed by name alone lets the provider realm's sign-in overwrite the OP
@@ -175,27 +168,6 @@ async function hop(who, method, url, opts) {
   }
   return { status: r.status, text: text, json: json,
            location: location ? new URL(location, url).toString() : "" };
-}
-
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function csrfOf(html) {
-  log.debug("Entering csrfOf().");
-  log.debug("Leaving csrfOf().");
-  return (/name="csrf_token" value="([^"]+)"/.exec(html) || [])[1] || "";
 }
 
 async function ok(url, payload, what) {
