@@ -32,6 +32,7 @@
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
   name: 'unit_pki_atomicity', level: process.env.LOG_LEVEL || 'info' });
@@ -86,7 +87,8 @@ async function failing(scope, name, fn) {
   }).then(function () {
     return 'committed';
   }, function (e) {
-    return e && e.status === 503 ? 'refused' : 'rolledBack';
+    return e && e.status === HttpStatus.SERVICE_UNAVAILABLE ? 'refused' :
+      'rolledBack';
   });
   log.debug("Leaving failing(). " + out);
   return out;
@@ -237,7 +239,8 @@ async function sections(t, realm) {
   }).then(function () {
     return 'committed';
   }, function (e) {
-    return e && e.status === 503 ? 'refused' : 'rolledBack';
+    return e && e.status === HttpStatus.SERVICE_UNAVAILABLE ? 'refused' :
+      'rolledBack';
   });
   await new Promise(function (resolve) {
     setTimeout(resolve, 50);
