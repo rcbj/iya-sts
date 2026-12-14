@@ -574,11 +574,13 @@ class Krb5Delegation {
   }
 
   /**
-   * Verifies PA-S4U-X509-USER's checksum: the TGT session key's required
-   * checksum (HMAC-MD5 for RC4) over the S4UUserID's DER, key usage 26.
+   * Verifies PA-S4U-X509-USER's checksum: the key's required checksum
+   * (HMAC-MD5 for RC4) over the S4UUserID's DER, key usage 26. The key is
+   * the CALLER's choice and [MS-SFU] 2.2.2's: the TGS-REQ Authenticator's
+   * subkey when it carries one, the TGT session key otherwise (#2704).
    *
    * @param parsed - what readS4uX509User() returned
-   * @param sessionKey - `{ etype, key }`, the TGT's session key
+   * @param sessionKey - `{ etype, key }`, the subkey or the TGT's session key
    * @returns true when it verifies
    */
   static async verifyS4uX509User(parsed: Json,
@@ -595,11 +597,13 @@ class Krb5Delegation {
 
   /**
    * The PA-S4U-X509-USER the reply carries: the request's S4UUserID with
-   * its checksum, under the TGT session key — key usage 27 when the request
-   * asked for it (and said so in the options it echoes), 26 otherwise.
+   * its checksum, under the key the request's was verified with ([MS-SFU]
+   * 2.2.2: "the same key is used in the TGS request and reply") — key usage
+   * 27 when the request asked for it (and said so in the options it
+   * echoes), 26 otherwise.
    *
    * @param parsed - what readS4uX509User() returned
-   * @param sessionKey - `{ etype, key }`, the TGT's session key
+   * @param sessionKey - `{ etype, key }`, the subkey or the TGT's session key
    * @returns the padata entry `{ type, value }`
    */
   static async replyS4uX509User(parsed: Json,

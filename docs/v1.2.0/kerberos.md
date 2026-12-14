@@ -98,6 +98,13 @@ which names the user by name or by certificate), **S4U2Proxy** under classic
 constrained delegation and resource-based constrained delegation (which also
 needs `PA-PAC-OPTIONS`), and a **forwarded ticket-granting ticket**.
 
+PA-S4U-X509-USER's checksum, in the request and in the reply, is under the
+TGS-REQ Authenticator's **subkey** when the request carries one, and under
+the TGT session key otherwise ([MS-SFU] 2.2.2). MIT Kerberos's
+`kvno -U user service` always sends a subkey, with or without FAST armor;
+before 1.2.0 this KDC tried only the session key and refused it
+(`KRB_AP_ERR_MODIFIED`, `STS-KRB-0171`).
+
 **Who may do what is the one delegation policy (#186)** that also decides
 WS-Trust's `OnBehalfOf` / `ActAs` and the OAuth 2.0 token exchange, from the
 same controls on the same directory entries — see
