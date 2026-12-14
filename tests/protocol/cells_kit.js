@@ -49,7 +49,12 @@ const nodeCrypto = require("crypto");
 const path = require("path");
 const log = require("bunyan").createLogger({ name: "cells_kit",
   level: process.env.LOG_LEVEL || "info" });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, MULTIPLE_CHOICES: 300, SEE_OTHER: 303,
+  BAD_REQUEST: 400 };
 
 // The service's one public name: where every token is audienced, and the
 // cell the runner drives as `sts` in every mode.

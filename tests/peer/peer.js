@@ -73,7 +73,12 @@ const ssf = require("./peer_ssf.js");
 const commands = require("./peer_commands.js");
 const bcl = require("./peer_bcl.js");
 const did = require("./peer_did.js");
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, SEE_OTHER: 303, BAD_REQUEST: 400,
+  NOT_FOUND: 404, BAD_GATEWAY: 502 };
 
 const log = util.logger("sts-test-peer");
 

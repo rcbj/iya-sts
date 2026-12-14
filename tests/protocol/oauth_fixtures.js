@@ -27,7 +27,11 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "oauth_fixtures",
   level: process.env.LOG_LEVEL || "info" });
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 // A PUBLIC client — token_endpoint_auth_method "none" — for the redirect URIs
 // given, created through `<apiBase>/applications/create` in the realm

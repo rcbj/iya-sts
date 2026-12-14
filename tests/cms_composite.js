@@ -305,7 +305,7 @@ function independentSignedData(key, o) {
     tlv(0x02, Buffer.from([contentType === OID.data ? 1 : 3])),
     setOf([digestAlg]),
     tlv(0x30, [oid(contentType), tlv(0xa0, [tlv(0x04, content)])]),
-    tlv(0xa0, [key.certDer]),
+    tlv(0xa0, [key.certDer].concat(o.extraCerts || [])),
     setOf([signerInfo])])])]);
   log.debug("Leaving independentSignedData().");
   return out;
@@ -722,8 +722,16 @@ async function passkeyEvidence(t) {
     serial: 3, issuer: ca, spkiDer: spkiDer });
   const tsaKey = Object.assign({}, key, {
     certDer: Buffer.from(leaf.toSchema().toBER(false)) });
+  // A signer certificate nobody anchors: the same composite key, issued by
+  // the stranger. A token naming it as signer and carrying the genuine
+  // leaf AFTER it must not pass the chain on the genuine one (F6).
+  const forged = await certificate({ cn: 'IYA Synthetic Composite TSA',
+    serial: 4, issuer: stranger, spkiDer: spkiDer });
+  const forgedKey = Object.assign({}, key, {
+    certDer: Buffer.from(forged.toSchema().toBER(false)) });
   let serial = 10;
   let tamper = false;
+  let smuggle = false;
   const tsaFetch = async function (_url, options) {
     log.debug("Entering tsaFetch().");
     const request = new pkijs.TimeStampReq({ schema:
@@ -733,8 +741,11 @@ async function passkeyEvidence(t) {
       policy: '1.2.3.4.1', messageImprint: request.messageImprint,
       serialNumber: new asn1js.Integer({ value: serial }),
       genTime: new Date() }).toSchema().toBER(false));
-    let token = independentSignedData(tsaKey, { contentType: OID.tstInfo,
-                                                content: tst });
+    let token = smuggle
+      ? independentSignedData(forgedKey, { contentType: OID.tstInfo,
+          content: tst, extraCerts: [tsaKey.certDer] })
+      : independentSignedData(tsaKey, { contentType: OID.tstInfo,
+                                        content: tst });
     if (tamper) {
       token = flip(token, 40);
     }
@@ -785,6 +796,14 @@ async function passkeyEvidence(t) {
     t.check(!otherAnchor.ok && /chain/.test(otherAnchor.why),
             'F4. under another anchor, the chain refuses it',
             JSON.stringify(otherAnchor));
+    smuggle = true;
+    const smuggled = await attempt();
+    smuggle = false;
+    t.check(!smuggled.ok && /chain/.test(smuggled.why),
+            'F6. a token signed under a certificate nobody anchors, '  +
+            'carrying an anchored certificate after it, is refused: the ' +
+            'chain checked is the signer\'s, not the last one carried',
+            JSON.stringify(smuggled));
     set('keys.postQuantumSigning', false);
     const off = await attempt();
     config.clearOverride('keys.postQuantumSigning');

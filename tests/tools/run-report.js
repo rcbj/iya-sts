@@ -253,7 +253,11 @@ const trust = require('./trust');
 const serviceTrust = require('./service_trust');
 const manifest = require('../protocol/MANIFEST.js');
 const coverage = require('./coverage-report');
-const HttpStatus = require('../../common/http_status');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 // A JOB THAT DECLINES TO RUN says so on a line of its own and exits with
 // this code: `tests/protocol/expectation.js`'s declineToRun(), whose two
