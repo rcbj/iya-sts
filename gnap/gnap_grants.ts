@@ -380,14 +380,6 @@ class GnapGrants {
     return errorCodes.mark(out, code);
   }
 
-  private bool(value) {
-    const { log } = this.deps;
-    log.debug("Entering GnapGrants.bool().");
-    log.debug("Leaving GnapGrants.bool().");
-    return value === true ||
-           /^(true|1|yes)$/i.test(String(value == null ? '' : value));
-  }
-
   private csv(key) {
     const { log, config } = this.deps;
     log.debug("Entering GnapGrants.csv().");
@@ -2306,8 +2298,8 @@ class GnapGrants {
    * @returns `{ ok: true, status, body, grant }`, or a refusal
    */
   async createGrant(req, asId) {
-    const { log, nowSec, config, audit, authorizationServers, store, keys,
-          proof, request, tokens, subject, monitor } = this.deps;
+    const { log, nowSec, config, audit, authorizationServers, store,
+          proof, request, subject, monitor } = this.deps;
     log.debug("Entering GnapGrants.createGrant(). as=" + (asId || 'default'));
     const body = proof.readBody(req);
     if (!body.ok) {
@@ -2940,7 +2932,7 @@ class GnapGrants {
    *   none }`
    */
   async decide(req, grant, session, selection) {
-    const { log, config, audit, consent, store, request, subject, monitor,
+    const { log, config, audit, consent, store, subject, monitor,
           signals } = this.deps;
     log.debug("Entering GnapGrants.decide(). grant=" + grant.id + ", approve=" +
               selection.approve);
@@ -3274,7 +3266,7 @@ class GnapGrants {
   // CONTINUATION (section 5). `method` is POST, PATCH or DELETE.
   // ---------------------------------------------------------------------------
   private async continuationCaller(req, grantId) {
-    const { log, store, keys, proof, request, monitor } = this.deps;
+    const { log, store, keys, proof, monitor } = this.deps;
     log.debug("Entering GnapGrants.continuationCaller().");
     const token = proof.presentedToken(req);
     const grant = store.getGrant(grantId);
@@ -3426,7 +3418,7 @@ class GnapGrants {
    * @returns the response to send, or a refusal
    */
   async continueGrant(req, grantId) {
-    const { log, store, request } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering GnapGrants.continueGrant(). method=" + req.method);
     const caller = await this.continuationCaller(req, grantId);
     if (!caller.ok) {
@@ -3466,7 +3458,7 @@ class GnapGrants {
   }
 
   private async continueAccepted(req, caller) {
-    const { log, nowSec, config, store, request, tokens, monitor } = this.deps;
+    const { log, nowSec, config, store, request, monitor } = this.deps;
     log.debug("Entering GnapGrants.continueAccepted(). method=" + req.method);
     const grant = caller.grant;
     const identifier = grant.client.identifier;
@@ -3605,7 +3597,7 @@ class GnapGrants {
 
   // Where a pending grant goes when the client comes back.
   private async settle(req, grant) {
-    const { log, store, request } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering GnapGrants.settle(). state=" + grant.state);
     if (grant.state === STATE.APPROVED) {
       const body = { continue: this.continueMember(req, grant) };
@@ -3652,7 +3644,7 @@ class GnapGrants {
 
   // Section 5.3.
   private async modifyGrant(req, grant, bodyRead) {
-    const { log, config, applications, consent, store, request, monitor,
+    const { log, config, applications, store, request, monitor,
           signals, accessRights } = this.deps;
     log.debug("Entering GnapGrants.modifyGrant().");
     if (grant.state !== STATE.APPROVED && grant.state !== STATE.PENDING) {

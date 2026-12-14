@@ -19,8 +19,6 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import CreateForms = require('../admin-core/create_forms');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface AttributeSourcesApiDeps {
@@ -35,72 +33,6 @@ interface AttributeSourcesApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// A source's members, as `add-source` and `update-source` take them. The
-// dialect list is this step's: SQL Server and Oracle arrive with #94's next.
-const SOURCE_PROPERTIES = {
-  id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,62}$',
-        description: 'The source\'s id in this realm.' },
-  dialect: { type: 'string', enum: ['postgres', 'mysql'],
-             description: 'PostgreSQL, or MySQL / MariaDB.' },
-  host: { type: 'string', maxLength: 253,
-          description: 'The database host; attributeSources.hostPatterns ' +
-                       'may narrow it.' },
-  port: { type: 'integer', minimum: 1, maximum: 65535 },
-  database: { type: 'string', maxLength: 128 },
-  user: { type: 'string', maxLength: 128 },
-  passwordProvider: { type: 'string',
-                      enum: ['none', 'file', 'aws', 'gcp', 'azure', 'vault'],
-                      description: 'Where the password is read from, ' +
-                                   'through common/secrets.js; never ' +
-                                   'stored here.' },
-  passwordRef: { type: 'string', maxLength: 1024,
-                 description: 'A path (file) or a secret\'s name; empty ' +
-                              'is the key-encryption key\'s location.' },
-  passwordField: { type: 'string', maxLength: 128,
-                   description: 'The field, where the secret is a JSON ' +
-                                'object.' },
-  caFile: { type: 'string', maxLength: 1024,
-            description: 'A PEM file of CA certificates on this service\'s ' +
-                         'disk, added to caCertificates. TLS is always ' +
-                         'verified.' },
-  caCertificates: { type: 'string', maxLength: 65536,
-                    description: 'The database\'s trust chain as PEM ' +
-                                 'certificates, stored with the source. ' +
-                                 'Trusted ALONE unless trustPublicRoots; ' +
-                                 'with no chain and no caFile, the public ' +
-                                 'roots are used. An empty string clears ' +
-                                 'it. A block that does not parse, or an ' +
-                                 'expired certificate, is refused.' },
-  trustPublicRoots: { type: 'boolean',
-                      description: 'Trust node\'s public roots beside ' +
-                                   'caCertificates. Off by default.' },
-  serverName: { type: 'string', maxLength: 253,
-                description: 'The name the certificate is checked against; ' +
-                             'the host when empty.' },
-  table: { type: 'string', maxLength: 129,
-           description: 'A table or view, optionally schema.table.' },
-  keyColumn: { type: 'string', maxLength: 63 },
-  keyAttribute: { type: 'string', maxLength: 64,
-                  description: 'The person\'s attribute the key column ' +
-                               'holds (uid, employeeNumber, entryUUID…).' },
-  columns: { type: 'object', additionalProperties: { type: 'string' },
-             description: '{ "<column>": "<directory attribute>" }. No ' +
-                          'attribute this service keeps, no identity or ' +
-                          'group membership, no mail; an attribute has one ' +
-                          'source.' },
-  refresh: { type: 'array',
-             items: { type: 'string',
-                      enum: ['once', 'sign-in', 'schedule', 'on-demand'] },
-             description: 'When a person is read.' },
-  scheduleS: { type: 'integer', minimum: 60,
-               description: 'The scheduled refresh\'s interval.' },
-  timeoutMs: { type: 'integer', minimum: 100, maximum: 30000 },
-  onFailure: { type: 'string', enum: ['keep', 'refuse'],
-               description: 'keep: the stored values stand and the sign-in ' +
-                            'proceeds; refuse: the sign-in is refused.' },
-  enabled: { type: 'boolean' }
-};
 
 /**
  * The `/admin-api/attribute-sources` operations: the register and its six
@@ -183,9 +115,6 @@ class AttributeSourcesApi {
             loadPage } = this.deps;
     const self = this;
     log.debug("Entering AttributeSourcesApi.buildRoutes().");
-    const idOnly = { type: 'object', properties: { id: SOURCE_PROPERTIES.id },
-                     required: ['id'], examples: [{ id: 'hr-db' }],
-                     additionalProperties: false };
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/attribute-sources',
         tag: 'Directory', operationId: 'getAttributeSources',

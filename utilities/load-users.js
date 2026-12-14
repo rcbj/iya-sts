@@ -114,7 +114,7 @@ async function api(method, p, body, timeoutMs) {
   });
   const text = await r.text();
   let json = null;
-  try { json = JSON.parse(text); } catch (e) { json = null; }
+  try { json = JSON.parse(text); } catch { json = null; }
   return { status: r.status, json, text };
 }
 
@@ -123,7 +123,7 @@ async function api(method, p, body, timeoutMs) {
 function loadState() {
   try {
     return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -327,17 +327,17 @@ async function main() {
           break;
         }
         // A broken connection: start a new one and try this person again.
-        try { client.unbind(() => {}); } catch (x) { /* already gone */ }
+        try { client.unbind(() => {}); } catch { /* already gone */ }
         try {
           client = await connect(host);
           await bind(client, state.bindDn, state.bindPassword);
-        } catch (x) {
+        } catch {
           await new Promise((r) => setTimeout(r, 2000));
         }
       }
     }
     if (client) {
-      try { client.unbind(() => {}); } catch (x) { /* already gone */ }
+      try { client.unbind(() => {}); } catch { /* already gone */ }
     }
   }
 

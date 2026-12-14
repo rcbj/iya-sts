@@ -96,7 +96,7 @@ class GnapInteractSurface extends WebSurface {
     try {
       const state = JSON.parse(text);
       return state && typeof state === 'object' && state.view ? state : null;
-    } catch (e) {
+    } catch {
       // Not JSON: the page says it could not be drawn.
       return null;
     }
@@ -395,7 +395,7 @@ class GnapInteractSurface extends WebSurface {
       let index: Json = null;
       try {
         index = await this.publicJson('GET', this.options.api);
-      } catch (e) {
+      } catch {
         // The index did not come back. The act goes on unmarked, and
         // the next act tries again.
         return;
@@ -422,7 +422,7 @@ class GnapInteractSurface extends WebSurface {
         { statusHandle: handle });
       return answer && answer.status === HttpStatus.OK && answer.json &&
         answer.json.ok === true ? answer.json : null;
-    } catch (e) {
+    } catch {
       // The status ask is how a lost call is described. Its own failure
       // is unknown, never another throw the page did not make.
       return null;
@@ -453,7 +453,7 @@ class GnapInteractSurface extends WebSurface {
       let answer: Json = null;
       try {
         answer = await this.dispatch(path, body, transactionId);
-      } catch (e) {
+      } catch {
         // The call never came back. Say what the registry still holds,
         // and do not throw the network error past a held handle.
         const lost = WebTransactions.lost(await this.askStatus(handle));

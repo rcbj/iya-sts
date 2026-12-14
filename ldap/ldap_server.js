@@ -142,13 +142,13 @@ const ModelTables = require('../common/model_tables');
 const DirectorySecrets = require('./directory_secrets');
 const stsCrypto = require('../common/crypto');
 const ldap = require('ldapjs');
-const app = require('../common/app');
+require('../common/app');
 // Rule 2 of the barrier for an operation (#351): its result is sent once its
 // writes commit, and `unavailable` when they do not. A library that
 // registers nothing and requires config, the error codes and the capability
 // table; `common/app.js` has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
-const { log, xmlEscape, dnRfc4514 } = require('../common/helpers');
+const { log, dnRfc4514 } = require('../common/helpers');
 // The subject resolver slot this module fills (2026-09-14). Named apart from
 // the destructure above because it is a FILLING, not a use.
 const helpers = require('../common/helpers');
@@ -30270,7 +30270,7 @@ function remotePepGroupKey() {
     .toLowerCase();
 }
 
-function designateJoinedRemotePeps(groupDn, before, after, options) {
+function designateJoinedRemotePeps(groupDn, before, after, _options) {
   log.debug('Entering designateJoinedRemotePeps(). ' + groupDn);
   const wanted = remotePepGroupKey();
   const named = function (attributes) {
@@ -33418,10 +33418,6 @@ function ldapSpiffeView(req) {
                     entriesPage: req.query.entriesPage || '',
                     agentsPage: req.query.agentsPage || '',
                     per: perOf(req, pagedEntries.paging) };
-  const entriesNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                       pagedEntries.paging);
-  const agentsNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                      pagedAgents.paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33504,9 +33500,6 @@ function ldapApplicationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'applications');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/applications', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33561,9 +33554,6 @@ function ldapFederationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'relationships');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/federations', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33782,8 +33772,6 @@ function ldapDevicesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'devices');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/devices', filterParams, paging);
   const shownAttributes = function (entry) {
     const out = {};
     Object.keys(entry.attributes).sort().forEach(function (name) {
@@ -33874,8 +33862,6 @@ function ldapRolesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'roles');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/roles', filterParams, paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -33950,8 +33936,6 @@ function ldapPoliciesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'policies');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/policies', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");
@@ -34101,8 +34085,6 @@ function ldapPepsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'peps');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/peps', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");

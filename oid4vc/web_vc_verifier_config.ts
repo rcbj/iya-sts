@@ -26,8 +26,6 @@
 import kit = require('../admin-ui/web_kit');
 import WebQr = require('../common/web_qr');
 
-type Json = any;
-
 /**
  * Draws the Verifier request from the answer of `GET
  * /admin-api/verifier-request`: which claims the mock Verifier asks for, in
@@ -52,7 +50,6 @@ class VcVerifierConfigPage {
     // as a link is split at the link, because a message carries no element
     // with an attribute.
     const t = ctx.t;
-    const format = json.format;
     const requested = json.requested;
     const query = json.dcqlQuery;
 
@@ -191,7 +188,7 @@ class VcVerifierConfigPage {
     try {
       qr = WebQr.svg(uri, { id: 'vp-handoff-qr', pixels: 240,
         label: t.text('consoleVcVerifierConfig.handoffQrLabel') });
-    } catch (e) {
+    } catch {
       // A URI TOO LONG FOR ANY QR CODE: the field and the link below still
       // carry it, so the panel says so instead of drawing nothing.
       qr = '<p class="err">' +

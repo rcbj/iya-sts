@@ -4792,7 +4792,12 @@ class AdminActions {
     try {
       posted = typeof body.credential === 'string'
         ? JSON.parse(body.credential || 'null') : body.credential;
-    } catch (e) { posted = null; }
+    } catch (e) {
+      // A credential that is not JSON is carried on as none at all.
+      this.deps.log.debug("Caught in AdminActions.passkeyUpgradeAction(): " +
+        ((e && e.message) || e));
+      posted = null;
+    }
     const upgradeId = String(body.upgradeId || '');
     if (action === 'prove-passkey-upgrade') {
       const checked = passkeyPolicy.withSelection(who, '', function () {
@@ -4939,7 +4944,7 @@ class AdminActions {
   // dispatch. The lines below are the arm as it stood there,
   // including every "Leaving AdminActions.usersAction()" line.
   // No Entering/Leaving pair: one would add a debug line.
-  private personSigningCertificateAction(action, body, context, ctx) {
+  private personSigningCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
@@ -4968,7 +4973,7 @@ class AdminActions {
   // dispatch. The lines below are the arm as it stood there,
   // including every "Leaving AdminActions.usersAction()" line.
   // No Entering/Leaving pair: one would add a debug line.
-  private personTlsCertificateAction(action, body, context, ctx) {
+  private personTlsCertificateAction(action, body, _context, _ctx) {
     const { log } = this.deps;
     const who = String(body.user || body.username || '').trim();
     if (!who) {
@@ -6587,8 +6592,7 @@ class AdminActions {
    *   sentence naming every action
    */
   usersAction(body: IyaApi.AdminActionBody<'/admin-api/users'>, context?) {
-    const { log, numberWord, credentials, auditLog,
-            accountSignals } = this.deps;
+    const { log, numberWord } = this.deps;
     log.debug("Entering AdminActions.usersAction(). action=" + (body.action ||
                                                                 '(none)'));
     const action = String(body.action || '');
