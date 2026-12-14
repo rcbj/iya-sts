@@ -24325,6 +24325,8 @@ function presentedAnchorProblem(cert, purpose) {
 // in here; the engine requires node, bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P1: the small consumers' door (crypto_impl/door_keys.js's header).
+const doorKeys = require('./crypto_impl/door_keys');
 // #2647 P4: every call on a remote key service or a PKCS#11 token for the
 // key-encryption key (`secrets.js`), and the packages they need. A leaf.
 const kekDoor = require('./crypto_impl/door_kek');
@@ -27675,7 +27677,64 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * may never require `helpers` back.
  * @namespace
  */
+
+/**
+ * Verifies a certificate chain with pkijs's
+ * `CertificateChainValidationEngine`. A composite CMS time-stamp token
+ * cannot ask `SignedData.verify()` for the chain (#2636): the caller
+ * parsed the certificates, and this runs the engine.
+ *
+ * @param options - the engine's options (`trustedCerts`, `certs`,
+ *   `checkDate`)
+ * @returns a promise of the engine's answer
+ */
+function verifyPkijsCertificateChain(options) {
+  log.debug("Entering verifyPkijsCertificateChain().");
+  const pkijs = require('pkijs');
+  const engine = new pkijs.CertificateChainValidationEngine(options);
+  const out = engine.verify();
+  log.debug("Leaving verifyPkijsCertificateChain().");
+  return out;
+}
+
 module.exports = {
+  // #2647 P1: the small consumers. What feature modules took from the
+  // engines themselves until then — certificate key pairs, X.509 and
+  // post-quantum tables, post-quantum JOSE keys, Kerberos's etype tables,
+  // RDF canonicalization and a pkijs SignedData's verify — each the same
+  // engine call (`crypto_impl/door_keys.js`). `X509_DN_ATTRS` and
+  // `X509_EKU_OIDS` are the P3 door's exports of the same tables.
+  certificateKeyAlgorithmIds: doorKeys.certificateKeyAlgorithmIds,
+  certificateKeyAlgorithm: doorKeys.certificateKeyAlgorithm,
+  generateCertificateKeyPair: doorKeys.generateCertificateKeyPair,
+  describePublicKeyPem: doorKeys.describePublicKeyPem,
+  exportCertificateKeyPair: doorKeys.exportCertificateKeyPair,
+  keystoreFormats: doorKeys.keystoreFormats,
+  distinguishedNameText: doorKeys.distinguishedNameText,
+  certificateProfile: doorKeys.certificateProfile,
+  x509SignatureAlgorithmForOid: doorKeys.x509SignatureAlgorithmForOid,
+  describeCertificateFields: doorKeys.describeCertificateFields,
+  extensionValueText: doorKeys.extensionValueText,
+  keyUsagePermits: doorKeys.keyUsagePermits,
+  pqcAlgorithm: doorKeys.pqcAlgorithm,
+  pqcAlgorithmForOid: doorKeys.pqcAlgorithmForOid,
+  pqcAlgorithmLabel: doorKeys.pqcAlgorithmLabel,
+  PQ_JOSE_ALGS: doorKeys.PQ_JOSE_ALGS,
+  PQ_JOSE_COMPOSITES: doorKeys.PQ_JOSE_COMPOSITES,
+  isPqJoseAlg: doorKeys.isPqJoseAlg,
+  generatePqJoseKey: doorKeys.generatePqJoseKey,
+  generatePqJoseKeyAsync: doorKeys.generatePqJoseKeyAsync,
+  generatePqJoseKeyFromSeed: doorKeys.generatePqJoseKeyFromSeed,
+  akpPublicJwk: doorKeys.akpPublicJwk,
+  kerberosEtypeName: doorKeys.kerberosEtypeName,
+  kerberosEtypeSupported: doorKeys.kerberosEtypeSupported,
+  KERBEROS_DEFAULT_ETYPE_PREFERENCE: doorKeys.KERBEROS_DEFAULT_ETYPE_PREFERENCE,
+  jsonldCanonize: doorKeys.jsonldCanonize,
+  jsonldToRdf: doorKeys.jsonldToRdf,
+  jsonldExpand: doorKeys.jsonldExpand,
+  jsonldCompact: doorKeys.jsonldCompact,
+  verifySignedDataObject: doorKeys.verifySignedDataObject,
+  verifyPkijsCertificateChain: verifyPkijsCertificateChain,
   // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).
   setKekSdkLoader: kekDoor.setKekSdkLoader,
   kekSdkPackage: kekDoor.kekSdkPackage,

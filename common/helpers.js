@@ -76,7 +76,6 @@ const signaturePolicy = require('./signature_policy');
 // development mode, so requiring it changes nothing about how a development
 // service starts.
 const keystore = require('./keystore');
-const pqJose = require('./pq_jose');
 // A leaf (bunyan only): the hybrid names the federation key list carries.
 const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
@@ -1570,7 +1569,7 @@ function pqKeyFrom(alg, pair) {
   return {
     alg: alg,
     privateKey: pair.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, pair.pub,
+    publicJwk: stsCrypto.akpPublicJwk(alg, pair.pub,
       'sts-' + alg.toLowerCase() + '-' +
       stsCrypto.sha256Hex(Buffer.from(material)).slice(0, 8))
   };
@@ -4726,9 +4725,9 @@ function vcApiCompositeKeyFor(alg) {
     const material = stsCrypto.hkdf('sha384',
       Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
       Buffer.alloc(0), 'iya-sts vc-api composite key v1 ' + alg, 96);
-    const pair = pqJose.generateFromSeed(alg, material);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
     material.fill(0);
-    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
     publicJwk.kid = 'sts-vcapi-' + alg.toLowerCase() + '-' +
       stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
     out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
@@ -7106,7 +7105,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
         })[0]));
     } else {
       primary = pqGroupMember(unitRow.group, pairSpec.slot, pairSpec.slot,
-        null, await pqJose.generateAsync(pairSpec.slot));
+        null, await stsCrypto.generatePqJoseKeyAsync(pairSpec.slot));
     }
     const asEntry = function (member) {
       return Object.assign({}, base, {
@@ -7119,7 +7118,7 @@ async function mintStandbyKey(unitRow, role, realmId) {
     if (pairSpec.pq) {
       entry.partner = asEntry(pqGroupMember(unitRow.group, pairSpec.pq.slot,
         pairSpec.pq.alg, unitRow.slot,
-        await pqJose.generateAsync(pairSpec.pq.alg)));
+        await stsCrypto.generatePqJoseKeyAsync(pairSpec.pq.alg)));
     }
     log.debug("Leaving mintStandbyKey(). Group " + entry.kid);
     return entry;
@@ -7189,7 +7188,7 @@ async function makeFederationKey(alg) {
   }
   let entry;
   if (/^ML-DSA-/.test(alg)) {
-    entry = pqKeyFrom(alg, await pqJose.generateAsync(alg));
+    entry = pqKeyFrom(alg, await stsCrypto.generatePqJoseKeyAsync(alg));
   } else {
     const spec = curveSpecFor({ alg: alg, crv: alg === 'EdDSA' ? 'Ed25519'
                                                                 : '' });
@@ -8707,7 +8706,7 @@ function pqPairFor(alg, hsm, realmId) {
       });
     }
     log.debug("Leaving pqPairFor(). The composite in software.");
-    return pqJose.generate(alg);
+    return stsCrypto.generatePqJoseKey(alg);
   }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
@@ -8726,7 +8725,7 @@ function pqPairFor(alg, hsm, realmId) {
     }
   }
   log.debug("Leaving pqPairFor(). Software.");
-  return pqJose.generate(alg);
+  return stsCrypto.generatePqJoseKey(alg);
 }
 
 // The same off the event loop: the token's async generation, or the
@@ -8745,7 +8744,7 @@ function pqPairForAsync(alg, hsm, realmId) {
         realms.run(realmForKeys(realmId), function () {
           compositeInSoftware(alg, e);
         });
-        return pqJose.generateAsync(alg);
+        return stsCrypto.generatePqJoseKeyAsync(alg);
       });
   }
   const spec = { kty: 'AKP', alg: alg };
@@ -8761,11 +8760,11 @@ function pqPairForAsync(alg, hsm, realmId) {
         realms.run(realmForKeys(realmId), function () {
           curveInSoftware({ alg: alg }, e);
         });
-        return pqJose.generateAsync(alg);
+        return stsCrypto.generatePqJoseKeyAsync(alg);
       });
   }
   log.debug("Leaving pqPairForAsync(). Software.");
-  return pqJose.generateAsync(alg);
+  return stsCrypto.generatePqJoseKeyAsync(alg);
 }
 
 function pqKeysFor(keys) {
@@ -8776,7 +8775,7 @@ function pqKeysFor(keys) {
     pqKeysCount.miss();
     const started = Date.now();
     const hsm = pqHsmFor(keys);
-    keys.pqKeys = pqJose.PQ_ALGS.map(function (alg) {
+    keys.pqKeys = stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
       return pqKeyFrom(alg, pqPairFor(alg, hsm, keys.realm));
     });
     log.info('The post-quantum signing keys were generated for the "' +
@@ -8877,7 +8876,7 @@ function pqKeysForAsync(keys) {
   } else {
     pqKeysCount.miss();
     const hsm = pqHsmFor(keys);
-    generation = Promise.all(pqJose.PQ_ALGS.map(function (alg) {
+    generation = Promise.all(stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
       return pqPairForAsync(alg, hsm, keys.realm).then(function (pair) {
         return pqKeyFrom(alg, pair);
       });
@@ -9078,7 +9077,7 @@ function pqGroupMember(groupId, slot, alg, pairedSlot, raw) {
   return {
     group: groupId, slot: signerGroups.slotOf(groupId, slot), alg: alg,
     kind: 'pq', pairedSlot: pairedSlot, privateKey: raw.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, raw.pub, kid)
+    publicJwk: stsCrypto.akpPublicJwk(alg, raw.pub, kid)
   };
 }
 
@@ -9103,16 +9102,18 @@ function makeSignerGroupsAsync() {
             return classicalGroupMember(grp.id, pair, made);
           }));
       } else {
-        jobs.push(pqJose.generateAsync(pair.slot).then(function (raw) {
-          return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pair.slot)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
+          }));
       }
       if (pair.pq) {
         const pq = pair.pq;
-        jobs.push(pqJose.generateAsync(pq.alg).then(function (raw) {
-          return pqGroupMember(grp.id, pq.slot, pq.alg,
-                               signerGroups.slotOf(grp.id, pair.slot), raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pq.alg)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pq.slot, pq.alg,
+                                 signerGroups.slotOf(grp.id, pair.slot), raw);
+          }));
       }
     });
   });

@@ -49,10 +49,6 @@ import helpers = require('../common/helpers');
 const { log, parseBody } = helpers;
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
-// The key algorithm ids an enrollment may name (#86):
-// `common/crypto_impl/key_material.js`, this service's own since #1280.
-// Requiring it here joins no cycle.
-import keyMaterial = require('../common/crypto_impl/key_material');
 
 // THE PROFILE IS DELIBERATELY NOT AN ENUM (#86). It is a closed set, and
 // the handler (`common/cert_enrollment.ts`'s checkProfile()) holds it — and

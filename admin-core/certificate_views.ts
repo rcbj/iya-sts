@@ -82,7 +82,8 @@
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16) — `common/realm_chooser.ts`'s
 // shape: `CertificateViews` takes this file's logger, the certificate
 // describer, the error codes, `pki`, `realms`, both registries of key pairs,
-// `helpers`, the X.509 encoder and `pkijs` through its constructor — and the
+// `helpers`, `common/crypto.js` (the X.509 engine's distinguished names,
+// through it since #2647) and `pkijs` through its constructor — and the
 // three LAZY requires as loader functions, called where the requires were.
 // Since R2 the composition root (`common/protocol_stack.ts`) builds the
 // instance; the module still exports `PAGES`, and its three functions are
@@ -107,7 +108,6 @@ import realms = require('../common/realms');
 import applications = require('../common/applications');
 import personAssertions = require('../common/person_assertions');
 import helpers = require('../common/helpers');
-import x509 = require('../common/crypto_impl/x509');
 import pkijs = require('pkijs');
 import stsCrypto = require('../common/crypto');
 import pqcSupport = require('../common/pqc_support');
@@ -151,7 +151,7 @@ interface CertificateViewsDeps {
   applications: typeof applications;
   personAssertions: typeof personAssertions;
   helpers: typeof helpers;
-  x509: typeof x509;
+  stsCrypto: typeof stsCrypto;
   pkijs: typeof pkijs;
   // Which key a certificate carries, for `pqcOf()` (#352).
   pqcSupport: typeof pqcSupport;
@@ -269,7 +269,7 @@ class CertificateViews {
       applications: applications,
       personAssertions: personAssertions,
       helpers: helpers,
-      x509: x509,
+      stsCrypto: stsCrypto,
       pkijs: pkijs,
       pqcSupport: pqcSupport
     };
@@ -862,7 +862,7 @@ class CertificateViews {
   // certificate (`facts` above). A certificate that does not parse shows
   // empty strings, as it always did, and that answer is kept too.
   private factsOf(entry) {
-    const { log, x509, pkijs } = this.deps;
+    const { log, stsCrypto, pkijs } = this.deps;
     log.debug("Entering CertificateViews.factsOf().");
     const key = 'fp:' + entry.fingerprint;
     const held = facts.get(key);
@@ -877,8 +877,8 @@ class CertificateViews {
       const der = Buffer.from(entry.pem.replace(/-----[^-]+-----/g, '')
         .replace(/\s+/g, ''), 'base64');
       const cert = pkijs.Certificate.fromBER(new Uint8Array(der));
-      known.subject = x509.dnToString(cert.subject);
-      known.issuer = x509.dnToString(cert.issuer);
+      known.subject = stsCrypto.distinguishedNameText(cert.subject);
+      known.issuer = stsCrypto.distinguishedNameText(cert.issuer);
       known.notAfter = cert.notAfter.value.toISOString();
     } catch (e) {
       log.debug("Caught in CertificateViews.factsOf(): " + ((e &&
