@@ -119,7 +119,6 @@ const HASHES = Object.freeze({
 const DOMSEP = Buffer.from('OpenPGPCompositeKDFv1', 'utf8');
 
 // Key flags (RFC 9580 section 5.2.3.29).
-const FLAG_CERTIFY = 0x01;
 const CryptoImplProperties = require('./properties');
 const FLAG_SIGN = CryptoImplProperties.FLAG_SIGN;
 const FLAG_ENCRYPT_COMMS = CryptoImplProperties.FLAG_ENCRYPT_COMMS;

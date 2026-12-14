@@ -1196,15 +1196,6 @@ class PasswordPolicy {
   // -------------------------------------------------------------------------
   // CHECKING A PASSWORD.
   // -------------------------------------------------------------------------
-  private countMatching(password: string, pattern: RegExp): number {
-    const { log } = this.deps;
-    log.debug("Entering PasswordPolicy.countMatching().");
-    log.debug("Leaving PasswordPolicy.countMatching().");
-    return Array.from(password).filter(function (ch) {
-      return pattern.test(ch);
-    }).length;
-  }
-
   // A name in a password is the first thing guessed (#1505, ASVS 5.0.0
   // 6.1.2, 6.2.11). The list is the service's own names, this realm's name and
   // domain, and `security.passwordContextWords`; docs/v1.2.0/password-words.md

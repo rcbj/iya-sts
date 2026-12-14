@@ -1303,8 +1303,8 @@ class Dpop {
    */
   presentedAccessToken(req: Req, res: Res, where?: string,
                        options?: Json): Json | null {
-    const { log, errorCodes, vciError, stsCrypto, STS, jsonFromB64u,
-            jwtAccessToken, baseUrlOf, mtls, senderConstraints,
+    const { log, errorCodes, vciError, jsonFromB64u, jwtAccessToken,
+            baseUrlOf, mtls, senderConstraints,
             bcp } = this.deps;
     log.debug("Entering Dpop.presentedAccessToken(). where=" + where);
     const opts = options || {};

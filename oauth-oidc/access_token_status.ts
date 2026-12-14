@@ -1278,7 +1278,7 @@ class AccessTokenStatus {
 
   private async leaseBlockNow(realmId: string,
                               expiresAt: number): Promise<StatusLease> {
-    const { log, clusterClaims, errorCodes, config, now } = this.deps;
+    const { log, clusterClaims, config, now } = this.deps;
     log.debug("Entering AccessTokenStatus.leaseBlockNow().");
     const t = now();
     // The longest a token handed out from it may live: this one, and the

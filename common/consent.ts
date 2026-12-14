@@ -1213,10 +1213,10 @@ class Consent {
    * @param username - the person
    * @param clientId - the application's client_id
    * @param scopes - the scopes agreed to
-   * @param actor - who did it, for the audit row
+   * @param _actor - who did it, for the audit row
    * @returns `{ ok, stored, dn, scopes, reason }`
    */
-  record(username, clientId, scopes, actor?) {
+  record(username, clientId, scopes, _actor?) {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.record().");
@@ -1282,7 +1282,7 @@ class Consent {
    *   errors }`
    */
   revoke(username, clientId, scope, actor?) {
-    const { log, applications, errorCodes, stats } = this.deps;
+    const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.revoke().");
     const key = stats.identityKeyOf(username);

@@ -5696,7 +5696,7 @@ function reservationOutageOf() {
     keys: reservationOutage.keys.size, why: reservationOutage.why } : null;
 }
 
-function failAsks(asks, why) {
+function failAsks(asks, _why) {
   log.debug("Entering failAsks().");
   asks.forEach(function (a) {
     a.rec.asking = false;
@@ -5894,7 +5894,6 @@ let previousKek = null;
 // re-wrapped under `cellKek`, exactly as `previousKek` does for the service
 // scope. Null everywhere else.
 let previousCellKek = null;
-let rewrapped = 0;
 
 // ---------------------------------------------------------------------------
 // A KEY-ENCRYPTION KEY IN A KEY MANAGEMENT SERVICE (#391 P3). `secrets.js`
@@ -6105,7 +6104,6 @@ function rewrapRotated() {
              'in its key management service and are being re-wrapped under ' +
              'the current version.');
   }
-  rewrapped += count;
   log.debug("Leaving rewrapRotated(). " + count + " re-wrapped.");
   return count;
 }

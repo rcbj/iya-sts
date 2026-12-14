@@ -178,7 +178,7 @@ class WebWebAuthn {
     let ext = {};
     try {
       ext = c.getClientExtensionResults ? c.getClientExtensionResults() : {};
-    } catch (e) {
+    } catch {
       // A browser that throws here still has a credential to post (#912):
       // the registration goes on without the extension results, and the
       // server records what it cannot read from them (credProps, so the
@@ -207,7 +207,7 @@ class WebWebAuthn {
     let ext = {};
     try {
       ext = a.getClientExtensionResults ? a.getClientExtensionResults() : {};
-    } catch (e) {
+    } catch {
       // `created()`'s reason: the assertion is still posted, and the server
       // holds it to the RP ID, which is all it would know.
       ext = {};
@@ -286,7 +286,7 @@ class WebWebAuthn {
           // A platform that rejects the question has answered nothing.
           return null;
         });
-    } catch (e) {
+    } catch {
       // A platform that throws has answered nothing either.
       return Promise.resolve(null);
     }

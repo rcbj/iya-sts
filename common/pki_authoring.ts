@@ -1361,7 +1361,7 @@ class PkiAuthoring {
    */
   async generateKeys(draft: Draft, which?: string): Promise<Outcome> {
     const self = this;
-    const { log, config, pki, errorCodes, stsCrypto } = this.deps;
+    const { log, config, errorCodes, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.generateKeys(). which=' + which);
     const alternative = which === 'alt';
     const algField = alternative ? 'pki_alt_key_alg' : 'pki_key_alg';

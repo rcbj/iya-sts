@@ -157,7 +157,7 @@ class WebLocale {
     }
     try {
       return Intl.getCanonicalLocales(text)[0] || '';
-    } catch (e) {
+    } catch {
       // Not a language tag: '' is the answer a caller skips.
       return '';
     }
@@ -175,7 +175,7 @@ class WebLocale {
     let full: Intl.Locale = given;
     try {
       full = given.maximize();
-    } catch (e) {
+    } catch {
       // No likely subtags for it: the tag as given is what is compared.
       full = given;
     }
@@ -308,7 +308,7 @@ class WebLocale {
     let want: TagParts;
     try {
       want = WebLocale.partsOf(tag);
-    } catch (e) {
+    } catch {
       // Not a tag `Intl.Locale` takes: nothing answers it.
       return { chain: [SOURCE], matched: false, direction: 'ltr' };
     }
@@ -375,7 +375,7 @@ class WebLocale {
     (catalogs || []).forEach(function (info) {
       try {
         out.push(WebLocale.partsOf(String(info.tag)));
-      } catch (e) {
+      } catch {
         // A catalog row whose tag is not a locale answers nothing.
         return;
       }

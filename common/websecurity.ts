@@ -469,7 +469,7 @@ class WebSecurity {
     return address;
   }
 
-  private prune(now: number): void {
+  private prune(_now: number): void {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.prune().");
     if (buckets.size < MAX_BUCKETS) {

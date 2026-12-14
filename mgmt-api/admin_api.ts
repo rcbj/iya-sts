@@ -176,8 +176,6 @@ import scopePolicy = require('../common/scope_policy');
 // (#302, #303) — what the gate hands the access-control policy. A library
 // (rule 3).
 import rolePermissions = require('../common/role_permissions');
-// The member types a role may be restricted to (#93), for the enum below.
-import roles = require('../common/roles');
 // The password policy's FIELD TABLE, which the request schema of
 // `save-password-policy` is generated from — for `narrowDoorProperties()`'s
 // reason: a hand-written list of what an operation accepts is a second
@@ -326,8 +324,6 @@ import riskDatasets = require('../risk/risk_datasets');
 import mailTemplates = require('../common/mail_templates');
 import identityAssurance = require('../common/identity_assurance');
 import federation = require('../federation/federation');
-// The consumer provider catalogue (#565): the enum of `create`'s `provider`.
-import consumerProviders = require('../federation/consumer_providers');
 // THE OPENID4VP VERIFIER (#587): `POST /verifications/start` builds its
 // request through the Verifier's own `startVerification()`, and the
 // document's closed sets are its START_VOCABULARY. A converted route module
@@ -397,113 +393,6 @@ const addFormats: any = addFormatsModule;
 const ajv = new Ajv({ strict: false, allErrors: true, coerceTypes: false,
                       verbose: true });
 addFormats(ajv);
-
-// THE FIELD GRID'S OWN SHAPE (#446), which the two `update-fields` actions
-// read beside a JSON `fields` object (`applicationFieldsFrom()`,
-// `fieldsCoveredBy()`): one box per value, `field.<attribute>.<n>`, or one
-// `field.<attribute>` holding a value per line, and `present` naming every
-// field the form drew so an emptied one is cleared. Declared so the static
-// console can send its form as drawn — a member a closed schema does not
-// name is one the console would have to leave out, and a box left out is a
-// value the reader typed and lost.
-const FIELD_GRID_MEMBERS = {
-  present: { type: ['string', 'array'], items: { type: 'string' },
-             description: 'The fields the console\'s form drew, by ' +
-                          'attribute name, space or comma separated or as a ' +
-                          'list: each one is cleared when the form carries ' +
-                          'no value for it.' }
-};
-// THE KERBEROS TRUST RECORD'S FIELDS (#430 Phase 4), the request body of
-// `add` and `update` on `/admin-api/kerberos/trusts`: what the Trusts tab's
-// form posts, under the names `kerberos/krb5_trusts.ts` reads. The lists take
-// a JSON array or the form's text (comma- or line-separated); a checkbox
-// column named `attribute` arrives as `attributes`, and `attributesShown`
-// says the form drew it, so none ticked is an empty list rather than none
-// sent. `forestTrustInfo` is the object, or the form's two text areas.
-const TRUST_FIELDS = {
-    type: 'object',
-    properties: {
-      partnerRealm: { type: 'string',
-                      description: 'The partner Kerberos realm, ' +
-                                   'PARTNER.EXAMPLE.' },
-      netbiosName: { type: 'string',
-                     description: 'Its NetBIOS (flat) name; the realm\'s ' +
-                                  'first label by default.' },
-      partnerSid: { type: 'string',
-                    description: 'Its domain SID, S-1-5-21-a-b-c; a ' +
-                                 'trust realm\'s own by default.' },
-      type: { type: 'string', enum: ['external', 'trust-realm'],
-              description: '`external` — a KDC elsewhere — or ' +
-                           '`trust-realm`, another trust realm of this ' +
-                           'service.' },
-      partnerTrustRealm: { type: 'string',
-                           description: 'For `trust-realm`: that trust ' +
-                                        'realm\'s id.' },
-      direction: { type: 'string',
-                   enum: ['bidirectional', 'inbound', 'outbound'],
-                   description: 'Which keys the record holds.' },
-      keySource: { type: 'string', enum: ['password', 'generate'],
-                   description: 'Where a key it does not hold yet comes ' +
-                                'from.' },
-      password: { type: 'string',
-                  description: 'The shared trust password, for ' +
-                               '`keySource: "password"`. Never shown back.' },
-      attributes: { type: 'array', items: { type: 'string' },
-                    description: '[MS-ADTS] 6.1.6.7.9\'s bits by name.' },
-      attributesShown: { type: 'string',
-                         description: 'Set by the console\'s form: the ' +
-                                      'attribute boxes were drawn.' },
-      suffixes: { type: ['array', 'string'], items: { type: 'string' },
-                  description: 'The DNS suffixes routed to the partner.' },
-      enctypes: { type: ['array', 'string'],
-                  items: { type: ['integer', 'string'] },
-                  description: 'The enctypes its keys are made for, by ' +
-                               'number; AES by default.' },
-      claimsTransformation: { type: 'string',
-                              enum: ['drop-all', 'allow-all'],
-                              description: 'What becomes of a claims set ' +
-                                           'arriving across it.' },
-      forestTrustInfo: { type: ['object', 'string', 'null'],
-                         description: 'A cross-forest trust\'s { domains: ' +
-                                      '[{ sid, dnsName, netbiosName, ' +
-                                      'sidEnabled }], topLevelNames: ' +
-                                      '[{ name, enabled }] }.' },
-      forestDomains: { type: 'string',
-                       description: 'The form\'s text: a domain per line, ' +
-                                    '`<sid> <dns name> <netbios name> ' +
-                                    '[disabled]`.' },
-      forestNames: { type: 'string',
-                     description: 'The form\'s text: a top-level name per ' +
-                                  'line, `<name> [disabled]`.' },
-      enabled: { type: 'boolean',
-                 description: 'Whether it is used; true by default.' }
-    },
-    required: ['partnerRealm'],
-    examples: [{ partnerRealm: 'PARTNER.EXAMPLE', direction: 'bidirectional',
-                 keySource: 'generate', attributes: ['quarantined'],
-                 suffixes: ['partner.example'] }],
-    additionalProperties: false
-};
-
-// The body of the acts that name a trust and nothing else.
-const TRUST_PARTNER_ONLY = {
-  type: 'object',
-  properties: {
-    partnerRealm: { type: 'string',
-                    description: 'The partner Kerberos realm.' }
-  },
-  required: ['partnerRealm'],
-  examples: [{ partnerRealm: 'PARTNER.EXAMPLE' }],
-  additionalProperties: false
-};
-
-const FIELD_GRID_PATTERN = {
-  '^field\\.': { type: ['string', 'array'], items: { type: 'string' },
-                   description: 'The console form\'s boxes: ' +
-                                '`field.<attribute>.<n>` one value each, in ' +
-                                'box order, or `field.<attribute>` with a ' +
-                                'value per line. Merged over `fields`.' }
-};
 
 // ---------------------------------------------------------------------------
 // THE COMPONENTS THE DOCUMENT DEFINES, SO A `$ref` INTO THEM RESOLVES.
@@ -2778,9 +2667,9 @@ class AdminApi {
   // --------------------------------------
   //
   // Two per kind in `admin-core/policy_kinds.ts`, the save's body built from
-  // the kind's own FIELDS. The prose of the two kinds this service defines is
-  // written out; a kind registered later gets the generic sentences, which
-  // are true of every kind because every kind implements the same interface.
+  // the kind's own FIELDS. Each operation's prose is its entry in
+  // `models/api/management.tsp` (#1390); the copy written out here had no
+  // reader left and was deleted (#2744).
   /**
    * Returns the policies resource's action rows, two per policy kind in
    * `admin-core/policy_kinds.ts`, their bodies built from each kind's fields.
@@ -2790,254 +2679,6 @@ class AdminApi {
   policyKindActions() {
     const { log } = this.deps;
     log.debug("Entering AdminApi.policyKindActions().");
-    const PROSE = {
-      password: {
-        save: 'Writes `cn=<profile>,ou=passwordPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there: `default`, or a named ' +
-              'policy, created by its first save (#1236). ' +
-              '`generatedLength` must be at least `minLength`, and ' +
-              '`minSymbols`, `requireUppercase` and `requireDigit` may only ' +
-              'be 0 or false (ASVS 5.0.0 6.2.5). An application ' +
-              '(`appPasswordPolicy`) and a group (`stsPasswordPolicy`) name ' +
-              'a named policy; of those naming one for a person the lowest ' +
-              '`precedence` applies (ties by name), else `default`, and a ' +
-              'reference to a policy the realm does not hold names ' +
-              'nothing, and the rest still rank (STS-AUTHN-0539). A named ' +
-              'policy still named is not removed (STS-AUTHN-0540). **A ' +
-              'change applies to the NEXT password set in this realm and ' +
-              'to nothing already stored**, ' +
-              'which is a hash and cannot be re-checked.',
-        example: { minLength: 14 }
-      },
-      authn: {
-        save: 'Writes `cn=default,ou=authnPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there — in the DEFAULT realm, ' +
-              'the profile every realm without its own follows. At least ' +
-              'one mechanism must be a first factor, and with ' +
-              '`requireSecondFactor: always` at least one a second. ' +
-              '**An email mechanism cannot be turned on while this realm ' +
-              'cannot send mail** (`STS-AUTHN-0244`), and NIST SP 800-63B-4 ' +
-              'section 3.1.3.1 advises against email as an authenticator ' +
-              'at all, which is why both are off by default. There is no ' +
-              '`never`: a person who holds a second factor is always asked ' +
-              'for it.',
-        example: { emailCodeTtlS: 240 }
-      },
-      // #221: the third kind.
-      serviceAccount: {
-        save: 'Writes `cn=default,ou=serviceAccountPolicies` in this ' +
-              'realm\'s directory, REPLACING what is there; a realm with no ' +
-              'entry of its own follows the default realm\'s. Every default ' +
-              'is the more secure one: no second-factor exemption, no ' +
-              'browser sign-in, the rotation switch off, an owner ' +
-              'required. An account that names a push destination is ' +
-              'still rotated on its profile\'s interval. Two rules ' +
-              'read other registers: `generatedLength` may not be below the ' +
-              'password policy\'s `minLength`, and `rotationEnabled` is ' +
-              'refused while the realm has no push destination. The seven ' +
-              '`allow*` door fields say which password doors a service ' +
-              'account may use. **A NAMED profile (#1240)** — `profile` of ' +
-              'lower-case letters, digits and hyphens, with `precedence` — ' +
-              'is this realm\'s own and governs every service account ' +
-              'whose `stsServiceAccountPolicy` names it (set on the ' +
-              'person\'s Policies tab or by `POST ' +
-              '/admin-api/users/set-attribute`; only a service account may ' +
-              'hold it, STS-SVCACCT-0048). A reference the realm does not ' +
-              'hold gets `default` and is logged (STS-SVCACCT-0047), and a ' +
-              'named profile an account still names is not deleted ' +
-              '(STS-SVCACCT-0049).',
-        example: { rotationEnabled: false, allowBrowserSignIn: false }
-      },
-      // #527: the fourth kind.
-      passkey: {
-        save: 'Writes `cn=default,ou=passkeyPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no entry of ' +
-              'its own follows the default realm\'s. `allowUsernameless` ' +
-              '(on by default) offers a passkey sign-in with no username. ' +
-              '`requireUsernameless` (off, #608) makes it the only way in ' +
-              'for an application whose named authentication policy ' +
-              '(`appAuthnPolicy`) lists `webauthn` alone as its first ' +
-              'factor: no username field, and a sign-in naming a person ' +
-              'refused; it needs `allowUsernameless`, and the `default` ' +
-              'profile never applies it to the admin console, the debugger ' +
-              'or the user portal. ' +
-              'While it is off, "Use a security key" asks the authenticator ' +
-              'for a discoverable credential (`residentKey: required`), as ' +
-              '"Create a passkey" always does; while it is on, it asks ' +
-              '`securityKeyResidentKey` (`discouraged`, `preferred` or ' +
-              '`required`, default `required`). `backupEligibility` ' +
-              '(`allow` by default) set to `disallow` refuses a synced ' +
-              '(backup-eligible) passkey at registration and at sign-in. ' +
-              '`enforcePinLength` (off) asks a key for its minimum PIN ' +
-              'length (CTAP 2.1 minPinLength) and holds it to ' +
-              '`minPinLength` (4 to 63); `pinLengthOnlyIfSupported` (off) ' +
-              'accepts a key that does not report. ' +
-              '`enforceAttestationAtSignIn` (off) holds every passkey ' +
-              'sign-in to the attestation rules in force. ' +
-              '`passkeyHints`, `securityKeyHints` and `signInHints` are ' +
-              'the WebAuthn hints each ceremony sends, in order, or `none`. ' +
-              '`enterpriseSerialAttribute` (empty) names the attribute of ' +
-              'a person\'s entry holding their security-key serials, which ' +
-              'a registration\'s trusted enterprise attestation must name. ' +
-              '`userDisplayName`, `rpNameExtras` and `credentialLabel` ' +
-              'are the names a passkey prompt and a new key show. ' +
-              '`aggregateDevices` (on) offers a person\'s passkeys as one ' +
-              'sign-in choice; off, one per passkey. ' +
-              '`postQuantumRequired` (`off`, #718) set to `sign-in` lets ' +
-              'only a post-quantum (ML-DSA) passkey sign a person in, as ' +
-              'the first credential or the second factor, and ' +
-              '`registration-and-sign-in` refuses a classical one at ' +
-              'registration too; refused while the realm offers no ML-DSA ' +
-              '(STS-AUTHN-0357). ' +
-              '`attestationAlgorithms` (`none`, #941, optional) lists the ' +
-              'algorithms a passkey\'s ATTESTATION must be signed with, ' +
-              'statement and every certificate leaf to anchor: ' +
-              '`post-quantum`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, ' +
-              '`slh-dsa`, `composite-ml-dsa`; set, it demands a trusted ' +
-              'statement and refuses any other at registration ' +
-              '(STS-AUTHN-0411), and at sign-in while ' +
-              '`enforceAttestationAtSignIn` is on (STS-AUTHN-0412). ' +
-              '`postQuantumAllowCredentials` (`realm`, ' +
-              '#946; optional) chooses how the passkey step names the ' +
-              'keys while one is required: `narrow` the post-quantum ones ' +
-              'only, `list-and-refuse` every one, a classical assertion ' +
-              'then refused after the ceremony with a page saying why, ' +
-              'and `realm` the realm\'s ' +
-              'webauthn.postQuantumAllowCredentials. ' +
-              '`registrationAlgorithms` (`realm`, #940; optional) is the ' +
-              'ordered list a registration offers this profile\'s people ' +
-              'in place of the realm\'s webauthn.algorithms, and ' +
-              '`registrationMode` (`realm`, #940; optional) is `pq-only` ' +
-              '(ML-DSA only, no classical retry), `pq-first` (ML-DSA, then ' +
-              'the classical algorithms, whatever the realm\'s pqcOnly), ' +
-              '`classical-only` (no ML-DSA, no post-quantum lane) or ' +
-              '`realm` (webauthn.pqcOnly and ' +
-              'webauthn.pqcAlongsideClassical); a passkey outside what the ' +
-              'profile offers is refused at registration (STS-AUTHN-0432). ' +
-              '`clientRules` (empty, #1112; optional) names the clients — ' +
-              '`<browser> on <system>`, each a family or `*` with an ' +
-              'optional major-version range, `;` between rules — whose ' +
-              'registrations offer the list less ML-DSA, where a classical ' +
-              'passkey is allowed. ' +
-              '`credProtect` (`none`, #1955; optional) asks a ' +
-              'registration\'s authenticator for CTAP 2.1 credential ' +
-              'protection at `userVerificationOptional`, ' +
-              '`userVerificationOptionalWithCredentialIDList` or ' +
-              '`userVerificationRequired`, and records the level the ' +
-              'key reports; `enforceCredProtect` (off; optional) asks ' +
-              'the browser to enforce it and refuses a key reporting a ' +
-              'lower level (STS-AUTHN-0559), and is refused on while ' +
-              '`credProtect` is `none` (STS-AUTHN-0560). ' +
-              'Refused: `classical-only` with `postQuantumRequired` not ' +
-              '`off` or with `attestationAlgorithms` set (STS-AUTHN-0430), ' +
-              'and `pq-only` or `pq-first` where the list offered names no ' +
-              'ML-DSA (STS-AUTHN-0431).',
-        example: { allowUsernameless: false, requireUsernameless: false,
-                   securityKeyResidentKey: 'required',
-                   backupEligibility: 'allow',
-                   enforcePinLength: false, minPinLength: 4,
-                   pinLengthOnlyIfSupported: false,
-                   enforceAttestationAtSignIn: false,
-                   passkeyHints: 'client-device,hybrid',
-                   securityKeyHints: 'security-key', signInHints: 'none',
-                   enterpriseSerialAttribute: '',
-                   userDisplayName: 'displayName, givenName sn',
-                   rpNameExtras: 'none', credentialLabel: '',
-                   aggregateDevices: true, postQuantumRequired: 'off',
-                   attestationAlgorithms: 'none',
-                   postQuantumAllowCredentials: 'realm',
-                   registrationAlgorithms: 'realm',
-                   registrationMode: 'realm', lanes: 'realm',
-                   clientRules: '', credProtect: 'none',
-                   enforceCredProtect: false }
-      },
-      // #539: the fifth kind, with named profiles an application or a
-      // group names (#1238).
-      locale: {
-        save: 'Writes `cn=<profile>,ou=localePolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no ' +
-              '`default` of its own follows the default realm\'s, and named ' +
-              'profiles are the realm\'s own. `defaultLocale` (`en`) is a ' +
-              'BCP 47 language tag: the language a page falls back to, and ' +
-              'mail to a person who names none is written in. ' +
-              '`populatePreferredLanguage` (on) gives a person created ' +
-              'without a `preferredLanguage` that tag. A named profile ' +
-              'carries a `precedence` (1 to 1000, 100 when left out) and ' +
-              'lists nothing: an application names it in ' +
-              '`appLocalePolicy` and a group in `stsLocalePolicy`, and of ' +
-              'those naming one for a page the lowest precedence applies, ' +
-              'else `default`. A named profile something names is not ' +
-              'deleted (STS-I18N-0014).',
-        example: { defaultLocale: 'fr-CA', populatePreferredLanguage: true }
-      },
-      // #396: the sixth kind, with two acts of its own for the realm's
-      // custom attributes.
-      attributes: {
-        save: 'Writes `cn=default,ou=attributePolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no entry of ' +
-              'its own follows the default realm\'s, and the built-in ' +
-              'default is `givenName, sn, mail`. `requiredAttributes` is ' +
-              'the list (an array, or comma-separated) of attributes every ' +
-              'person must hold besides `uid`, `cn` and `sn`, which are ' +
-              'always required; a name a person here cannot be given a ' +
-              'value for — `userPassword`, a binary attribute, `memberOf`, ' +
-              'an `sts` attribute, or a custom attribute this realm does ' +
-              'not define — is refused (STS-LDAP-0166). **Enforced in ' +
-              'product mode**: a create without one is refused at every ' +
-              'door (STS-LDAP-0162), and an edit may not take one away ' +
-              '(STS-LDAP-0164). `GET /admin-api/policies?missing=count` ' +
-              'counts the people who lack one, where the directory is held ' +
-              'in memory.',
-        example: { requiredAttributes: ['givenName', 'sn', 'mail'] }
-      },
-      // #1096: the seventh kind, with named profiles chosen by group.
-      postLogin: {
-        save: 'Writes `cn=<profile>,ou=postLoginPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no ' +
-              '`default` of its own follows the default realm\'s, and named ' +
-              'profiles are the realm\'s own. **Off by default** ' +
-              '(`enabled`). On, a person the profile reaches who is due the ' +
-              '`activity` is asked after signing in, before being sent back ' +
-              'to the application: `pqc-passkey-migration` asks a person ' +
-              'holding a classical passkey and no post-quantum one to ' +
-              'register an ML-DSA passkey, and — per `noPasskey` — a ' +
-              'person holding none to register one. A passkey has no role ' +
-              '(#1135): `noPasskeyRole` is accepted and ignored. Skip puts ' +
-              'it off ' +
-              '`snoozeDays`; once `graceDays` (0 = never) have passed since ' +
-              'the person\'s first invitation Skip is refused ' +
-              '(STS-AUTHN-0474) and the sign-in is held until it is done, ' +
-              'and a door that cannot ask for it refuses the sign-in ' +
-              '(STS-AUTHN-0473). A named profile carries a ' +
-              '`precedence` and nothing else: a group names it in ' +
-              '`stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) ' +
-              'and an application in `appPostLoginPolicy` ' +
-              '(`POST /admin-api/applications/set`). Of the profile the ' +
-              'application signed in to names and those the person\'s ' +
-              'groups name the lowest `precedence` wins, so a named ' +
-              'profile with `enabled` off excludes them; a started ' +
-              'activity\'s mail and the progress report know no ' +
-              'application and select by the groups alone. A profile ' +
-              'something names is not deleted (STS-AUTHN-0543). ' +
-              '`method` (#1100) is how a classical passkey is migrated: ' +
-              '`upgrade` (proved once, then replaced ' +
-              'in place on its authenticator), `alongside` (an ML-DSA ' +
-              'passkey beside it) or `automatic` (the lanes decide). ' +
-              '`attestation` (#1102): `post-quantum` counts an ML-DSA ' +
-              'passkey as migrated only where its recorded attestation is ' +
-              'post-quantum too. `noPasskeyFallback` (#1103): `classical` ' +
-              'offers a person with no passkey a classical retry where ' +
-              'their device cannot make ML-DSA. The mail-encryption ' +
-              'activity (#2009) is a block of its own with its own switch ' +
-              '(`mailEnabled`, off by default), which a save may leave ' +
-              'out to keep what the profile stored; so is the PIV ' +
-              're-issue (#2009, `pivEnabled`).',
-        example: { enabled: true, activity: 'pqc-passkey-migration',
-                   snoozeDays: 7, graceDays: 30, noPasskey: 'invite',
-                   method: 'automatic',
-                   attestation: 'any', noPasskeyFallback: 'none' }
-      }
-    };
     const cap = function (text) {
       log.debug("Entering cap().");
       log.debug("Leaving cap().");
@@ -3050,11 +2691,6 @@ class AdminApi {
     const out: Array<IyaApi.ActionOf<AdminOps>> = [];
     policyKinds.list().forEach(function (kind) {
       const module = kind.module;
-      const prose = PROSE[kind.id] || {
-        save: 'Writes this kind\'s `cn=default` under `' + kind.container +
-              '`, REPLACING what is there.',
-        example: {}
-      };
       // A KIND WITH NAMED PROFILES (#535, the passkey policy) takes any
       // profile name and the selectors; the others have `default` only.
       const named = Array.isArray(module.SELECTORS);
@@ -3255,8 +2891,6 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.claimSetActions(). " + family.sets.length +
               " set(s).");
-    const noun = family.noun;
-    const setField = { type: 'string', enum: family.sets.slice() };
     const rows: Array<IyaApi.ActionOf<AdminOps, K>> = [
       { action: 'add', operationId: family.ids.add },
       { action: 'add-attribute-claim', operationId: family.ids.addAttribute },
@@ -3634,11 +3268,11 @@ class AdminApi {
    * @returns the table
    */
   buildRoutes(): any[] {
-    const { log, baseUrlOf, config, spec, adminViews, errorCodes,
+    const { log, baseUrlOf, spec, adminViews, errorCodes,
             encryptionAdmin, databaseAdmin, secretsAdmin, debuggerAdmin,
             cachesAdmin, parseBody, loadApiExplorer, admin, adminActions, rbac, helpers,
             realms, stats, resourceMetadata, applications, loadGnapConsole, pki,
-            pkiAdmin, certificateViews, passwordPolicy, loadAcmeApi, loadEstApi,
+            pkiAdmin, certificateViews, loadAcmeApi, loadEstApi,
             loadScepApi, loadOidfedApi, loadOauth2MonitorApi,
             loadGrantManagementApi, loadClaimsProvidersApi,
             loadAttributeSourcesApi, loadSecretDestinationsApi, loadAuthzenApi,
@@ -3647,8 +3281,7 @@ class AdminApi {
             loadHardwareTokensApi, loadOpenPgpApi,
             loadAuditExportApi, loadBrandingApi,
             loadScimClientsApi,
-            loadProviderCommandsApi, loadSsfTransmittersApi,
-            federation } = this.deps;
+            loadProviderCommandsApi, loadSsfTransmittersApi } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.buildRoutes().");
     const closed = this.closedLists();
@@ -13571,7 +13204,7 @@ class AdminApi {
    * @param app - the express app
    */
   registerGate(app: RouteApp): void {
-    const { log, errorCodes, realms, STS, stsCrypto, jwtAccessToken,
+    const { log, errorCodes, realms, jwtAccessToken,
             mtls, dpop, senderConstraints, accessGate,
             rolePermissions } = this.deps;
     const self = this;

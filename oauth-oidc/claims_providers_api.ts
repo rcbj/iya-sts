@@ -18,8 +18,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface ClaimsProvidersApiDeps {
@@ -32,32 +30,6 @@ interface ClaimsProvidersApiDeps {
 }
 
 const BASE = '/admin-api';
-
-const PROVIDER_PROPERTIES = {
-  id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$',
-        description: 'The provider\'s id in this realm, its `_claim_sources` ' +
-                     'key.' },
-  name: { type: 'string', maxLength: 200 },
-  issuer: { type: 'string', maxLength: 2048,
-            description: 'Its OpenID Provider issuer.' },
-  discover: { type: 'boolean', description: 'Fill the endpoints left empty ' +
-              'from the issuer\'s discovery document.' },
-  authorizationEndpoint: { type: 'string', maxLength: 2048 },
-  tokenEndpoint: { type: 'string', maxLength: 2048 },
-  claimsEndpoint: { type: 'string', maxLength: 2048,
-                    description: 'Its UserInfo endpoint.' },
-  jwksUri: { type: 'string', maxLength: 2048 },
-  clientId: { type: 'string', maxLength: 512,
-              description: 'This realm\'s client_id at the provider.' },
-  clientSecret: { type: 'string', maxLength: 1024,
-                  description: 'Sealed where keys persist; never returned.' },
-  authMethod: { type: 'string', enum: ['client_secret_basic',
-                                       'client_secret_post', 'none'] },
-  scope: { type: 'string', maxLength: 1024 },
-  claims: { type: 'array', items: { type: 'string', maxLength: 128 },
-            description: 'The claim names it supplies.' },
-  delivery: { type: 'string', enum: ['aggregated', 'distributed'] }
-};
 
 /**
  * The `/admin-api/claim-providers` operations: the Claims Provider register,
