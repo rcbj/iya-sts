@@ -214,7 +214,6 @@ const pagingOf = adminViews.pagingOf;
 const pagingJson = adminViews.pagingJson;
 const pagedRows = adminViews.pagedRows;
 const tokensView = adminViews.tokensView;
-const sessionProtocolsIn = adminViews.sessionProtocolsIn;
 const sessionsView = adminViews.sessionsView;
 const DEFAULT_PER_PAGE = adminViews.DEFAULT_PER_PAGE;
 const DELEGATION_PER_PAGE = adminViews.DELEGATION_PER_PAGE;
@@ -223,27 +222,21 @@ const auditView = adminViews.auditView;
 const errorCodesView = adminViews.errorCodesView;
 const usedAssertionsView = adminViews.usedAssertionsView;
 const delegationView = adminViews.delegationView;
-const delegationPolicyView = adminViews.delegationPolicyView;
 const clusterSummary = adminViews.clusterSummary;
 const permissionGroupsView = adminViews.permissionGroupsView;
 const queryOne = adminViews.queryOne;
 const chooserMatches = adminViews.chooserMatches;
 const claimsRequestPreview = adminViews.claimsRequestPreview;
-const claimsRequestJson = adminViews.claimsRequestJson;
 const userinfoClaimsJson = adminViews.userinfoClaimsJson;
 const signalsJson = adminViews.signalsJson;
-const signalsState = adminViews.signalsState;
 const ssfJson = adminViews.ssfJson;
 const ssfDeadLettersJson = adminViews.ssfDeadLettersJson;
 const caepJson = adminViews.caepJson;
 const caepSessionsState = adminViews.caepSessionsState;
 const caepApplicationsState = adminViews.caepApplicationsState;
-const caepSessionsJson = adminViews.caepSessionsJson;
 const riscJson = adminViews.riscJson;
 const riscAccountsState = adminViews.riscAccountsState;
 const riscApplicationsState = adminViews.riscApplicationsState;
-const riscAccountsJson = adminViews.riscAccountsJson;
-const spiffeListeners = adminViews.spiffeListeners;
 const spiffeJson = adminViews.spiffeJson;
 const spiffeEntriesJson = adminViews.spiffeEntriesJson;
 const spiffeAgentsJson = adminViews.spiffeAgentsJson;
@@ -252,19 +245,12 @@ const spiffeSelectorText = adminViews.spiffeSelectorText;
 const newUserContainer = adminViews.newUserContainer;
 const CREDENTIAL_CHOICES = adminViews.CREDENTIAL_CHOICES;
 const knownUserKeys = adminViews.knownUserKeys;
-const saml2ServiceProviders = adminViews.saml2ServiceProviders;
 const saml2Facts = adminViews.saml2Facts;
 const valuesFor = adminViews.valuesFor;
-const saml11RelyingParties = adminViews.saml11RelyingParties;
 const saml11Facts = adminViews.saml11Facts;
 const asDriftRows = adminViews.asDriftRows;
-const asTruthRequest = adminViews.asTruthRequest;
 const pageParamsOf = adminViews.pageParamsOf;
-const NOT_A_VIEW = adminViews.NOT_A_VIEW;
 const applicationPermissionsState = adminViews.applicationPermissionsState;
-const federationRow = adminViews.federationRow;
-const peopleRows = adminViews.peopleRows;
-const mergeFactors = adminViews.mergeFactors;
 /**
  * Builds a query string from the current parameters plus overrides, empty
  * values omitted; admin_views.ts's queryWith(), re-exported for the pages
@@ -276,36 +262,24 @@ const queryWith = adminViews.queryWith;
  * admin_views.ts; `?per=` overrides it.
  */
 const DEFAULT_BLOCKS_PER_PAGE = adminViews.DEFAULT_BLOCKS_PER_PAGE;
-const sessionRowsFor = adminViews.sessionRowsFor;
-const tokensBySession = adminViews.tokensBySession;
-const logoutInventoryFor = adminViews.logoutInventoryFor;
 const logoutFamilies = adminViews.logoutFamilies;
 
-const claimSetsJson = adminViews.claimSetsJson;
 const claimsJson = adminViews.claimsJson;
 const claimsPreviewUser = adminViews.claimsPreviewUser;
 const claimsRequestParameter = adminViews.claimsRequestParameter;
 const consentView = adminViews.consentView;
 const consoleRpSession = adminViews.consoleRpSession;
-const cryptoView = adminViews.cryptoView;
-const directoryPageJson = adminViews.directoryPageJson;
 const gateStateFor = adminViews.gateStateFor;
-const keysExport = adminViews.keysExport;
-const keysView = adminViews.keysView;
 const metricsJson = adminViews.metricsJson;
 const permissionsView = adminViews.permissionsView;
 const realmJson = adminViews.realmJson;
-const realmRootUrl = adminViews.realmRootUrl;
-const realmSettingRows = adminViews.realmSettingRows;
 const realmsJson = adminViews.realmsJson;
 const rolesPreview = adminViews.rolesPreview;
 const rolesRegister = adminViews.rolesRegister;
-const rolesView = adminViews.rolesView;
 const samlAssertionSeconds = adminViews.samlAssertionSeconds;
 const samlAssertionsJson = adminViews.samlAssertionsJson;
 const samlAttributesJson = adminViews.samlAttributesJson;
 const scimJson = adminViews.scimJson;
-const scimMappingRow = adminViews.scimMappingRow;
 const scimMonitorJson = adminViews.scimMonitorJson;
 const signOnSessionRows = adminViews.signOnSessionRows;
 const tokenLifetimesJson = adminViews.tokenLifetimesJson;
@@ -313,47 +287,27 @@ const tokenSetView = adminViews.tokenSetView;
 const vcJson = adminViews.vcJson;
 const vcPreviewUser = adminViews.vcPreviewUser;
 const vpConfigJson = adminViews.vpConfigJson;
-const xacmlDecideView = adminViews.xacmlDecideView;
-const xacmlEditorView = adminViews.xacmlEditorView;
-const xacmlMonitorView = adminViews.xacmlMonitorView;
-const xacmlPepsView = adminViews.xacmlPepsView;
-const xacmlPoliciesView = adminViews.xacmlPoliciesView;
-const xacmlView = adminViews.xacmlView;
 
-const APPLICATION_ACTIONS = adminActions.APPLICATION_ACTIONS;
 const CONSENT_ACTIONS = adminActions.CONSENT_ACTIONS;
-const FIELD_PREFIX = adminActions.FIELD_PREFIX;
-const FORM_FURNITURE = adminActions.FORM_FURNITURE;
-const MFA_ACTIONS = adminActions.MFA_ACTIONS;
 const PERMISSION_ACTIONS = adminActions.PERMISSION_ACTIONS;
 const ROLE_ACTIONS = adminActions.ROLE_ACTIONS;
 const ROLE_MEMBER_KINDS = adminActions.ROLE_MEMBER_KINDS;
 const SAML11_RP_KIND = adminActions.SAML11_RP_KIND;
 const SAML2_SP_KIND = adminActions.SAML2_SP_KIND;
-const SAML_ASSERTION_KEYS = adminActions.SAML_ASSERTION_KEYS;
 const SAML_ASSERTION_SETTINGS = adminActions.SAML_ASSERTION_SETTINGS;
 /**
  * The actions the console's own Shared Signals inbox takes, from
  * admin_actions.ts.
  */
 const SIGNALS_CONSOLE_ACTIONS = adminActions.SIGNALS_CONSOLE_ACTIONS;
-const SPIFFE_AGENT_ACTIONS = adminActions.SPIFFE_AGENT_ACTIONS;
-const SPIFFE_ENTRY_ACTIONS = adminActions.SPIFFE_ENTRY_ACTIONS;
-const SPIFFE_FIELD_ATTRIBUTES = adminActions.SPIFFE_FIELD_ATTRIBUTES;
-const TOKEN_LIFETIME_KEYS = adminActions.TOKEN_LIFETIME_KEYS;
-const USERS_ACTIONS = adminActions.USERS_ACTIONS;
-const USER_FIELD_PREFIX = adminActions.USER_FIELD_PREFIX;
-const applicationFieldsFrom = adminActions.applicationFieldsFrom;
 const applicationsAction = adminActions.applicationsAction;
 const asAction = adminActions.asAction;
 const caepAction = adminActions.caepAction;
 const claimsAction = adminActions.claimsAction;
 const configAction = adminActions.configAction;
-const configKnows = adminActions.configKnows;
 const configSettingFor = adminActions.configSettingFor;
 const consentAction = adminActions.consentAction;
 const federationAction = adminActions.federationAction;
-const fieldToAttribute = adminActions.fieldToAttribute;
 const groupsAction = adminActions.groupsAction;
 /**
  * Reads the `jti` out of a pasted token, or takes the text as a jti;
@@ -361,13 +315,10 @@ const groupsAction = adminActions.groupsAction;
  */
 const jtiFrom = adminActions.jtiFrom;
 const logoutAction = adminActions.logoutAction;
-const mfaAction = adminActions.mfaAction;
-const noXacml = adminActions.noXacml;
 const permissionsAction = adminActions.permissionsAction;
 const rbacAction = adminActions.rbacAction;
 const realmsAction = adminActions.realmsAction;
 const riscAction = adminActions.riscAction;
-const roleMemberKindOf = adminActions.roleMemberKindOf;
 const rolesAction = adminActions.rolesAction;
 const saml11Action = adminActions.saml11Action;
 const saml2Action = adminActions.saml2Action;
@@ -377,13 +328,9 @@ const sessionsAction = adminActions.sessionsAction;
 const signalsAction = adminActions.signalsAction;
 const spiffeAgentsAction = adminActions.spiffeAgentsAction;
 const spiffeBrokersAction = adminActions.spiffeBrokersAction;
-const spiffeCommaList = adminActions.spiffeCommaList;
 const spiffeEntriesAction = adminActions.spiffeEntriesAction;
-const spiffeUnknownAction = adminActions.spiffeUnknownAction;
 const spiffeAction = adminActions.spiffeAction;
-const SPIFFE_ACTIONS = adminActions.SPIFFE_ACTIONS;
 const ssfAction = adminActions.ssfAction;
-const sweepText = adminActions.sweepText;
 const tokenAction = adminActions.tokenAction;
 const tokenLifetimesAction = adminActions.tokenLifetimesAction;
 const truthy = adminActions.truthy;
@@ -391,7 +338,6 @@ const userFieldsFrom = adminActions.userFieldsFrom;
 const usersAction = adminActions.usersAction;
 const vcAction = adminActions.vcAction;
 const vpConfigAction = adminActions.vpConfigAction;
-const xacmlAction = adminActions.xacmlAction;
 import config = require('../common/config');
 // #480: the names this service signs under, in one place (a library).
 import IssuerNames = require('../common/issuer_names');
@@ -785,11 +731,6 @@ import krb5Principals = require('../kerberos/krb5_principals');
 // requires only `config`, `bunyan` and zod, so it closes no cycle here and
 // moves nothing in the route order.
 import validation = require('../common/validation');
-// THE CLOSED SETS a console form is held to (#86). A LEAF (rule 3) requiring
-// only `bunyan`; `mgmt-api/admin_api.ts` fills its register at wire time from
-// the OpenAPI table, and the check below reads it. A register both modules
-// require in the ordinary direction, not a slot: neither calls the other.
-import closedSets = require('../common/closed_sets');
 import InstanceSlot = require('../common/instance_slot');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
@@ -5162,7 +5103,7 @@ class AdminConsole {
    * @returns the shell answer
    */
   shellJson(req, gate?, nav?) {
-    const { log, realms, config, rbac, gateStateFor, persistence } = this.deps;
+    const { log, realms, rbac, gateStateFor, persistence } = this.deps;
     log.debug("Entering AdminConsole.shellJson().");
     const navState = nav !== undefined ? nav
       : (req ? gateStateFor(req) : null);
@@ -5769,7 +5710,7 @@ class AdminConsole {
    *   sessions and users, and the path of every page
    */
   consoleJson(opts?) {
-    const { log, stats, config, sessions, credentials } = this.deps;
+    const { log, stats, sessions, credentials } = this.deps;
     log.debug("Entering AdminConsole.consoleJson().");
     // `opts` (2026-10-21): the snapshot's user rows and the directory's tally
     // asked asynchronously, by `consoleJsonAsync()`.
@@ -6465,7 +6406,6 @@ class AdminConsole {
   setDirectoryReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setDirectoryReader().");
-    directoryReader = fn;
     // AND THE READ LAYER, which needs it for the new-person answer.
     adminViews.setDirectoryReader(fn);
     log.debug("A directory reader was installed; a user's page will now show " +
@@ -6482,7 +6422,6 @@ class AdminConsole {
   setGroupReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setGroupReader().");
-    groupReader = fn;
     // AND THE READ LAYER, for the groups answer.
     adminViews.setGroupReader(fn);
     log.debug("A group reader was installed; /admin/groups will now show the " +
@@ -6499,7 +6438,6 @@ class AdminConsole {
   setSpiffeReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setSpiffeReader().");
-    spiffeReader = fn;
     // AND THE READ LAYER, which draws the three SPIFFE reports out of the same
     // reader — see admin-core/admin_views.ts.
     adminViews.setSpiffeReader(fn);
@@ -6539,7 +6477,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setCryptoReporter(). Refused.");
       return;
     }
-    cryptoReporter = reporter;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setCryptoReporter(reporter);
@@ -6608,7 +6545,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setLogoutReader().");
       return;
     }
-    logoutReader = reader;
     // AND THE ACTION LAYER, which needs the same object and is handed it
     // from here rather than asking for it — see the header of
     // admin-core/admin_actions.ts. One statement, two destinations: this is
@@ -6646,7 +6582,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setXacmlPages().");
       return;
     }
-    xacmlPages = parts;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setXacmlPages(parts);
@@ -6686,7 +6621,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setDirectoryPages().");
       return;
     }
-    directoryPages = views;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setDirectoryPages(views);
@@ -6704,7 +6638,6 @@ class AdminConsole {
   setScimReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setScimReader().");
-    scimReader = fn;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setScimReader(fn);
@@ -6722,7 +6655,6 @@ class AdminConsole {
   setDirectoryWriter(fn) {
     const { log, adminViews, adminActions } = this.deps;
     log.debug("Entering AdminConsole.setDirectoryWriter().");
-    directoryWriter = fn;
     // AND THE READ LAYER, which needs it for the new-person answer.
     adminViews.setDirectoryWriter(fn);
     // AND THE ACTION LAYER, which needs the same object and is handed it
@@ -6765,7 +6697,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setGroupWriter(). Refused.");
       return;
     }
-    groupWriter = given;
     // AND THE READ LAYER, for the groups answer.
     adminViews.setGroupWriter(given);
     // AND THE ACTION LAYER, which needs the same object and is handed it
@@ -7151,7 +7082,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setRolePreviewer(). Refused.");
       return false;
     }
-    rolePreviewer = hooks;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setRolePreviewer(hooks);
@@ -7789,7 +7719,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setTruststore(). Refused.");
       return false;
     }
-    truststore = value;
     // One statement, two destinations, and this is the only place either is
     // written — the arrangement every forwarded collaborator here keeps, and
     // what tests/admin_actions_layer.js asserts.
@@ -9082,56 +9011,6 @@ WIRE_STEPS.push(function (instance: AdminConsole): void {
   SETTING_HOME_PROBLEMS = instance.checkSettingHomes();
 });
 
-// The two measurements the folds below are decided by. They are declared
-// HERE, above everything, rather than beside note() where they are read:
-// several of this file's module-level constants are built by calling note()
-// and warn() (at require time until #50's R2; in `WIRE_STEPS` now, which a
-// default instance runs at the end of this module's load), and a `const` is
-// in its temporal dead zone until the line that declares it runs — so a
-// definition beside the function throws `Cannot access before
-// initialization` while the module is still loading, which takes the whole
-// service down (rule 1).
-// The three measures a fold is decided against are `admin-ui/web_kit.ts`'s
-// since #446; `bullet()` below still reads the first.
-const ONE_LINE_CHARS = WebKit.ONE_LINE_CHARS;
-
-// THE LIST PARAMETERS each section's drill-down carries back: the kit's
-// since #446 (`web_kit.ts`, with its reasoning), so a page drawn in a
-// browser carries the same names.
-const LIST_PARAMS = WebKit.LIST_PARAMS;
-
-// WHAT SCROLLS THE SIDEBAR TO THE PAGE YOU ARE ON (2026-09-05).
-//
-// `nav` is its own scroll container — `.side` is sticky and the card inside it
-// has `overflow-y:auto`, which is what stops a long list pushing the page down
-// — and a scroll container starts at the TOP on every load. So navigating to a
-// page low in the list left that page's own entry below the fold: the reader
-// arrived somewhere and the list did not show where.
-//
-// **`autofocus` is the whole mechanism and it needs no script**, which is why
-// this console can have it at all: a browser scrolls a focused element into
-// view, including scrolling the ancestor container it lives in. It adds no
-// scripted page to the root CLAUDE.md's list and `script-src 'none'` is
-// untouched.
-//
-// **`tabindex="-1"` is what makes it safe.** The active item is a `<span>`
-// when it is the page being drawn, and a span is not focusable without it — so
-// autofocus alone would do nothing. `-1` rather than `0` because the element
-// must be focusABLE without joining the TAB ORDER: it is the page you are
-// already on, so a keyboard user tabbing through the nav should reach the
-// links they can go to and not stop on the one they are standing on.
-//
-// **It is the only `autofocus` in this console**, which was checked rather
-// than assumed: two of them and the first in document order wins, so one added
-// to a form field on some page would silently stop working the day somebody
-// added another. If a page ever needs to focus a field on load, that page has
-// to opt this one OUT rather than compete with it.
-//
-// `scroll-margin` in the stylesheet keeps it off the container's own edge, so
-// what is revealed is the item with its neighbours around it rather than the
-// item flush against the top where it reads as the start of the list.
-const ACTIVE_NAV_FOCUS = ' tabindex="-1" autofocus';
-
 // ---------------------------------------------------------------------------
 // THE BANNER EVERY PAGE CARRIES, AND IT NOW HAS THREE THINGS TO SAY RATHER THAN
 // ONE.
@@ -9164,6 +9043,7 @@ const ACTIVE_NAV_FOCUS = ' tabindex="-1" autofocus';
 // and the guard that let the request through cannot come to disagree about who
 // somebody is.
 // ---------------------------------------------------------------------------
+// oxlint-disable-next-line no-unused-vars -- kept on purpose; see above
 let OPEN_BANNER: string;
 WIRE_STEPS.push(function (instance: AdminConsole): void {
   OPEN_BANNER =
@@ -9223,8 +9103,6 @@ let consoleScriptPacked: { br: Buffer | null, gzip: Buffer | null } | null =
 // The country outlines Geolocation's map is drawn over, and their
 // precompressed forms, read once (`/admin/geo-outlines.json`).
 let geoOutlinesFile: ReturnType<typeof ShellDocument.readFile> | null = null;
-
-const REALM_SWITCH_PATH = '/admin/realm-switch';
 
 // WHERE THE PERSON READING THIS CONSOLE FINDS THEIR OWN ACCOUNT (2026-09-10).
 //
@@ -9297,9 +9175,6 @@ const PORTAL_PATH = '/portal';
 // the first twenty with the total beside them, which is what the select showed
 // in one line rather than in a column.
 // ---------------------------------------------------------------------------
-// The number itself lives in admin-core/admin_views.ts since 2026-09-13, so
-// that /admin-api/rbac's `candidates` pages by the same twenty the pane does.
-const CHOOSER_HITS = adminViews.CHOOSER_HITS;
 
 // ---------------------------------------------------------------------------
 // GET /admin/users — who this service has authenticated, and one of them in
@@ -9355,7 +9230,6 @@ const CHOOSER_HITS = adminViews.CHOOSER_HITS;
 // ---------------------------------------------------------------------------
 
 // The subjects a listener warning names are `web_groups.ts`'s (#446).
-let directoryReader = null;
 
 // The groups pages read through their own slot, installed the same way and by
 // the same module, for the reason above: this file must not require
@@ -9366,7 +9240,6 @@ let directoryReader = null;
 // it with only one of them silently disabling the other. A missing slot is
 // already handled — each page says "no directory is loaded" — and two of those
 // are cheaper than one half-filled reader nothing reports.
-let groupReader = null;
 
 // The SPIFFE listeners, through a slot for the reason given beside the
 // requires above: this file must not require spiffe_server.js. What it holds
@@ -9374,7 +9247,6 @@ let groupReader = null;
 // SOCKETS, which neither this page nor /admin/sts-metadata can see any other
 // way, so a page without this reports "nothing bound" and cannot tell that
 // from a listener whose port was taken.
-let spiffeReader = null;
 
 
 // ---------------------------------------------------------------------------
@@ -9419,9 +9291,6 @@ let spiffeReader = null;
 // that does not exist, and only one of them is a wiring mistake somebody can
 // fix.
 // ---------------------------------------------------------------------------
-let cryptoReporter = null;
-
-let logoutReader = null;
 
 // ---------------------------------------------------------------------------
 // THE NINTH SLOT: THE DIRECTORY PAGES' OWN VIEWS, FOR THE MANAGEMENT API —
@@ -9496,8 +9365,6 @@ let logoutReader = null;
 const XACML_PAGE_PARTS = ['overview', 'policies', 'editor', 'peps', 'decide',
                           'monitor', 'action'];
 
-let xacmlPages = null;
-
 // EIGHT SINCE 2026-09-05. The three added that day — `roles`, `policies` and
 // `peps` — are the containers whose owning modules published a SCHEMA that
 // nothing drew: `common/roles.js`, `xacml/xacml_store.ts` and
@@ -9509,8 +9376,6 @@ let xacmlPages = null;
 const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
                               'federations', 'spiffe', 'roles', 'policies',
                               'peps', 'devices'];
-
-let directoryPages = null;
 
 // The SCIM slot (the FOURTH, and the third of the ones that READ). Same
 // direction and same reason as the directory readers above, and it passes
@@ -9526,7 +9391,6 @@ let directoryPages = null;
 // in the module that implements them, and this page renders them. A console
 // page carrying its own copy of what "active: false" does would be the copy
 // that stops being true — as "deactivates nobody" did on 2026-09-17.
-let scimReader = null;
 
 // And the one that WRITES, which is the third of these and the only one of the
 // three that changes anything. Same direction and same reason as the two above
@@ -9540,7 +9404,6 @@ let scimReader = null;
 // refusal of one that is already here, live in that function so that this form,
 // the management API and an `ldapadd` cannot come to disagree about the same
 // name.
-let directoryWriter = null;
 
 // ---------------------------------------------------------------------------
 // AND THE GROUP HALF (2026-09-06) — THE TWELFTH SLOT ON THIS FILE.
@@ -9579,7 +9442,6 @@ let directoryWriter = null;
 const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
                               'addGroupOwner', 'removeGroupOwner',
                               'setGroupMail', 'setGroupPolicy'];
-let groupWriter = null;
 
 // The rule cell, the caveat and the links both groups pages carry are
 // `web_groups.ts`'s (#446).
@@ -9747,7 +9609,6 @@ let groupWriter = null;
 // says the XACML family is not loaded in this process, which is the honest
 // answer and the same one `issuance_gate.check()` gives: nothing is gated.
 // ---------------------------------------------------------------------------
-let rolePreviewer = null;
 
 
 
@@ -9929,7 +9790,6 @@ let signalsReporter = null;
 // configuration of listeners only that process holds. A worker installs this
 // slot too — it runs the same stack — and is never asked.
 // ---------------------------------------------------------------------------
-let truststore = null;
 
 
 // ---------------------------------------------------------------------------
