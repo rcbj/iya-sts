@@ -229,6 +229,7 @@ async function boot() {
           try {
             parsed = JSON.parse(text);
           } catch (e) {
+            log.debug("Caught in boot(): " + ((e && e.message) || e));
             // A page, not JSON; the text is what is read.
             parsed = null;
           }
@@ -768,6 +769,7 @@ async function boot() {
       try {
         payload.vp_token = JSON.parse(payload.vp_token);
       } catch (e) {
+        log.debug("Caught in boot(): " + ((e && e.message) || e));
         // A malformed vp_token a test sends on purpose travels as it is.
         payload.vp_token = String(payload.vp_token);
       }

@@ -76,7 +76,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw.toString('utf8'));
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -174,7 +174,7 @@ function childMain() {
     let unpacked = null;
     try {
       unpacked = zlib.brotliDecompressSync(r.raw);
-    } catch (e) {
+    } catch {
       // Not brotli; the finding says so.
       unpacked = null;
     }

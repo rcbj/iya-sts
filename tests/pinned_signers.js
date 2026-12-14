@@ -92,7 +92,8 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             json = null;
           }
           resolve({ status: res.statusCode, text: text, json: json });
@@ -391,7 +392,8 @@ function childMain() {
         nodeCrypto.createPublicKey({ key: { kty: entry.kty, n: entry.n,
                                             e: entry.e }, format: 'jwk' }),
         { algorithms: ['RS256'] });
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       verified = false;
     }
     note(entry && verified,
@@ -403,7 +405,8 @@ function childMain() {
       x5cHolds = first.publicKey.export({ type: 'spki', format: 'der' })
         .equals(nodeCrypto.createPublicKey(joseKey.privateKey)
           .export({ type: 'spki', format: 'der' })) && entry.x5c.length >= 2;
-    } catch (e) {
+    } catch {
+      // An unreadable chain does not hold the key; the note reports it.
       x5cHolds = false;
     }
     note(x5cHolds, 'D4. its x5c holds the pinned key, with its chain');
@@ -414,7 +417,8 @@ function childMain() {
       ownOk = !!inRealm(ON, function () {
         return helpers.verifyOwnJws(idToken);
       });
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       ownOk = false;
     }
     note(ownOk, 'D6. verifyOwnJws() accepts what the pinned key signed');
@@ -760,7 +764,8 @@ function childMain() {
       stillOk = !!inRealm(ON, function () {
         return helpers.verifyOwnJws(idToken);
       });
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       stillOk = false;
     }
     note(stillOk && kidsOf(await jwksOf(ON)).indexOf(joseKid) >= 0,

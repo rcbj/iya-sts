@@ -240,7 +240,8 @@ function childMain() {
       const header = JSON.parse(Buffer.from(seg, 'base64url')
                                        .toString('utf8'));
       return String(header.typ || '');
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       return 'unreadable';
     }
   }

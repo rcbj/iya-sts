@@ -397,7 +397,8 @@ function fakeBinding(options) {
           padding: nodeCrypto.constants.RSA_PKCS1_OAEP_PADDING,
           oaepHash: OAEP_HASHES[p.hashAlg],
           oaepLabel: p.sourceData }, data);
-      } catch (e) {
+      } catch {
+        // A bad ciphertext is a PKCS#11 error, as a real token reports it.
         fail('CKR_ENCRYPTED_DATA_INVALID', 0x40);
       }
     }
@@ -414,7 +415,8 @@ function fakeBinding(options) {
         d.setAuthTag(data.subarray(data.length - 16));
         return Buffer.concat([d.update(data.subarray(0, data.length - 16)),
                               d.final()]);
-      } catch (e) {
+      } catch {
+        // A failed tag check is a PKCS#11 error, as a real token reports it.
         fail('CKR_GENERAL_ERROR', 0x5);
       }
     }
@@ -434,7 +436,8 @@ function fakeBinding(options) {
       d.setAuthTag(tag);
       return Buffer.concat([d.update(data.subarray(13, data.length - 16)),
                             d.final()]);
-    } catch (e) {
+    } catch {
+      // A bad ciphertext is a PKCS#11 error, as a real token reports it.
       fail('CKR_ENCRYPTED_DATA_INVALID', 0x40);
     }
     return null;
@@ -489,7 +492,8 @@ function fakeBinding(options) {
       const d = nodeCrypto.createDecipheriv('id-aes256-wrap-pad', kek.secret,
                                             KWP_IV);
       plain = Buffer.concat([d.update(wrapped), d.final()]);
-    } catch (e) {
+    } catch {
+      // A wrapped key that does not unwrap is a PKCS#11 error.
       fail('CKR_WRAPPED_KEY_INVALID', 0x110);
     }
     return addObject(token(sess.slot), template, { secret: plain });

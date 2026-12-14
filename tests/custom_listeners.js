@@ -114,7 +114,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(body);
-          } catch (e) {
+          } catch {
             // Not JSON: a refusal is text, and the finding reads `body`.
             json = null;
           }

@@ -163,7 +163,8 @@ function childMain() {
     let cwtRead = null;
     try {
       cwtRead = m.codec.cborDecode(cwt.buffer);
-    } catch (e) {
+    } catch {
+      // Not CBOR: the note below reports the null.
       cwtRead = null;
     }
     note(cwt.status === HttpStatus.OK &&

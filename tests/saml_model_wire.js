@@ -148,7 +148,8 @@ function childMain() {
               .indexOf(name) >= 0 ? '<value>' : value;
         });
         out['location.path'] = url.origin + url.pathname;
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         out['location.unparsed'] = location;
       }
     }
@@ -515,7 +516,8 @@ function childMain() {
         try {
           return new URL(String(art.headers.location || ''))
             .searchParams.get('SAMLart') || '';
-        } catch (e) {
+        } catch {
+          // Not a URL: the fallback below stands for it.
           return '';
         }
       })();
@@ -644,7 +646,8 @@ function childMain() {
             xml = parsed.searchParams.get('SAMLRequest')
               ? decodeMessage(parsed.searchParams.get('SAMLRequest'), true)
               : '';
-          } catch (e) {
+          } catch {
+            // Not a URL: the fallback below stands for it.
             xml = '';
           }
           return { party: one && one.entityId, from: one && one.from,
@@ -705,7 +708,8 @@ function childMain() {
         try {
           return new URL(String(art11.headers.location || ''))
             .searchParams.get('SAMLart') || '';
-        } catch (e) {
+        } catch {
+          // Not a URL: the fallback below stands for it.
           return '';
         }
       })();

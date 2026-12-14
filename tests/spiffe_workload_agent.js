@@ -310,7 +310,7 @@ function childMain() {
         nodeCrypto.createPrivateKey({ key: mine.x509_svid_key,
                                      format: 'der', type: 'pkcs8' });
         keyOk = true;
-      } catch (e) {
+      } catch {
         // A key that will not parse is a failed check, not a thrown child.
         keyOk = false;
       }

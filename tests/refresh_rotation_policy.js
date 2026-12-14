@@ -264,7 +264,7 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
               // Not JSON; the raw text is what the finding carries. No logger
               // exists in a `node -e` child.
               json = null;

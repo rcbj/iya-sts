@@ -160,7 +160,7 @@ function childMain() {
           let parsed = null;
           try {
             parsed = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // A page, not JSON; the text is what is read.
             parsed = null;
           }

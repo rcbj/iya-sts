@@ -104,7 +104,8 @@ function childMain() {
       let json = null;
       try {
         json = JSON.parse(text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         json = { raw: text.slice(0, 300) };
       }
       if (r.status !== HttpStatus.OK) {

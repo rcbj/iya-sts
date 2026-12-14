@@ -321,7 +321,7 @@ function childMain() {
       const json = function (r) {
         try {
           return JSON.parse(r.text);
-        } catch (e) {
+        } catch {
           // Not JSON: the assertion below names the text.
           return {};
         }

@@ -180,7 +180,8 @@ function child() {
       if (/^(RS|PS|ES)(256|384|512)$/.test(alg)) {
         try {
           jwt.verify(token, row[2], { algorithms: [alg] });
-        } catch (e) {
+        } catch {
+          // A signature that does not verify is the answer, not an error.
           library = false;
         }
       }

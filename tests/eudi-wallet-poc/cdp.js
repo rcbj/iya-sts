@@ -51,7 +51,12 @@ async function main() {
         const until = Date.now() + Number(extra || 20000);
         for (;;) {
           let v;
-          try { v = await evaluate(arg); } catch (e) { v = undefined; }
+          try {
+            v = await evaluate(arg);
+          } catch {
+            // The page is not ready yet; the loop asks again.
+            v = undefined;
+          }
           if (v) { console.log(JSON.stringify(v)); break; }
           if (Date.now() > until) {
             console.log('TIMEOUT at ' + await evaluate('location.href'));

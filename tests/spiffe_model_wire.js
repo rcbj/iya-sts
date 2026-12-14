@@ -173,7 +173,7 @@ function childMain() {
     if (text.charAt(0) === '{') {
       try {
         return { json: JSON.parse(text) };
-      } catch (e) {
+      } catch {
         // not JSON; described below
       }
     }
@@ -181,17 +181,20 @@ function childMain() {
     if (elements) {
       try {
         return elements.map(describeCertificate);
-      } catch (e) {
+      } catch {
+        // Not certificates: tried as a private key next.
         try {
           const key = nodeCrypto.createPrivateKey({ key: buf, format: 'der',
                                                     type: 'pkcs8' });
           return { privateKey: key.asymmetricKeyType };
-        } catch (e2) {
+        } catch {
+          // Not a private key: tried as a public key next.
           try {
             const key = nodeCrypto.createPublicKey({ key: buf, format: 'der',
                                                      type: 'spki' });
             return { publicKey: key.asymmetricKeyType };
-          } catch (e3) {
+          } catch {
+            // None of the three: described by its length alone.
             return '<der:' + elements.length + '>';
           }
         }
@@ -234,7 +237,8 @@ function childMain() {
         /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+$/.test(value)) {
       try {
         return describeJwt(value);
-      } catch (e) {
+      } catch {
+        // Not a decodable JWT: recorded as it is.
         return value;
       }
     }
@@ -326,7 +330,8 @@ function childMain() {
             let body = text;
             try {
               body = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               body = text.slice(0, 200);
             }
             const headers = {};
@@ -901,7 +906,8 @@ function childMain() {
     try {
       const SpiffeModel = require(ROOT + '/spiffe/spiffe_model');
       record.gaps = SpiffeModel.gaps();
-    } catch (e) {
+    } catch {
+      // A model that cannot load records no gaps.
       record.gaps = [];
     }
     set('global.mode', 'development');

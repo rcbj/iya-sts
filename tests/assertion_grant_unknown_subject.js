@@ -67,7 +67,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }

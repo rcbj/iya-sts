@@ -265,7 +265,8 @@ function childMain() {
             let parsed = null;
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { raw: text.slice(0, 300) };
             }
             resolve({ status: res.statusCode, json: parsed, text: text,
@@ -307,7 +308,8 @@ function childMain() {
       try {
         return JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url')
           .toString('utf8'));
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return {};
       }
     };
@@ -569,7 +571,8 @@ function childMain() {
       wroteTwo = !!store.writeApplication('mtls-two', attrs) &&
         applications.clientConfigOf('mtls-two').tls_client_auth_san_email ===
           'Ops@example.com';
-    } catch (e) {
+    } catch {
+      // A write that throws is a setup failure the note reports.
       wroteTwo = false;
     }
     note(wroteTwo, '3d6a. a second parameter written past the registry, as ' +

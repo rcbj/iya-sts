@@ -197,7 +197,8 @@ function childMain() {
           res.on('end', function () {
             try {
               resolve(html ? { html: text } : JSON.parse(text));
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               resolve({ unparsed: text.slice(0, 400) });
             }
           });

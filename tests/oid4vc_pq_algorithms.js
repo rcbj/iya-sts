@@ -137,7 +137,8 @@ function childMain() {
         return !!(await pqcX509.verify(decoded.alg,
           x509SignatureOf(alg, Buffer.from(parts[2], 'base64url')),
           Buffer.from(parts[0] + '.' + parts[1], 'ascii'), decoded.pub));
-      } catch (e) {
+      } catch {
+        // A signature that does not verify is the answer, not an error.
         return false;
       }
     }

@@ -172,7 +172,8 @@ function childMain() {
       const text = String((one.headers || {}).location || '') + one.text;
       try {
         return decodeURIComponent(text.replace(/\+/g, ' '));
-      } catch (e) {
+      } catch {
+        // Not validly percent-encoded: the text as it came.
         return text;
       }
     };

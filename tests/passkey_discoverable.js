@@ -320,7 +320,7 @@ function childMain() {
       let idToken = '';
       try {
         idToken = JSON.parse(token.text).id_token || '';
-      } catch (e) {
+      } catch {
         // A token response that is not JSON: no ID Token, which the check
         // that reads this says with the response beside it.
         idToken = '';

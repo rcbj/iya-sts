@@ -78,7 +78,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -257,7 +257,7 @@ function childMain() {
     try {
       const issuing = new nodeCrypto.X509Certificate(issued.chainPem[0]);
       chained = leaf.verify(issuing.publicKey) && leaf.checkIssued(issuing);
-    } catch (e) {
+    } catch {
       // Reported by the finding.
       chained = false;
     }

@@ -384,7 +384,7 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
               // Not JSON — an HTML refusal page is the interesting case, and
               // the raw text is what the finding carries. No logger here.
               json = null;

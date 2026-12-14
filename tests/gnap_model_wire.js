@@ -78,7 +78,8 @@ function childMain() {
     if (/json/.test(String(type || '')) && text) {
       try {
         return JSON.parse(text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return { unparsed: text };
       }
     }

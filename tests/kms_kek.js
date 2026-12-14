@@ -167,7 +167,8 @@ function childMain() {
         const plain = ungcm(k.versions[Number(p[1]) - 1],
                             Buffer.from(p[2], 'base64'), ad);
         return reply(200, { data: { plaintext: plain.toString('base64') } });
-      } catch (e) {
+      } catch {
+        // A failed tag check answers as Vault's transit engine does.
         return reply(400, { errors: ['cipher: message authentication ' +
                                      'failed'] });
       }
@@ -272,7 +273,8 @@ function childMain() {
         if (c.name === 'Decrypt') {
           try {
             return { Plaintext: ungcm(kms.key, c.input.CiphertextBlob, ctx) };
-          } catch (e) {
+          } catch {
+            // A failed tag check answers as AWS KMS does.
             const err = new Error('InvalidCiphertextException');
             err.name = 'InvalidCiphertextException';
             throw err;
@@ -351,7 +353,8 @@ function childMain() {
         try {
           return [{ plaintext: ungcm(key, ct.subarray(1),
                                      r.additionalAuthenticatedData) }];
-        } catch (e) {
+        } catch {
+          // A failed tag check answers as Cloud KMS does.
           throw new Error('3 INVALID_ARGUMENT: Decryption failed');
         }
       };

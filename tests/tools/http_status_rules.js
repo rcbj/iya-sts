@@ -1123,7 +1123,8 @@ function sourceFiles(root) {
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch (e) {
+    } catch {
+      // An unreadable directory has nothing to scan.
       return;
     }
     const names = entries.map(function (entry) { return entry.name; });

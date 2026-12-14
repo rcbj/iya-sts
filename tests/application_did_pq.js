@@ -78,7 +78,8 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             json = null;
           }
           resolve({ status: res.statusCode, json: json });
@@ -190,12 +191,13 @@ function childMain() {
                                                : undefined)) {
         return true;
       }
-    } catch (e) {
+    } catch {
       // The other order, below.
     }
     try {
       return !!scheme.verify(pub, msg, sig, context);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       return false;
     }
   }
@@ -216,7 +218,8 @@ function childMain() {
       try {
         byNode = nodeCrypto.verify(null, input, nodeMlPublic(jwk.alg, pub),
                                    sig);
-      } catch (e) {
+      } catch {
+        // A signature that does not verify is the answer, not an error.
         byNode = false;
       }
       return [mlVerifies(ML[jwk.alg].scheme, pub, input, sig), byNode];
@@ -251,7 +254,8 @@ function childMain() {
           kty: 'OKP', crv: row[1], x: tradPub.toString('base64url') } });
         tradOk = nodeCrypto.verify(null, mPrime, ed, tradSig);
       }
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       tradOk = false;
     }
     return [mlOk, tradOk];
@@ -559,7 +563,8 @@ function childMain() {
         { key: nodeCrypto.createPublicKey({ key: vm.publicKeyJwk,
                                             format: 'jwk' }),
           dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url'));
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       verified = false;
     }
     note(g.ok && g.algorithm === 'ES256' && vm.publicKeyJwk &&

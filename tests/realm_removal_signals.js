@@ -207,7 +207,7 @@ function childMain() {
     hung.forEach(function (req) {
       try {
         req.socket.destroy();
-      } catch (e) {
+      } catch {
         // Already gone.
       }
     });

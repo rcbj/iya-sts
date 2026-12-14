@@ -156,7 +156,8 @@ async function acceptorChild() {
       await profile.decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
                             ticket.encPart.cipher);
       return true;
-    } catch (e) {
+    } catch {
+      // A ticket that does not decrypt under this key is the answer.
       return false;
     }
   }

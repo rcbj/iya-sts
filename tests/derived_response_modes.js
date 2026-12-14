@@ -169,7 +169,8 @@ function childMain() {
     let registered = {};
     try {
       registered = JSON.parse(r.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       registered = {};
     }
     note(r.status === HttpStatus.CREATED && registered.client_id &&
@@ -183,7 +184,8 @@ function childMain() {
     let defaulted = {};
     try {
       defaulted = JSON.parse(r.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       defaulted = {};
     }
     note(r.status === HttpStatus.CREATED && same(modesOf(defaulted.client_id),
@@ -308,7 +310,8 @@ function childMain() {
     const decoded = function (text) {
       try {
         return decodeURIComponent(String(text).replace(/\+/g, ' '));
-      } catch (e) {
+      } catch {
+        // Not validly percent-encoded: the text as it came.
         return String(text);
       }
     };

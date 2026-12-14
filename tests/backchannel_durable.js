@@ -1035,7 +1035,7 @@ function childMain() {
     held.forEach(function (res) {
       try {
         res.end();
-      } catch (e) {
+      } catch {
         // A socket already closed by the timeout.
       }
     });

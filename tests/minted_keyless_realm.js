@@ -53,7 +53,8 @@ function child() {
       if (one.indexOf('STS-STORE-0018') >= 0) {
         try {
           lines.push(JSON.parse(one));
-        } catch (e) {
+        } catch {
+          // Not JSON: the fallback below is what is read.
           lines.push({ level: -1, msg: one });
         }
       }

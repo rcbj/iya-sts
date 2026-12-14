@@ -82,7 +82,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON (a redirect, a page); the finding reports the text.
             json = null;
           }

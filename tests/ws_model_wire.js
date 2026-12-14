@@ -124,7 +124,8 @@ function childMain() {
           out['location.param.' + name] = value;
         });
         out['location.path'] = url.origin + url.pathname;
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         out['location.unparsed'] = location;
       }
     }

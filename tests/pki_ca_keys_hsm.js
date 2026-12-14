@@ -411,7 +411,8 @@ function childMain() {
     let haveOpenSsl = true;
     try {
       childProcess.execFileSync('openssl', ['version'], { stdio: 'pipe' });
-    } catch (e) {
+    } catch {
+      // The tool is absent: the checks that need it are skipped.
       haveOpenSsl = false;
     }
     if (haveOpenSsl && leaf) {

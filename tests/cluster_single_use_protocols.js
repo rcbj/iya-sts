@@ -93,7 +93,7 @@ function childMain() {
           let parsed = null;
           try {
             parsed = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // Not JSON (a SOAP envelope, a page); the text is what is read.
             parsed = null;
           }
