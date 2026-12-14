@@ -1575,6 +1575,34 @@ class VcVerifier {
     return out;
   }
 
+  // Whether the anchor an mdoc chained to is one of the IACAs this realm
+  // minted (#2716) — the P-256 one or the ML-DSA-87 one — compared as DER,
+  // so the PEM's line breaks do not matter. A configured anchor that is a
+  // copy of this realm's own is still this realm's.
+  private ownMdocAnchor(anchorPem: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.ownMdocAnchor().");
+    const derOf = function derOf(pem: unknown): string {
+      log.debug("Entering derOf().");
+      const out = String(pem || '').replace(/-----[^-]+-----/g, '')
+        .replace(/\s+/g, '');
+      log.debug("Leaving derOf().");
+      return out;
+    };
+    const anchor = derOf(anchorPem);
+    if (!anchor) {
+      log.debug("Leaving VcVerifier.ownMdocAnchor(). No anchor.");
+      return false;
+    }
+    const authority = require('./mdoc_authority');
+    const own = String(authority.currentPems() || '')
+      .split(/(?=-----BEGIN CERTIFICATE-----)/)
+      .map(derOf);
+    const out = own.indexOf(anchor) >= 0;
+    log.debug("Leaving VcVerifier.ownMdocAnchor(). " + out);
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   // AN mdoc PRESENTATION (#935, OpenID4VP 1.0 Appendix B.2): `vc_mdoc.ts`
   // checks it against this request — its Client Identifier, nonce and
@@ -4756,7 +4784,10 @@ class VcVerifier {
       coseReference: mdoc ? verified.statusReference : null,
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
-      } : undefined
+      } : undefined,
+      // THIS REALM'S OWN mdoc IS LOOKED UP, NOT FETCHED (#2716): it chained
+      // to one of the IACAs this realm minted (`vc_status.ts`, ownCwt()).
+      ownCose: mdoc && this.ownMdocAnchor(verified.anchorCertificatePem)
     });
     // WHY THIS REALM'S OWN CREDENTIAL IS NO LONGER GOOD (#653). The list
     // says only INVALID; the issued register says what made it so — a
