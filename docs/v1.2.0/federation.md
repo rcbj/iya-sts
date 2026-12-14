@@ -259,6 +259,17 @@ What it does, in every mode:
   response type, client authentication and algorithms, its `fedScope` as
   the registration's `scope` (the scopes the partner may issue it), and the
   one public key that signs its Request Objects.
+  **It registers again when what the client signs with changes**
+  ([#2737](https://github.com/rcbj/iya-sts/issues/2737)): a changed
+  `fedFapiSigningAlg` or `fedRequestObjectSigningAlg`, a post-quantum choice
+  that `keys.postQuantumSigning` now lets sign (or no longer does), or a new
+  realm key under the algorithm. The next sign-in sends a fresh
+  registration and uses the new `client_id` the partner answers; two
+  sign-ins at once register once, and one that finds another registering
+  waits for it (`STS-FED-0271` if it does not finish in time). A client
+  registered before 1.2.0, or written by hand, is taken to hold what the
+  relationship would register now; if its algorithm was changed before the
+  upgrade, **Register at the partner** registers it again.
 * **`fedRequestObject`** sends the authorization request as a Request Object
   (Core section 6, RFC 9101): `request` by value, or `request_uri` by
   reference, served once at `/federation/request/{id}/{handle}`. Signed under
@@ -1127,7 +1138,8 @@ is named on the page and the relationship refuses until it is filled.
 * **This service as a FAPI client** (#2694): a relationship's
   `fedFapiSigningAlg` signs its `private_key_jwt` and request object (PS256
   by default, or ES256, ML-DSA-44/65/87 or a JOSE composite), and is what
-  self-registration names; `fedDpopAlg` is the algorithm of the key each
+  self-registration names, registering again when it changes;
+  `fedDpopAlg` is the algorithm of the key each
   sign-in's DPoP proofs are signed with, for a FAPI 2.x or a Bluesky
   relationship (ES256 by default, or ES384, EdDSA, ML-DSA or a composite).
   No FAPI profile names a post-quantum algorithm: choose one only for a

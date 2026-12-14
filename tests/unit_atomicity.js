@@ -362,6 +362,44 @@ async function theUnits(t) {
           'the value before both',
           JSON.stringify([s.store.get('s1'), s.store.get('s3')]));
 
+  // A8b. A savepoint the STORE rolls back fails (#2737): its write closes a
+  // cycle, which dooms the savepoint rather than its operation, and the
+  // operation is told — it threw nothing until then, its writes undone and
+  // the operation's others committed.
+  s.store.set('x1', 'orig1');
+  s.store.set('x2', 'orig2');
+  const ax = scope.begin('A8b first', null);
+  const bx = scope.begin('A8b second', null);
+  scope.run(ax, function () {
+    s.put('x1', 'A');
+  });
+  scope.run(bx, function () {
+    s.put('x2', 'B');
+  });
+  scope.run(ax, function () {
+    s.put('x2', 'A on B');
+  });
+  let savepointErr = null;
+  scope.run(bx, function () {
+    try {
+      scope.unit('A8b savepoint', function () {
+        s.put('x1', 'B on A, in a savepoint');
+      });
+    } catch (e) {
+      log.debug("Caught in theUnits(): " + ((e && e.message) || e));
+      savepointErr = e;
+    }
+  });
+  t.check(!!savepointErr && savepointErr.unitRefused === true &&
+          savepointErr.code === 'STS-STORE-0195' &&
+          s.store.get('x1') === 'A',
+          'A8b. a savepoint whose write closed a cycle throws the refusal ' +
+          '(STS-STORE-0195) rather than answering, and its write is undone',
+          JSON.stringify({ code: savepointErr && savepointErr.code,
+                           x1: s.store.get('x1') }));
+  scope.end(bx, 'abort', 'the savepoint failed');
+  scope.end(ax, 'commit');
+
   // A9. After commit.
   const ran = [];
   const a9 = scope.begin('A9 commits', null);

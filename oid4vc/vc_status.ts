@@ -1660,8 +1660,11 @@ class VcStatus {
   }
 
   // The algorithms a fetched Token Status List CWT may be signed in: the
-  // status list's own, a provisional composite only while
-  // `keys.postQuantumSigning` is on (#2686).
+  // status list's own, a post-quantum one — ML-DSA or a provisional
+  // composite — only while `keys.postQuantumSigning` is on (#2686). ML-DSA
+  // was accepted with the switch off until the review of #2737, while the
+  // mdoc that names the list was refused in it (`VcMdoc.coseAlgs()`): the
+  // one switch now decides both.
   /**
    * Returns the algorithms a fetched Token Status List CWT may be signed in.
    *
@@ -1673,7 +1676,9 @@ class VcStatus {
     const provisional = algorithmRegistry.provisionalCoseIds().ids;
     const pqOn = stsCrypto.signaturePolicy.postQuantumOn();
     const out = Object.keys(codec.COSE_ALGS).filter(function (name) {
-      return pqOn || provisional[name] === undefined;
+      const row = algorithmRegistry.byId(name);
+      return pqOn || (provisional[name] === undefined &&
+                      !(row && row.pqc !== null && row.pqc !== undefined));
     });
     log.debug("Leaving VcStatus.cwtAlgorithmsAccepted(). " + out.length);
     return out;
@@ -1694,9 +1699,9 @@ class VcStatus {
                           'signed with here');
         }
         const key = await opts.cwtKeyFor(body);
-        // A COMPOSITE IS ACCEPTED WHILE `keys.postQuantumSigning` IS ON
-        // (#2686, "accept on"), as a JWS in one is; the ML-DSA rows are
-        // accepted as they were before.
+        // A POST-QUANTUM LIST IS ACCEPTED WHILE `keys.postQuantumSigning`
+        // IS ON (#2686, "accept on"; ML-DSA too since #2737), as a JWS in
+        // one is.
         const read = await codec.readStatusListCwtAsync(body, key,
           { algorithms: self.cwtAlgorithmsAccepted(),
             now: Math.floor(now() / 1000) });

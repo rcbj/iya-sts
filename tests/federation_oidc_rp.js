@@ -55,7 +55,9 @@
 //      error is that error (0025), and the same sign-in then redeems a
 //      good response. The first push answered use_dpop_nonce is retried
 //      with that nonce. Registration sends private_key_jwt and PS256, and
-//      DPoP or JARM where the profile uses them. beginConnect will not
+//      DPoP or JARM where the profile uses them; a fedFapiSigningAlg
+//      changed after the registration registers again at the next sign-in,
+//      once for two sign-ins at once (#2737). beginConnect will not
 //      start a FAPI sign-in (0184). A 2.x refresh proves DPoP with the
 //      sign-in's key; 1-advanced refreshes with the assertion alone.
 //      What the answer is held to (#931's review): 1-advanced's front ID
@@ -1435,6 +1437,64 @@ function childMain() {
          '10m. 1-advanced registers the request object and the hybrid ' +
          'response, and not DPoP, JARM or a pushed request',
          started.status + ' ' + JSON.stringify(reg).slice(0, 500));
+
+    // --- 10m-ii to 10m-iv. a changed algorithm registers again (#2737) -----
+    // The partner holds the key and algorithms of the registration; a
+    // relationship whose fedFapiSigningAlg changes afterwards would sign
+    // under a key the partner never registered, so the next sign-in
+    // registers again, and only once even when two start together.
+    // The client a sign-in is sent as, and the request object it carries:
+    // 1-advanced puts the object on the browser URL.
+    const sentAs = function (one) {
+      const object = jwtParts(one.params.get('request'));
+      return { client: one.params.get('client_id') ||
+                       (object && object.claims.client_id),
+               alg: object && object.header.alg };
+    };
+    const advClient = federation.get(REGADV).fedClientId;
+    const advRegs = op.registrations;
+    started = await begin(REGADV, {});
+    note(started.status === HttpStatus.FOUND &&
+         op.registrations === advRegs,
+         '10m-ii. a second sign-in with nothing changed registers nothing',
+         started.status + ' ' + op.registrations + ' ' + advRegs);
+    federation.update(REGADV, { field: 'fedFapiSigningAlg',
+                                value: 'ES256' });
+    started = await begin(REGADV, {});
+    reg = op.registered || {};
+    regKey = ((reg.jwks || {}).keys || [])[0] || {};
+    const advNow = federation.get(REGADV);
+    note(started.status === HttpStatus.FOUND &&
+         op.registrations === advRegs + 1 &&
+         reg.token_endpoint_auth_signing_alg === 'ES256' &&
+         reg.request_object_signing_alg === 'ES256' &&
+         regKey.kty === 'EC' && regKey.alg === 'ES256' && !regKey.d &&
+         advNow.fedClientId !== advClient &&
+         sentAs(started).client === advNow.fedClientId &&
+         sentAs(started).alg === 'ES256',
+         '10m-iii. fedFapiSigningAlg changed after the registration: the ' +
+         'next sign-in registers again, with ES256 and an EC key, and signs ' +
+         'in as the new client (#2737)',
+         started.status + ' ' + op.registrations + ' ' +
+         JSON.stringify(reg).slice(0, 400));
+    federation.update(REGADV, { field: 'fedFapiSigningAlg',
+                                value: 'PS256' });
+    const pairRegs = op.registrations;
+    const both = await Promise.all([begin(REGADV, {}), begin(REGADV, {})]);
+    const pairNow = federation.get(REGADV);
+    note(op.registrations === pairRegs + 1 &&
+         (op.registered || {}).token_endpoint_auth_signing_alg === 'PS256' &&
+         both.every(function (one) {
+           return one.status === HttpStatus.FOUND &&
+                  sentAs(one).client === pairNow.fedClientId &&
+                  sentAs(one).alg === 'PS256';
+         }),
+         '10m-iv. two sign-ins after a change register once, and both sign ' +
+         'in as the client that registration made (#2737)',
+         op.registrations + ' ' + pairRegs + ' ' +
+         JSON.stringify(both.map(function (one) {
+           return [one.status, sentAs(one)];
+         })));
 
     // --- 10n, 10o. account linking ------------------------------------------
     // An enterprise relationship is also 0184, so the control is a consumer

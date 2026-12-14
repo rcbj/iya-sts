@@ -18560,27 +18560,34 @@ function forServicePrincipal(spn) {
     log.debug("Leaving forServicePrincipal(). Nothing was asked for.");
     return null;
   }
+  // ONE ANSWER FOR EVERY KERBEROS READER (#2737). A service principal is
+  // resolved by `kerberosServiceOf()` (#2668), the KDC's and the delegation
+  // policy's resolution: either spelling, an `SPN@REALM` entry of its own
+  // winning, and an SPN two applications list naming NONE of them
+  // (STS-REG-0379). This answered the first exact lister, so the PAC's
+  // application claims and the dynamic-role eligibility read an application
+  // the KDC did not serve — the outcome #2668 refuses.
+  if (wanted.indexOf('/') >= 0) {
+    const resolved = kerberosServiceOf(wanted);
+    log.debug("Leaving forServicePrincipal(). " + (resolved.application
+      ? resolved.identifier + " (" + resolved.via + ")" : "None, " +
+        resolved.conflicting.length + " conflicting") + ".");
+    return resolved.application;
+  }
   const found = lookedUp('byServicePrincipal', wanted);
   if (!found.length) {
-    // THE OTHER SPELLING (#2668): `SPN@REALM` asked and the bare SPN
-    // listed, or the other way round, for the KDC's own realm — the one
-    // resolution every Kerberos reader shares.
-    const resolved = kerberosServiceOf(wanted);
-    if (resolved.via === 'listed') {
-      log.debug("Leaving forServicePrincipal(). " + resolved.identifier +
-                ", by the other spelling.");
-      return resolved.application;
-    }
     log.debug("Leaving forServicePrincipal(). None has registered it.");
     return null;
   }
   if (found.length > 1) {
     log.warn(errorCodes.tag('STS-REG-0026') +
              'applications: ' + found.length + ' applications have ' +
-             'registered the SPN "' + wanted + '" (' +
+             'registered the name "' + wanted + '" (' +
              found.map(function (row) { return row.identifier; }).join(', ') +
-             '). The first is the one a service ticket is issued against. ' +
-             'An SPN names one service; remove it from the others.');
+             '). None of them is answered for it; a name names one ' +
+             'service, so remove it from all but one.');
+    log.debug("Leaving forServicePrincipal(). Claimed twice.");
+    return null;
   }
   log.debug("Leaving forServicePrincipal(). " + found[0].identifier + ".");
   return found[0];

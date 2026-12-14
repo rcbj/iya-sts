@@ -544,6 +544,42 @@ function childMain() {
          'and the keys kept are the other generations\', untouched',
          JSON.stringify({ asked: asked, errors: refusedRace.errors }));
 
+    // A private half the store refuses (#2737): the act refuses, and the
+    // public keys are as they were — replace's removals put back, the new
+    // public half taken off — so nothing is published that cannot sign.
+    const publicsOf = function (id) {
+      return [].concat(applications.get(id).fields.didPublicKeyJwk || [])
+        .map(String).sort();
+    };
+    const publicBefore = publicsOf(race);
+    const privateBefore = String(applications.get(race).fields
+      .didPrivateKeys || '');
+    const realUpdate = applications.updateApplication;
+    applications.updateApplication = function (id, change) {
+      if (change && change.attribute === 'didPrivateKeys') {
+        return { ok: false, errors: ['refused, for the test'] };
+      }
+      return realUpdate.apply(this, arguments);
+    };
+    let refusedKeep = null;
+    try {
+      refusedKeep = await act({ action: 'generate-did-key',
+                                application: race, algorithm: 'ES256',
+                                replace: 'yes' });
+    } finally {
+      applications.updateApplication = realUpdate;
+    }
+    note(refusedKeep.ok === false &&
+         errorCodes.codeOf(refusedKeep) === 'STS-ADMIN-0837' &&
+         JSON.stringify(publicsOf(race)) === JSON.stringify(publicBefore) &&
+         String(applications.get(race).fields.didPrivateKeys || '') ===
+           privateBefore,
+         'F4. a private half the store refuses is refused (STS-ADMIN-0837) ' +
+         'and the public keys are as they were, replace\'s included',
+         JSON.stringify({ errors: refusedKeep.errors,
+                          publics: publicsOf(race).length,
+                          before: publicBefore.length }));
+
     // --- E. The classical default ------------------------------------
     const plain = 'adpq-default';
     declare(plain);

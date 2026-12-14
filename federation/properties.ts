@@ -49,5 +49,11 @@ class FederationProperties {
   static readonly REFRESH_CLAIM_MS = 5 * 60 * 1000;
   // federation/federation_sp.ts
   static readonly FRESH_SIGN_IN_SKEW_S = 60;
+  // federation/federation_sp.ts (#2737)
+  static readonly REGISTRATION_CLAIM_MS = 60 * 1000;
+  // federation/federation_sp.ts (#2737)
+  static readonly REGISTRATION_WAIT_MS = 10 * 1000;
+  // federation/federation_sp.ts (#2737)
+  static readonly REGISTRATION_POLL_MS = 250;
 }
 export = FederationProperties;

@@ -2944,6 +2944,19 @@ an OpenID Connect relationship, **off by default**, and each needs
   secret is sealed as any `set` seals it. A failure refuses the sign-in
   (`STS-FED-0212`, `0213`). No RFC 7592 management: to register again,
   clear `fedClientId` or press register-partner.
+  **AND AGAIN WHEN WHAT THE CLIENT SIGNS WITH CHANGES (#2737)**: until then
+  a changed `fedFapiSigningAlg` or `fedRequestObjectSigningAlg` (or the
+  key under it, or `keys.postQuantumSigning` flipping a post-quantum
+  choice) was never registered, and every sign-in failed at the partner.
+  The registration records what it registered that the signing depends on
+  in `federation_sp.registrations` (keyed by relationship, with the
+  client_id and issuer it describes), and a sign-in that would register
+  something else registers again — fresh, there being no RFC 7592. A client
+  with no row (registered before #2737, or by hand) is ADOPTED, not
+  registered again. Two sign-ins at once register once: a
+  `cluster_claims` claim, the loser waiting for the winner's client
+  (`STS-FED-0271` when it does not appear). `ensureRegistered()`'s comment
+  argues all three, and why the record is a store and not an attribute.
 * **`fedRequestObject` — REQUEST OBJECTS** (Core section 6, RFC 9101): the
   authorization request's parameters as the claims of a JWT, `iss` the
   client and `aud` the partner's issuer, five minutes, a `jti`, signed with

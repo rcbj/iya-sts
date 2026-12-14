@@ -16046,6 +16046,16 @@ const CODES = [
       'relationship\'s fedDpopAlg names, so it would refuse every DPoP ' +
       'proof. The line names both (#2694).',
     spec: 'HTTP 502 page' },
+  { code: 'STS-FED-0271',
+    summary: 'A relationship with fedRegister needed registering at its ' +
+      'partner — it held no client for this issuer, or what its signing ' +
+      'depends on (fedFapiSigningAlg, fedRequestObjectSigningAlg, the key) ' +
+      'changed since its client was registered (#2737) — and another ' +
+      'request was already registering it, whose client did not appear ' +
+      'within the wait; or the claim store that keeps two requests from ' +
+      'both registering could not be asked. The sign-in is refused; the ' +
+      'next one finds the registration made.',
+    spec: 'HTTP 502 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

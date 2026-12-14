@@ -1698,7 +1698,10 @@ Where it is read, and what changed there:
   `krb5TrustedForDelegation`, `appRequiredRole` (through
   `issuance_gate.js`'s `kerberosEntryOf()`), the PAC's application claims and
   role eligibility (`forServicePrincipal()`) read the listing entry. The
-  fixture seeds skip an SPN an application lists.
+  fixture seeds skip an SPN an application lists. **`forServicePrincipal()`
+  asks `kerberosServiceOf()` for every service principal (#2737)**: it used
+  to answer the first exact lister, so with two listers the PAC's claims and
+  the role eligibility read an application the KDC said was none of them.
 * **The register, the map and the KDC's policy table** name the application
   (`krb5_kdc.js` `serviceApplicationOf()`, `../common/delegation.js`
   `kerberosApplicationOf()`, `krb5_tokens.ts` `applicationOfTransited()`,

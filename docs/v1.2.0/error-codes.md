@@ -3305,6 +3305,7 @@ Raised from: federation/.
 | `STS-FED-0257` | A write of security.outboundAllowedHosts was refused because an entry is none of the things the list names: a host name, a domain with a leading dot, an IP address, a CIDR, a group (private, loopback, link-local, reserved) or * (#2587). A URL, a port, a wildcard other than * alone and a malformed CIDR are refused. | 400; nothing is written |
 | `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
 | `STS-FED-0270` | A Bluesky (atproto-oauth) sign-in was refused before it started: the server's metadata lists dpop_signing_alg_values_supported without the algorithm the relationship's fedDpopAlg names, so it would refuse every DPoP proof. The line names both (#2694). | HTTP 502 page |
+| `STS-FED-0271` | A relationship with fedRegister needed registering at its partner — it held no client for this issuer, or what its signing depends on (fedFapiSigningAlg, fedRequestObjectSigningAlg, the key) changed since its client was registered (#2737) — and another request was already registering it, whose client did not appear within the wait; or the claim store that keeps two requests from both registering could not be asked. The sign-in is refused; the next one finds the registration made. | HTTP 502 page |
 
 ## STS-OIDFED
 

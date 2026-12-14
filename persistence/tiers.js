@@ -297,6 +297,13 @@ const GLOBAL_MINTED = {
   // device are on the audit row). A latch every cell must honour alike.
   'devices.adminRequirement': 'whether a realm\'s administrators need a ' +
     'compliant registered device yet',
+  // What a federation relationship registered at its partner (#2737): the
+  // client, the issuer and a fingerprint of the keys and algorithms its
+  // signing depends on, keyed by the relationship. Configuration of the
+  // relationship, which every cell signs in through alike: a cell holding
+  // its own copy would re-register the client once per cell.
+  'federation_sp.registrations': 'what each federation relationship ' +
+    'registered at its partner',
   // A realm's sign-in logo (#717): configuration every cell's sign-in
   // pages draw, as the mail templates are.
   'branding.assets': 'a realm\'s sign-in logo',
