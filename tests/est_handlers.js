@@ -410,7 +410,7 @@ async function childMain() {
                     'piv-auth'];
   labelIds.forEach(function (id) {
     const errors = realms.validateId(id);
-    note(errors.length > 0 && errors.some(function (one) {
+    note(errors.some(function (one) {
       return /EST label/.test(one);
     }), 'a realm may not be called "' + id + '", an EST label',
          JSON.stringify(errors));

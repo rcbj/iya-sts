@@ -697,7 +697,9 @@ async function run(t) {
 
   // AND WITH THE PERSON GONE FROM THE DIRECTORY ALTOGETHER, which is the state
   // no sequence of HTTP requests can produce while still holding the key.
-  ldap.deleteUser ? ldap.deleteUser(ALICE) : null;
+  if (ldap.deleteUser) {
+    ldap.deleteUser(ALICE);
+  }
   const deletedRecord = personAssertions.recordFor(ALICE);
   const chainDeleted = await assertionGrant.verify({
     assertion: signSecond(claimsFor(ALICE, BOB), { x5c: x5c }),

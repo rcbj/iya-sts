@@ -314,7 +314,9 @@ function childMain() {
       // ================= C. ONE NAME FOR ACTIVE-ACTIVE ======================
       process.env.STS_CLUSTER_MODE = 'active-active';
       delete process.env.STS_PUBLIC_BASE_URL;
-      config.clearOverride && config.clearOverride('global.publicBaseUrl');
+      if (config.clearOverride) {
+        config.clearOverride('global.publicBaseUrl');
+      }
       const refused = cluster.resolve();
       note(/STS-CLUSTER-0026/.test(String(refused.refused)),
            'C1. ACTIVE-ACTIVE WITH global.publicBaseUrl EMPTY IS REFUSED',

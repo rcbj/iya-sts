@@ -512,10 +512,12 @@ async function runBody(t) {
       t.equal(carolCounted(), 1, 'and Carol holds exactly the cap');
       // One place again: an upload and an issue race for it.
       config.setOverride('pki.personSigningKeyMax', '2');
+      // The leaf is made first, so that both actions start together.
+      const leaf = await carolLeaf();
       const raced = await Promise.all([
         pkiAdmin.pkiAction({
           action: 'upload-certificate', target: 'person', purpose: 'jwt',
-          identifier: CAROL, certificate: await carolLeaf() }),
+          identifier: CAROL, certificate: leaf }),
         pkiAdmin.pkiAction({
           action: 'issue', target: 'person', purpose: 'jwt',
           identifier: CAROL, leafKeyAlg: 'ec-p256' })

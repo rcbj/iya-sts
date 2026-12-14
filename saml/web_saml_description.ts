@@ -139,7 +139,7 @@ class WebSamlDescription {
               t.html('describeSaml11.spellings'),
               t.html('describeSaml11.artifact')]) +
       '<div class="row">' +
-      '<a href="' + esc(v.metadata) + '"><button class="secondary">'
+      '<a href="' + esc(v.metadata) + '"><button class="secondary">' +
       t.html('describeSaml11.theMetadata') + '</button></a></div>';
   }
 }

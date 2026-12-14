@@ -526,7 +526,6 @@ function createStore(infoKey, sourceKey) {
         log.debug("Leaving save().");
         return false;
       }
-      log.debug("Leaving save().");
     },
     read: function () {
       log.debug("Entering read().");

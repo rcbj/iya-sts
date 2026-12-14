@@ -856,7 +856,6 @@ class CertificateTrust {
       helpers.log.debug("Leaving CertificateTrust.derOf().");
       return null;
     }
-    helpers.log.debug("Leaving CertificateTrust.derOf().");
   }
 
   // The material's leaf and chain, read from whichever member carries them.
@@ -905,7 +904,6 @@ class CertificateTrust {
       helpers.log.debug("Leaving CertificateTrust.readable().");
       return false;
     }
-    helpers.log.debug("Leaving CertificateTrust.readable().");
   }
 
   private static pemOf(der: Buffer): string {

@@ -1815,7 +1815,6 @@ class SpiffeApi {
       log.debug('Leaving SpiffeApi.derFromJwk().');
       return Buffer.alloc(0);
     }
-    log.debug('Leaving SpiffeApi.derFromJwk().');
   }
 
   /**
@@ -2460,7 +2459,6 @@ class SpiffeApi {
       log.debug('Leaving SpiffeApi.spiffeIdFromCsr().');
       return '';
     }
-    log.debug('Leaving SpiffeApi.spiffeIdFromCsr().');
   }
 
   /**

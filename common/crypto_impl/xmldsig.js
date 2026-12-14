@@ -129,7 +129,6 @@ function sigAlgSpec(uri) {
       return { md: NODE_MD.sha256.create,
               digestUri: 'http://www.w3.org/2001/04/xmlenc#sha256' };
   }
-  log.debug("Leaving sigAlgSpec().");
 }
 
 // --- Canonical XML 1.0 over a DOM element ----------------------------------
@@ -403,7 +402,6 @@ function dataAlgSpec(uri) {
       return { cipher: '3DES-CBC', keyBytes: 24, ivBytes: 8, gcm: false };
     default: throw new Error('Unsupported data encryption algorithm: ' + uri);
   }
-  log.debug("Leaving dataAlgSpec().");
 }
 function forgeMdFor(uri) {
   log.debug("Entering forgeMdFor().");

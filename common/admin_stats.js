@@ -5287,7 +5287,6 @@ function typedValue(text) {
     log.debug("Leaving typedValue().");
     return text;
   }
-  log.debug("Leaving typedValue().");
 }
 
 // ---------------------------------------------------------------------------

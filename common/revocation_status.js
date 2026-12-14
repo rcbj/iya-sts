@@ -2049,7 +2049,10 @@ function dialBytes(plan) {
         ...revocationTls('outbound-revocation-http',
           'pki.revocationHttpsCaFile'),
         // Not gated by `tls-server-outbound`: this fetch IS what that gate
-        // asks, and gating it would ask for its own answer (#1360).
+        // asks, and gating it would ask for its own answer (#1360). Spread
+        // through a cast because the member is this service's own and no
+        // request option type declares it.
+        // oxlint-disable-next-line unicorn/no-useless-spread -- the cast.
         ...(/** @type {any} */ ({ stsOutboundGate: false }))
       };
       // THE SHARED AGENT SINCE #2403, so the connection caps
