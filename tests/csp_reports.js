@@ -84,7 +84,7 @@ function childMain() {
     });
     const port = server.address().port;
     const ask = function (method, p, headers, body, chunked) {
-      return new Promise(function (resolve, reject) {
+      return new Promise(function (resolve, _reject) {
         const req = http.request({ host: '127.0.0.1', port: port, path: p,
           method: method, headers: headers || {} }, function (res) {
           const chunks = [];

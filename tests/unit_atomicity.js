@@ -571,7 +571,7 @@ function childMain() {
     let count = 0;
     let failAt = 0;
     const wrote = writeScope.wrote;
-    writeScope.wrote = function (kind, id) {
+    writeScope.wrote = function (_kind, _id) {
       const out = wrote.apply(writeScope, arguments);
       if (armed && writeScope.current()) {
         count += 1;

@@ -458,7 +458,7 @@ async function body(t) {
   });
   const sign = EntityStatement.sign;
   let configurations = 0;
-  EntityStatement.sign = function (payload, typ, signer) {
+  EntityStatement.sign = function (payload, typ, _signer) {
     if (payload && payload.iss === payload.sub && typ === ES) {
       configurations += 1;
     }

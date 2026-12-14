@@ -88,7 +88,6 @@ function childMain() {
     const actions = require(ROOT + '/admin-core/admin_actions');
     const federation = require(ROOT + '/federation/federation');
     const fedSp = require(ROOT + '/federation/federation_sp');
-    const fedSlo = require(ROOT + '/federation/federation_slo');
     const backchannel = require(ROOT + '/oauth-oidc/backchannel_logout');
     const logout = require(ROOT + '/logout/logout');
     const stats = require(ROOT + '/common/admin_stats');

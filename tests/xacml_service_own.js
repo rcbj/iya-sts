@@ -60,7 +60,7 @@ delete process.env.CONFIG_FILE;
 
 function run(t) {
   log.debug("Entering run().");
-  const config = require('../common/config');
+  require('../common/config');
   require('../common/app');
   // The directory, which IS `ou=policies`. Without it both states report the
   // built-in document and neither override case is reachable.

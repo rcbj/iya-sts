@@ -60,7 +60,7 @@ require('../common/app');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
 const kbytes = require('../kerberos/krb5_bytes.js');
-const asn1 = require('../kerberos/krb5_asn1.js');
+require('../kerberos/krb5_asn1.js');
 const msgs = require('../kerberos/krb5_messages.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
 

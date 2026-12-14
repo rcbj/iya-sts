@@ -345,7 +345,7 @@ async function run(t) {
       appliedEarly.push(change.realm + '/' + change.key);
       log.debug("Leaving directory().");
     },
-    realms: function (change) {
+    realms: function (_change) {
       log.debug("Entering realms().");
       if (!realms.get('early-realm')) {
         realms.create({ id: 'early-realm', name: 'Early realm' });

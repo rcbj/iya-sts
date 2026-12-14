@@ -294,7 +294,7 @@ async function run(t) {
   const config = require('../common/config');
   const errorCodes = require('../common/error_codes');
   const stsCrypto = require('../common/crypto');
-  const helpers = require('../common/helpers');
+  require('../common/helpers');
   const app = require('../common/app');
   // The registry's store is the directory; requiring it fills the slot. It
   // binds no port.

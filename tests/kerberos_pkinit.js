@@ -819,7 +819,7 @@ function cmsMlDsa(t) {
 async function throughTheKdc(t) {
   log.debug("Entering throughTheKdc().");
   const c = makeClient();
-  const { pki, realms, ldap, core, principals, kdc, msgs, kcrypto, asn1,
+  const { pki, realms, ldap, core, principals, kdc, msgs, kcrypto,
           codec, enrol, asReq } = c;
   if (!pki.hasRoot()) {
     await pki.start({});

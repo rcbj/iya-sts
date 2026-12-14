@@ -53,7 +53,7 @@ const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
-const config = require('../common/config');
+require('../common/config');
 const realms = require('../common/realms');
 const oidcRp = require('../common/oidc_rp');
 const sc = require('../oauth-oidc/sender_constraints');
@@ -362,7 +362,6 @@ function childMain() {
   const ROOT_DIR = process.env.SC_ROOT;
   const OUT = process.env.SC_OUT;
   const http = require('http');
-  const nodeCrypto = require('crypto');
   const findings = [];
   function note(ok, what, detail) {
     findings.push({ ok: !!ok, what: what,

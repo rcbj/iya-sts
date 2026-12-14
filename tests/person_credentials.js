@@ -55,7 +55,7 @@ const keyMaterial = require('../common/crypto_impl/key_material');
 const ldap = require('../ldap/ldap_server');
 const pkiAdmin = require('../admin-ui/pki_admin');
 const adminViews = require('../admin-core/admin_views');
-const admin = require('../admin-ui/admin');
+require('../admin-ui/admin');
 // This suite's own XML Signature, for `tests/saml_assertion_grant.js`'s reason:
 // a document built by the module that verifies it proves nothing.
 const signer = require('./protocol/saml_xmldsig.js');

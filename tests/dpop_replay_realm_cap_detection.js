@@ -31,7 +31,6 @@
 // which is red. Reverted clean.
 // ===========================================================================
 
-const assert = require("assert");
 const http = require("http");
 const job = require("./protocol/sts_dpop_replay_realm_cap.js");
 const HttpStatus = require('../common/http_status');

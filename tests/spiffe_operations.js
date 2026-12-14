@@ -53,7 +53,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const spiffeGrpc = require('../spiffe/spiffe_grpc');
-const spiffeServer = require('../spiffe/spiffe_server');
+require('../spiffe/spiffe_server');
 const worker = require('../common/request_worker');
 const requestPool = require('../common/request_pool');
 // The channel a worker thread speaks since #364; see section 2.

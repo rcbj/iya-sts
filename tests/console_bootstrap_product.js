@@ -80,11 +80,9 @@ function childMain() {
 
   (async function () {
     require(ROOT + '/common/protocol_stack');
-    const app = require(ROOT + '/common/app');
     const config = require(ROOT + '/common/config');
     const realms = require(ROOT + '/common/realms');
     const rbac = require(ROOT + '/admin-ui/admin_rbac');
-    const authn = require(ROOT + '/authn/authn');
     const debuggerAccess = require(ROOT + '/debugger/debugger_access');
     const enrollment = require(ROOT + '/common/cert_enrollment');
     const ldapServer = require(ROOT + '/ldap/ldap_server');

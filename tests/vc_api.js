@@ -98,7 +98,7 @@ async function run(t) {
   const token = function token(claims, verified) {
     log.debug("Entering token().");
     log.debug("Leaving token().");
-    return function (req, res) {
+    return function (_req, _res) {
       return { verified: verified !== false, claims: claims,
                scheme: 'bearer' };
     };

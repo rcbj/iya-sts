@@ -830,7 +830,7 @@ async function scopeAndDeprovision(t) {
   log.debug('Leaving scopeAndDeprovision().');
 }
 
-async function backoff(t, base, ca) {
+async function backoff(t, _base, _ca) {
   log.debug('Entering backoff().');
   await act({ action: 'update-client', id: 'basic-' + RUN,
               scopeMode: 'all', deprovision: 'deactivate' });

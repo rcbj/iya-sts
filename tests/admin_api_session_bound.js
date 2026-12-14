@@ -112,7 +112,6 @@ function childMain() {
   (async function () {
     require(ROOT_DIR + '/common/protocol_stack');
     const app = require(ROOT_DIR + '/common/app');
-    const config = require(ROOT_DIR + '/common/config');
     const realms = require(ROOT_DIR + '/common/realms');
     const rbac = require(ROOT_DIR + '/admin-ui/admin_rbac');
     const oauth2 = require(ROOT_DIR + '/oauth-oidc/oauth2');

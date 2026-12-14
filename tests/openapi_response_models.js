@@ -1673,7 +1673,6 @@ async function buildDocuments(out) {
   require(ROOT + '/common/protocol_stack');
   const spec = require('../mgmt-api/admin_api_spec');
   const adminApi = require('../mgmt-api/admin_api');
-  const accountApi = require('../account-api/account_api');
   const AccountApiSpec = require('../account-api/account_api_spec');
   const authnApi = require('../authn/authn_api');
   const OpenApi = require('../report/openapi');

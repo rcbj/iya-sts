@@ -132,7 +132,7 @@ function childMain() {
   }
   delete require.cache[DEFAULTS_FILE];
   const realLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
+  Module._load = function (request, _parent, _isMain) {
     const resolved = path.isAbsolute(request) ? request : null;
     if (resolved !== DEFAULTS_FILE || scenario === 'shipped') {
       return realLoad.apply(this, arguments);

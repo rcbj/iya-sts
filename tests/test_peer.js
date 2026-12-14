@@ -356,7 +356,7 @@ async function gnapSection(t, state, peerBase, port, ca, view) {
           'B. and for write, with a body and its Content-Digest',
           r.status + ' ' + r.text.slice(0, 200));
   r = await es.send('POST', resource, { token: 'bound', json: { x: 1 },
-    mutate: function (message) {
+    mutate: function (_message) {
       return { body: Buffer.from(JSON.stringify({ x: 2 })) };
     } });
   t.check(r.status === HttpStatus.UNAUTHORIZED,

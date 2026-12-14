@@ -128,7 +128,6 @@ function childMain() {
     const rbac = require(ROOT_DIR + '/admin-ui/admin_rbac');
     const oauth2 = require(ROOT_DIR + '/oauth-oidc/oauth2');
     const ldap = require(ROOT_DIR + '/ldap/ldap_server');
-    const audit = require(ROOT_DIR + '/common/audit');
 
     const stamp = String(process.pid);
     const WRITER = 'am-writer-' + stamp;
