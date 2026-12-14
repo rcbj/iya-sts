@@ -566,7 +566,16 @@ const SUBSYSTEMS = [
            'account-api/account_transactions.ts',
     what: 'One transaction identifier redeemed once for the installation: ' +
           'creating it, redeeming it, settling its outcome, revoking it, ' +
-          'and the sweeps that expire and tombstone it (#2447).' }
+          'and the sweeps that expire and tombstone it (#2447).' },
+  // SELF-REGISTRATION (#1395). After TXN, which was the last subsystem.
+  // REG stays Registries. These codes are never aliased onto STS-REG-*.
+  { id: 'SREG', label: 'Self-registration',
+    where: 'common/registration_policy.ts, common/registration_gate.ts, ' +
+           'common/registration_jobs.ts, authn/registration.ts, ' +
+           'portal/portal_registration.ts, ' +
+           'admin-ui/registration_admin.ts, mgmt-api/registration_api.ts',
+    what: 'A realm\'s self-registration, social registration, linking, ' +
+          'consent, deletion and the approval of a pending person (#1395).' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -34588,7 +34597,124 @@ const CODES = [
   { code: 'STS-TXN-0028',
     summary: 'A POST under /admin-api/transactions named an action other ' +
       'than status, revoke, probe or probe-navigation.',
-    spec: 'HTTP 400 { ok: false, errors }' }
+    spec: 'HTTP 400 { ok: false, errors }' },
+
+  // ===== SELF-REGISTRATION (#1395) =========================================
+  // Anonymous bodies never carry one of these codes. The spec column is the
+  // sentence the client already sees, or "Audit row" where nobody is told.
+  { code: 'STS-SREG-0001',
+    summary: 'A new self-service operation was refused because the master ' +
+      'switch, or the child that operation needs, is off.',
+    spec: 'HTTP 403 "Registration is not available."' },
+  { code: 'STS-SREG-0002',
+    summary: 'A registration was refused because the username is already ' +
+      'a person in this realm. The public body does not say which lookup ' +
+      'hit.',
+    spec: 'HTTP 409 "Registration could not be completed."' },
+  { code: 'STS-SREG-0003',
+    summary: 'A registration was refused because the mail address is ' +
+      'already held by a person in this realm.',
+    spec: 'HTTP 409 "Registration could not be completed."' },
+  { code: 'STS-SREG-0004',
+    summary: 'A registration was refused because the external subject is ' +
+      'already linked to a person in this realm.',
+    spec: 'HTTP 409 "Registration could not be completed."' },
+  { code: 'STS-SREG-0005',
+    summary: 'A registration body failed the shape check, or omitted an ' +
+      'attribute the realm requires, before any existence lookup.',
+    spec: 'HTTP 400, naming the field' },
+  { code: 'STS-SREG-0006',
+    summary: 'Registration required a bot verifier and the hook is empty ' +
+      'or the verifier did not pass. The door fails closed.',
+    spec: 'HTTP 200 is not sent; the generic completion sentence' },
+  { code: 'STS-SREG-0007',
+    summary: 'Registration required a risk assessment and the engine was ' +
+      'off, returned null, or did not allow the create.',
+    spec: 'The generic completion sentence' },
+  { code: 'STS-SREG-0008',
+    summary: 'Terms acceptance was required and the body omitted the ' +
+      'current terms version or sent a different one.',
+    spec: 'HTTP 400, terms have changed' },
+  { code: 'STS-SREG-0009',
+    summary: 'Privacy consent was required and the body omitted the ' +
+      'current privacy-notice version or sent a different one.',
+    spec: 'HTTP 400, notice has changed' },
+  { code: 'STS-SREG-0010',
+    summary: 'A registration body tried to set an administrative ' +
+      'attribute, a role, a group or a roster membership.',
+    spec: 'HTTP 400 "That field cannot be set."' },
+  { code: 'STS-SREG-0011',
+    summary: 'A stored default role or default group is administrative, ' +
+      'so registration created nobody.',
+    spec: 'The generic completion sentence' },
+  { code: 'STS-SREG-0012',
+    summary: 'A settings write named an administrative role or group as ' +
+      'a self-registration default. The console may draw this code.',
+    spec: 'The settings API\'s problem sentence' },
+  { code: 'STS-SREG-0013',
+    summary: 'The mail address\'s domain is not in the realm\'s allowed ' +
+      'email domains.',
+    spec: 'HTTP 400, domain not accepted' },
+  { code: 'STS-SREG-0014',
+    summary: 'Authentication was refused because the person\'s ' +
+      'registration status is not active. The account is not disabled.',
+    spec: 'The door\'s existing public failure. Audit row only.' },
+  { code: 'STS-SREG-0015',
+    summary: 'A registration claim was lost, or the directory refused ' +
+      'the create for a reason that is not a collision or a missing name.',
+    spec: 'The generic completion sentence' },
+  { code: 'STS-SREG-0016',
+    summary: 'The named relationship is not a registration provider for ' +
+      'this realm.',
+    spec: 'HTTP 403 "Registration is not available."' },
+  { code: 'STS-SREG-0017',
+    summary: 'Social registration found the provider subject already ' +
+      'linked. The existing person was not modified and no session started.',
+    spec: 'The generic completion sentence' },
+  { code: 'STS-SREG-0018',
+    summary: 'The new self-service API refused to remove the person\'s ' +
+      'last usable authentication mechanism.',
+    spec: 'The portal\'s last-mechanism sentence, to the signed-in person' },
+  { code: 'STS-SREG-0019',
+    summary: 'A link would exceed the realm\'s identities-per-provider ' +
+      'limit. Links already stored above the limit stay.',
+    spec: 'The authenticated refusal, which names the limit' },
+  { code: 'STS-SREG-0020',
+    summary: 'The signed-in person asked for their account to be deleted. ' +
+      'The entry stays until the retention job.',
+    spec: 'The authenticated acknowledgement' },
+  { code: 'STS-SREG-0021',
+    summary: 'The expiry job deleted an incomplete registration whose ' +
+      'mail was never verified.',
+    spec: 'Audit row' },
+  { code: 'STS-SREG-0022',
+    summary: 'A registration attempt exceeded the shared attempt cap or ' +
+      'the per-address cap.',
+    spec: 'HTTP 429' },
+  { code: 'STS-SREG-0023',
+    summary: 'A session-end request named a session that is not one of ' +
+      'the caller\'s.',
+    spec: 'The authenticated refusal' },
+  { code: 'STS-SREG-0024',
+    summary: 'selfService.requiredAttributes named an attribute outside ' +
+      'the creatable person allowlist, so the setting was not stored.',
+    spec: 'The settings API\'s problem sentence' },
+  { code: 'STS-SREG-0025',
+    summary: 'selfService.defaultAccountStatus was neither inactive nor ' +
+      'active, so the setting was not stored.',
+    spec: 'The settings API\'s problem sentence' },
+  { code: 'STS-SREG-0026',
+    summary: 'Mail was required and neither the person nor the provider ' +
+      'offered an address.',
+    spec: 'HTTP 400 "An email address is required."' },
+  { code: 'STS-SREG-0027',
+    summary: 'A registration ceremony would have modified a person who ' +
+      'already exists. Nobody was changed and no session started.',
+    spec: 'The generic completion sentence' },
+  { code: 'STS-SREG-0028',
+    summary: 'An administrator approved or rejected a person who is not ' +
+      'awaiting that act.',
+    spec: 'The admin API\'s refusal' }
   // ===== END ===============================================================
 ];
 

@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "SignatureMethod för varje inneslutande XML-signatur som den här tjänsten gör över ett SAML 2.0- eller SAML 1.1-intyg eller -svar, ett SAML-metadatadokument, WS-Federation-metadatan och en signerad federerad AuthnRequest — och SigAlg för HTTP Redirect-bindningens signatur i frågesträngen. Hashfunktionen följer algoritmen. RSA-värdena signerar med den här sfärens RSA-XML-nyckel. Övriga kräver keys.signerModel = hybrid-groups och signerar med XML-signerargruppens egen nyckel: ecdsa-sha256 och ecdsa-sha384 med dess P-256- och P-384-nycklar, och ml-dsa-44/65/87 och slh-dsa-sha2-128s med dess postkvantnycklar, under W3C xmldsig-more-UTKASTETS identifierare — VARNING: ett utkast, som få tjänsteleverantörer verifierar ännu. I en sfär utan den nyckeln (eller innan den är certifierad) signerar sfären i stället med rsa-sha256 och säger det en gång (#68). `rsa-sha1` är TRASIG och erbjuds av samma skäl som rsa-1_5: driftsatta tjänsteleverantörer kräver den fortfarande och ett klientbibliotek har rätt att testas mot dem. VARNING: rsa-sha1 gäller ENDAST I UTVECKLINGSLÄGE — i produktläge ignoreras den där den läses (rsa-sha256 används, loggas en gång, STS-CORE-0106) och att ange den avvisas (STS-CORE-0103)."
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "XML-signaturalgoritm"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "SignatureMethod för varje XML-signatur som WS-Trust skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wstrust.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Sammansatta XML-algoritmer (provisoriska)"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "De sammansatta algoritmer som WS-Trust använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Trust och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "XML-signaturalgoritm"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "De sammansatta algoritmer som SAML 1.1 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 1.1 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "XML-signaturalgoritm"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "SignatureMethod för varje XML-signatur som WS-Federation skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wsfed.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Sammansatta XML-algoritmer (provisoriska)"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "De sammansatta algoritmer som WS-Federation använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Federation och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "Hur många SAML 1.1-artefakter som får vänta på att lösas upp, per förtroendesfär. Utgångna artefakter rensas först; ett lager som fortfarande är fullt AVVISAR nästa Browser/Artifact-inloggning med en sida (HTTP 503) hellre än att glömma en artefakt som en förlitande part ännu inte har löst upp."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "SignatureMethod för varje XML-signatur som WS-Trust skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wstrust.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "De sammansatta algoritmer som WS-Trust använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Trust och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "Tokenlivslängd (minuter)"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "Om ett WS-Trust-svar får krypteras till ett certifikat vars keyUsage varken tillåter keyEncipherment eller keyAgreement — oftast begärans signeringscertifikat: den här sfärens certifikat för meddelandesignering tillåter bara digitalSignature. Bara den kontrollen hoppas över; certifikatets giltighet, sökväg och spärrstatus kontrolleras fortfarande där paranoid PKI-läge kontrollerar dem. Av som standard. En applikations wstrustRecipientIgnoresKeyUsage åsidosätter detta."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "SignatureMethod för varje XML-signatur som WS-Federation skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wsfed.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "De sammansatta algoritmer som WS-Federation använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Federation och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -14390,6 +14390,230 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Fönstret som transactions.createsPerSubject räknas i, i sekunder. Ett fast fönster, som varje taktgräns här."
+  },
+  "selfService.enabled|label": {
+    "en": "466ca18142c063e6",
+    "text": "Self-service"
+  },
+  "selfService.enabled|description": {
+    "en": "86ae868d80439140",
+    "text": "Off, the default, in every realm, including a realm created later. On, the child switches still default off. Existing sign-in, the portal, and federation provisioning are unchanged while this is off."
+  },
+  "selfService.nativeRegistration|label": {
+    "en": "898045ff878a20fa",
+    "text": "Native self-registration"
+  },
+  "selfService.nativeRegistration|description": {
+    "en": "5bae0c8fda4baaa3",
+    "text": "A person may create an account with a username and a password. Off unless Self-service is also on. It does not turn social registration on."
+  },
+  "selfService.socialRegistration|label": {
+    "en": "310ec881e1b30d9d",
+    "text": "Social self-registration"
+  },
+  "selfService.socialRegistration|description": {
+    "en": "cc0be15136e26b77",
+    "text": "A person may create an account through a federation relationship this realm offers for registration. Off unless Self-service is also on."
+  },
+  "selfService.identityLinking|label": {
+    "en": "5bc85b501dca156e",
+    "text": "Identity linking"
+  },
+  "selfService.identityLinking|description": {
+    "en": "389a9044fb1d3ba5",
+    "text": "A signed-in person may link or unlink a federation subject on the new account operations. The existing connected-accounts page is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.profileManagement|label": {
+    "en": "5a0e68f27b1e3eea",
+    "text": "Profile management"
+  },
+  "selfService.profileManagement|description": {
+    "en": "2e7c49d022d6f463",
+    "text": "A signed-in person may change the profile fields the new account operation allows. Existing portal profile pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.authenticationManagement|label": {
+    "en": "931421979751ffef",
+    "text": "Authentication management"
+  },
+  "selfService.authenticationManagement|description": {
+    "en": "5a1ec13be9f95b28",
+    "text": "A signed-in person may list and remove authentication mechanisms on the new account operations. Existing portal credential pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.emailVerificationRequired|label": {
+    "en": "8401d98ed66a9496",
+    "text": "Email verification required"
+  },
+  "selfService.emailVerificationRequired|description": {
+    "en": "561a2c5273d0727c",
+    "text": "A new account stays pending verification until the person proves the address. It does not by itself allow registration. A provider-proved address skips this arm."
+  },
+  "selfService.administratorApprovalRequired|label": {
+    "en": "12b3cb1b81729208",
+    "text": "Administrator approval required"
+  },
+  "selfService.administratorApprovalRequired|description": {
+    "en": "9fb52a714cdd507f",
+    "text": "A new account stays pending approval until an administrator approves it. Approval does not skip an unverified address. It does not by itself allow registration."
+  },
+  "selfService.termsAcceptanceRequired|label": {
+    "en": "7b667c5ef0081a0b",
+    "text": "Terms acceptance required"
+  },
+  "selfService.termsAcceptanceRequired|description": {
+    "en": "64fa14abae21c04d",
+    "text": "Registration must carry the current terms version. It does not record a marketing choice."
+  },
+  "selfService.privacyConsentRequired|label": {
+    "en": "a31dda2eaa8abd9a",
+    "text": "Privacy consent required"
+  },
+  "selfService.privacyConsentRequired|description": {
+    "en": "c1cba2b58ed3655d",
+    "text": "Registration must carry the current privacy-notice version."
+  },
+  "selfService.marketingConsent|label": {
+    "en": "3fbd869cd9a1f070",
+    "text": "Offer marketing consent"
+  },
+  "selfService.marketingConsent|description": {
+    "en": "636c457d9f5ad8eb",
+    "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.botProtection|label": {
+    "en": "1b0937939011505a",
+    "text": "Bot protection"
+  },
+  "selfService.botProtection|description": {
+    "en": "165768071eff5e59",
+    "text": "Anonymous registration requires the bot verifier. The shipped verifier is empty, so turning this on refuses registration until a verifier is configured."
+  },
+  "selfService.accountDeletion|label": {
+    "en": "f2a90e6c2fb2d791",
+    "text": "Account deletion"
+  },
+  "selfService.accountDeletion|description": {
+    "en": "14fd4de2ed4bc9b0",
+    "text": "A signed-in person may ask for the account to be deleted. The request disables the account. The entry is removed later by the retention job. Off unless Self-service is also on."
+  },
+  "selfService.sessionManagement|label": {
+    "en": "ea63b4df3b7c537b",
+    "text": "Session management"
+  },
+  "selfService.sessionManagement|description": {
+    "en": "6f06a3e281414515",
+    "text": "A signed-in person may list their sign-on sessions and end one of them on the new account operations. Sign-out itself is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.risk|label": {
+    "en": "61042dc3691c23c0",
+    "text": "Registration risk"
+  },
+  "selfService.risk|description": {
+    "en": "b3c556c0b20071b0",
+    "text": "Anonymous registration asks the risk engine and refuses when it does not allow the create. Off, the engine is not asked. risk.assessSignIns does not turn this on."
+  },
+  "selfService.defaultAccountStatus|label": {
+    "en": "634f62c3afa67926",
+    "text": "Default account status"
+  },
+  "selfService.defaultAccountStatus|description": {
+    "en": "987b16b1548acfe9",
+    "text": "The status of a new account when neither email verification nor administrator approval is required. A required gate wins over active. active is not an administrator. pending and rejected cannot be stored."
+  },
+  "selfService.defaultRoles|label": {
+    "en": "60abfa58c0c902b8",
+    "text": "Default roles"
+  },
+  "selfService.defaultRoles|description": {
+    "en": "42463fff046f4933",
+    "text": "Roles granted to a person who registers, and to nobody else. Empty, the default, grants none. An administrative role is refused (STS-SREG-0012). Nothing is implied."
+  },
+  "selfService.defaultGroups|label": {
+    "en": "0e19a8068915db07",
+    "text": "Default groups"
+  },
+  "selfService.defaultGroups|description": {
+    "en": "de4747f3ef8fc8b5",
+    "text": "Groups a person who registers is put in. Empty, the default, puts them in none. An administrative group is refused (STS-SREG-0012)."
+  },
+  "selfService.registrationExpiration|label": {
+    "en": "3bf672e6f4a55d87",
+    "text": "Incomplete registration lifetime (minutes)"
+  },
+  "selfService.registrationExpiration|description": {
+    "en": "eff9861a9238a618",
+    "text": "How long an unverified pending or pending-verification registration is kept, in minutes. 0 deletes nobody. The job still runs. A later non-zero value takes effect without a restart."
+  },
+  "selfService.allowedEmailDomains|label": {
+    "en": "4e2b2bebd2f79e6a",
+    "text": "Allowed email domains"
+  },
+  "selfService.allowedEmailDomains|description": {
+    "en": "545452c655be31d9",
+    "text": "Domains an address may use. Empty accepts any syntactically valid domain. A domain not listed is refused when the list is not empty."
+  },
+  "selfService.requiredAttributes|label": {
+    "en": "59a6e795223fdea0",
+    "text": "Required attributes"
+  },
+  "selfService.requiredAttributes|description": {
+    "en": "e4d29641b3a5d05e",
+    "text": "Person attributes a registration must send, besides sn and cn or givenName. Only creatable catalogue names. An operational or administrative name is refused (STS-SREG-0024)."
+  },
+  "selfService.identitiesPerProvider|label": {
+    "en": "0976574ed4e8083a",
+    "text": "Identities per provider"
+  },
+  "selfService.identitiesPerProvider|description": {
+    "en": "a08e1b30ee82d25e",
+    "text": "How many subjects of one federation relationship one person may link. 1, the default, is one. Links already stored above the limit are kept. Further links are refused."
+  },
+  "selfService.deletionRetentionDays|label": {
+    "en": "8a192c3a518ec08a",
+    "text": "Deletion retention (days)"
+  },
+  "selfService.deletionRetentionDays|description": {
+    "en": "bf8b9e648aff1d71",
+    "text": "How many days after a deletion request the account is kept before the job deletes it. 0 means the next run deletes. The HTTP request itself does not delete."
+  },
+  "selfService.attemptsPerAddress|label": {
+    "en": "871f903dd28580df",
+    "text": "Registration attempts per address"
+  },
+  "selfService.attemptsPerAddress|description": {
+    "en": "fdf7bb161a9d8a2e",
+    "text": "How many registration attempts one address may make in the shared attempt window, beside the shared cap. 0 skips only this extra cap."
+  },
+  "selfService.termsVersion|label": {
+    "en": "a08cf78412a7042b",
+    "text": "Terms version"
+  },
+  "selfService.termsVersion|description": {
+    "en": "e5c18d2b7ffd89ba",
+    "text": "The terms version a registration must carry while terms acceptance is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.termsUrl|label": {
+    "en": "c452974dfc90da6f",
+    "text": "Terms URL"
+  },
+  "selfService.termsUrl|description": {
+    "en": "a8283b6192ae2ad5",
+    "text": "Where the terms are published. Public on the discovery document when terms acceptance is required. At most 2048 characters."
+  },
+  "selfService.privacyVersion|label": {
+    "en": "bc6e0bbb8f64248c",
+    "text": "Privacy notice version"
+  },
+  "selfService.privacyVersion|description": {
+    "en": "a9a703d2930ed1e3",
+    "text": "The privacy-notice version a registration must carry while privacy consent is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.privacyUrl|label": {
+    "en": "d2dca6dc59001e2f",
+    "text": "Privacy notice URL"
+  },
+  "selfService.privacyUrl|description": {
+    "en": "29cb9495be524403",
+    "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

@@ -9259,7 +9259,11 @@ function createUser(name, options) {
   }
   const created = putEntry(plan.dn, attributes,
                            { origin: opts.origin || 'console',
-                             application: String(opts.application || '') });
+                             application: String(opts.application || ''),
+                             // Empty for every caller that does not say.
+                             // putEntry stamps stsProvisionedBy only from
+                             // this, and only on a create (#1395).
+                             provisionedBy: opts.provisionedBy || '' });
   // `putEntry()` writes nothing when a value carries a NUL (#1391) or a
   // description carries an operator code (#1416), and hands back the
   // refusal. Checked before any of the fills below, which read
@@ -9344,7 +9348,9 @@ function createUser(name, options) {
               typed: Object.keys(supplied.attributes).join(', '),
               invented: invent,
               entriesNow: totalEntries(),
-              note: 'created by hand through the console or the management ' +
+              note: opts.origin === 'self-registration' ?
+                'self-registered; not created by hand on the console' :
+                'created by hand through the console or the management ' +
                     'API, not by an LDAP client and not by an authentication' }
   });
   log.debug('Leaving createUser(). ' + created.dn + ' was created.');
@@ -12819,7 +12825,11 @@ const SECRET_ATTRIBUTES = DirectorySecrets.SECRET_ATTRIBUTES;
 
 const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'entrydn', 'entryuuid', ENTRY_UUID_ALIAS,
-                                    PROVISIONED_BY];
+                                    PROVISIONED_BY,
+                                    'stsregistrationstatus',
+                                    'stsregistrationapprovedat',
+                                    'stsregistrationconsent',
+                                    'stsdeletionrequestedat'];
 
 // The operational attributes refused in EVERY mode (2026-09-14). `entryUUID`
 // is a person's `sub`; a client that could write one could make their entry
@@ -12828,8 +12838,14 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
 // (2026-10-20) for the same kind of reason: whoever could write or remove it
 // could make a partner's person native here, or a native one a partner's —
 // and the native ones are who a person may find on /portal/delegate.
+// The four registration attributes (#1395) are the same kind of fact:
+// setRegistrationFacts is their door, and an LDAP add or modify is not.
 const ALWAYS_PROTECTED_OPERATIONAL = ['entryuuid', ENTRY_UUID_ALIAS,
-                                      PROVISIONED_BY];
+                                      PROVISIONED_BY,
+                                      'stsregistrationstatus',
+                                      'stsregistrationapprovedat',
+                                      'stsregistrationconsent',
+                                      'stsdeletionrequestedat'];
 
 function isSecretAttribute(name) {
   log.debug("Entering isSecretAttribute().");
@@ -18676,6 +18692,93 @@ function writePersonAttribute(dn, name, values) {
   return true;
 }
 
+// Statuses setRegistrationFacts will store. Anything else is refused here
+// and is not STS-SREG-0028, which is the admin approve/reject door.
+const REGISTRATION_STATUSES = {
+  'pending': true,
+  'pending-verification': true,
+  'pending-approval': true,
+  'inactive': true,
+  'active': true,
+  'rejected': true
+};
+
+// ---------------------------------------------------------------------------
+// THE REGISTRATION FACTS ON A PERSON (#1395).
+//
+// The only writer of stsRegistrationStatus, stsRegistrationApprovedAt,
+// stsRegistrationConsent and stsDeletionRequestedAt. It also stamps
+// stsMailVerified when a provider already proved the address, because that
+// write is part of the same ceremony and must not notify the mail watcher:
+// EntryObserver.entryChanged from here would recurse if the watcher called
+// back. Callers record their own codes. A missing person, or a status
+// outside the enum, is { ok: false } and nothing is written.
+// ---------------------------------------------------------------------------
+/**
+ * Writes registration facts onto an existing person.
+ *
+ * @param username - the person's username
+ * @param facts - status, approvedAt, consent lines to append,
+ *   deletionRequestedAt, mailVerified
+ * @returns `{ ok: true }`, or `{ ok: false }` when nothing was written
+ */
+function setRegistrationFacts(username, facts) {
+  log.debug('Entering setRegistrationFacts().');
+  const given = facts || {};
+  const stored = existingUserEntry(username);
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving setRegistrationFacts(). Not a person.');
+    return { ok: false };
+  }
+  if (given.status !== undefined && given.status !== null &&
+      REGISTRATION_STATUSES[String(given.status)] !== true) {
+    log.debug('Leaving setRegistrationFacts(). Status is not in the enum.');
+    return { ok: false };
+  }
+  const before = attributeSnapshot(stored);
+  const attrs = stored.attributes;
+  if (given.status !== undefined && given.status !== null) {
+    attrs.stsregistrationstatus = [String(given.status)];
+  }
+  if (given.approvedAt) {
+    attrs.stsregistrationapprovedat = [String(given.approvedAt)];
+  }
+  if (given.deletionRequestedAt) {
+    attrs.stsdeletionrequestedat = [String(given.deletionRequestedAt)];
+  }
+  if (given.mailVerified) {
+    attrs.stsmailverified = [String(given.mailVerified)];
+  }
+  const lines = Array.isArray(given.consent) ? given.consent : [];
+  if (lines.length) {
+    const held = attrs.stsregistrationconsent ?
+      attrs.stsregistrationconsent.slice() : [];
+    lines.forEach(function (line) {
+      if (line) {
+        held.push(String(line));
+      }
+    });
+    attrs.stsregistrationconsent = held;
+  }
+  stored.modifiedAt = generalizedTime();
+  attrs.modifytimestamp = [stored.modifiedAt];
+  touchDirectory(stored.dn);
+  // A provider-proved address is written here with the status the ceremony
+  // already chose. The mail watcher must not see that address as newly
+  // verified, or it would advance the status a second time.
+  // The snapshot is a plain map. Naming one attribute on the copy is
+  // what keeps the mail watcher from seeing a proved address as new.
+  /** @type {Record<string, string[]>} */
+  const toldBefore = Object.assign({}, before);
+  if (given.mailVerified) {
+    toldBefore.stsmailverified = [String(given.mailVerified)];
+  }
+  noteAccountChange('updated', stored.dn, toldBefore,
+                    attributeSnapshot(stored));
+  log.debug('Leaving setRegistrationFacts().');
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------
 // A PERSON'S CREDENTIALS, AS AN LDIF IMPORT CARRIES THEM (2026-11-14).
 //
@@ -21836,6 +21939,26 @@ function externalBind(req, res, next) {
     return refuse('STS-LDAP-0188', 'it names "' + identity.username +
       '", whose account is disabled',
       new ldap.InvalidCredentialsError('this account is disabled'), entryDn);
+  }
+  // A REGISTRATION STATUS (#1395), beside the disability test. A simple
+  // bind already asks this inside credentials.verify(). A certificate
+  // bind does not, and a pending person must not get in through it. The
+  // client sees an empty invalidCredentials. The code is the audit row's.
+  let registrationBlocked = false;
+  try {
+    registrationBlocked = !!require('../common/registration_gate')
+      .blocks(identity.username);
+  } catch (e) {
+    // The gate could not be asked. This is an authentication, so it
+    // fails closed rather than binding the certificate.
+    log.debug("Caught in externalBind(): " + ((e && e.message) || e));
+    registrationBlocked = true;
+  }
+  if (registrationBlocked) {
+    log.debug("Leaving externalBind(). Registration status.");
+    return refuse('STS-SREG-0014', 'it names "' + identity.username +
+      '", whose registration status blocks authentication',
+      new ldap.InvalidCredentialsError(), entryDn);
   }
   if (name && normalizeDn(name) !== normalizeDn(entryDn)) {
     log.debug("Leaving externalBind(). The name is somebody else.");
@@ -34953,6 +35076,8 @@ module.exports = {
   // loaded; the portal and set-pseudonyms ask the second.
   personNameOf: personNameOf,
   writePseudonyms: writePseudonyms,
+  // The only writer of the registration operational attributes (#1395).
+  setRegistrationFacts: setRegistrationFacts,
   // The census's asynchronous resolution and the census itself (#621), for
   // tests/credential_census_async.js, which compares each with its
   // synchronous twin and counts what the store was asked.

@@ -6395,22 +6395,6 @@
     "en": "1b2eed0780a5fd9c",
     "text": "Ang SignatureMethod ng bawat enveloped XML signature na ginagawa ng serbisyong ito sa isang SAML 2.0 o SAML 1.1 assertion o response, isang SAML metadata document, ang WS-Federation metadata at isang pinirmahang federated AuthnRequest — at ang SigAlg ng query-string signature ng HTTP Redirect binding. Sumusunod ang digest sa algorithm. Ang mga RSA value ay pumipirma gamit ang RSA XML key ng realm na ito. Ang iba ay nangangailangan ng keys.signerModel = hybrid-groups, at pumipirma gamit ang sariling key ng XML signer group: ang ecdsa-sha256 at ecdsa-sha384 ay ang mga P-256 at P-384 key nito, at ang ml-dsa-44/65/87 at slh-dsa-sha2-128s ay ang mga post-quantum key nito, sa ilalim ng mga DRAFT identifier ng W3C xmldsig-more — BABALA: isang draft, na kakaunting service provider pa ang nagve-verify. Sa realm na walang ganoong key (o bago ito ma-certify), rsa-sha256 ang ipinipirma ng realm sa halip at sinasabi ito nang isang beses (#68). SIRA ang `rsa-sha1` at iniaalok sa parehong dahilan ng rsa-1_5: hinihingi pa rin ito ng mga naka-deploy na service provider at may karapatan ang isang client library na ma-test laban sa kanila. BABALA: DEVELOPMENT MODE LANG ang rsa-sha1 — sa product mode, hindi ito pinapansin kung saan binabasa (rsa-sha256 ang ginagamit, nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan ang pagtatakda nito (STS-CORE-0103)."
   },
-  "wstrust.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithm ng XML signature"
-  },
-  "wstrust.signatureAlgorithm|description": {
-    "en": "746f8f38c353da24",
-    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Trust. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wstrust.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
-  },
-  "wstrust.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Mga composite na XML algorithm (pansamantala)"
-  },
-  "wstrust.xmlComposites|description": {
-    "en": "95b9bb70a70fb442",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
-  },
   "saml2.signatureAlgorithm|label": {
     "en": "1bb83e5aeff49310",
     "text": "Algorithm ng XML signature"
@@ -6442,22 +6426,6 @@
   "saml11.xmlComposites|description": {
     "en": "adc978ce2f0afa49",
     "text": "Ang mga composite na algorithm na ginagamit ng SAML 1.1 (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa SAML 1.1 at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
-  },
-  "wsfed.signatureAlgorithm|label": {
-    "en": "1bb83e5aeff49310",
-    "text": "Algorithm ng XML signature"
-  },
-  "wsfed.signatureAlgorithm|description": {
-    "en": "59cc3e0f1f6b83a0",
-    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Federation. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wsfed.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
-  },
-  "wsfed.xmlComposites|label": {
-    "en": "fe763b06abb8efb0",
-    "text": "Mga composite na XML algorithm (pansamantala)"
-  },
-  "wsfed.xmlComposites|description": {
-    "en": "e46faf31f2723a6f",
-    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
@@ -6843,6 +6811,22 @@
     "en": "79f98702ed5854f4",
     "text": "Ilang SAML 1.1 artifact ang maaaring maghintay na ma-resolve, bawat trust realm. Inaalis muna ang mga expired; ang store na puno pa rin ay TINATANGGIHAN ang susunod na Browser/Artifact sign-in gamit ang isang page (HTTP 503) sa halip na kalimutan ang artifact na hindi pa nare-resolve ng relying party."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithm ng XML signature"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Trust. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wstrust.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Mga composite na XML algorithm (pansamantala)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Trust (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Trust at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "Tagal ng token (minuto)"
@@ -6986,6 +6970,22 @@
   "wstrust.recipientIgnoresKeyUsage|description": {
     "en": "58e43975d6e28519",
     "text": "Kung maaaring i-encrypt ang isang WS-Trust na tugon sa isang certificate na ang keyUsage ay hindi nagpapahintulot ng keyEncipherment o keyAgreement — kadalasan, ang signing certificate ng kahilingan: digitalSignature lang ang pinapahintulutan ng mga message-signing certificate ng realm na ito. Ang pagsusuring iyon lang ang nilalaktawan; sinusuri pa rin ang bisa, path at revocation ng certificate kung saan sinusuri ito ng paranoid PKI mode. Naka-off bilang default. Ino-override ito ng wstrustRecipientIgnoresKeyUsage ng isang application."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "Algorithm ng XML signature"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "Ang SignatureMethod ng bawat XML signature na ginagawa ng WS-Federation. **Kapag walang laman, ang default, ito ay saml.signatureAlgorithm**, na pumipirma sa bawat XML surface na walang sariling algorithm. Anumang value na tinatanggap ng saml.signatureAlgorithm, na may parehong kailangan, at dalawang hindi nito tinatanggap: ml-dsa-65-es384 at ml-dsa-87-es384, ang mga composite na ML-DSA + ECDSA P-384 ng RFC 10073 (#2696). BABALA: PANSAMANTALA ang kanilang mga XML identifier (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) — sariling identifier ng serbisyong ito hanggang may pamantayang magpangalan ng isa, at magbabago ang mga ito — kaya sa ngayon ang serbisyong ito at ang debugger lamang ang nagve-verify sa mga ito. Pumipirma lamang ang isang composite kung nakalista rin ito sa wsfed.xmlComposites, gamit ang key na hinango ng realm mula sa XML signing key nito at sine-certify sa ilalim ng XML Issuing CA nito sa unang hiling; hangga't wala pa ang certificate na iyon, o kung hindi nakalista ang composite, pumipirma ang surface gamit ang saml.signatureAlgorithm at sinasabi ito nang isang beses (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Mga composite na XML algorithm (pansamantala)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "Ang mga composite na algorithm na ginagamit ng WS-Federation (#2696), wala bilang default: ML-DSA-65-ES384 at ML-DSA-87-ES384 (RFC 10073) para pumirma at tumanggap, at ml-kem-768-x25519, ml-kem-768-p256 at ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) para mag-encrypt sa isang recipient certificate na may ganoong key at mag-decrypt gamit ang isa. Pinapagana rito para sa WS-Federation at wala nang iba; tinatanggihan ng surface na hindi naglilista nito (STS-KEYS-0296). BABALA: PANSAMANTALA ang bawat XML identifier na ginagamit para sa kanila — sarili ng serbisyong ito, sa namespace ng draft-eastlake-rfc9231bis-xmlsec-uris, hanggang may pamantayang magpangalan ng isa — at magbabago ito. Hindi apektado ng listahang ito ang mga classical at purong post-quantum na algorithm."
   },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
@@ -14390,6 +14390,230 @@
   "transactions.createWindowS|description": {
     "en": "1dc98b0c8a74b979",
     "text": "Ang bintana kung saan binibilang ang transactions.createsPerSubject, sa segundo. Isang nakapirming bintana, gaya ng bawat hangganan ng bilis dito."
+  },
+  "selfService.enabled|label": {
+    "en": "466ca18142c063e6",
+    "text": "Self-service"
+  },
+  "selfService.enabled|description": {
+    "en": "86ae868d80439140",
+    "text": "Off, the default, in every realm, including a realm created later. On, the child switches still default off. Existing sign-in, the portal, and federation provisioning are unchanged while this is off."
+  },
+  "selfService.nativeRegistration|label": {
+    "en": "898045ff878a20fa",
+    "text": "Native self-registration"
+  },
+  "selfService.nativeRegistration|description": {
+    "en": "5bae0c8fda4baaa3",
+    "text": "A person may create an account with a username and a password. Off unless Self-service is also on. It does not turn social registration on."
+  },
+  "selfService.socialRegistration|label": {
+    "en": "310ec881e1b30d9d",
+    "text": "Social self-registration"
+  },
+  "selfService.socialRegistration|description": {
+    "en": "cc0be15136e26b77",
+    "text": "A person may create an account through a federation relationship this realm offers for registration. Off unless Self-service is also on."
+  },
+  "selfService.identityLinking|label": {
+    "en": "5bc85b501dca156e",
+    "text": "Identity linking"
+  },
+  "selfService.identityLinking|description": {
+    "en": "389a9044fb1d3ba5",
+    "text": "A signed-in person may link or unlink a federation subject on the new account operations. The existing connected-accounts page is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.profileManagement|label": {
+    "en": "5a0e68f27b1e3eea",
+    "text": "Profile management"
+  },
+  "selfService.profileManagement|description": {
+    "en": "2e7c49d022d6f463",
+    "text": "A signed-in person may change the profile fields the new account operation allows. Existing portal profile pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.authenticationManagement|label": {
+    "en": "931421979751ffef",
+    "text": "Authentication management"
+  },
+  "selfService.authenticationManagement|description": {
+    "en": "5a1ec13be9f95b28",
+    "text": "A signed-in person may list and remove authentication mechanisms on the new account operations. Existing portal credential pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.emailVerificationRequired|label": {
+    "en": "8401d98ed66a9496",
+    "text": "Email verification required"
+  },
+  "selfService.emailVerificationRequired|description": {
+    "en": "561a2c5273d0727c",
+    "text": "A new account stays pending verification until the person proves the address. It does not by itself allow registration. A provider-proved address skips this arm."
+  },
+  "selfService.administratorApprovalRequired|label": {
+    "en": "12b3cb1b81729208",
+    "text": "Administrator approval required"
+  },
+  "selfService.administratorApprovalRequired|description": {
+    "en": "9fb52a714cdd507f",
+    "text": "A new account stays pending approval until an administrator approves it. Approval does not skip an unverified address. It does not by itself allow registration."
+  },
+  "selfService.termsAcceptanceRequired|label": {
+    "en": "7b667c5ef0081a0b",
+    "text": "Terms acceptance required"
+  },
+  "selfService.termsAcceptanceRequired|description": {
+    "en": "64fa14abae21c04d",
+    "text": "Registration must carry the current terms version. It does not record a marketing choice."
+  },
+  "selfService.privacyConsentRequired|label": {
+    "en": "a31dda2eaa8abd9a",
+    "text": "Privacy consent required"
+  },
+  "selfService.privacyConsentRequired|description": {
+    "en": "c1cba2b58ed3655d",
+    "text": "Registration must carry the current privacy-notice version."
+  },
+  "selfService.marketingConsent|label": {
+    "en": "3fbd869cd9a1f070",
+    "text": "Offer marketing consent"
+  },
+  "selfService.marketingConsent|description": {
+    "en": "636c457d9f5ad8eb",
+    "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.botProtection|label": {
+    "en": "1b0937939011505a",
+    "text": "Bot protection"
+  },
+  "selfService.botProtection|description": {
+    "en": "165768071eff5e59",
+    "text": "Anonymous registration requires the bot verifier. The shipped verifier is empty, so turning this on refuses registration until a verifier is configured."
+  },
+  "selfService.accountDeletion|label": {
+    "en": "f2a90e6c2fb2d791",
+    "text": "Account deletion"
+  },
+  "selfService.accountDeletion|description": {
+    "en": "14fd4de2ed4bc9b0",
+    "text": "A signed-in person may ask for the account to be deleted. The request disables the account. The entry is removed later by the retention job. Off unless Self-service is also on."
+  },
+  "selfService.sessionManagement|label": {
+    "en": "ea63b4df3b7c537b",
+    "text": "Session management"
+  },
+  "selfService.sessionManagement|description": {
+    "en": "6f06a3e281414515",
+    "text": "A signed-in person may list their sign-on sessions and end one of them on the new account operations. Sign-out itself is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.risk|label": {
+    "en": "61042dc3691c23c0",
+    "text": "Registration risk"
+  },
+  "selfService.risk|description": {
+    "en": "b3c556c0b20071b0",
+    "text": "Anonymous registration asks the risk engine and refuses when it does not allow the create. Off, the engine is not asked. risk.assessSignIns does not turn this on."
+  },
+  "selfService.defaultAccountStatus|label": {
+    "en": "634f62c3afa67926",
+    "text": "Default account status"
+  },
+  "selfService.defaultAccountStatus|description": {
+    "en": "987b16b1548acfe9",
+    "text": "The status of a new account when neither email verification nor administrator approval is required. A required gate wins over active. active is not an administrator. pending and rejected cannot be stored."
+  },
+  "selfService.defaultRoles|label": {
+    "en": "60abfa58c0c902b8",
+    "text": "Default roles"
+  },
+  "selfService.defaultRoles|description": {
+    "en": "42463fff046f4933",
+    "text": "Roles granted to a person who registers, and to nobody else. Empty, the default, grants none. An administrative role is refused (STS-SREG-0012). Nothing is implied."
+  },
+  "selfService.defaultGroups|label": {
+    "en": "0e19a8068915db07",
+    "text": "Default groups"
+  },
+  "selfService.defaultGroups|description": {
+    "en": "de4747f3ef8fc8b5",
+    "text": "Groups a person who registers is put in. Empty, the default, puts them in none. An administrative group is refused (STS-SREG-0012)."
+  },
+  "selfService.registrationExpiration|label": {
+    "en": "3bf672e6f4a55d87",
+    "text": "Incomplete registration lifetime (minutes)"
+  },
+  "selfService.registrationExpiration|description": {
+    "en": "eff9861a9238a618",
+    "text": "How long an unverified pending or pending-verification registration is kept, in minutes. 0 deletes nobody. The job still runs. A later non-zero value takes effect without a restart."
+  },
+  "selfService.allowedEmailDomains|label": {
+    "en": "4e2b2bebd2f79e6a",
+    "text": "Allowed email domains"
+  },
+  "selfService.allowedEmailDomains|description": {
+    "en": "545452c655be31d9",
+    "text": "Domains an address may use. Empty accepts any syntactically valid domain. A domain not listed is refused when the list is not empty."
+  },
+  "selfService.requiredAttributes|label": {
+    "en": "59a6e795223fdea0",
+    "text": "Required attributes"
+  },
+  "selfService.requiredAttributes|description": {
+    "en": "e4d29641b3a5d05e",
+    "text": "Person attributes a registration must send, besides sn and cn or givenName. Only creatable catalogue names. An operational or administrative name is refused (STS-SREG-0024)."
+  },
+  "selfService.identitiesPerProvider|label": {
+    "en": "0976574ed4e8083a",
+    "text": "Identities per provider"
+  },
+  "selfService.identitiesPerProvider|description": {
+    "en": "a08e1b30ee82d25e",
+    "text": "How many subjects of one federation relationship one person may link. 1, the default, is one. Links already stored above the limit are kept. Further links are refused."
+  },
+  "selfService.deletionRetentionDays|label": {
+    "en": "8a192c3a518ec08a",
+    "text": "Deletion retention (days)"
+  },
+  "selfService.deletionRetentionDays|description": {
+    "en": "bf8b9e648aff1d71",
+    "text": "How many days after a deletion request the account is kept before the job deletes it. 0 means the next run deletes. The HTTP request itself does not delete."
+  },
+  "selfService.attemptsPerAddress|label": {
+    "en": "871f903dd28580df",
+    "text": "Registration attempts per address"
+  },
+  "selfService.attemptsPerAddress|description": {
+    "en": "fdf7bb161a9d8a2e",
+    "text": "How many registration attempts one address may make in the shared attempt window, beside the shared cap. 0 skips only this extra cap."
+  },
+  "selfService.termsVersion|label": {
+    "en": "a08cf78412a7042b",
+    "text": "Terms version"
+  },
+  "selfService.termsVersion|description": {
+    "en": "e5c18d2b7ffd89ba",
+    "text": "The terms version a registration must carry while terms acceptance is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.termsUrl|label": {
+    "en": "c452974dfc90da6f",
+    "text": "Terms URL"
+  },
+  "selfService.termsUrl|description": {
+    "en": "a8283b6192ae2ad5",
+    "text": "Where the terms are published. Public on the discovery document when terms acceptance is required. At most 2048 characters."
+  },
+  "selfService.privacyVersion|label": {
+    "en": "bc6e0bbb8f64248c",
+    "text": "Privacy notice version"
+  },
+  "selfService.privacyVersion|description": {
+    "en": "a9a703d2930ed1e3",
+    "text": "The privacy-notice version a registration must carry while privacy consent is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.privacyUrl|label": {
+    "en": "d2dca6dc59001e2f",
+    "text": "Privacy notice URL"
+  },
+  "selfService.privacyUrl|description": {
+    "en": "29cb9495be524403",
+    "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

@@ -25987,7 +25987,214 @@ const SETTINGS = [
     min: 1, max: 3600, runtime: true, perProcess: true,
     description: 'The window transactions.createsPerSubject is counted ' +
                  'in, in seconds. A fixed window, as every rate limit ' +
-                 'here is.' }
+                 'here is.' },
+  // SELF-SERVICE (#1395). Every switch defaults off in every realm. Turning
+  // the master on does not turn a child on. Not in env/defaults.js: a realm
+  // with no stored row reads dflt. The four guarded keys are refused by
+  // registration_policy.ts's write rule, not by a check on the row.
+  { key: 'selfService.enabled', group: 'Self-service',
+    label: 'Self-service',
+    env: 'STS_SELF_SERVICE_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Off, the default, in every realm, including a realm ' +
+                 'created later. On, the child switches still default off. ' +
+                 'Existing sign-in, the portal, and federation provisioning ' +
+                 'are unchanged while this is off.' },
+  { key: 'selfService.nativeRegistration', group: 'Self-service',
+    label: 'Native self-registration',
+    env: 'STS_SELF_SERVICE_NATIVE_REGISTRATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person may create an account with a username and a ' +
+                 'password. Off unless Self-service is also on. It does ' +
+                 'not turn social registration on.' },
+  { key: 'selfService.socialRegistration', group: 'Self-service',
+    label: 'Social self-registration',
+    env: 'STS_SELF_SERVICE_SOCIAL_REGISTRATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person may create an account through a federation ' +
+                 'relationship this realm offers for registration. Off ' +
+                 'unless Self-service is also on.' },
+  { key: 'selfService.identityLinking', group: 'Self-service',
+    label: 'Identity linking',
+    env: 'STS_SELF_SERVICE_IDENTITY_LINKING', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may link or unlink a federation ' +
+                 'subject on the new account operations. The existing ' +
+                 'connected-accounts page is unchanged. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.profileManagement', group: 'Self-service',
+    label: 'Profile management',
+    env: 'STS_SELF_SERVICE_PROFILE_MANAGEMENT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A signed-in person may change the profile fields the ' +
+                 'new account operation allows. Existing portal profile ' +
+                 'pages are unchanged. Off unless Self-service is also on.' },
+  { key: 'selfService.authenticationManagement', group: 'Self-service',
+    label: 'Authentication management',
+    env: 'STS_SELF_SERVICE_AUTHENTICATION_MANAGEMENT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A signed-in person may list and remove authentication ' +
+                 'mechanisms on the new account operations. Existing ' +
+                 'portal credential pages are unchanged. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.emailVerificationRequired', group: 'Self-service',
+    label: 'Email verification required',
+    env: 'STS_SELF_SERVICE_EMAIL_VERIFICATION_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A new account stays pending verification until the ' +
+                 'person proves the address. It does not by itself allow ' +
+                 'registration. A provider-proved address skips this arm.' },
+  { key: 'selfService.administratorApprovalRequired', group: 'Self-service',
+    label: 'Administrator approval required',
+    env: 'STS_SELF_SERVICE_ADMINISTRATOR_APPROVAL_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A new account stays pending approval until an ' +
+                 'administrator approves it. Approval does not skip an ' +
+                 'unverified address. It does not by itself allow ' +
+                 'registration.' },
+  { key: 'selfService.termsAcceptanceRequired', group: 'Self-service',
+    label: 'Terms acceptance required',
+    env: 'STS_SELF_SERVICE_TERMS_ACCEPTANCE_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Registration must carry the current terms version. It ' +
+                 'does not record a marketing choice.' },
+  { key: 'selfService.privacyConsentRequired', group: 'Self-service',
+    label: 'Privacy consent required',
+    env: 'STS_SELF_SERVICE_PRIVACY_CONSENT_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Registration must carry the current privacy-notice ' +
+                 'version.' },
+  { key: 'selfService.marketingConsent', group: 'Self-service',
+    label: 'Offer marketing consent',
+    env: 'STS_SELF_SERVICE_MARKETING_CONSENT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Registration may offer an optional marketing checkbox. ' +
+                 'It does not deny registration. Withdrawal stays available ' +
+                 'after this is turned off, while Self-service stays on.' },
+  { key: 'selfService.botProtection', group: 'Self-service',
+    label: 'Bot protection',
+    env: 'STS_SELF_SERVICE_BOT_PROTECTION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Anonymous registration requires the bot verifier. The ' +
+                 'shipped verifier is empty, so turning this on refuses ' +
+                 'registration until a verifier is configured.' },
+  { key: 'selfService.accountDeletion', group: 'Self-service',
+    label: 'Account deletion',
+    env: 'STS_SELF_SERVICE_ACCOUNT_DELETION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may ask for the account to be ' +
+                 'deleted. The request disables the account. The entry is ' +
+                 'removed later by the retention job. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.sessionManagement', group: 'Self-service',
+    label: 'Session management',
+    env: 'STS_SELF_SERVICE_SESSION_MANAGEMENT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may list their sign-on sessions and ' +
+                 'end one of them on the new account operations. Sign-out ' +
+                 'itself is unchanged. Off unless Self-service is also on.' },
+  { key: 'selfService.risk', group: 'Self-service',
+    label: 'Registration risk',
+    env: 'STS_SELF_SERVICE_RISK', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Anonymous registration asks the risk engine and refuses ' +
+                 'when it does not allow the create. Off, the engine is ' +
+                 'not asked. risk.assessSignIns does not turn this on.' },
+  { key: 'selfService.defaultAccountStatus', group: 'Self-service',
+    label: 'Default account status',
+    env: 'STS_SELF_SERVICE_DEFAULT_ACCOUNT_STATUS', type: 'enum',
+    enumValues: ['inactive', 'active'], dflt: 'inactive', runtime: true,
+    description: 'The status of a new account when neither email ' +
+                 'verification nor administrator approval is required. A ' +
+                 'required gate wins over active. active is not an ' +
+                 'administrator. pending and rejected cannot be stored.' },
+  { key: 'selfService.defaultRoles', group: 'Self-service',
+    label: 'Default roles',
+    env: 'STS_SELF_SERVICE_DEFAULT_ROLES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Roles granted to a person who registers, and to nobody ' +
+                 'else. Empty, the default, grants none. An administrative ' +
+                 'role is refused (STS-SREG-0012). Nothing is implied.' },
+  { key: 'selfService.defaultGroups', group: 'Self-service',
+    label: 'Default groups',
+    env: 'STS_SELF_SERVICE_DEFAULT_GROUPS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Groups a person who registers is put in. Empty, the ' +
+                 'default, puts them in none. An administrative group is ' +
+                 'refused (STS-SREG-0012).' },
+  { key: 'selfService.registrationExpiration', group: 'Self-service',
+    label: 'Incomplete registration lifetime (minutes)',
+    env: 'STS_SELF_SERVICE_REGISTRATION_EXPIRATION', type: 'int',
+    dflt: 1440, min: 0, runtime: true,
+    description: 'How long an unverified pending or pending-verification ' +
+                 'registration is kept, in minutes. 0 deletes nobody. The ' +
+                 'job still runs. A later non-zero value takes effect ' +
+                 'without a restart.' },
+  { key: 'selfService.allowedEmailDomains', group: 'Self-service',
+    label: 'Allowed email domains',
+    env: 'STS_SELF_SERVICE_ALLOWED_EMAIL_DOMAINS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Domains an address may use. Empty accepts any ' +
+                 'syntactically valid domain. A domain not listed is ' +
+                 'refused when the list is not empty.' },
+  { key: 'selfService.requiredAttributes', group: 'Self-service',
+    label: 'Required attributes',
+    env: 'STS_SELF_SERVICE_REQUIRED_ATTRIBUTES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Person attributes a registration must send, besides sn ' +
+                 'and cn or givenName. Only creatable catalogue names. An ' +
+                 'operational or administrative name is refused ' +
+                 '(STS-SREG-0024).' },
+  { key: 'selfService.identitiesPerProvider', group: 'Self-service',
+    label: 'Identities per provider',
+    env: 'STS_SELF_SERVICE_IDENTITIES_PER_PROVIDER', type: 'int',
+    dflt: 1, min: 1, max: 10, runtime: true,
+    description: 'How many subjects of one federation relationship one ' +
+                 'person may link. 1, the default, is one. Links already ' +
+                 'stored above the limit are kept. Further links are ' +
+                 'refused.' },
+  { key: 'selfService.deletionRetentionDays', group: 'Self-service',
+    label: 'Deletion retention (days)',
+    env: 'STS_SELF_SERVICE_DELETION_RETENTION_DAYS', type: 'int',
+    dflt: 30, min: 0, runtime: true,
+    description: 'How many days after a deletion request the account is ' +
+                 'kept before the job deletes it. 0 means the next run ' +
+                 'deletes. The HTTP request itself does not delete.' },
+  { key: 'selfService.attemptsPerAddress', group: 'Self-service',
+    label: 'Registration attempts per address',
+    env: 'STS_SELF_SERVICE_ATTEMPTS_PER_ADDRESS', type: 'int',
+    dflt: 10, min: 0, runtime: true,
+    description: 'How many registration attempts one address may make in ' +
+                 'the shared attempt window, beside the shared cap. 0 ' +
+                 'skips only this extra cap.' },
+  { key: 'selfService.termsVersion', group: 'Self-service',
+    label: 'Terms version',
+    env: 'STS_SELF_SERVICE_TERMS_VERSION', type: 'string', dflt: '',
+    runtime: true,
+    description: 'The terms version a registration must carry while terms ' +
+                 'acceptance is required. Public on the discovery document ' +
+                 'when that requirement is on.' },
+  { key: 'selfService.termsUrl', group: 'Self-service',
+    label: 'Terms URL',
+    env: 'STS_SELF_SERVICE_TERMS_URL', type: 'string', dflt: '',
+    maxLength: 2048, runtime: true,
+    description: 'Where the terms are published. Public on the discovery ' +
+                 'document when terms acceptance is required. At most 2048 ' +
+                 'characters.' },
+  { key: 'selfService.privacyVersion', group: 'Self-service',
+    label: 'Privacy notice version',
+    env: 'STS_SELF_SERVICE_PRIVACY_VERSION', type: 'string', dflt: '',
+    runtime: true,
+    description: 'The privacy-notice version a registration must carry ' +
+                 'while privacy consent is required. Public on the ' +
+                 'discovery document when that requirement is on.' },
+  { key: 'selfService.privacyUrl', group: 'Self-service',
+    label: 'Privacy notice URL',
+    env: 'STS_SELF_SERVICE_PRIVACY_URL', type: 'string', dflt: '',
+    maxLength: 2048, runtime: true,
+    description: 'Where the privacy notice is published. Public on the ' +
+                 'discovery document when privacy consent is required. At ' +
+                 'most 2048 characters.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

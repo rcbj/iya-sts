@@ -116,6 +116,18 @@ const EXCEPTIONS = {
   'scim/scim_client.ts': {
     names: ['entryDN'],
     why: 'builds the attribute map a SCIM filter is matched against'
+  },
+  'common/registration_gate.ts': {
+    names: ['stsRegistrationStatus'],
+    why: 'the registration status beside accountDisabled, read by the ' +
+      'lower-case name the directory stores; locateEntry is not a concept, ' +
+      'and a miss must stay not-blocked (#1395)'
+  },
+  'authn/registration.ts': {
+    names: ['stsRegistrationStatus'],
+    why: 'the ceremony status poll reads the stored spelling on the entry ' +
+      'createUser just wrote; a miss is an empty status, not a second ' +
+      'lookup (#1395)'
   }
 };
 

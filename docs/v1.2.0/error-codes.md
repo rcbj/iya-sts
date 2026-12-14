@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
 
 ## Where a code appears
 
@@ -109,6 +109,7 @@ is an ordinary outcome.
 * [Audit export (`STS-AUDIT`)](#sts-audit)
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
+* [Self-registration (`STS-SREG`)](#sts-sreg)
 
 ## STS-HTTP
 
@@ -7328,6 +7329,43 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 | `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 | `STS-TXN-0028` | A POST under /admin-api/transactions named an action other than status, revoke, probe or probe-navigation. | HTTP 400 { ok: false, errors } |
+
+## STS-SREG
+
+**Self-registration.** A realm's self-registration, social registration, linking, consent, deletion and the approval of a pending person (#1395).
+
+Raised from: common/registration_policy.ts, common/registration_gate.ts, common/registration_jobs.ts, authn/registration.ts, portal/portal_registration.ts, admin-ui/registration_admin.ts, mgmt-api/registration_api.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-SREG-0001` | A new self-service operation was refused because the master switch, or the child that operation needs, is off. | HTTP 403 "Registration is not available." |
+| `STS-SREG-0002` | A registration was refused because the username is already a person in this realm. The public body does not say which lookup hit. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0003` | A registration was refused because the mail address is already held by a person in this realm. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0004` | A registration was refused because the external subject is already linked to a person in this realm. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0005` | A registration body failed the shape check, or omitted an attribute the realm requires, before any existence lookup. | HTTP 400, naming the field |
+| `STS-SREG-0006` | Registration required a bot verifier and the hook is empty or the verifier did not pass. The door fails closed. | HTTP 200 is not sent; the generic completion sentence |
+| `STS-SREG-0007` | Registration required a risk assessment and the engine was off, returned null, or did not allow the create. | The generic completion sentence |
+| `STS-SREG-0008` | Terms acceptance was required and the body omitted the current terms version or sent a different one. | HTTP 400, terms have changed |
+| `STS-SREG-0009` | Privacy consent was required and the body omitted the current privacy-notice version or sent a different one. | HTTP 400, notice has changed |
+| `STS-SREG-0010` | A registration body tried to set an administrative attribute, a role, a group or a roster membership. | HTTP 400 "That field cannot be set." |
+| `STS-SREG-0011` | A stored default role or default group is administrative, so registration created nobody. | The generic completion sentence |
+| `STS-SREG-0012` | A settings write named an administrative role or group as a self-registration default. The console may draw this code. | The settings API's problem sentence |
+| `STS-SREG-0013` | The mail address's domain is not in the realm's allowed email domains. | HTTP 400, domain not accepted |
+| `STS-SREG-0014` | Authentication was refused because the person's registration status is not active. The account is not disabled. | The door's existing public failure. Audit row only. |
+| `STS-SREG-0015` | A registration claim was lost, or the directory refused the create for a reason that is not a collision or a missing name. | The generic completion sentence |
+| `STS-SREG-0016` | The named relationship is not a registration provider for this realm. | HTTP 403 "Registration is not available." |
+| `STS-SREG-0017` | Social registration found the provider subject already linked. The existing person was not modified and no session started. | The generic completion sentence |
+| `STS-SREG-0018` | The new self-service API refused to remove the person's last usable authentication mechanism. | The portal's last-mechanism sentence, to the signed-in person |
+| `STS-SREG-0019` | A link would exceed the realm's identities-per-provider limit. Links already stored above the limit stay. | The authenticated refusal, which names the limit |
+| `STS-SREG-0020` | The signed-in person asked for their account to be deleted. The entry stays until the retention job. | The authenticated acknowledgement |
+| `STS-SREG-0021` | The expiry job deleted an incomplete registration whose mail was never verified. | Audit row |
+| `STS-SREG-0022` | A registration attempt exceeded the shared attempt cap or the per-address cap. | HTTP 429 |
+| `STS-SREG-0023` | A session-end request named a session that is not one of the caller's. | The authenticated refusal |
+| `STS-SREG-0024` | selfService.requiredAttributes named an attribute outside the creatable person allowlist, so the setting was not stored. | The settings API's problem sentence |
+| `STS-SREG-0025` | selfService.defaultAccountStatus was neither inactive nor active, so the setting was not stored. | The settings API's problem sentence |
+| `STS-SREG-0026` | Mail was required and neither the person nor the provider offered an address. | HTTP 400 "An email address is required." |
+| `STS-SREG-0027` | A registration ceremony would have modified a person who already exists. Nobody was changed and no session started. | The generic completion sentence |
+| `STS-SREG-0028` | An administrator approved or rejected a person who is not awaiting that act. | The admin API's refusal |
 
 ## Adding a code
 
