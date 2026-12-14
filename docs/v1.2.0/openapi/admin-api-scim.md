@@ -275,6 +275,13 @@ Scope: `admin:read`.
 | `scimClients.client.discovery.authenticationSchemes` | list |  |  |
 | `scimClients.client.discovery.authenticationSchemes[]` | string |  |  |
 | `scimClients.client.discovery.bulk` | boolean |  |  |
+| `scimClients.client.discovery.customAttributes` | object |  | The realm's custom attributes at this service provider (#2732): whether its User type lists the custom-attribute extension, which attributes are sent, which are not (not defined in its /Schemas, or single-valued there and multi-valued here), and why /Schemas could not be read. |
+| `scimClients.client.discovery.customAttributes.notDefined` | list |  |  |
+| `scimClients.client.discovery.customAttributes.notDefined[]` | string |  |  |
+| `scimClients.client.discovery.customAttributes.offered` | boolean |  |  |
+| `scimClients.client.discovery.customAttributes.sent` | list |  |  |
+| `scimClients.client.discovery.customAttributes.sent[]` | string |  |  |
+| `scimClients.client.discovery.customAttributes.why` | string |  |  |
 | `scimClients.client.discovery.endpoints` | map |  | The path of each resource type, by its name. |
 | `scimClients.client.discovery.endpoints.{key}` | string |  |  |
 | `scimClients.client.discovery.etag` | boolean |  |  |
@@ -752,6 +759,13 @@ Scope: `admin:read`.
 | `client.discovery.authenticationSchemes` | list |  |  |
 | `client.discovery.authenticationSchemes[]` | string |  |  |
 | `client.discovery.bulk` | boolean |  |  |
+| `client.discovery.customAttributes` | object |  | The realm's custom attributes at this service provider (#2732): whether its User type lists the custom-attribute extension, which attributes are sent, which are not (not defined in its /Schemas, or single-valued there and multi-valued here), and why /Schemas could not be read. |
+| `client.discovery.customAttributes.notDefined` | list |  |  |
+| `client.discovery.customAttributes.notDefined[]` | string |  |  |
+| `client.discovery.customAttributes.offered` | boolean |  |  |
+| `client.discovery.customAttributes.sent` | list |  |  |
+| `client.discovery.customAttributes.sent[]` | string |  |  |
+| `client.discovery.customAttributes.why` | string |  |  |
 | `client.discovery.endpoints` | map |  | The path of each resource type, by its name. |
 | `client.discovery.endpoints.{key}` | string |  |  |
 | `client.discovery.etag` | boolean |  |  |

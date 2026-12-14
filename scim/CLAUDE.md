@@ -1074,6 +1074,47 @@ that answers with something that is not SCIM is assumed to support
 client authenticates as configured and never sends a Bulk — and the user
 documentation says so.
 
+**THE REALM'S CUSTOM ATTRIBUTES ARE SENT, ON THE PROVIDER'S TERMS (#2732,
+rcbj 2026-12-14).** Until then `outboundUser()` dropped every extension but
+the enterprise one. Now the `CustomAttributes` extension (#699's, *THE
+REALM'S SCHEMAS* below) goes too, and four decisions shape it:
+* **ONLY WHERE `/ResourceTypes` LISTS IT FOR User** (RFC 7643 section 6,
+  required or not), and only the members `/Schemas` DEFINES for it — read
+  as `/Schemas/{urn}`, falling back to the `/Schemas` list, in the same
+  discovery and so kept and forgotten with it (`customMembers()`). A member
+  that is `readOnly` or `complex` there is not a member this client can
+  write. Names match in any case (RFC 7643 section 2.1) and go out in the
+  provider's spelling. A provider without the extension gets exactly the
+  User it got before — the guarantee that keeps every third-party provider
+  unaffected. **A provider that does not ANSWER /Schemas fails the
+  discovery** (the delivery waits), as for the other documents; one that
+  answers without the schema is logged under `STS-SCIMC-0019` and gets no
+  custom attribute.
+* **VALUES ARE #699's FORM, THEN THE PROVIDER'S DECLARED TYPE**
+  (`customValue()`): the converter is `scim_realm_schema.ts`'s own
+  `toScim()` — the same form this realm's `/scim/v2` answers — and then an
+  integer, decimal, boolean, dateTime (a date as midnight UTC) or string as
+  the provider declares. A value that would have to change to fit is left
+  out, and an attribute multi-valued here and single-valued there is NOT
+  SENT AT ALL rather than truncated to its first value. The converter holds
+  nothing of a realm: its `definitions()` reads the AMBIENT realm's register
+  at every call (it caches only inside `inRequest()`, which the client never
+  enters), so two realms' sends interleaving on one process cannot see each
+  other's definitions; discovery is keyed by realm already.
+* **REPLACE CLEARS THEM THROUGH `owned`**, keyed `<urn>:<name>` like the
+  enterprise members (`USER_EXTENSIONS`), but only while the provider still
+  defines the member (`clearable()`): a member it dropped would be refused,
+  and is no longer this client's to clear. Note what this means against
+  this service's own provider: a PUT that names the extension replaces
+  EVERY custom value there, so the source realm owns them all once it sends
+  one.
+* **THE PAGE SAYS WHAT DOES NOT GO**: the view's
+  `discovery.customAttributes` (`offered`, `sent`, `notDefined`, `why`),
+  computed at view time from the realm's register and the discovery, so a
+  definition added after discovery shows at once. A required
+  `CustomAttributes` extension whose schema was read is sent empty if need
+  be, like the enterprise one, and the provider judges it.
+
 **THE AUDIT AGAINST #552's OWN CHECKLIST (2026-10-13)** found eight places
 the code fell short of what the ticket lists, and each is now held by a
 section of `tests/scim_client.js`:
@@ -1107,12 +1148,15 @@ section of `tests/scim_client.js`:
   by the link and never reaches the search (`tests/scim_client.js` M3);
 * a REQUIRED extension from `/ResourceTypes` is honoured: the enterprise one is
   added, empty if need be (RFC 7643 section 4.3 requires none of its
-  attributes), and any other is a dead letter naming it (`STS-SCIMC-0029`) —
-  this client has no values for an extension it does not know;
+  attributes) — and since #2732 the custom-attribute one too, once its
+  schema has been read — and any other is a dead letter naming it
+  (`STS-SCIMC-0029`) — this client has no values for an extension it does
+  not know;
 * `userName` / `displayName` missing is refused before a write
   (`STS-SCIMC-0030`), and a REPLACE CLEARS what the client sent before and
   the entry lost: the link keeps `owned` (each attribute sent, single or
-  multi-valued, the enterprise ones as `<urn>:<name>`) and the next PUT sends
+  multi-valued, the enterprise and custom-attribute ones as
+  `<urn>:<name>`) and the next PUT sends
   `null` or `[]` for each one gone (section 3.5.1 leaves an attribute merely
   omitted to the provider's discretion);
 * the Error body's `status` is read as a string or a number and its
@@ -1162,7 +1206,10 @@ yet run when written);
 console's older pages); the deliveries store across a restart and across two
 nodes (the generation and tombstone fixes above are asserted in one process
 only); `scimClient.skipTlsVerification` and `scimClient.caFile`; the 24-hour
-cap on a `Retry-After`; and the summary log line (`STS-SCIMC-0013`).
+cap on a `Retry-After`; the summary log line (`STS-SCIMC-0013`); and, of
+the custom attributes (#2732, `tests/scim_client.js` U and the over-HTTP
+job's step 3), the `decimal` and `boolean` conversions, a required
+`CustomAttributes` extension, and `/Schemas` failing transiently.
 
 ## THE OUTBOUND SCIM CLIENT ACROSS CELLS (#553, 2026-10-13)
 
