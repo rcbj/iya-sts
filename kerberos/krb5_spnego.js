@@ -61,7 +61,10 @@
 // grammar in the module that exists to hold RFC 4120's.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
+// The cryptography is `common/crypto.js`'s (#2647 P2): it alone requires
+// the RFC 3961 engine, and this codec asks it.
+var cryptoLib = require("../common/crypto.js");
 var asn1 = require("./krb5_asn1.js");
 var gss = require("./krb5_gss.js");
 var bunyan = require("bunyan");
@@ -83,8 +86,8 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_spnego log level: " + logLevelProblem);
 }
 
-var toBytes = prim.toBytes;
-var concat = prim.concat;
+var toBytes = kbytes.toBytes;
+var concat = kbytes.concat;
 
 // The SPNEGO pseudo-mechanism itself. Written as the DER-encoded OBJECT
 // IDENTIFIER it appears as on the wire, for the same reason krb5_gss.js writes
@@ -471,12 +474,13 @@ function decodeNegotiationToken(bytes) {
   var outer = asn1.readTlv(b, 0);
   var value = outer.value;
   if (value.length < SPNEGO_OID_DER.length ||
-      !prim.equalConstantTime(value.subarray(0, SPNEGO_OID_DER.length),
+      !cryptoLib.bytesEqualConstantTime(
+          value.subarray(0, SPNEGO_OID_DER.length),
           SPNEGO_OID_DER)) {
     // Not SPNEGO. Say what it IS, because a bare Kerberos token here is a
     // legitimate client doing something different rather than a broken one.
     var isKrb5 = value.length >= gss.KRB5_MECH_OID_DER.length &&
-        prim.equalConstantTime(
+        cryptoLib.bytesEqualConstantTime(
             value.subarray(0, gss.KRB5_MECH_OID_DER.length),
             gss.KRB5_MECH_OID_DER);
     if (isKrb5) {
@@ -511,7 +515,7 @@ function decodeNegotiationToken(bytes) {
       // just as well as a valid one.
       log.debug("Caught in decodeNegotiationToken(): " +
           ((e && e.message) || e));
-      oidText = "unreadable (" + prim.toHex(value.subarray(0, 16)) + "…)";
+      oidText = "unreadable (" + kbytes.toHex(value.subarray(0, 16)) + "…)";
     }
     log.debug("Leaving decodeNegotiationToken(). Other mechanism.");
     throw new Error("krb5: this GSS token names " + oidText + " (" +

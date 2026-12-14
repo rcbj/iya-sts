@@ -67,7 +67,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }

@@ -27,7 +27,9 @@
 //     `vc+sd-jwt` (SD-JWT), protected header 16 `application/vc+cose` and 3
 //     `application/vc` (COSE), and the `vp` forms for a presentation;
 //   * a signature that does not verify, or an algorithm outside the list
-//     (`ALGORITHMS`: the asymmetric ones this service holds keys of);
+//     (`ALGORITHMS`: the asymmetric ones this service holds keys of; and,
+//     for `vc+jwt` and `vc+sd-jwt` while `keys.postQuantumSigning` is on,
+//     every post-quantum JOSE algorithm, #2685: `joseAlgorithms()`);
 //   * a `vc` or `vp` claim (1.1.2.1), and a payload that is not a conforming
 //     credential or presentation (`vc_data_model.ts`);
 //   * an `exp` passed or an `nbf` not reached (RFC 7519 sections 4.1.4 and
@@ -59,6 +61,7 @@ import stsCrypto = require('../common/crypto');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import vcDataModel = require('./vc_data_model');
 import vcDataIntegrity = require('./vc_data_integrity');
 
@@ -78,6 +81,17 @@ interface VcJoseCoseDeps {
  */
 const ALGORITHMS = ['ES256', 'ES384', 'ES512', 'EdDSA', 'PS256', 'PS384',
                     'PS512', 'RS256', 'RS384', 'RS512'];
+
+// THE POST-QUANTUM ALGORITHMS A `vc+cose` ENVELOPE MAY ALSO BE SIGNED WITH:
+// the composites whose COSE identifier is draft-ietf-jose-pq-composite-
+// sigs-07's provisional one (#2635; all five since #2686), read from the
+// registry, the one place it is written, and since #2686 RFC 9964's ML-DSA
+// three, strongest first. COSE ONLY: a `vc+jwt` keeps `ALGORITHMS`, which
+// is phase 2's (#2685). Accepted only while `keys.postQuantumSigning` is on
+// (`coseAlgorithms()`), as an mdoc offers its post-quantum algorithms
+// (`vc_mdoc.ts`).
+const POST_QUANTUM: string[] = ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']
+  .concat(Object.keys(algorithmRegistry.provisionalCoseIds().ids));
 
 /**
  * The media types and envelope names for a credential (`vc`) and a presentation
@@ -177,11 +191,49 @@ class VcJoseCose {
     const { log } = this.deps;
     log.debug("Entering VcJoseCose.algFor().");
     const k = jwk || {};
-    const alg = k.kty === 'OKP' ? 'EdDSA'
+    // An AKP key names its algorithm (RFC 9964 section 3), a hybrid's
+    // included (#2635); the curve keys are told by their curve.
+    const alg = k.kty === 'AKP' ? String(k.alg || '')
+      : (k.kty === 'OKP' ? 'EdDSA'
       : (k.crv === 'P-384' ? 'ES384' : (k.crv === 'P-521' ? 'ES512'
-      : 'ES256'));
+      : 'ES256')));
     log.debug("Leaving VcJoseCose.algFor(). " + alg);
     return alg;
+  }
+
+  /**
+   * Returns the algorithms a `vc+jwt` or `vc+sd-jwt` envelope may be signed
+   * with: the classical ones, and every post-quantum JOSE algorithm (ML-DSA,
+   * SLH-DSA and the seven composites) while `keys.postQuantumSigning` is on
+   * (#2685) — accepted wherever this realm accepts them in a JWT. The COSE
+   * list is `coseAlgorithms()`, below.
+   *
+   * @returns the JOSE names
+   */
+  joseAlgorithms(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcJoseCose.joseAlgorithms().");
+    const out = stsCrypto.signaturePolicy.postQuantumOn()
+      ? ALGORITHMS.concat(algorithmRegistry.postQuantumJoseNames())
+      : ALGORITHMS.slice();
+    log.debug("Leaving VcJoseCose.joseAlgorithms(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Returns the algorithms a `vc+cose` envelope may be signed with: the
+   * classical ones, and ML-DSA and the composites while
+   * `keys.postQuantumSigning` is on (#2635, #2686).
+   *
+   * @returns the JOSE names
+   */
+  coseAlgorithms(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcJoseCose.coseAlgorithms().");
+    const out = stsCrypto.signaturePolicy.postQuantumOn()
+      ? ALGORITHMS.concat(POST_QUANTUM) : ALGORITHMS.slice();
+    log.debug("Leaving VcJoseCose.coseAlgorithms(). " + out.length);
+    return out;
   }
 
   // ---------------------------------------------------------------------------
@@ -609,8 +661,10 @@ class VcJoseCose {
                           ', not ' + MEDIA[found].cty + '.');
         }
         const key = this.keyFor(header.kid, opts);
-        const verified = stsCrypto.verifyCompactJws(jws, key,
-                                                    { algorithms: ALGORITHMS });
+        // Asynchronously (#2685): a post-quantum signature is checked on
+        // libuv's thread pool; every other one in place, as before.
+        const verified = await stsCrypto.verifyCompactJwsAsync(jws, key,
+          { algorithms: this.joseAlgorithms() });
         let payload = verified.claims;
         if (form === 'sdjwt') {
           if (parts.length < 2) {
@@ -649,7 +703,7 @@ class VcJoseCose {
         const key = this.keyFor(Buffer.isBuffer(kidBytes)
           ? kidBytes.toString('utf8') : kidBytes, opts);
         const verified = await codec.coseSign1VerifyAsync(bytes, key,
-          { algorithms: ALGORITHMS });
+          { algorithms: this.coseAlgorithms() });
         document = JSON.parse(Buffer.from(verified.payload).toString('utf8'));
       } else {
         throw new Error('"' + form + '" is not a securing mechanism here.');

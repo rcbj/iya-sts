@@ -59,7 +59,7 @@ const config = require('../common/config');
 require('../common/app');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
-const prim = require('../kerberos/krb5_primitives.js');
+const kbytes = require('../kerberos/krb5_bytes.js');
 const asn1 = require('../kerberos/krb5_asn1.js');
 const msgs = require('../kerberos/krb5_messages.js');
 const kcrypto = require('../kerberos/krb5_crypto.js');
@@ -124,7 +124,7 @@ function info2Of(error) {
 async function encTimestamp(password, info, at) {
   log.debug("Entering encTimestamp().");
   const profile = kcrypto.etypeById(info.etype);
-  const key = await profile.stringToKey(password, prim.utf8(info.salt || ''),
+  const key = await profile.stringToKey(password, kbytes.utf8(info.salt || ''),
                                         info.s2kparams || null);
   const stamp = msgs.encPaEncTsEnc(at || new Date(), 0);
   const padata = {
@@ -174,7 +174,7 @@ async function danceSection(t, password) {
     return null;
   }
   const sends = String(config.value('krb5.s2kparams') || 'omit') === 'send';
-  const s2k = aes256.s2kparams ? prim.toBytes(aes256.s2kparams) : null;
+  const s2k = aes256.s2kparams ? kbytes.toBytes(aes256.s2kparams) : null;
   t.check(sends ? (!!s2k && s2k.length === 4 &&
                    ((s2k[0] << 24) | (s2k[1] << 16) | (s2k[2] << 8) |
                     s2k[3]) === 4096)
@@ -228,7 +228,7 @@ async function danceSection(t, password) {
   const ticketPart = msgs.readEncTicketPart(await kcrypto.etypeById(18)
     .decrypt(await krbtgtKey(18), kcrypto.KEY_USAGE.KDC_REP_TICKET,
              rep.ticket.encPart.cipher));
-  t.check(prim.toHex(ticketPart.key.key) === prim.toHex(part.key.key) &&
+  t.check(kbytes.toHex(ticketPart.key.key) === kbytes.toHex(part.key.key) &&
           ticketPart.cname.name.join('/') === CLIENT &&
           ticketPart.crealm === REALM &&
           ticketPart.endtime.getTime() === part.endtime.getTime(),
@@ -255,7 +255,7 @@ async function noPreauthSection(t, password) {
   }
   const profile = kcrypto.etypeById(reply.rep.encPart.etype);
   const key = await profile.stringToKey(password,
-    prim.utf8(REALM + 'noreauth'), null);
+    kbytes.utf8(REALM + 'noreauth'), null);
   const part = msgs.readEncKdcRepPart(await profile.decrypt(key,
     kcrypto.KEY_USAGE.AS_REP_ENCPART, reply.rep.encPart.cipher));
   const flags = msgs.ticketFlagNames(part.flags);
@@ -415,7 +415,7 @@ async function refusalsSection(t, password, aes256) {
                 /could not decode/);
   // 'n' is 0x6e, the [APPLICATION 14] tag: text can wear the AP-REQ tag.
   await refused(t, 'text beginning 0x6e, read as an AP-REQ',
-                prim.utf8('not kerberos'), 40, null);
+                kbytes.utf8('not kerberos'), 40, null);
   const tgsBody = { kdcOptions: [], realm: REALM,
                     sname: { type: 3, name: ['HTTP', 'web.' + DOMAIN] },
                     till: new Date(Date.now() + 3600000), nonce: 7,
@@ -423,7 +423,7 @@ async function refusalsSection(t, password, aes256) {
   await refused(t, 'a TGS-REQ whose PA-TGS-REQ is unreadable',
                 msgs.encKdcReq({ msgType: msgs.MSG_TYPE.TGS_REQ,
                   padata: [{ type: msgs.PA_TYPE.TGS_REQ,
-                             value: prim.fromHex('00') }],
+                             value: kbytes.fromHex('00') }],
                   reqBody: tgsBody }), null, /PA-TGS-REQ/);
   await refused(t, 'a TGS-REQ carrying no TGT at all',
                 msgs.encKdcReq({ msgType: msgs.MSG_TYPE.TGS_REQ,

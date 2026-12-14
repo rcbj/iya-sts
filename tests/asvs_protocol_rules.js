@@ -127,15 +127,16 @@ async function run(t) {
     config.setOverride('devices.androidStatusUrl',
                        'https://8.8.8.8/status');
     const android = await vet('8.8.8.8');
-    t.equal(android.ok && android.address === '8.8.8.8', true,
-            'the Android attestation host is dialled and pinned');
+    t.equal(android.ok, false,
+            'the Android attestation host is admitted for no caller that ' +
+            'does not name its download (#2619)');
     config.clearOverride('devices.androidStatusUrl');
     config.setOverride('risk.breachApiUrl', 'https://10.1.2.3/range/');
     config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
     const breach = await vet('10.1.2.3');
-    t.equal(breach.ok && breach.address === '10.1.2.3', true,
-            'a risk-download host stays dialled when the list admits no ' +
-            'private address and does not name it');
+    t.equal(breach.ok, false,
+            'nor is the breach API\'s, when the list admits no private ' +
+            'address and does not name it (#2619)');
     config.clearOverride('risk.breachApiUrl');
     config.clearOverride('security.outboundAllowedHosts');
     const metadata = await vet('169.254.169.254');
@@ -156,7 +157,7 @@ async function run(t) {
     return [].concat(config.value('security.outboundAllowedHosts') || [])
       .join(',');
   }).replace(/\s/g, ''), 'private,loopback',
-          'and private,loopback in product (#2587)');
+          'and private,loopback in product (#2587, #2619)');
   t.equal((await http.vetHost('elsewhere.example')).ok, true,
           'and with the default * development dials any host');
   config.setOverride('security.outboundAllowedHosts', '');
@@ -167,8 +168,9 @@ async function run(t) {
     t.equal(/outboundAllowedHosts/.test(emptyDev.why || ''), true,
             'and names the setting');
     const emptyRisk = await http.vetHost('android.googleapis.com');
-    t.equal(emptyRisk.ok && emptyRisk.address === '', true,
-            'and still dials a risk-download host, unpinned');
+    t.equal(emptyRisk.ok, false,
+            'and blocks a risk-download host for a caller that names no ' +
+            'download (#2619)');
     const emptyPrivate = await http.vetHost('127.0.0.1');
     t.equal(emptyPrivate.ok && emptyPrivate.address === '', true,
             'and still dials a private address');

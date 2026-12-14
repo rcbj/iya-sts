@@ -238,6 +238,11 @@ truststores are consulted.
 
 ## The use cases
 
+These use cases name where a truststore is assigned. [PKI use cases](pki-use-cases.md)
+lists the checks a certificate is held to, under ids that are mostly the same;
+this list splits a few of them by source or format and adds the use cases that
+check no certificate, such as key sets.
+
 `Kind` says whether a use case is assigned truststores, and of which kind.
 `x509` names certificate truststores, `spiffe` SPIFFE bundle truststores,
 `jwks` [key sets](#key-sets), `ssh` [SSH CA truststores](#ssh-certificate-authorities),

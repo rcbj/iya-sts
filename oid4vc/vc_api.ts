@@ -113,6 +113,7 @@ import vcJsonLd = require('./vc_jsonld');
 import vcStatus = require('./vc_status');
 import vcJoseCose = require('./vc_jose_cose');
 import vcDidResolver = require('./vc_did_resolver');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 type RouteApp = typeof app;
 
@@ -286,7 +287,8 @@ const VERIFY_PRESENTATION_OPTIONS = ['checks', 'challenge', 'domain',
  * with.
  */
 const ISSUERS: Record<string, { kind: string; cryptosuite?: string;
-                                form?: string; curve: string }> = {
+                                form?: string; curve: string;
+                                alg?: string }> = {
   'eddsa-rdfc-2022': { kind: 'di', cryptosuite: 'eddsa-rdfc-2022',
                        curve: 'Ed25519' },
   'eddsa-jcs-2022': { kind: 'di', cryptosuite: 'eddsa-jcs-2022',
@@ -303,8 +305,49 @@ const ISSUERS: Record<string, { kind: string; cryptosuite?: string;
                           curve: 'P-256' },
   'jose-p256': { kind: 'jose', form: 'jwt', curve: 'P-256' },
   'sd-jwt-p256': { kind: 'jose', form: 'sdjwt', curve: 'P-256' },
-  'cose-p256': { kind: 'jose', form: 'cose', curve: 'P-256' }
+  'cose-p256': { kind: 'jose', form: 'cose', curve: 'P-256' },
+  // THE POST-QUANTUM ISSUERS (#2635, #2686), added below: a `vc+cose`
+  // credential signed with an ML-DSA key (RFC 9964) or a composite one under
+  // draft-ietf-jose-pq-composite-sigs-07's PROVISIONAL COSE identifier, its
+  // key the VC API's own (`vcApiCompositeKeyFor()`, a did:jwk).
 };
+
+// EACH POST-QUANTUM `vc+cose` ISSUER, `cose-<alg>` in lower case: the two
+// hybrids of #2635, then since #2686 the three other composites with a COSE
+// identifier and RFC 9964's ML-DSA three. OFF UNTIL AN ADMINISTRATOR LISTS
+// THE ALGORITHM IN `cose.algorithms`, with `keys.postQuantumSigning` on
+// ("offer off", rcbj on #2683): until then none is in the issuer list and
+// an issue names the refusal (`hybridRefusal()`). ML-DSA is held to the
+// list too, though the COSE door would sign it under an empty one, because
+// an issuer in the list is what a wallet is sent, and a default issuer list
+// that changed with this ticket would be an offer nobody chose.
+const POST_QUANTUM_ISSUER_ALGS: string[] =
+  Object.keys(algorithmRegistry.provisionalCoseIds().ids)
+    .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+POST_QUANTUM_ISSUER_ALGS.forEach(function (alg) {
+  ISSUERS['cose-' + alg.toLowerCase()] = { kind: 'jose', form: 'cose',
+                                           curve: '', alg: alg };
+});
+
+// THE POST-QUANTUM `vc+jwt` AND `vc+sd-jwt` ISSUERS (#2685): one of each form
+// per ML-DSA set and per JOSE composite, named `jose-<alg>` and
+// `sd-jwt-<alg>` in lower case, each signing with the VC API's own key for
+// the algorithm (`vcApiCompositeKeyFor()`, derived, a did:jwk). An issuer
+// signs only when a caller NAMES it, so nothing anybody is sent by default
+// changes; and none is in the issuer list, or signs, while
+// `keys.postQuantumSigning` is off or `keys.signingAlgorithms` leaves its
+// algorithm out (`hybridRefusal()`, asked on the JOSE surface for these).
+// SLH-DSA has no issuer: the VC API's keys are derived, and an SLH-DSA key
+// cannot be (`pq_jose.generateFromSeed()`). It is verified like the rest.
+['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames())
+  .forEach(function (alg: string) {
+    const suffix = alg.toLowerCase();
+    ISSUERS['jose-' + suffix] = { kind: 'jose', form: 'jwt', curve: '',
+                                  alg: alg };
+    ISSUERS['sd-jwt-' + suffix] = { kind: 'jose', form: 'sdjwt', curve: '',
+                                    alg: alg };
+  });
 
 // The statements an ecdsa-sd-2023 base proof makes mandatory when the
 // request names none: who issued it and when it is valid, and its status —
@@ -677,10 +720,55 @@ class VcApi {
       return null;
     }
     // THE VC API'S OWN KEY (#598), never the realm's token keys — see the
-    // header.
-    const key = di.vcApiKeyFor(row.curve);
+    // header. A hybrid issuer's is derived from it (#2635).
+    const key = row.alg ? di.vcApiCompositeKeyFor(row.alg)
+                        : di.vcApiKeyFor(row.curve);
     log.debug("Leaving VcApi.issuerFor().");
     return Object.assign({ name: name, key: key, id: key.did }, row);
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHY A POST-QUANTUM ISSUER MAY NOT SIGN (#2635, #2685, #2686), or null.
+  // The COSE door asks the same question at the signature (`crypto.js`'s
+  // coseSpecToSign()); asking it here as well refuses before a status-list
+  // index is allocated, and keeps an issuer that cannot sign out of the
+  // issuer list. A post-quantum `vc+jwt` or `vc+sd-jwt` issuer (#2685) is
+  // asked the JOSE surface's question, which `secureJwt()` asks again at the
+  // signature.
+  // ---------------------------------------------------------------------------
+  /**
+   * Says why a hybrid issuer may not sign in the ambient realm.
+   *
+   * @param name - the issuer's name
+   * @returns `{ code, message }`, or null where it may, and for every issuer
+   *   that is not a hybrid one
+   */
+  hybridRefusal(name: string): { code: string; message: string } | null {
+    const { log } = this.deps;
+    log.debug("Entering VcApi.hybridRefusal(). " + name);
+    const row = Object.prototype.hasOwnProperty.call(ISSUERS, name)
+      ? ISSUERS[name] : null;
+    if (!row || !row.alg) {
+      log.debug("Leaving VcApi.hybridRefusal(). Not a hybrid issuer.");
+      return null;
+    }
+    // A `vc+jwt` or `vc+sd-jwt` issuer (#2685) is asked the JOSE surface's
+    // question. A `vc+cose` one is asked the policy first —
+    // `keys.postQuantumSigning`, and for a composite a `cose.algorithms` that
+    // names it — then, for an ML-DSA issuer the policy would sign under an
+    // empty list, the same listing (#2686): an issuer is an offer, and an
+    // offer of a post-quantum algorithm is an administrator's choice.
+    const cause = row.form !== 'cose'
+      ? crypto.signaturePolicy.signCause('jose', row.alg)
+      : crypto.signaturePolicy.signCause('cose', row.alg) ||
+        (crypto.signaturePolicy.signListNames('cose', row.alg) ? null
+          : { code: 'STS-KEYS-0186',
+              message: 'this realm does not sign with ' + row.alg + ': its ' +
+                'VC API issuer is offered only where cose.algorithms lists ' +
+                'it.' });
+    log.debug("Leaving VcApi.hybridRefusal(). " +
+              (cause ? cause.code : 'Signable.'));
+    return cause;
   }
 
   // Every issuer, as the job's implementation manifest wants them.
@@ -694,12 +782,20 @@ class VcApi {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering VcApi.issuers().");
     const base = baseUrlOf(req);
-    const out = Object.keys(ISSUERS).map((name) => {
+    const out = Object.keys(ISSUERS).filter((name) => {
+      return this.hybridRefusal(name) === null;
+    }).map((name) => {
       const one = this.issuerFor(name);
-      return { name: name, id: one.id, kind: one.kind,
-               cryptosuite: one.cryptosuite || '', curve: one.curve,
-               endpoint: base + BASE + '/issuers/' + name +
-                         '/credentials/issue' };
+      const listed: any = { name: name, id: one.id, kind: one.kind,
+                            cryptosuite: one.cryptosuite || '',
+                            curve: one.curve,
+                            endpoint: base + BASE + '/issuers/' + name +
+                                      '/credentials/issue' };
+      // A hybrid issuer names its algorithm, having no curve (#2635).
+      if (one.alg) {
+        listed.alg = one.alg;
+      }
+      return listed;
     });
     log.debug("Leaving VcApi.issuers().");
     return out;
@@ -754,6 +850,15 @@ class VcApi {
                   '" here; there are ' + Object.keys(ISSUERS).join(', ') +
                   '.');
       log.debug("Leaving VcApi.issue(). Unknown issuer.");
+      return;
+    }
+    const unsignable = this.hybridRefusal(issuer.name);
+    if (unsignable) {
+      // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
+      // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
+      this.refuse(res, 400, unsignable.code, 'The issuer "' + issuer.name +
+                  '" does not sign in this realm: ' + unsignable.message);
+      log.debug("Leaving VcApi.issue(). A hybrid issuer that is off.");
       return;
     }
     const body = this.readBody(req, res);
@@ -954,6 +1059,15 @@ class VcApi {
                   '" here; there are ' + Object.keys(ISSUERS).join(', ') +
                   '.');
       log.debug("Leaving VcApi.prove(). Unknown holder.");
+      return;
+    }
+    const unsignable = this.hybridRefusal(holder.name);
+    if (unsignable) {
+      // error-code: none — the policy's code: STS-KEYS-0186 or STS-KEYS-0282
+      // (COSE), or the JOSE list's code or STS-KEYS-0158 (#2685)
+      this.refuse(res, 400, unsignable.code, 'The holder "' + holder.name +
+                  '" does not sign in this realm: ' + unsignable.message);
+      log.debug("Leaving VcApi.prove(). A hybrid holder that is off.");
       return;
     }
     const body = this.readBody(req, res);

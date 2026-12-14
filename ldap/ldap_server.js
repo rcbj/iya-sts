@@ -456,7 +456,7 @@ const serverProse = require('../common/server_prose');
 const krb5PersonKeys = require('../kerberos/krb5_person_keys');
 // THE KERBEROS TRUST REGISTER (#430), `ou=kerberosTrusts`, for the policies'
 // reason: a LIBRARY whose store this directory is. It requires `common/`
-// leaves and the vendored codec only, and is built by the composition root
+// leaves and the Kerberos codec only, and is built by the composition root
 // beside the KDC (14c) — so this require is a cache hit that moves no route
 // and closes no cycle. What crosses is the three functions its slot below
 // installs, and the seed entries `seed()` writes.

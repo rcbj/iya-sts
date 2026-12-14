@@ -76,7 +76,7 @@
 // **THE SIGNATURE GOES THROUGH `helpers.signJwtAs()` AND NOT THROUGH A SIGNER
 // OF ITS OWN**, which is what gives this family every algorithm the rest of
 // the service has, POST-QUANTUM ONES INCLUDED, for no code at all: ML-DSA at
-// three sizes, SLH-DSA at two and the six composite ML-DSA + traditional
+// three sizes, SLH-DSA at two and the seven composite ML-DSA + traditional
 // algorithms are already in that table because a client can ask for them on an
 // ID Token. `ssf.signingAlgorithm` picks one. A SET is exactly the document
 // where that matters most — it is a durable record of something that happened,
@@ -94,9 +94,9 @@ const mode = require('../common/mode');
 // THE ONE PLACE THIS SERVICE VERIFIES A SIGNATURE, `common/crypto.js`
 // (2026-09-10). `verifySet()` below is what reads a SET back, and it goes
 // through that module like every other verification here. It is a LEAF (rule
-// 3r) — it requires npm packages, the vendored `xmldsig.js`, `config` and a
-// few leaves of its own, none of which requires this file — so this stays a
-// library that cannot join a cycle.
+// 3r) — it requires npm packages, `xmldsig.js` (this service's own since
+// #363), `config` and a few leaves of its own, none of which requires this
+// file — so this stays a library that cannot join a cycle.
 const stsCrypto = require('../common/crypto');
 const subjects = require('./ssf_subjects');
 // The catalogue, the lists and the common members (#1579).

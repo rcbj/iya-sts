@@ -39,9 +39,11 @@
 //    covered by a checksum. Every reader here keeps `raw` for exactly that.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
 var asn1 = require("./krb5_asn1.js");
-var kcrypto = require("./krb5_crypto.js");
+// The etype names, which `common/crypto.js` passes through from the
+// engine it alone requires (#2647 P2).
+var cryptoLib = require("../common/crypto.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -61,7 +63,7 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_messages log level: " + logLevelProblem);
 }
 
-var toBytes = prim.toBytes;
+var toBytes = kbytes.toBytes;
 
 // ---------------------------------------------------------------------------
 // Constants, named because a bare number in a message builder is unreviewable.
@@ -376,7 +378,7 @@ function readEncryptedData(t) {
   log.debug("Leaving readEncryptedData().");
   return {
     etype: asn1.decInteger(f[0]),
-    etypeName: kcrypto.etypeName(asn1.decInteger(f[0])),
+    etypeName: cryptoLib.krb5EtypeName(asn1.decInteger(f[0])),
     kvno: f[1] ? asn1.decInteger(f[1]) : null,
     cipher: asn1.decOctetString(f[2])
   };
@@ -399,7 +401,7 @@ function readEncryptionKey(t) {
   log.debug("Leaving readEncryptionKey().");
   return {
     etype: etype,
-    etypeName: kcrypto.etypeName(etype),
+    etypeName: cryptoLib.krb5EtypeName(etype),
     key: asn1.decOctetString(f[1])
   };
 }
@@ -1113,7 +1115,7 @@ function readEtypeInfo2(bytes) {
     var etype = asn1.decInteger(f[0]);
     return {
       etype: etype,
-      etypeName: kcrypto.etypeName(etype),
+      etypeName: cryptoLib.krb5EtypeName(etype),
       salt: f[1] ? asn1.decGeneralString(f[1]) : null,
       s2kparams: f[2] ? asn1.decOctetString(f[2]) : null
     };
@@ -1147,7 +1149,7 @@ function readEtypeInfo(bytes) {
     var etype = asn1.decInteger(f[0]);
     return {
       etype: etype,
-      etypeName: kcrypto.etypeName(etype),
+      etypeName: cryptoLib.krb5EtypeName(etype),
       salt: f[1] ? asn1.decLatin1(asn1.decOctetString(f[1])) : null
     };
   });
@@ -1374,7 +1376,7 @@ function encPaPacOptions(bits) {
 
 function readPaPacOptions(bytes) {
   log.debug("Entering readPaPacOptions().");
-  var f = asn1.readTaggedSequence(asn1.readTlv(prim.toBytes(bytes), 0).value);
+  var f = asn1.readTaggedSequence(asn1.readTlv(kbytes.toBytes(bytes), 0).value);
   log.debug("Leaving readPaPacOptions().");
   return { flags: asn1.bitsFromFlags(asn1.decFlags(f[0])) };
 }

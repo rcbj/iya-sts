@@ -89,5 +89,7 @@
   "database": "此 KDC 持有的每个主体，仅列出其公开字段：客户端从 KDC 自身应答中即可得知的盐值和加密类型、kvno 以及各项标志。开发模式的测试账户和首次出现时创建的名称都在其中；不含任何密钥或密码。",
   "nounDatabase": "个主体",
   "thSalt": "盐值",
-  "thFlags": "标志"
+  "thFlags": "标志",
+  "onApplication": "在应用 {application} 上",
+  "create3": "在 <code>krb5ServicePrincipalName</code> 中列出该 SPN 的应用就是该服务：密钥存放在它的条目上，不会为该 SPN 单独创建条目。两个条目声明同一个 SPN 时会被拒绝。"
 }

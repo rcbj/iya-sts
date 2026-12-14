@@ -173,8 +173,11 @@ and the account behind that key is bound to one directory entry.
 | Revoking a certificate (`revoke-cert`) | Either an account bound to the certificate's entry (`kid`), or the **certificate's own private key** (`jwk`). |
 
 An account key may be RSA (2048 bits or more; RS256 to RS512, PS256 to
-PS512), ECDSA (P-256, P-384, P-521) or Ed25519. A post-quantum account key is
-refused: it has no RFC 7638 thumbprint. In **product** mode every request must
+PS512), ECDSA (P-256, P-384, P-521) or Ed25519, and — while
+`keys.postQuantumSigning` is on, the default — a post-quantum AKP key (RFC
+9964): ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s
+or one of the seven composite ML-DSA algorithms of
+draft-ietf-jose-pq-composite-sigs. In **product** mode every request must
 arrive over TLS. Refused requests are rate-limited per account or EAB key
 (`acme.attemptsPerIdentity`) and per address (`acme.attemptsPerAddress`).
 
@@ -392,9 +395,14 @@ issued only for its own entry, and a host name must be registered.
   and, on a shared store, every node — holds, so any process can check it with
   no lookup; one from before a restart fails and is answered `badNonce` with a
   fresh one, which a client retries.
-* **A post-quantum account key is refused.** An account is found by its key's
-  RFC 7638 thumbprint, and those key types have none; a post-quantum
-  *certificate* key is fine.
+* **A post-quantum account key names its algorithm.** An account is found by
+  its key's RFC 7638 thumbprint, and an AKP key's is taken over `alg`, `kty`
+  and `pub` (RFC 9964 section 3), so the same bytes under another algorithm
+  are another account. The JWS must be signed with the key's own `alg`, a key
+  carrying `priv` is refused, and a `pub` of the wrong length for its
+  algorithm is `badPublicKey`. With `keys.postQuantumSigning` off, every
+  post-quantum algorithm is `badSignatureAlgorithm` and an account opened
+  with one can no longer sign.
 
 ## What is not implemented
 
@@ -402,14 +410,25 @@ issued only for its own entry, and a host name must be registered.
   `device-attest-01` challenges — ownership comes from the directory.
 * `notBefore`/`notAfter`, `newAuthz`, terms of service, alternate chains, and a
   `processing` wait at finalize (issuance is immediate).
-* Post-quantum **account** keys (their key type has no RFC 7638 thumbprint).
-  A certificate for a post-quantum **signing** key is fine; a KEM key cannot sign
-  a CSR and is refused `badPublicKey` — use EST `/serverkeygen`.
+* A certificate for a KEM key: it cannot sign a CSR and is refused
+  `badPublicKey` — use EST `/serverkeygen`.
 * A server-generated key pair: ACME is CSR-only.
 
 Errors are RFC 7807 problem documents with `urn:ietf:params:acme:error:*`
 types; the operator-facing `STS-ACME-*` codes are on the
 [error code page](error-codes.md) and in the audit log, never in a response.
+
+
+## Post-quantum support
+
+**Yes.** ACME issues certificates for post-quantum signing keys (ML-DSA,
+SLH-DSA, composite), and since [#2685](https://github.com/rcbj/iya-sts/issues/2685)
+an account key may be post-quantum too: ML-DSA (RFC 9964), SLH-DSA, and all
+seven JOSE composites of draft-ietf-jose-pq-composite-sigs, while
+`keys.postQuantumSigning` is on. A revocation signed by a post-quantum
+certificate's own key is matched to the certificate.
+
+**Every algorithm, by name:** [X.509](supported-algorithms.md#x509-certificates), [JOSE](supported-algorithms.md#jose-jws) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
 ## Related
 

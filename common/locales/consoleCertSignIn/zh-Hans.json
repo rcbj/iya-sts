@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "省略（optional）",
   "listener.clientAuthNote": "none 不请求证书；optional 请求证书并接受没有证书的握手；required 拒绝没有链接到客户端信任存储的证书的握手。",
   "listener.filesNote": "两个文件都提供或都不提供：没有它们时，此领域的证书颁发机构会颁发监听器的证书并续期。",
+  "listener.certificateAlgorithms": "证书算法",
+  "listener.certificateAlgorithmsNote": "没有证书文件时：每种密钥颁发一张证书，最多一个 RSA 长度和一条 ECDSA 曲线 — rsa、rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521、ed25519、ed448、ml-dsa-44、ml-dsa-65、ml-dsa-87。留空即 ec-p256。每个客户端得到其签名算法接受的那一张。",
   "listener.tlsHeading": "自己的 TLS 设置",
   "listener.tlsNote": "按短名称（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等）设置的单个监听器 TLS 设置及其值。省略的设置继承服务范围的设置。",
   "listener.tlsName": "设置",

@@ -73,22 +73,14 @@
 // ---------------------------------------------------------------------------
 // THE SECOND HALF: THE PROTOCOL JOBS, AGAINST THE WORKING TREE.
 //
-// These drive a RUNNING service over HTTP. Some are copies of the parent
-// project's — a protocol test is written in ../id-proto-debugger/tests/ by the
-// decision the root CLAUDE.md argues, and over there it drives the `sts/`
-// gitlink, which is pinned — and most are this repository's own (`local:
-// true`). So this runner drives THIS WORKING TREE instead: a container a
-// launcher built from it, or a throwaway copy it starts on ports of its own —
-// the same jobs, the code you just edited, no submodule bump.
+// These drive a RUNNING service over HTTP. They are maintained here since
+// #430 (2026-10-23); some began as copies of the parent project's. This
+// runner drives THIS WORKING TREE: a container a launcher built from it, or
+// a throwaway copy it starts on ports of its own.
 //
-// WHICH jobs is LISTED, in tests/protocol/MANIFEST.js. It was DERIVED from the
-// parent's own runner until the jobs were vendored on 2026-08-28; that
+// WHICH jobs is LISTED, in tests/protocol/MANIFEST.js. It was DERIVED from
+// the parent's own runner until the jobs were copied in on 2026-08-28; that
 // manifest's header says why a derivation stopped being possible.
-//
-// A copied job may be AHEAD of this tree — their suite is developed against
-// their own checkout — and it then fails here naming a feature this tree does
-// not have. That is information rather than a fault in this runner, and the
-// report says which side each job came from so it can be read that way.
 //
 // ---------------------------------------------------------------------------
 // THE DEFAULT IS THE WHOLE SET, SINCE 2026-08-28, AND THAT REVERSES WHAT THIS
@@ -108,11 +100,11 @@
 //
 // So the whole set runs unless it is turned off. What that costs is about a
 // minute instead of three seconds, and — until the same day — a parent
-// checkout beside this one. THAT SECOND COST IS GONE: the protocol jobs are
-// VENDORED into tests/protocol/ and are this repository's own files
-// now, so there is no checkout that can be missing and no job that can
-// silently not run. See tests/protocol/MANIFEST.js for what is copied, what is
-// this repository's own, and why the copies are not edited here.
+// checkout beside this one. THAT SECOND COST IS GONE: the protocol jobs
+// live in tests/protocol/ and are maintained here since #430 (2026-10-23),
+// so there is no checkout that can be missing and no job that can silently
+// not run. See tests/protocol/MANIFEST.js for what began as a copy and what
+// was written here.
 //
 // `--no-protocol` is the way back to the old default, and the report says so
 // in its own banner rather than leaving a green page to be read as more than
@@ -154,11 +146,11 @@
 //                          them out.
 //   --no-protocol          the same as --protocol=off.
 //   --parent=<dir>         ACCEPTED AND IGNORED. It named the checkout the
-//                          protocol jobs were read out of, and since they are
-//                          vendored into tests/protocol/ there is no such
-//                          checkout. It is still parsed so that a script or a
-//                          habit passing it does not die on an unknown option;
-//                          tools/vendor-check.js is what takes it now.
+//                          protocol jobs were read out of, and since #430
+//                          (2026-10-23) nothing syncs them: they are
+//                          maintained in tests/protocol/. It is still parsed
+//                          so that a script or a habit passing it does not
+//                          die on an unknown option.
 //   --service-url=<url>    DRIVE A SERVICE SOMEBODY ELSE STARTED, at this URL,
 //                          instead of starting a throwaway one. This is how
 //                          ./local-run-tests.sh handed over the CONTAINER it
@@ -233,9 +225,10 @@
 //   STS_TEST_CONFIG_FILE
 //                   the appconfig file that service reads (default
 //                   ./env/local.js, resolved by tests/tools/service.js). It is
-//                   the OTHER half of the log level: the vendored modules
-//                   under common/crypto_impl/ build their loggers from this file
-//                   and never see STS_LOG_LEVEL, so a quiet run needs both.
+//                   the OTHER half of the log level: the engines under
+//                   common/crypto_impl/ (this service's own since #1280)
+//                   build their loggers from this file and never see
+//                   STS_LOG_LEVEL, so a quiet run needs both.
 //                   ./run-coverage.sh sets it from the level.
 //   COVERAGE=true   collect V8 coverage from every job AND from the throwaway
 //                   service, then render it. `./run-coverage.sh` is the way in.
@@ -263,9 +256,9 @@ const coverage = require('./coverage-report');
 
 // A JOB THAT DECLINES TO RUN says so on a line of its own and exits with
 // this code: `tests/protocol/expectation.js`'s declineToRun(), whose two
-// constants these must match (it is a vendored helper, so it is read rather
-// than required here: a require would run nothing, but the rule for that
-// directory is to take nothing from it that a job does not).
+// constants these must match. They are copied here rather than required.
+// The jobs are maintained here since #430, and this runner does not load a
+// protocol helper just to read two constants.
 const SELF_SKIP_EXIT = 42;
 const SELF_SKIP_MARKER = '===== SELF-SKIP: ';
 const adminApiToken = require('./admin-api-token');
@@ -531,13 +524,13 @@ function vendoredJobs(options) {
 // ---------------------------------------------------------------------------
 // THE TEST DEPENDENCIES, and why their absence is a FAILURE rather than a skip.
 //
-// The vendored jobs need `commander` and `selenium-webdriver`, which live in
+// The protocol jobs need `commander` and `selenium-webdriver`, which live in
 // tests/package.json rather than the root one — see that file for the .npmrc
 // reason. A checkout that has not run `npm install --prefix tests` therefore
 // has jobs that cannot LOAD, and node reports that as MODULE_NOT_FOUND at
 // startup: a non-zero exit, so the runner already calls it a failure.
 //
-// This check exists to make that failure READABLE. Every vendored job dying
+// This check exists to make that failure READABLE. Every protocol job dying
 // with a stack trace about `commander` is a wall of noise that names a package
 // and not a command; one line naming the command, before anything is spawned,
 // is the difference between a five-second fix and an afternoon.
@@ -1102,10 +1095,9 @@ function writeHtml(runDir, results, meta) {
         ? 'a CONTAINER built from this tree by <code>docker-compose.yml</code>'
         : 'a throwaway in-process instance') +
       ' on <code>' +
-      escapeHtml(meta.serviceUrl || '?') + '</code>. They are byte-identical ' +
-      'copies of the parent project\'s jobs and are not edited here; ' +
-      '<code>node tests/tools/vendor-check.js</code> reports drift when ' +
-      'both checkouts are present.';
+      escapeHtml(meta.serviceUrl || '?') + '</code>. They began as copies ' +
+      'of the parent project\'s jobs and are maintained here since #430; ' +
+      'nothing syncs them.';
   } else if (meta.protocolWhy) {
     html += ' Protocol jobs were not run: ' + escapeHtml(meta.protocolWhy) +
       '.';
@@ -2058,10 +2050,10 @@ async function main() {
                   optIn: unitOptIn(name) });
     });
   }
-  // THE PROTOCOL JOBS ARE VENDORED HERE SINCE 2026-08-28 and are no longer
-  // read out of a parent checkout, so there is no longer any way for them to
-  // be absent: the files are in this repository. What used to be a warning
-  // that thirteen jobs would be skipped is gone with the condition that
+  // THE PROTOCOL JOBS LIVE HERE SINCE 2026-08-28 (maintained here since
+  // #430) and are no longer read out of a parent checkout, so there is no
+  // longer any way for them to be absent. What used to be a warning that
+  // thirteen jobs would be skipped is gone with the condition that
   // produced it.
   let missingDeps = [];
   if (wantProtocol) {
@@ -2247,10 +2239,11 @@ async function main() {
         logFile: path.join(logsDir, '00-iya-sts-service.log'),
         logLevel: process.env.STS_LOG_LEVEL || '',
         // The appconfig file that service reads, when the caller named one.
-        // STS_LOG_LEVEL alone does NOT quieten a run: the eight vendored
-        // modules under common/crypto_impl/ each build their own bunyan logger at
-        // load from the CONFIG_FILE's logLevel, so a `debug` file goes on
-        // writing every canonicalization however low this level is.
+        // STS_LOG_LEVEL alone does NOT quieten a run: the engines under
+        // common/crypto_impl/ (this service's own since #1280) each build
+        // their own bunyan logger at load from the CONFIG_FILE's logLevel,
+        // so a `debug` file goes on writing every canonicalization however
+        // low this level is.
         // ./run-coverage.sh picks the file from the level and exports it
         // under this name.
         configFile: process.env.STS_TEST_CONFIG_FILE || '',
@@ -2595,24 +2588,21 @@ async function main() {
       job.env = Object.assign({}, process.env, {
         // These jobs read an appconfig file of their own for a log level, and
         // `./env/local.js` resolves against the cwd above — which is
-        // tests/protocol/, where the vendored copy of that file sits.
+        // tests/protocol/, where that directory's env/local.js sits.
         CONFIG_FILE: process.env.PARENT_CONFIG_FILE || './env/local.js',
-        // THE MOCK UNDER TEST IS THIS REPOSITORY, WHICH IS THE ONE THING
-        // VENDORING CHANGED FOR THESE JOBS.
+        // THE MOCK UNDER TEST IS THIS REPOSITORY.
         //
         // Several of them load the service's own modules in process rather than
         // driving them over HTTP — vc_did.js and the two ldp_vc jobs read the
         // DID and credential modules, sts_jws_verification.js the crypto one.
         // `module_paths.js` finds those by looking for an `sts/` directory
         // BESIDE the tests, because over there this repository is a submodule
-        // at that path. Vendored here, there is no such directory: the modules
-        // are at the repository root, one level up from tests/.
+        // at that path. Here there is no such directory: the modules are at
+        // the repository root, one level up from tests/.
         //
         // `MOCK_STS_DIR` is that module's own documented override and takes
-        // precedence over the submodule search, so this needs no edit to a
-        // vendored file — which matters, because an edit here is overwritten
-        // by the next --vendor-sync and would come back as four jobs failing
-        // at load with a message about a gitlink.
+        // precedence over the submodule search. The jobs are maintained here
+        // since #430 (2026-10-23); nothing syncs an edit back out.
         //
         // It warns that a run with this set "reflects a working copy rather
         // than the commit the gitlink points at". That sentence is written for
@@ -2936,8 +2926,8 @@ async function main() {
     schedule: opts.serial ? { serial: true }
       : { serial: false, unitConcurrency: opts.unitConcurrency },
     tree: describeTree(REPO_ROOT),
-    // The protocol jobs are VENDORED COPIES in tests/protocol/ since
-    // 2026-08-28, so they are at this tree's commit like everything else and
+    // The protocol jobs live in tests/protocol/ and are maintained here
+    // since #430, so they are at this tree's commit like everything else and
     // there is no second checkout to describe. `parentDir` and `parentTree`
     // are kept as empty strings rather than removed, so that an older
     // summary.json and this one have the same shape for anything reading both.

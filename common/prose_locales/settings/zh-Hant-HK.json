@@ -12,8 +12,8 @@
     "text": "此處所有 HTTP 回應所使用的連接埠：協定端點、主控台以及此 API。自 2026-09-16 刪除兩個 TLS 接聽程式後，這是本服務唯一的 HTTP 接聽程式；它出示哪一張證書，以及如何看待客戶端出示的證書，由 tls.* 設定決定，主控台將這些設定繪製在其專屬的 TLS 頁面上。"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發證書包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的證書（兩者皆給或皆不給——不給時，由預設領域的核證機關簽發一張並負責更新）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之客戶端證書的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發證書包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的證書（兩者皆給或皆不給——不給時，由預設領域的核證機關簽發一張並負責更新）；certificateAlgorithms 為此時簽發證書所用的金鑰，可取 tls.certificateAlgorithms 的任意值，最多一種 RSA 長度與一條 ECDSA 曲線（省略時為 ec-p256）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之客戶端證書的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|description": {
     "en": "209f9cb9857f3a9e",
@@ -483,6 +483,10 @@
     "en": "1ee19d17e9b259d0",
     "text": "在 oauth2.fapi=1-advanced 下，依 FAPI 1.0 的指定，要求每個存取權杖都繫結至 TLS 客戶端證書（RFC 8705）。關閉時，DPoP 繫結的權杖也被接受為受傳送者約束。在其他任何設定檔下皆無作用。"
   },
+  "oauth2.accessTokenSigningAlg|description": {
+    "en": "d4a144d325a65d54",
+    "text": "存取權杖簽章所用的 JWS 演算法（oauth2.refreshTokenSigningAlg 為 access-token 時，更新權杖亦然），使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
+  },
   "oauth2.consentRequired|description": {
     "en": "466755af1f90437c",
     "text": "在授權端點為某人尚未對該應用程式同意過的範圍簽發任何內容之前，「先詢問本人」。某個用戶名稱第一次針對某個範圍登入某個 client_id 時，會繪製 /oauth2/consent 並列出新的範圍；在其按下「允許」之前不會簽發任何內容，「拒絕」則會向客戶端傳回 `access_denied`。答案會寫入該人自己在 ou=users 下之項目的 `oauthConsent`——每個（人、應用程式、範圍）一個值——因此第二次登入不會再詢問，而 `ldapsearch` 可讀出某人同意了什麼。委派權限以其「完整」識別碼記錄（`https://example.com/write`），絕不以單純的權限名稱記錄，因為兩個資源可能都公開 `read`。「應用程式」項目上的 `oauthGlobalConsent` 會為每位登入該應用程式的人同意某個範圍，且不寫入任何人的任何資訊——它是覆寫而非記錄，因此移除它會重新詢問每個人。`prompt=consent` 無論項目上有什麼都會再次詢問；有待處理項目時的 `prompt=none` 會得到 `consent_required`，這正是 OIDC Core 第 3.1.2.6 節為它定義的用途。此設定「關閉」時，不詢問也不記錄任何內容，這是同意畫面存在之前本服務的行為。已簽發的授權「會」被重新判斷（#172）：撤回同意會撤銷在其下簽發的每個權杖，而重新整理授權類型會拒絕在授予後同意被撤回的重新整理權杖——且在 oauth2.refreshRequiresConsent 開啟時，也會拒絕來自授權端點、沒有任何已記錄同意涵蓋的重新整理權杖。/admin/consent 是其登錄。"
@@ -616,8 +620,8 @@
     "text": "在每個接受 OAuth 存取權杖的資源伺服器上套用 FAPI 2.0 HTTP Signatures 設定檔（RFC 9421 搭配 RFC 9530）：UserInfo、RFC 9470 升級驗證資源、OpenID4VCI 端點、/scim/v2、Shared Signals 端點、Grant Management 以及 VC-API 測試端點。`off` 不簽署任何回應；`sign-responses` 會簽署每個存取權杖已被接受之請求的回應，標記為「fapi-2-response」，並使用 oauth2.httpSignatureResponseAlg 所指名之領域金鑰；`require-requests` 除此之外，還會以 401 拒絕未帶有由客戶端已註冊 jwks 或 jwks_uri 中金鑰所做之有效「fapi-2-request」簽章的請求。在任何設定下，客戶端送出的簽章都會被驗證。客戶端可在其項目上以 oauthHttpSignedRequests 僅針對自己要求已簽署的請求。"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "以 JWS 演算法指定由領域的哪一把簽章金鑰簽署資源回應（RFC 9421 第 3.3.7 節）。簽章以金鑰已發佈的 kid 指名它，該金鑰以此 alg 列於 /oauth2/jwks。ES256 是 FAPI 2.0 允許的三者之一；EdDSA 只限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項為後量子演算法，客戶端必須支援 RFC 9964 才能驗證。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本領域的哪個簽章金鑰對資源回應簽章，依其 JWS 演算法指定（RFC 9421 第 3.3.7 節）。簽章以已發布的 kid 指明金鑰，該金鑰以此 alg 出現在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允許的三種之一；EdDSA 僅限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項是後量子演算法，用戶端必須支援 RFC 9964 才能驗證。複合 ML-DSA 選項（draft-ietf-jose-pq-composite-sigs）是混合演算法，用戶端必須支援該草案。FAPI 2.0 不允許任何後量子選項，因此 FAPI 2.0 用戶端在此預期 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|description": {
     "en": "20cfcd8d1ff7db22",
@@ -712,8 +716,8 @@
     "text": "RFC 9700 模式為了拒絕重用的 PKCE 挑戰或 nonce 而記住多少個授權交易。超過時會遺忘最舊的，而被遺忘的交易代表一次「未進行」的重用檢查，而不是錯誤的拒絕——對此快取而言這是安全的方向，因為它防範的是客戶端程式錯誤，而不是被截獲的認證。"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87；不提供 SLH-DSA 及複合演算法，因為部分簽署的元數據是在請求線程上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者元數據之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 及 -87 以及七種複合 ML-DSA 演算法；不提供 SLH-DSA，因為部分簽署的元數據是在請求線程上簽署。後量子值需要開啟 keys.postQuantumSigning。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級腳本寫入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -784,8 +788,8 @@
     "text": "Android 證明狀態清單地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的地址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https，不跟隨重新導向，有自己的大小上限）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線。下載被拒絕會使該工作失敗（STS-RISK-0046）。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.appleAppAttestTrustAnchors|description": {
     "en": "fc47ce2909340f4c",
@@ -928,8 +932,8 @@
     "text": "啟動時建置核證機關"
   },
   "pki.autoBuild|description": {
-    "en": "70b348436d2d77fc",
-    "text": "預設為開啟，關閉它即可讓此服務的行為回到 2026-09-11 之前的樣子。\n\n開啟時，啟動時會為「服務」建置一個 Root CA、為程序建置一個 Intermediate CA，並為每個信任領域各建置一個，再在每個之下為每種使用案例建置一個 Issuing CA——此服務產生的每個金鑰組都會在其下取得證書。金鑰產生本身不受影響：同樣的 RSA 金鑰、同樣的六把曲線金鑰、同樣延遲產生的十一把後量子金鑰，順序與時間點都相同。新增的部分發生在之後，且只會增加一張證書。\n\n關閉時，在有人於 /admin/pki 按下 Build 之前不會建置任何東西，此服務自己的金鑰會攜帶其產生時附帶的自我簽署證書。"
+    "en": "2ca79ead441eb2d3",
+    "text": "預設為開啟，關閉它即可讓此服務的行為回到 2026-09-11 之前的樣子。\n\n開啟時，啟動時會為「服務」建置一個 Root CA、為程序建置一個 Intermediate CA，並為每個信任領域各建置一個，再在每個之下為每種使用案例建置一個 Issuing CA——此服務產生的每個金鑰組都會在其下取得證書。金鑰產生本身不受影響：同樣的 RSA 金鑰、同樣的六把曲線金鑰、同樣延遲產生的十二把後量子金鑰，順序與時間點都相同。新增的部分發生在之後，且只會增加一張證書。\n\n關閉時，在有人於 /admin/pki 按下 Build 之前不會建置任何東西，此服務自己的金鑰會攜帶其產生時附帶的自我簽署證書。"
   },
   "pki.autoBuild|restartReason": {
     "en": "6b7b314d17045ea7",
@@ -1082,6 +1086,10 @@
   "pki.enrollmentMaxCertificatesPerEntry|description": {
     "en": "f292a8cf26b697f2",
     "text": "一個人員或應用程式項目同時可攜帶多少張透過 ACME、EST 或 SCEP 簽發的證書。計數前會先從項目中移除已過期的證書；超過此數時要求會被拒絕（STS-ENROLL-0040），而不是遺忘較舊的證書，因為某人仍在使用的證書不得從說明其歸屬的項目中消失。"
+  },
+  "pki.policyExportAlgorithm|description": {
+    "en": "579383bb88f8d8e5",
+    "text": "從「目錄 → 原則」匯出原則時簽章所用的 JWS 演算法（#1713）。每次匯出都由該演算法的新金鑰簽章，該金鑰由本領域的原則匯出簽章 CA 認證，文件在 x5c 中攜帶該憑證及其完整鏈。自 #2529 起預設為 ES384（升級的安裝保留 RS256）：即本領域自身 JOSE 簽章金鑰的演算法。RSA 金鑰為 3072 位元；複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法，依 RFC 10073 認證。變更適用於下一次匯出；已完成的匯出保留其簽章時的演算法。"
   },
   "acme.enabled|description": {
     "en": "bf9d729c06cb232c",
@@ -1384,8 +1392,8 @@
     "text": "聯合用戶名稱的前置詞"
   },
   "federation.outboundTimeoutMs|description": {
-    "en": "6a4ac147d740738b",
-    "text": "等待夥伴回應多久後放棄。它比一般逾時更重要，因為瀏覽器正在「等待」它——聯合登入時，某人正看著空白分頁，而此服務在兌換代碼——因此它短到足以讓失效的夥伴產生錯誤頁面而不是卡住，且錯誤會指出逾時。在 2026-08-30 之前它是 5000，改變的是此處的夥伴「通常就是此程序」：信任領域是此服務的邏輯副本，而任何人向全新領域要求的第一樣東西就是其 JWKS——這會促使該領域的十一把後量子金鑰產生，其中一把是 SLH-DSA-SHAKE-128s 金鑰，產生約需五秒。5000 這個預算之所以能運作，只是因為此服務「過去在回應時會阻塞」：事件迴圈停止時，強制執行該預算的計時器要等到回應完成後才能觸發。現在金鑰在 libuv 的線程池上產生（common/pq_native.js），並在建立領域時預先產生，因此一般擷取只需數毫秒——此值是為領域仍在誕生時抵達的那次擷取所準備的預算。"
+    "en": "58b726bbc03dbc85",
+    "text": "等待夥伴回應多久後放棄。它比一般逾時更重要，因為瀏覽器正在「等待」它——聯合登入時，某人正看著空白分頁，而此服務在兌換代碼——因此它短到足以讓失效的夥伴產生錯誤頁面而不是卡住，且錯誤會指出逾時。在 2026-08-30 之前它是 5000，改變的是此處的夥伴「通常就是此程序」：信任領域是此服務的邏輯副本，而任何人向全新領域要求的第一樣東西就是其 JWKS——這會促使該領域的十二把後量子金鑰產生，其中一把是 SLH-DSA-SHAKE-128s 金鑰，產生約需五秒。5000 這個預算之所以能運作，只是因為此服務「過去在回應時會阻塞」：事件迴圈停止時，強制執行該預算的計時器要等到回應完成後才能觸發。現在金鑰在 libuv 的線程池上產生（common/pq_native.js），並在建立領域時預先產生，因此一般擷取只需數毫秒——此值是為領域仍在誕生時抵達的那次擷取所準備的預算。"
   },
   "federation.outboundAllowHttp|description": {
     "en": "e815dfe7877e359e",
@@ -1402,6 +1410,10 @@
   "federation.outboundCaFile|description": {
     "en": "e4a8962ef7357182",
     "text": "一個 PEM 檔案，內含在 node 自己的 CA 儲存區「之外」，夥伴證書可鏈結到的 CA 證書——這是在開啟驗證的情況下連到由私有 CA 認證之夥伴的方法。每個要求都會讀取；無法讀取或不含任何證書的檔案會使要求被拒絕（STS-CORE-0104）。若已設定 SPIFFE 證明器自己的 CA，則改用該 CA。"
+  },
+  "federation.jwtAlgorithms|description": {
+    "en": "cf9695561a162089",
+    "text": "聯盟夥伴的 ID Token 或 JWT 存取權杖可以使用的 JWS 簽章演算法。它是收窄而非放寬：演算法家族仍由夥伴的金鑰決定（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*，AKP 金鑰只允許其指明的那一個 alg），這條規則防止宣稱 HS256 的權杖被以公開金鑰當作密鑰來驗證，此處任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求夥伴使用更強的演算法。後量子名稱（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法，即 AKP 金鑰的演算法）僅在 keys.postQuantumSigning 開啟時被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -1612,8 +1624,8 @@
     "text": "伺服器證書演算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主連接埠與 LDAPS 出示哪些伺服器證書：「rsa」（預設值），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87 中的任意幾個。設定多個才是有意思的用法——OpenSSL 3.5 會提供符合「客戶端」所提供之簽章演算法的那張證書，因此「rsa,ml-dsa-65」會在同一個連接埠上以 RSA 回應一般客戶端、以 ML-DSA 回應後量子客戶端，這正是實際遷移的進行方式。它不是預設值，因為比 OpenSSL 3.5 更舊的一切都會拒絕 ML-DSA 證書，包括這些映像中的 openssl 執行檔。"
+    "en": "df47aa1db59585c9",
+    "text": "主連接埠、LDAPS 與偵錯工具的監聽器出示哪些伺服器證書，依序為：「rsa」（預設值；長度為 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即該長度，不論 tls.selfSignedKeyBits 如何設定）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 與 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87（後量子，RFC 9881）。每一張都由本服務的 TLS 簽發 CA 簽發。多選才是有意義的設定——OpenSSL 會出示與客戶端所提供簽章演算法相符的證書，因此「ec-p384,ml-dsa-87」在同一連接埠上以 ECDSA P-384 回應一般客戶端、以 ML-DSA 回應後量子客戶端，遷移正是如此進行。OpenSSL 每種金鑰類型只保存一張證書，所以清單最多只能列出一種 RSA 長度與一條 ECDSA 曲線；列出兩個時服務無法啟動（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 沒有對應的 TLS 簽章方案）、複合 ML-DSA（OpenSSL 無法在監聽器上載入複合金鑰，STS-PKI-0273）、brainpool 與 DSA（依政策排除）。金鑰交換是後量子連線的另一半，屬於 tls.groups。ML-DSA 不是預設值，因為所有早於 OpenSSL 3.5 的軟體都會拒絕它。設定了 tls.certificateFile 時忽略此項。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
@@ -1915,6 +1927,10 @@
     "en": "aa2c5eaf7760ef3f",
     "text": "使用 x509_san_dns 或 x509_hash Client Identifier 的 Request Object 以哪種 JWS 演算法簽署，從而決定驗證器證書是針對哪把領域金鑰簽發。預設為 ES256，OpenID4VC HAIP 要求錢包接受它。後量子與複合演算法也一併提供，供接受它們的錢包使用；oid4vc.walletCompatibility 會拒絕它們，關閉 keys.postQuantumSigning 時也會拒絕。"
   },
+  "oidfed.signingAlg|description": {
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每個領域簽署其聯盟聲明所用金鑰的演算法（OpenID Federation 1.1 第 3.1.1 節），與協定簽章金鑰分開。變更在下一個產生的金鑰時生效；手動輪替會立即套用。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此對於成員只驗證它的聯盟請選擇它；ML-DSA 金鑰是後量子金鑰，成員能驗證它們的聯盟可以選擇它們。複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法：只有當其 ML-DSA 部分與傳統部分都驗證通過時，聲明才算驗證通過。"
+  },
   "oidfed.organizationName|description": {
     "en": "cb6f9fba93962006",
     "text": "federation_entity 元數據中的 organization_name（5.2.2），規格建議每個實體都發布。留空：省略。"
@@ -2082,10 +2098,6 @@
   "krb5.pkinitLegacyKdf|description": {
     "en": "c4786a66b1867a00",
     "text": "未提供 RFC 8636 KDF 的 PKINIT 客戶端，是否可改以 RFC 4556 的 octetstring2key 衍生其回覆金鑰。關閉（預設值）時，這類客戶端會以 KDC_ERR_NO_ACCEPTABLE_KDF 拒絕。警告：舊的衍生方式既不將 AS-REQ 也不將回覆綁入金鑰，因此在此方式下，要求的完整性取決於 SHA-1 paChecksum（RFC 8636 section 3）。請只為舊到無法傳送 supportedKDFs 的客戶端開啟它。"
-  },
-  "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發證書。變更會在程序下次產生其 KDC 證書時生效——在下次啟動時，或在目前證書到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已推出的 PKINIT 客戶端能驗證 ML-DSA 簽署，而在該預設值下進行的 ML-KEM 交換只提供機密性。"
   },
   "krb5.anonymousPkinit|description": {
     "en": "a0d0e34c654808a9",
@@ -2468,8 +2480,8 @@
     "text": "預設關閉（#62 P6）。開啟時，登入畫面會執行一個腳本 FingerprintJS（MIT；它不會向任何地方傳送任何內容），依瀏覽器所公開的資訊計算識別碼並放入表單；服務只保留加鍵摘要，而此人員從未從其登入的瀏覽器會成為 new-device 訊號（x2）。瀏覽器指紋屬於個人資料：開啟前請完成 docs/v1.2.0/risk-scoring.md 中的隱私影響評估，並告知登入的人員。如同每項設定，可依領域設定。"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 地址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其地址時，此主機仍保持可連線。"
+    "en": "513a9443e9854d73",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的地址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次要求允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線。要求被拒絕時，密碼會在未經檢查的情況下設定（STS-AUTHN-0224）。"
   },
   "risk.mdsTrustAnchors|label": {
     "en": "809c137e64f7ecdb",
@@ -2484,8 +2496,8 @@
     "text": "FIDO 元數據 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 地址，並且當 `security.outboundAllowedHosts` 允許時會連線私人地址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、數據集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https，不跟隨重新導向）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人地址也只有在清單允許時才會連線；下載被拒絕會使該工作失敗（STS-RISK-0027）。只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

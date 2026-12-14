@@ -103,7 +103,7 @@ const errorCodes = require('./error_codes');
 
 // This module's own logger rather than the shared one in helpers.js, which
 // requires this module: a require back would close a cycle. So the level is
-// read the way the vendored modules read theirs: STS_LOG_LEVEL, then
+// read the way the crypto_impl modules read theirs: STS_LOG_LEVEL, then
 // CONFIG_FILE's logLevel, then info.
 let logLevelProblem = null;
 const log = require('bunyan').createLogger({

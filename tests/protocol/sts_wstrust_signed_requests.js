@@ -31,9 +31,10 @@
 //      (`/admin-api/users/revoke-signing-certificate`): a freshly signed
 //      request is refused in product, answered in development.
 //
-// The requests are signed with the WS-Security signer of the vendored
-// engine (`common/crypto_impl/xmldsig.js`), its KeyInfo replaced with the
-// SecurityTokenReference the X.509 Token Profile gives a requester.
+// The requests are signed with the WS-Security signer of this service's
+// own engine (`common/crypto_impl/xmldsig.js`, since #363, not a vendored
+// parent copy), its KeyInfo replaced with the SecurityTokenReference the
+// X.509 Token Profile gives a requester.
 //
 // OWNED HERE (local: true): the feature is this repository's. Its entries are
 // left behind; a rerun issues fresh certificates.

@@ -43,19 +43,35 @@ const PINS = {
   // Moved on 2026-12-11 (#2630), deliberately: the two hybrid composites,
   // ML-DSA-87-ES384 and ML-DSA-65-ES384, at their provisional identifiers.
   // It was '3b673fd284d9fa76f59338cc19adb10c'.
-  coseTable: '7ae4ff9ffc795a2cbcaf1d8c3a29fd22',
+  // Moved on 2026-12-12 (#2686), deliberately: ML-DSA-65-ES256,
+  // ML-DSA-44-ES256 and ML-DSA-44-Ed25519, the other three composites of
+  // draft -07, at their provisional identifiers.
+  // It was '7ae4ff9ffc795a2cbcaf1d8c3a29fd22'.
+  coseTable: '51ac704f70839cfad779626ec041fb94',
   // Moved on 2026-12-11 (#2630), deliberately, for the same two.
   // It was '85ff1cb6ef8e0f9e30028dbf072411be'.
-  coseNames: 'e0772870f67b9e1dcbb7a70fad3615a9',
+  // Moved on 2026-12-12 (#2686), deliberately, for the same three.
+  // It was 'e0772870f67b9e1dcbb7a70fad3615a9'.
+  coseNames: '95d81255d3a87644cc7f0a5af1d23fd8',
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
-  coseStatus: 'e9068b40e23af5709dfc807f2f637597',
-  coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
+  // Moved on 2026-12-12 (#2686), deliberately: all five composites, since a
+  // Status List Token is signed in the credentials' algorithm.
+  // It was 'e9068b40e23af5709dfc807f2f637597'.
+  coseStatus: 'ce643c2533164a123d754a71cc2d9002',
+  // Moved on 2026-12-12 (#2687), deliberately: all five composites, since an
+  // mdoc's MSO and DeviceAuth may be signed in one.
+  // It was '1cbe09c75ffedeffcc47a0bc8e3bedfa'.
+  coseMdoc: 'b51cc185b4365d8ffa5682f3464d5fc3',
   xmlSignatureMethods: '682b1645360a11078960c86e44f21c74',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
   xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
   httpSignatureAlgorithms: 'cffcb869d804ddb12b418af683cfd61b',
-  cmsSignatures: '8cdf329128fffbc2a55997cb10a92348',
+  // Moved on 2026-12-11 (#2636), deliberately: RFC 10082's composites,
+  // ML-DSA-87-ES384, ML-DSA-65-ES384 and ML-DSA-65-ES256 (the last for the
+  // RFC's own example), signing CMS with SHA-512.
+  // It was '8cdf329128fffbc2a55997cb10a92348'.
+  cmsSignatures: '6fa044d6b61add06c168f96059c769fa',
   dkimAlgorithms: '0824b7f8b92696968882d606083a5c95',
   mlDsaOids: 'b4ad87c0795b89c6e4aa167e160a7f76',
   rawFamilies: '8b386ee676352efa9c9864447424ac04',
@@ -83,7 +99,11 @@ const JOSE_SETTINGS = ['keys.signingAlgorithms',
   'oauth2.signedMetadataAlgorithm', 'federation.jwtAlgorithms',
   'wstrust.jwtAlgorithm', 'oid4vci.credentialSigningAlgorithm',
   'oid4vp.x509SigningAlgorithm', 'oid4vp.requestObjectSigningAlgorithm',
-  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm'];
+  'oidfed.signingAlg', 'did.personKeyAlgorithm', 'ssf.signingAlgorithm',
+  // #2694's: each names JOSE algorithms, and `access-token` (the refresh
+  // token's "follow the access token") beside `default`.
+  'oauth2.refreshTokenSigningAlg', 'oauth2.softwareStatementSigningAlg',
+  'oauth2.accessTokenStatusListSigningAlg', 'gnap.accessTokenSigningAlg'];
 
 function pin(value) {
   return nodeCrypto.createHash('sha256').update(JSON.stringify(value))
@@ -194,9 +214,9 @@ module.exports = {
     t.check(views.coseMdoc.every(function (id) {
       return registry.bySpelling('cose', id).keyKind !== 'rsa';
     }), 'mdoc takes no RSA (ISO/IEC 18013-5)');
-    t.check(views.coseMdoc.length === 12 &&
-      Object.keys(views.coseStatus).length === 14 &&
-      Object.keys(views.coseTable).length === 22,
+    t.check(views.coseMdoc.length === 17 &&
+      Object.keys(views.coseStatus).length === 19 &&
+      Object.keys(views.coseTable).length === 25,
     'the three COSE sets stay different sizes on purpose');
 
     // 3. The engines' own tables.
@@ -283,7 +303,7 @@ module.exports = {
       t.check(!!row, 'the setting exists', key);
       ((row && (row.enumValues || row.csvValues)) || [])
         .forEach(function (name) {
-          t.check(name === 'default' ||
+          t.check(name === 'default' || name === 'access-token' ||
             registry.bySpelling('jose', name) !== null,
           key + ' names a JOSE row', name);
         });

@@ -5,7 +5,7 @@ nav_order: 22
 
 # SAML workflow — configuration reference
 
-> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](https://github.com/rcbj/id-proto-debugger/blob/0.9.5/docs/v0.9.5/access.md) says how to reach, enable and disable it.
+> Copied from the [id-proto-debugger](https://github.com/rcbj/id-proto-debugger) release 0.9.5 user guide, which is the debugger this service embeds. Its addresses are the embedded ones: the debugger is `https://localhost:8444/` and its api `https://localhost:8444/api`. [Accessing the debugger](../access.md) says how to reach, enable and disable it.
 
 Every pane, field and button on `saml_request.html` and
 `saml_response.html`. For each control: the element id, what it does,
@@ -114,7 +114,8 @@ caught the response.
 ### Decrypting an assertion
 
 **Decryption Key** is the service-provider private key. iya-sts does
-not encrypt a Web Browser SSO assertion, so a round trip against it
+not encrypt a Web Browser SSO assertion unless `saml2EncryptAssertion` is
+turned on (it is off by default), so a round trip against it usually
 has nothing to decrypt. A provider that encrypts to the certificate
 you registered, the stack's Keycloak included, returns ciphertext this
 button opens.

@@ -2462,6 +2462,56 @@ class OAuth2Server {
     return alg;
   }
 
+  // -------------------------------------------------------------------------
+  // THE ALGORITHM THE JWS INSIDE A REFRESH TOKEN IS SIGNED WITH (#2694).
+  // Until then it was `accessTokenAlg()`, with no choice of its own, and that
+  // is still what `access-token` — the setting's default, and the absence of
+  // a named server's member — answers, so a realm nobody touched signs its
+  // refresh tokens exactly as it did. Otherwise the named authorization
+  // server's `refresh_token_signing_alg` first, then
+  // `oauth2.refreshTokenSigningAlg`, each held to the access token's two
+  // rules in the same order: a post-quantum choice while
+  // keys.postQuantumSigning is off, or anything the realm may not sign
+  // with, signs with the realm's default (`usableSigningAlg()`,
+  // STS-KEYS-0178 said once); and under FAPI 1.0 Advanced anything section
+  // 8.6 does not allow is the profile's default. The refresh grant verifies
+  // the alg a token names (`verifyOwnJws()`), so changing this strands
+  // nothing already issued.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the algorithm the JWS inside a refresh token is signed with: the
+   * named authorization server's, the setting, else the access token's.
+   *
+   * @param req - the request, for its authorization server
+   * @returns the algorithm
+   */
+  refreshTokenAlg(req?: Req): string {
+    const { log, config, fapi, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.refreshTokenAlg().");
+    const profileId = req ? this.profileOf(req) : '';
+    const own = profileId && profileId !== authorizationServers.DEFAULT_ID
+      ? authorizationServers.capabilitiesOf(profileId, {}, 'server') : null;
+    const named = String((own && own.refresh_token_signing_alg) || '');
+    const set = String(config.value('oauth2.refreshTokenSigningAlg') ||
+                       'access-token');
+    const chosen = named || (set !== 'access-token' ? set : '');
+    if (!chosen) {
+      const same = this.accessTokenAlg(req);
+      log.debug("Leaving OAuth2Server.refreshTokenAlg(). The access " +
+                "token's, " + same + ".");
+      return same;
+    }
+    let alg = helpers.usableSigningAlg(chosen);
+    if (!fapi.signingAlgAllowed(alg)) {
+      log.debug("OAuth2Server.refreshTokenAlg(): " + alg + " is not " +
+                "allowed under the FAPI profile; " +
+                fapi.defaultSigningAlg() + " instead.");
+      alg = fapi.defaultSigningAlg();
+    }
+    log.debug("Leaving OAuth2Server.refreshTokenAlg(). " + alg);
+    return alg;
+  }
+
   // The claims of a compact JWS, UNVERIFIED — read only to REFUSE by (a FAPI
   // 2.0 timestamp), never to grant anything. {} when unreadable.
   /**
@@ -3744,8 +3794,8 @@ class OAuth2Server {
             .filter(function (one: any): boolean {
               return one.role !== 'current';
             }).map(function (one: any): Json {
-              const jwk: any = stsCrypto.publicKeyOf(one.certPem)
-                .export({ format: 'jwk' });
+              const jwk: any = stsCrypto.exportJwk(
+                stsCrypto.publicKeyOf(one.certPem));
               return { kty: 'RSA', use: 'sig', kid: one.kid, n: jwk.n,
                        e: jwk.e,
                        x5c: helpers.x5cOf(one.certPem,
@@ -5011,8 +5061,10 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.refreshTokenPlan().");
     return { payload: payload, refreshJti: refreshJti, familyId: familyId,
              context: self.issuanceContext(opts),
+             // The inner JWS's algorithm, its own choice since #2694 (the
+             // access token's by default): refreshTokenAlg().
              sign: { certificateHeader: 'refresh-token',
-                     algorithm: self.accessTokenAlg(opts.request) } };
+                     algorithm: self.refreshTokenAlg(opts.request) } };
   }
 
   // What `refreshToken()` records once its token is signed: the family,

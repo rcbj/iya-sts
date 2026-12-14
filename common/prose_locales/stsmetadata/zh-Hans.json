@@ -544,8 +544,8 @@
     "text": "full：在每种模式下（#143，在 #139 中构建）：response_mode query.jwt、fragment.jwt、form_post.jwt 和 jwt（code 用 query，其他用 fragment）；带 iss、aud 和 exp（oauth2.jarmResponseLifetimeS）的响应参数，使用客户端的 authorization_signed_response_alg 签名（RS256，或在 FAPI 1.0 Advanced 下为 PS256），并在其注册了 authorization_encrypted_response_alg 时加密；错误以同样方式应答；明文带令牌的 query.jwt 会被拒绝（2.3.1）；第 3 节和第 4 节的元数据和注册成员。"
   },
   "stsmetadata.specs.webauthn.coverage": {
-    "en": "621a9d4fcd5b47d2",
-    "text": "partial：依赖方一侧：注册（第 7.1 节）和断言（第 7.2 节）都会被验证——质询、源、RP ID 哈希、用户在场和用户验证标志、BE/BS、凭据的 alg 与 pubKeyCredParams 的对照、1023 字节的凭据 id、签名计数器，以及对 authenticatorData || SHA-256(clientDataJSON) 的签名，支持 ES256/384/512、RS256/384/512、PS256/384/512、EdDSA 和 ML-DSA-44/65/87（RFC 9964）密钥，以及自 #2630 起的混合 ML-DSA-87-ES384 和 ML-DSA-65-ES384（draft-ietf-jose-pq-composite-sigs-07，其 COSE 标识符尚未分配；默认关闭）。自 #105 起，证明声明会按 webauthn.attestationPolicy 在第 8 节的全部八种格式（packed、tpm、android-key、android-safetynet、fido-u2f、none、apple、compound）下验证——by-mode 在产品模式下为存在即验证，在开发模式下为关闭——其证书链针对已配置的信任锚和 FIDO Metadata Service 的根证书验证，查询其吊销状态，MDS 报告为已泄露的型号会被拒绝。自 #643 起，可以同时持有经典通行密钥和后量子（ML-DSA）通行密钥（webauthn.pqcAlongsideClassical）：每个通道都有自己的用户句柄（第 5.4.3 节）、算法列表和 excludeCredentials，Signal API（第 5.1.10 节）按通道各发送一次。企业证明（第 5.4.7 节）只针对 webauthn.attestationEnterpriseRpIds 列出的 RP ID 请求。hints 成员（第 5.4.8 节）按通行密钥策略发送。扩展（第 10 节）：请求 credProps（10.1.3）并记录其 rk；按通行密钥策略请求 CTAP 2.1 的 credProtect 和 minPinLength，并从身份验证器数据中读取其输出（见 CTAP 2.1）；appid（10.1.1）和 appidExclude（10.1.2）服务于管理员导入到某人条目上的旧版 FIDO U2F 凭据，在 webauthn.u2fAppIds 列出其 AppID 之前处于关闭状态：只有当客户端返回 appid true 时，断言的 rpIdHash 才以 AppID 的 SHA-256 为准，这样的密钥只能用于第二因素步骤，注册时会请求 appidExclude，以免同一密钥被注册两次。缺失：其他已注册的扩展（largeBlob、prf 等）既不请求也不处理；AppID 只在其主机相同或互为后缀的 RP ID 上使用——这里既不获取也不提供 FIDO AppID and Facet Specification 的 TrustedFacets 列表。它独立于调试器自己的解码器编写，以便两者相互核对（tests/webauthn_cross_impl.js）。"
+    "en": "0c8caf7255247a81",
+    "text": "partial：依赖方一侧：注册（第 7.1 节）和断言（第 7.2 节）都会被验证——质询、源、RP ID 哈希、用户在场和用户验证标志、BE/BS、凭据的 alg 与 pubKeyCredParams 的对照、1023 字节的凭据 id、签名计数器，以及对 authenticatorData || SHA-256(clientDataJSON) 的签名，支持 ES256/384/512、RS256/384/512、PS256/384/512、EdDSA 和 ML-DSA-44/65/87（RFC 9964）密钥，以及自 #2630 起的混合 ML-DSA-87-ES384 和 ML-DSA-65-ES384、自 #2686 起的 ML-DSA-65-ES256、ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，其 COSE 标识符尚未分配；默认关闭）。自 #105 起，证明声明会按 webauthn.attestationPolicy 在第 8 节的全部八种格式（packed、tpm、android-key、android-safetynet、fido-u2f、none、apple、compound）下验证——by-mode 在产品模式下为存在即验证，在开发模式下为关闭——其证书链针对已配置的信任锚和 FIDO Metadata Service 的根证书验证，查询其吊销状态，MDS 报告为已泄露的型号会被拒绝。自 #643 起，可以同时持有经典通行密钥和后量子（ML-DSA）通行密钥（webauthn.pqcAlongsideClassical）：每个通道都有自己的用户句柄（第 5.4.3 节）、算法列表和 excludeCredentials，Signal API（第 5.1.10 节）按通道各发送一次。企业证明（第 5.4.7 节）只针对 webauthn.attestationEnterpriseRpIds 列出的 RP ID 请求。hints 成员（第 5.4.8 节）按通行密钥策略发送。扩展（第 10 节）：请求 credProps（10.1.3）并记录其 rk；按通行密钥策略请求 CTAP 2.1 的 credProtect 和 minPinLength，并从身份验证器数据中读取其输出（见 CTAP 2.1）；appid（10.1.1）和 appidExclude（10.1.2）服务于管理员导入到某人条目上的旧版 FIDO U2F 凭据，在 webauthn.u2fAppIds 列出其 AppID 之前处于关闭状态：只有当客户端返回 appid true 时，断言的 rpIdHash 才以 AppID 的 SHA-256 为准，这样的密钥只能用于第二因素步骤，注册时会请求 appidExclude，以免同一密钥被注册两次。缺失：其他已注册的扩展（largeBlob、prf 等）既不请求也不处理；AppID 只在其主机相同或互为后缀的 RP ID 上使用——这里既不获取也不提供 FIDO AppID and Facet Specification 的 TrustedFacets 列表。它独立于调试器自己的解码器编写，以便两者相互核对（tests/webauthn_cross_impl.js）。"
   },
   "stsmetadata.specs.ctap21.coverage": {
     "en": "4cc6ee6c2a81e46e",
@@ -620,8 +620,8 @@
     "text": "full（#124，并入了 #115，2026-09-23）：end_session_endpoint 应答 GET 和 POST；请求在会话结束之前进行校验；id_token_hint 会被验证为本授权服务器签发的 ID 令牌（按第 2 节的允许，接受已过期的），其受众为该客户端，未签发给它的 client_id 会被拒绝；会请求最终用户确认——一个带真实按钮、不带脚本的页面——除非提示指明了本会话且任何 logout_hint 都指明了此人；post_logout_redirect_uri 只有在与客户端已注册列表精确匹配时才会被跟随，在每种模式下都如此（开发模式仍会为未注册任何列表的客户端跟随；产品模式和 OAuth 2.1 模式则不会），并返回 state。接受 ui_locales，而每个页面都是英文，这是本服务唯一的语言。前通道和后通道注销各有其行。作为依赖方（#167）：/logout 上的注销会提供联合伙伴的 end_session_endpoint，附带 id_token_hint、client_id、post_logout_redirect_uri 和 state，返回在 /federation/slo/{id} 上匹配。"
   },
   "stsmetadata.specs.oid4vci.coverage": {
-    "en": "15dc78bbb604ec84",
-    "text": "partial：但范围广泛：颁发者元数据、nonce、持有证明、批量签发、延迟签发、凭证要约（附录 H.1/H.2/H.3）、带 tx_code 的预授权码授权、credential_identifiers、请求和响应加密（第 10 节），以及通知端点（第 11 节）。jwt 证明标头中以及作为 attestation 证明类型的密钥证明（附录 D），针对已配置的证书进行验证；每个凭证都有状态列表；凭证可用后量子算法签名。签发 mso_mdoc（IdentityCredentialMdoc，#1862）：COSE ES256（-7）或 ESP256（-9），证明仍为 ES256 的 jwt。没有钱包证明（附录 E）。"
+    "en": "15b70cea7ecdd4a7",
+    "text": "partial：但范围广泛：颁发者元数据、nonce、持有证明、批量签发、延迟签发、凭证要约（附录 H.1/H.2/H.3）、带 tx_code 的预授权码授权、credential_identifiers、请求和响应加密（第 10 节），以及通知端点（第 11 节）。jwt 证明标头中以及作为 attestation 证明类型的密钥证明（附录 D），针对已配置的证书进行验证；每个凭证都有状态列表；凭证可用后量子算法签名。签发 mso_mdoc（IdentityCredentialMdoc，#1862）：COSE ES256（-7）或 ESP256（-9），或在 oid4vci.mdocSigningAlgorithm 指定时使用 ML-DSA 或 COSE 组合算法（#2687），ISO/IEC 18013-5 未列出这些算法；证明仍为 jwt，使用 ES256 或后量子密钥。没有钱包证明（附录 E）。"
   },
   "stsmetadata.specs.oid4vp.coverage": {
     "en": "65e427209cdba492",
@@ -684,8 +684,8 @@
     "text": "partial: 签发者（issue）、持有者（prove、derive）、验证者（凭证和出示）和状态服务，基于本服务自己的密码套件、状态列表和 VC API 专用密钥；在领域开启之前处于关闭状态（vcApi.enabled），在所有模式下都需要带有 vc-api:issue 或 vc-api:verify 的 OAuth 2.0 访问令牌，按客户端限速，不理解的选项会被拒绝。尚未构建：zcap 授权、工作流和交换、挑战、凭证和出示的存储（/credentials/{id} 的 GET 和 DELETE）、VCALM 的 operation:path 范围，以及按领域配置的签发者实例（实例是固定的，每种加固机制和曲线各一个）。"
   },
   "stsmetadata.specs.token-status-list.coverage": {
-    "en": "1159352758ad21d3",
-    "text": "partial：每个领域一个列表，每个凭证两位（VALID、INVALID、SUSPENDED），根据 Accept 以 JWT 和 CWT 形式作为 Status List Token 提供，带有 ttl 和 exp，一个聚合端点，以及每个 SD-JWT VC 和 jwt_vc_json 凭证中的 status 声明；验证方会解析受信任的外部颁发者的列表，并在无法给出任何陈述时拒绝。此外，每个领域还有第二个用于访问令牌的列表（#432）：每个令牌一位，每个 OAuth RFC 9068 访问令牌以及每个 GNAP jwt-signed 和 jwt-encrypted 令牌都携带其 status 声明，并在授权服务器元数据中以 status_list_aggregation_endpoint（第 9.1 节）公布。不支持历史解析（501），不跟随重定向。已签发的 mdoc 指明位于 /oid4vci/status-lists/mdoc 的 CWT，由文档签名者以 x5chain 签名（#1862）。验证方依据 oid4vp.mdocTrustAnchors 以及本领域已生成的 IACA 解析出示的 mdoc 的 CWT（#935）。"
+    "en": "540c19df6a2b9b6d",
+    "text": "partial：每个领域一个列表，每个凭证两位（VALID、INVALID、SUSPENDED），根据 Accept 以 JWT 和 CWT 形式作为 Status List Token 提供，带有 ttl 和 exp，一个聚合端点，以及每个 SD-JWT VC 和 jwt_vc_json 凭证中的 status 声明；验证方会解析受信任的外部颁发者的列表，并在无法给出任何陈述时拒绝。此外，每个领域还有第二个用于访问令牌的列表（#432）：每个令牌一位，每个 OAuth RFC 9068 访问令牌以及每个 GNAP jwt-signed 和 jwt-encrypted 令牌都携带其 status 声明，并在授权服务器元数据中以 status_list_aggregation_endpoint（第 9.1 节）公布。不支持历史解析（501），不跟随重定向。已签发的 mdoc 指明位于 /oid4vci/status-lists/mdoc 的 CWT，由文档签名者以 x5chain 签名（#1862），对后量子 MSO 则在 ?alg= 下以 MSO 的算法签名（#2687）。验证方依据 oid4vp.mdocTrustAnchors 以及本领域已生成的 IACA 解析出示的 mdoc 的 CWT（#935）。"
   },
   "stsmetadata.specs.etsi-ts-119-602.coverage": {
     "en": "d648e3ad690b8900",
@@ -3848,12 +3848,12 @@
     "text": "本领域的 Status List Token：application/statuslist+jwt，或在 Accept 要求时为 application/statuslist+cwt（COSE_Sign1，不带 CWT 标签）。每个凭证两位；ttl 为 oid4vci.statusListTtlS，exp 为 oid4vci.statusListLifetimeS，使用凭证密钥签名。?time= 应答 501：不保留历史列表。"
   },
   "stsmetadata.endpoints./oid4vci/status-lists/mdoc.what": {
-    "en": "635d4fa4e34ca898",
-    "text": "与 /oid4vci/status-lists/1 相同的位串，以 application/statuslist+cwt 形式，由本领域的 mdoc 文档签名者签名。x5chain 即该证书。Cache-Control 为列表 ttl 的 max-age，Vary 为 Accept。?time= 应答 501。"
+    "en": "d2f1a421e29ada3d",
+    "text": "与 /oid4vci/status-lists/1 相同的位串，以 application/statuslist+cwt 形式，由本领域的 mdoc 文档签名者签名。x5chain 即该证书。Cache-Control 为列表 ttl 的 max-age，Vary 为 Accept。?time= 应答 501。?alg= 指定 MSO 的后量子算法（ML-DSA 或 COSE 组合算法，#2687）：由该算法的文档签名者签名的列表，仅限已持有签名者或 oid4vci.mdocSigningAlgorithm 指定的算法，否则为 404。"
   },
   "stsmetadata.endpoints./oid4vci/mdoc-iaca.what": {
-    "en": "ef6376b2dcb0c9f8",
-    "text": "本领域的 mdoc 签发机构 CA，PEM，application/pem-certificate-chain，Cache-Control no-store。在首次调用时生成。没有私钥。"
+    "en": "79d1bc488395faa0",
+    "text": "本领域的 mdoc 签发机构 CA，PEM，application/pem-certificate-chain，Cache-Control no-store。在首次调用时生成。没有私钥。一旦持有后量子文档签名者或 oid4vci.mdocSigningAlgorithm 指定了后量子算法，其 ML-DSA-87 IACA 随后附上（#2687）。"
   },
   "stsmetadata.endpoints./oid4vci/status-lists.what": {
     "en": "76f52e390d2c1987",

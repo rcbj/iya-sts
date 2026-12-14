@@ -405,7 +405,7 @@ function childMain() {
       // ================= D. SPNEGO ==========================================
       const exchange = require(ROOT + '/kerberos/spnego_exchange.js');
       const spnego = require(ROOT + '/kerberos/krb5_spnego.js');
-      const prim = require(ROOT + '/kerberos/krb5_primitives.js');
+      const kbytes = require(ROOT + '/kerberos/krb5_bytes.js');
       const pendingHandle = realms.handleFor('spnego.pending');
       // The sign-in's door: the demonstration page `/spnego/protected`,
       // which this used until #595, is the development companion's now.
@@ -422,9 +422,9 @@ function childMain() {
         const idKey = require(ROOT + '/common/crypto').credentialDigest(n.id);
         pendingHandle.restore('', DOOR + '|' + idKey, {
           at: Date.now(), id: idKey, door: DOOR, address: BALANCER,
-          mechListDer: prim.toHex(n.mechListDer),
+          mechListDer: kbytes.toHex(n.mechListDer),
           selected: spnego.KRB5_MECH_OID,
-          initiatorKey: { etype: 18, key: prim.toHex(n.key) },
+          initiatorKey: { etype: 18, key: kbytes.toHex(n.key) },
           acceptorSubkey: null, client: n.client, ticketFlags: [] });
       };
       const continuationFor = async function (n, cookie, garbage) {

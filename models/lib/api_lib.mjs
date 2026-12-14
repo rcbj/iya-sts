@@ -547,6 +547,325 @@ function withEveryOperation(paths, everyOperation) {
   return paths;
 }
 
+// ---------------------------------------------------------------------------
+// TWO RULES EVERY OPERATION'S DOOR HOLDS, WRITTEN WHERE A CALLER READS THEM
+// (#1394). Both were enforced and published nowhere, so a body or a query
+// that conformed to the document was refused: the fuzz gate's measurement
+// counted about 450 such refusals in one cell.
+//
+//   * A QUERY VALUE HOLDS NO CONTROL CHARACTER. `common/validation.js`'s guard
+//     refuses one in any query parameter of any path (STS-HTTP-0011), before
+//     an endpoint sees it, in every mode. Every string query parameter of
+//     every document this service serves (`SERVED_HERE`, not the remote
+//     PEP's) is given the pattern, unless it states one of its own.
+//   * A MANAGEMENT REQUEST INTEGER IS WITHIN ±Number.MAX_SAFE_INTEGER.
+//     `AdminApi.structureOnly()` bounds every request integer that names no
+//     tighter bound (#1347); this writes the same bound into the management
+//     document's request bodies and the components they reach. The other
+//     documents' doors add no such bound, so theirs get none.
+// ---------------------------------------------------------------------------
+const QUERY_TEXT = '^[^\\u0000-\\u001F\\u007F]*$';
+
+// THE DOCUMENTS THIS SERVICE SERVES, AND ONLY THEY, carry the query rule: the
+// guard is this node process's (`common/validation.js`). `documents()` also
+// builds the remote PEP's from `models/pep/` (`generate_pep.mjs`), and that
+// Rust container holds no such rule, so writing it there would publish a
+// refusal its server does not make (model_pep caught it after the merge with
+// develop, 2026-12-12).
+const SERVED_HERE = ['account', 'authn', 'console', 'gnap', 'management',
+                     'report'];
+
+/**
+ * Gives every string query parameter the control-character pattern the
+ * validation guard holds it to.
+ *
+ * @param paths - the OpenAPI `paths` object, changed in place
+ * @returns the same object
+ */
+function withQueryText(paths) {
+  log.debug("Entering withQueryText().");
+  const patterned = function (schema) {
+    log.debug("Entering patterned().");
+    if (!schema || typeof schema !== 'object') {
+      log.debug("Leaving patterned(). No schema.");
+      return;
+    }
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (types.indexOf('string') >= 0 && schema.enum === undefined &&
+        schema.pattern === undefined) {
+      schema.pattern = QUERY_TEXT;
+    }
+    if (types.indexOf('array') >= 0) {
+      patterned(schema.items);
+    }
+    log.debug("Leaving patterned().");
+  };
+  Object.keys(paths).forEach(function (path) {
+    Object.keys(paths[path]).forEach(function (method) {
+      (paths[path][method].parameters || []).forEach(function (one) {
+        if (one && one.in === 'query') {
+          patterned(one.schema);
+        }
+      });
+    });
+  });
+  log.debug("Leaving withQueryText().");
+  return paths;
+}
+
+/**
+ * Writes the request-integer bound into every request body of a document and
+ * every component one reaches.
+ *
+ * @param paths - the OpenAPI `paths` object, changed in place
+ * @param schemas - the document's components, changed in place
+ * @returns the same paths
+ */
+function withIntegerBounds(paths, schemas) {
+  log.debug("Entering withIntegerBounds().");
+  const seen = {};
+  const pending = [];
+  Object.keys(paths).forEach(function (path) {
+    Object.keys(paths[path]).forEach(function (method) {
+      const body = paths[path][method].requestBody;
+      const content = (body && body.content) || {};
+      Object.keys(content).forEach(function (type) {
+        pending.push(content[type].schema);
+      });
+    });
+  });
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') {
+      continue;
+    }
+    if (typeof node.$ref === 'string') {
+      const name = node.$ref.split('/').pop();
+      if (!seen[name] && schemas[name]) {
+        seen[name] = true;
+        pending.push(schemas[name]);
+      }
+    }
+    if (!Array.isArray(node)) {
+      const types = Array.isArray(node.type) ? node.type : [node.type];
+      if (types.indexOf('integer') >= 0) {
+        if (typeof node.maximum !== 'number' &&
+            typeof node.exclusiveMaximum !== 'number') {
+          node.maximum = Number.MAX_SAFE_INTEGER;
+        }
+        if (typeof node.minimum !== 'number' &&
+            typeof node.exclusiveMinimum !== 'number') {
+          node.minimum = -Number.MAX_SAFE_INTEGER;
+        }
+      }
+    }
+    Object.keys(node).forEach(function (key) {
+      // An example holds values, not schemas.
+      if (key !== 'example' && key !== 'examples') {
+        pending.push(node[key]);
+      }
+    });
+  }
+  log.debug("Leaving withIntegerBounds().");
+  return paths;
+}
+
+// A MEMBER KEYED BY THE OPERATION IT CARRIES (#2671). Two-person approval
+// (#2166) holds the request body of one of twenty-six operations and answers
+// the act's own answer when it is approved. Each was free-form; the model
+// of each is the operation's own, so the document now holds the value to
+// the operation it names. `$byOperation` on a model says how:
+//
+//   { key: 'operationId' | 'approval/operationId', member: 'body',
+//     from: 'requestBody' | 'responses', operations: [operationId, …] }
+//
+// and is replaced, once the document's paths are built, by one `if`/`then`
+// per operation in `allOf`: if the key names it, the member meets that
+// operation's request body (its examples dropped) or any of its answers but
+// the held one (202). A top-level key is narrowed to the list, so an
+// operation the list does not name fails rather than passing unchecked.
+//
+// `if`/`then` and not a `oneOf` of branches: a branch is a schema with
+// `properties` and no `additionalProperties: false` (it cannot have one, it
+// constrains two members of a larger object), which the rule over the
+// documents rightly reads as an open model; and `allOf` is what the API
+// types leave alone, so the members keep their declared types there.
+//
+// The copy is a copy of THIS document's schema at generation, so the source
+// stays one: the operation's own TypeSpec.
+// ---------------------------------------------------------------------------
+
+/**
+ * The operations of a document's paths, by operationId.
+ *
+ * @param paths - the document's paths
+ * @returns the operations
+ */
+function operationsById(paths) {
+  log.debug("Entering operationsById().");
+  const out = {};
+  Object.keys(paths).forEach(function (at) {
+    Object.keys(paths[at]).forEach(function (method) {
+      const detail = paths[at][method];
+      if (detail && detail.operationId) {
+        out[detail.operationId] = detail;
+      }
+    });
+  });
+  log.debug("Leaving operationsById().");
+  return out;
+}
+
+/**
+ * The schema one operation's value is held to: its JSON request body, or
+ * the distinct JSON answers it gives but the 202 of an act held.
+ *
+ * @param detail - the operation
+ * @param from - `requestBody` or `responses`
+ * @param id - its operationId, for the error
+ * @returns the schema
+ */
+function operationSchema(detail, from, id) {
+  log.debug("Entering operationSchema(). " + id);
+  const jsonOf = function (holder) {
+    const content = (holder && holder.content) || {};
+    return content['application/json'] &&
+      content['application/json'].schema;
+  };
+  if (from === 'requestBody') {
+    const body = jsonOf(detail.requestBody);
+    if (!body) {
+      log.debug("Leaving operationSchema(). No body.");
+      throw new Error('$byOperation: ' + id + ' takes no JSON body.');
+    }
+    const copy = JSON.parse(JSON.stringify(body));
+    delete copy.examples;
+    asTheDoorHoldsIt(copy);
+    log.debug("Leaving operationSchema(). The body.");
+    return copy;
+  }
+  const seen = new Set();
+  const answers = [];
+  Object.keys(detail.responses || {}).forEach(function (status) {
+    const schema = status === '202' ? null :
+      jsonOf(detail.responses[status]);
+    const text = schema ? JSON.stringify(schema) : '';
+    if (schema && !seen.has(text)) {
+      seen.add(text);
+      answers.push(JSON.parse(text));
+    }
+  });
+  if (answers.length === 0) {
+    log.debug("Leaving operationSchema(). No answer.");
+    throw new Error('$byOperation: ' + id + ' answers no JSON.');
+  }
+  log.debug("Leaving operationSchema(). " + answers.length + " answer(s).");
+  return answers.length === 1 ? answers[0] : { anyOf: answers };
+}
+
+// A HELD BODY IS HELD TO WHAT THE DOOR HOLDS IT TO (#1394 beside #2671). A
+// request reaches two-person approval once `AdminApi.structureOnly()` has
+// passed it, and that validator leaves to the handler every keyword a node's
+// `x-handler-refuses` names and every enum marked `x-refused-by-handler`:
+// the handler refuses those in its own words, and only when the act runs. A
+// held body may therefore break one, and the answer that carries it back is
+// validated against this copy, always (common/response_models.ts) — so the
+// copy drops them, or a list of pending approvals would answer 500 for a body
+// the door accepted. A `$ref` the body reaches is not followed here; a
+// component it names keeps its keywords, and tests/request_schema_rules.js
+// holds that no held operation reaches a marked one.
+const HANDLER_REFUSES = 'x-handler-refuses';
+const REFUSED_BY_HANDLER = 'x-refused-by-handler';
+
+/**
+ * Drops, in place, every keyword the door's validator leaves to the handler.
+ *
+ * @param schema - a copy of a request body's schema
+ * @returns the same schema
+ */
+function asTheDoorHoldsIt(schema) {
+  log.debug("Entering asTheDoorHoldsIt().");
+  const pending = [schema];
+  // A walk over one schema: no Entering/Leaving pair per node, which would
+  // be one per member of every held operation's body.
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') {
+      continue;
+    }
+    if (!Array.isArray(node)) {
+      (Array.isArray(node[HANDLER_REFUSES]) ? node[HANDLER_REFUSES] : [])
+        .forEach(function (key) {
+          delete node[key];
+        });
+      delete node[HANDLER_REFUSES];
+      if (node[REFUSED_BY_HANDLER] === true) {
+        delete node.enum;
+        delete node[REFUSED_BY_HANDLER];
+      }
+    }
+    Object.keys(node).forEach(function (key) {
+      if (key !== 'example' && key !== 'examples') {
+        pending.push(node[key]);
+      }
+    });
+  }
+  log.debug("Leaving asTheDoorHoldsIt().");
+  return schema;
+}
+
+/**
+ * Replaces every `$byOperation` in a document's own components with its
+ * keyed `allOf` (above).
+ *
+ * @param paths - the document's paths
+ * @param schemas - its own components, changed in place
+ * @returns the same schemas
+ */
+function withOperationKeyed(paths, schemas) {
+  log.debug("Entering withOperationKeyed().");
+  let byId = null;
+  Object.keys(schemas).forEach(function (name) {
+    const schema = schemas[name];
+    const spec = schema && schema.$byOperation;
+    if (!spec) {
+      return;
+    }
+    byId = byId || operationsById(paths);
+    delete schema.$byOperation;
+    const key = String(spec.key).split('/');
+    const keyed = function (id) {
+      const leaf = { properties: {}, required: [key[key.length - 1]] };
+      leaf.properties[key[key.length - 1]] = { const: id };
+      let node = leaf;
+      key.slice(0, -1).reverse().forEach(function (part) {
+        const outer = { properties: {}, required: [part] };
+        outer.properties[part] = node;
+        node = outer;
+      });
+      return node;
+    };
+    const branches = spec.operations.map(function (id) {
+      const detail = byId[id];
+      if (!detail) {
+        throw new Error('$byOperation on ' + name + ': no operation ' + id +
+          ' in this document.');
+      }
+      const then = { properties: {} };
+      then.properties[spec.member] = operationSchema(detail, spec.from, id);
+      return { if: keyed(id), then: then };
+    });
+    if (key.length === 1 && schema.properties &&
+        schema.properties[key[0]]) {
+      schema.properties[key[0]] = Object.assign({},
+        schema.properties[key[0]], { enum: spec.operations.slice() });
+    }
+    schema.allOf = (schema.allOf || []).concat(branches);
+  });
+  log.debug("Leaving withOperationKeyed().");
+  return schemas;
+}
+
 /**
  * The OpenAPI documents of a compiled program.
  *
@@ -563,10 +882,15 @@ export function documents(program) {
     delete document['x-iya-doc'];
     const everyOperation = document['x-iya-every-operation'];
     delete document['x-iya-every-operation'];
-    document.paths = withEveryOperation(pathsIn(program, namespace),
-      everyOperation);
+    const paths = pathsIn(program, namespace);
+    document.paths = withEveryOperation(SERVED_HERE.indexOf(name) >= 0 ?
+      withQueryText(paths) : paths, everyOperation);
     const schemas = withSharedComponents(program, document.paths,
-      componentsIn(program, namespace), shared);
+      withOperationKeyed(document.paths, componentsIn(program, namespace)),
+      shared);
+    if (name === 'management') {
+      withIntegerBounds(document.paths, schemas);
+    }
     if (top.components !== undefined || Object.keys(schemas).length > 0) {
       document.components = Object.assign({}, top.components || {});
       if (Object.keys(schemas).length > 0) {

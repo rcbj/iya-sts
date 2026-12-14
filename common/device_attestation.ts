@@ -719,8 +719,8 @@ class DeviceAttestation {
     }
     let requestJwk: Json = null;
     try {
-      requestJwk = stsCrypto.publicKeyOf(String(publicKeyPem || ''))
-        .export({ format: 'jwk' });
+      requestJwk = stsCrypto.exportJwk(
+        stsCrypto.publicKeyOf(String(publicKeyPem || '')));
     } catch (e) {
       log.debug("Caught in DeviceAttestation.tpmCertify(): " +
                 ((e && e.message) || e));

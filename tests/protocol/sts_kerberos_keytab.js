@@ -68,7 +68,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand run without one still loads,
-  // for the reason tests/vendored/wait_for.js gives.
+  // for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }

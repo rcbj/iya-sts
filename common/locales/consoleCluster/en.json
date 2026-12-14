@@ -75,6 +75,7 @@
   "cellHeading": "Cell <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>This cell did not answer.</strong> {error} Its members may be running; the inter-cell channel could not ask them.",
   "cellNotClustered": "Answered in {ms}ms; it is not clustered (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Answered in {ms}ms, but it runs build <code>{build}</code>, not this one's, so its cluster summary is not shown: this build's model of a summary is not that build's. It is shown again once both cells run the same build.",
   "cellSummary": "Mode {mode}; answered in {ms}ms. Times are that cell’s database clock, relative to when it answered.",
   "labelCellRunning": "Running members of cell {cell}",
   "labelCellGone": "Left or expired in cell {cell}",

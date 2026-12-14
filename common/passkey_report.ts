@@ -147,6 +147,7 @@ import credentials = require('./credentials');
 import config = require('./config');
 import replication = require('../persistence/persistence_replication');
 import InstanceSlot = require('./instance_slot');
+import algorithmRegistry = require('./crypto_impl/algorithm_registry');
 
 type Json = any;
 
@@ -460,9 +461,13 @@ class PasskeyReport {
     // A `|` would split the facet. No algorithm this service names has
     // one; one it does not is still one row.
     const name = String(leaf.algorithm).split('|').join('/');
+    // The hybrids (#2634) at their provisional identifiers, from the one
+    // table that holds them, so a renumbering reaches this facet too.
+    const hybrid = algorithmRegistry.provisionalCoseIds().ids[name];
     const coseAlg = name === 'ML-DSA-44' ? -48
       : (name === 'ML-DSA-65' ? -49
-         : (name === 'ML-DSA-87' ? -50 : null));
+         : (name === 'ML-DSA-87' ? -50
+            : (typeof hybrid === 'number' ? hybrid : null)));
     return { algorithm: name, coseAlg: coseAlg,
              postQuantum: leaf.postQuantum === true };
   }

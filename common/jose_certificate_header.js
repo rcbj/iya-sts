@@ -432,9 +432,8 @@ function holdsKey(pki, record, signer) {
     // of one, and a post-quantum certificate is never that old, so a throw
     // here is an unreadable certificate and the answer is no.
     try {
-      held = pki.thumbprintOf(crypto.parseCertificate(
-        record.certificatePem).publicKey.export({ type: 'spki',
-                                                  format: 'pem' }));
+      held = pki.thumbprintOf(crypto.exportSpkiPem(crypto.parseCertificate(
+        record.certificatePem).publicKey));
     } catch (e) {
       log.debug("Caught in holdsKey(): " + ((e && e.message) || e));
       held = '';

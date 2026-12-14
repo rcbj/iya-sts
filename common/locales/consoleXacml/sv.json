@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Lägg applikationens förslag i resursrutan. Inget sparas förrän formulärets knapp.",
   "authz.appUrlMismatch": "Dess ursprung skiljer sig från resursens: antingen pekar startsidan inte på denna proxy, eller så är proxyns offentliga bas-URL inte adressen som används.",
   "authz.policy": "Befintlig policy",
-  "tip.authz.policy": "Den policy ur denna realms arkiv som avgör varje begäran på vägen. Endast en aktiverad policy som skickas till en fjärr-PEP kan väljas: inte tjänstens egen åtkomst- eller utfärdandepolicy, och inte en applikations finkorniga policy.",
+  "tip.authz.policy": "Den policy ur denna realms arkiv som avgör varje begäran på vägen. Endast en aktiverad policy som skickas till en fjärr-PEP kan väljas: inte någon av tjänstens egna policyer (åtkomst, utfärdande, riskrespons eller signalrespons), och inte en applikations finkorniga policy.",
   "authz.noPolicy": "ingen vald",
   "authz.policyFindPlaceholder": "Sök en policy på namn, PolicyId eller beskrivning",
   "tip.authz.policyFind": "Sök denna realms policyer som en väg kan välja, {n} per sida.",

@@ -90,6 +90,8 @@
 const bunyan = require('bunyan');
 const tls = require('tls');
 const errorCodes = require('../common/error_codes');
+// What each operation asks of the store, counted at this door (#1590 P0).
+const storeMetrics = require('./store_metrics');
 
 const log = bunyan.createLogger({ name: 'sts-knex-store' });
 
@@ -331,12 +333,18 @@ class StoreClient {
   /**
    * @param pool - the StorePool it came from
    * @param connection - the dialect's connection Knex acquired
+   * @param [scope] - the operation it was asked for in
+   *   (`store_metrics.js`), or null
    */
-  constructor(pool, connection) {
+  constructor(pool, connection, scope) {
     log.debug("Entering StoreClient.constructor().");
     this.pool = pool;
     this.connection = connection;
     this.released = false;
+    // COUNTED AGAINST THE OPERATION THAT ASKED FOR IT (#1590 P0), not the
+    // one running when a statement is sent: another may run between awaits.
+    this.scope = scope || null;
+    this.lentAt = Date.now();
     log.debug("Leaving StoreClient.constructor().");
   }
 
@@ -350,6 +358,7 @@ class StoreClient {
   query(text, values) {
     log.debug("Entering StoreClient.query().");
     const pool = this.pool;
+    storeMetrics.statement(this.scope, text);
     log.debug("Leaving StoreClient.query().");
     return runOn(pool.engine, this.connection, text, values)
       .catch(function (err) {
@@ -397,6 +406,7 @@ class StoreClient {
       return;
     }
     this.released = true;
+    storeMetrics.returned(this.scope, Date.now() - this.lentAt);
     this.pool.giveBack(this.connection, err);
     log.debug("Leaving StoreClient.release().");
   }
@@ -898,9 +908,12 @@ class StorePool {
   connect() {
     log.debug("Entering StorePool.connect().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.connect().");
     return this.acquire().then(function (connection) {
-      return new StoreClient(self, connection);
+      storeMetrics.lent(scope, Date.now() - askedAt);
+      return new StoreClient(self, connection, scope);
     });
   }
 
@@ -915,15 +928,22 @@ class StorePool {
   query(text, values) {
     log.debug("Entering StorePool.query().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.query().");
     return this.acquire().then(function (connection) {
+      const lentAt = Date.now();
+      storeMetrics.lent(scope, lentAt - askedAt);
+      storeMetrics.autocommit(scope);
       return Promise.resolve().then(function () {
         return runOn(self.engine, connection, text, values);
       }).then(function (result) {
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection);
         return result;
       }, function (err) {
         noteCancelled(self, err);
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection, err);
         throw err;
       });

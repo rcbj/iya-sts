@@ -358,7 +358,7 @@ Scope: `admin:write`.
 | `identifier` | string | yes | The username or the application identifier, in this realm. |
 | `kind` | one of `person`, `application` | yes | Whether the entry is a person or an application. |
 | `lifetimeS` | integer |  | Seconds it may wait, at most scep.challengeLifetimeS. |
-| `profile` | string |  | One of the nine enrollment profiles. |
+| `profile` | string |  | One of the nine enrollment profiles. One of the 13 profiles issued over SCEP - tls-server, tls-client, tls-server-client, digital-signature, key-encipherment, code-signing, email, timestamping, smartcard-logon, piv-auth, piv-sign, piv-key-management, piv-card-auth - or `device`; the five never issued (root-ca, intermediate-ca, issuing-ca, ocsp-responder, kdc) are refused with the reason, and the realm's `scep.allowedProfiles` narrows the set. |
 
 **200**: The challenge, once, with its URL.
 

@@ -2310,8 +2310,8 @@ both are refused (STS-AUTHN-0161) where the person has no password and a
 passkey is their way in. `begin-passkey-enrolment` still ACCEPTS a `role`
 and ignores it, and `savePostLoginPolicy` still accepts `noPasskeyRole`
 and ignores it — each declared in its schema as ignored, because
-`additionalProperties: false` would otherwise refuse a body written before,
-and the vendored protocol jobs must never be edited. No answer carries a
+`additionalProperties: false` would otherwise refuse a body written before
+#1135. The protocol jobs are maintained here since #430. No answer carries a
 key's `role` any more; `primaryKeys` and `mfaKeys` on the user and MFA
 views are the same keys counted by what the realm lets a key do.
 
@@ -2588,12 +2588,36 @@ off the data (`protocol`, `origin` on the directory, the logout `family`).
 
 **ONE MARKER KEEPS AN ENUM PUBLISHED AND LEAVES IT TO THE HANDLER**:
 `x-refused-by-handler: true` on the property (`REFUSED_BY_HANDLER` in
-`admin_api.ts`, honoured by `closed_sets.ts` and both tests). One property
-carries it: `spiffe/entries/update`'s `field`, whose handler refuses a field
-that records what HAPPENED differently from one that does not exist, and
+`admin_api.ts`, honoured by `closed_sets.ts` and both tests). The first was
+`spiffe/entries/update`'s `field`, whose handler refuses a field that records
+what HAPPENED differently from one that does not exist, and
 `sts_admin_api_operations.js` asserts which a caller met. It is not a way to
 switch the check off where a handler also refuses — nearly every handler does;
-a use needs a refusal the validator cannot say.
+a use needs a refusal the validator cannot say. **#1394 added four**
+(`groups/set-policy`'s `attribute`, `hardware-tokens/enrol-piv`'s `profile`,
+`truststores/create`'s `kind`, `xacml/authzen/set-attribute`'s `dataType`):
+sets the document had not stated at all, published under the rule below.
+
+**A REQUEST SCHEMA STATES WHAT ITS HANDLER REFUSES, AND A RULE THE HANDLER
+STATES IN ITS OWN WORDS STAYS THE HANDLER'S** (#1394, rcbj's decision of
+2026-12-12). The fuzz gate's measurement (`STS_SCHEMATHESIS_MEASURE=conforming`,
+`tests/CLAUDE.md`) found bodies that conformed to the published schemas and
+were refused 400; the schemas were tightened to say what the handlers refuse —
+a blank name (`pattern: "\\S"`), an identifier's syntax, a length, a range, a
+list's length, a policy's yes-or-no text (`SwitchText` in
+`models/api/common.tsp`). **Each such keyword is named in the node's
+`x-handler-refuses` list** (`HANDLER_REFUSES` in `admin_api.ts`), and
+`structureOnly()` drops it, as it drops `required`: the behaviour is the
+handler's, with its sentence, exactly as before the document said so, and a
+pattern written wrongly misdescribes a request rather than refusing a good one.
+A rule that hangs on the mode, a setting, stored state or two members at once
+("exactly one of", "product mode requires") is a sentence in the description
+instead. `tests/request_schema_rules.js` holds the marker to keywords a node
+carries, and the openapi-breaking gate passes each tightening only as a row of
+`tests/tools/oasdiff-tightened.txt` (`tests/tools/oasdiff-gate.sh`'s header).
+**A new rule in a request schema follows the same test**: if the handler already
+refuses it in words a caller can act on, publish it with the marker; if it is
+new, the door may enforce it.
 
 **THE PKI PANE IS THE ONE CONSOLE FORM THE REGISTER CANNOT HOLD**: it posts no
 `action` (the pressed button is the action) and its API schema takes any

@@ -242,9 +242,12 @@ api applications/create '{
   }}'
 ```
 
-`POST /admin-api/applications/generate-secret` with `{}` returns a random
-secret and stores nothing, if you would rather have the service choose one.
-Pass it in `fields.oauthClientSecret`.
+The console's **Generate Secret** button calls
+`POST /admin-api/console/applications/generate-secret`, which returns a random
+secret and stores nothing. It is a console operation: it needs the
+`admin:console` scope, which only the console's own client is issued, so a
+script chooses its secret itself, as above, and passes it in
+`fields.oauthClientSecret`.
 
 ### The requests
 
@@ -338,18 +341,24 @@ working example of this grant.
 ### This service's own scopes
 
 Some scopes are for this service's own APIs. They are issued only to a client
-whose `oauthAllowedScope` lists them, **in both modes**, and each API asks
-again on every call, so removing a value cuts off a token already issued.
-They are:
+that declares them, **in both modes**, and each API asks again on every call,
+so removing a declaration cuts off a token already issued. They are:
 
-* the Management API's `admin:read`, `admin:write` and `admin:console`, and
-  the owner scopes `owner:read` and `owner:write`;
+* the Management API's `admin:read`, `admin:write`, `admin:security` and
+  `admin:console`, and the owner scopes `owner:read` and `owner:write`; the
+  Account API's `account:manage` and `account:read`; the Reports API's
+  `report:use`, `report:admin` and `report:read`. A client declares these
+  with a **delegated permission grant** on the API's object
+  (`sts-management-api`, `sts-account-api`, `sts-report-api`), never on
+  `oauthAllowedScope`, which does not declare them;
 * SCIM's two, `scim.scopeRead` and `scim.scopeWrite` (`scim:read` and
   `scim:write` by default);
 * Shared Signals' `ssf.read` and `ssf.manage`, and the names in
   `ssf.authScopeRead` and `ssf.authScopeWrite` (by default the same two);
-* `account:manage`, `device:compliance`, `grant_management_query`,
+* `device:compliance`, `grant_management_query`,
   `grant_management_revoke`, `vc-api:issue` and `vc-api:verify`.
+
+All but the first group are declared on `oauthAllowedScope`.
 
 **For Shared Signals, write includes read** (#334). A client that declares
 `ssf.manage` may also be issued `ssf.read`, and a token carrying
@@ -567,7 +576,10 @@ are from `sts_jwt_bearer_grant.js`.
    ```bash
    api pki/issue '{"identifier":"assert-issuer-1"}'
    ```
-   The reply contains the `kid` (`app-…`) and the JWS algorithm (`RS256`).
+   The reply contains the `kid` (`app-…`) and the JWS algorithm the key
+   signs with. The key follows the Issuing CA's algorithm, EC P-384 on a new
+   install (`ES384`); the job asks for `"keyAlg":"rsa-3072"` instead, which
+   signs `RS384` under a P-384 Issuing CA.
    The private key is never in a `GET`. Collect it once with
    `reveal-secret`, which writes an audit row:
    ```bash
@@ -586,7 +598,7 @@ are from `sts_jwt_bearer_grant.js`.
 POST /oauth2/token
   grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=<JWS>&scope=openid profile
 
-JWS header  {"alg":"RS256","typ":"JWT","kid":"<kid>"}
+JWS header  {"alg":"<the algorithm the reply named>","typ":"JWT","kid":"<kid>"}
 JWS claims  {"iss":"https://issuer.example.test/jwtbearer","sub":"alice",
              "aud":"<BASE>/oauth2/token","iat":…,"exp":iat+120,"jti":"<random>"}
 ```

@@ -28,8 +28,8 @@
     "text": "服務的自訂接聽程式"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發憑證包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的憑證（兩者皆給或皆不給——不給時，由預設領域的憑證授權單位簽發一張並負責更新）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之用戶端憑證的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主連接埠之外的 HTTPS 接聽程式，在每個節點上繫結，於各領域的前置路徑下回應每個領域：一個由 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" } 組成的 JSON 陣列。id 由小寫字母、數字與連字號組成；publicBaseUrl 是其負載平衡器回應所用的 https 來源，在其上公告的每個應用程式 URL 都以它為基礎建立；hostnames 是所簽發憑證包含的 DNS 名稱（省略時為 publicBaseUrl 的主機）；certificateFile 與 privateKeyFile 是營運者自己的憑證（兩者皆給或皆不給——不給時，由預設領域的憑證授權單位簽發一張並負責更新）；certificateAlgorithms 為此時簽發憑證所用的金鑰，可取 tls.certificateAlgorithms 的任意值，最多一種 RSA 長度與一條 ECDSA 曲線（省略時為 ec-p256）；clientAuth 為 none、optional（預設）或 required，required 會拒絕沒有鏈結至信任存放區之用戶端憑證的交握；tls 是以簡短名稱表示的各接聽程式 TLS 設定（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS……），省略的項目各自沿用全服務的設定。空白（預設）表示沒有：由主連接埠回應一切。被 listeners.applications 指名的接聽程式無法移除。範例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -243,6 +243,14 @@
     "en": "8591cfda7dde139a",
     "text": "僅限產品模式。預設關閉時，為首位管理員產生的密碼寫入 persistence.dataDir 中僅此服務可讀的 bootstrap-admin-password 檔案，日誌說明位置。開啟時寫入服務日誌。警告：開啟後不符合 ASVS 5.0.0 要求 16.2.5，因為憑證進入了日誌。 信任領域的檔案在該名稱後加上連字號與領域 ID。之後的啟動會在檔案中的密碼不再能開啟其帳戶時刪除該檔案。"
   },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "轉送值中的憑證"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "當管理、帳戶、登入和報告 API 的回應轉送一個形狀不屬於本服務的值（例如合作方的中繼資料或 JWK Set），而該值包含以憑證命名的成員或 JWK 的私密成員時，如何處理該回應。block（預設）：不傳送該回應，呼叫方收到 500，日誌記錄 STS-API-0149 及該成員的名稱，絕不記錄其值。log：傳送該回應並記錄同一行日誌。無論哪種情況，該請求的稽核記錄都帶有此代碼。"
+  },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
     "text": "允許機密用戶端省略 PKCE"
@@ -376,8 +384,8 @@
     "text": "此服務可連線的主機"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "ade1ea23a082463b",
-    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback`，因此為產品模式撰寫的清單應保留這兩個詞，才能繼續連線這些位址。開發模式無論內部位址是否列出都會連線。`devices.androidStatusUrl`、`risk.mdsUrl` 與 `risk.breachApiUrl` 的主機在未列出時仍可連線。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
+    "en": "12ca580d1902dd76",
+    "text": "本服務發出的每一個傳出呼叫都會查詢此清單。精確名稱，或以點開頭表示整個網域（如 .example.com），用來指定主機：網域名稱只有列在其中才會被連線。公用 IP 位址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中時才會被連線。在產品模式下，私人、回送、鏈路本地或保留位址，無論是直接寫出的還是由名稱解析而得的，只有在清單允許時才會被連線：透過其群組（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或位址本身。`*` 允許任何主機名稱與所有內部位址，並且是開發模式的預設值；它並不表示公用 IP 位址。產品模式預設為 `private,loopback`，因此為產品模式撰寫的清單應保留這兩個詞，才能繼續連線這些位址。開發模式無論內部位址是否列出都會連線。有三個設定各自只為自己的下載允許自己的主機：`devices.androidStatusUrl` 用於 Android 金鑰證明狀態清單，`risk.mdsUrl` 用於 FIDO 中繼資料 BLOB，`risk.breachApiUrl` 用於 Pwned Passwords 範圍 API。對該主機的任何其他呼叫都需要在此列出，並且在產品模式下，它解析到的私人位址仍須獲得允許。清空其中某個 URL 即關閉其下載。產品模式下從不連線雲端中繼資料位址。雲端供應商的 SDK 無需列出即可存取該供應商自己的服務網域。格式錯誤的項目會被拒絕。不受其約束的有：本服務啟動所依賴的資料庫與機密存放區、Google Cloud 的 gRPC 用戶端、雲端憑證提供者、其自身工作的中繼資料，以及其對等儲存格。"
   },
   "security.outboundEmptyMeansAny|label": {
     "en": "df08f0d61302051b",
@@ -622,6 +630,14 @@
   "gnap.accessTokenFormat|description": {
     "en": "4c24e750f8d05ea3",
     "text": "沒有更具體的決定時所簽發的 RFC 9767 權杖格式。依序決定的是：指名其資源伺服器所接受格式的已註冊資源集、資源伺服器的 gnapAccessTokenFormat、用戶端的 gnapAccessTokenFormat，最後才是此設定。"
+  },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "JWT 存取權杖簽章演算法"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "jwt-signed 與 jwt-encrypted 存取權杖（RFC 9767）所用的 JWS 演算法，使用本領域對應該演算法的金鑰；GET /gnap/keys 列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。default 為本領域的預設演算法（RS256，或在 keys.pqcOnly 下為後量子演算法），與以往相同。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。已簽發的權杖依其指明的演算法驗證。"
   },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
@@ -1616,8 +1632,8 @@
     "text": "提供的演算法"
   },
   "webauthn.algorithms|description": {
-    "en": "451d668f228090a4",
-    "text": "`pubKeyCredParams`，依偏好順序排列——本服務願意接受之認證所用的 COSE 演算法。名稱採用 JOSE 拼寫，並由 `authn/webauthn.js` 自己的表格對應到 COSE 識別碼，該模組也是驗證簽章的模組：RFC 9964 的後量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50）；RFC 9864 完整指定的 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）與 `Ed448`（-53），其曲線會與金鑰比對檢查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）與 `RS512`（-259）。演算法不在此清單上的認證會被拒絕（WebAuthn Level 3 第 7.1 節）。表格之外的名稱會被捨棄並發出警告，而不會被送出，因為提供本服務無法驗證的演算法，會產生一個能註冊卻永遠無法使用的認證。**預設依此順序要求七種演算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；驗證器會採用它支援的第一個，因此順序是一種偏好，其他任何演算法都可以勾選。Windows 上的某些瀏覽器與 `ES384` 不相容；在使用這些瀏覽器的地方，請取消勾選它。SHA-1 的 `RS1`（-65535）可以指名，但只有在 `webauthn.insecureAlgorithms` 開啟時（僅限開發）才會提供與接受；`webauthn.pqcOnly` 會將清單縮小為其中的後量子演算法。**混合複合演算法 `ML-DSA-87-ES384` 與 `ML-DSA-65-ES384`**（draft-ietf-jose-pq-composite-sigs-07，COSE -57 與 -56）預設從不要求，可以勾選：只有在簽章的 ML-DSA 部分與 ECDSA P-384 部分都驗證通過時，該簽章才算驗證通過。它們的 COSE 識別碼是該草案所申請的值，尚未由 IANA 指派，目前能產生此類密碼金鑰的驗證器也很少。"
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`，依偏好順序排列——本服務願意接受之認證所用的 COSE 演算法。名稱採用 JOSE 拼寫，並由 `authn/webauthn.js` 自己的表格對應到 COSE 識別碼，該模組也是驗證簽章的模組：RFC 9964 的後量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50）；RFC 9864 完整指定的 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）與 `Ed448`（-53），其曲線會與金鑰比對檢查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）與 `RS512`（-259）。演算法不在此清單上的認證會被拒絕（WebAuthn Level 3 第 7.1 節）。表格之外的名稱會被捨棄並發出警告，而不會被送出，因為提供本服務無法驗證的演算法，會產生一個能註冊卻永遠無法使用的認證。**預設依此順序要求七種演算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；驗證器會採用它支援的第一個，因此順序是一種偏好，其他任何演算法都可以勾選。Windows 上的某些瀏覽器與 `ES384` 不相容；在使用這些瀏覽器的地方，請取消勾選它。SHA-1 的 `RS1`（-65535）可以指名，但只有在 `webauthn.insecureAlgorithms` 開啟時（僅限開發）才會提供與接受；`webauthn.pqcOnly` 會將清單縮小為其中的後量子演算法。**五種混合複合演算法 `ML-DSA-87-ES384` (-57)、`ML-DSA-65-ES384` (-56)、`ML-DSA-65-ES256` (-55)、`ML-DSA-44-ES256` (-54) 與 `ML-DSA-44-Ed25519` (-58)**（draft-ietf-jose-pq-composite-sigs-07）預設從不要求，可以勾選：只有在簽章的 ML-DSA 部分與傳統部分（ECDSA P-384、ECDSA P-256 或 Ed25519）都驗證通過時，該簽章才算驗證通過。它們的 COSE 識別碼是該草案所申請的值，尚未由 IANA 指派，目前能產生此類密碼金鑰的驗證器也很少。"
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1707,6 +1723,18 @@
     "en": "c7f28aecf84704b3",
     "text": "COSE -56（暫定） · 混合後量子：ML-DSA-65 與 ECDSA P-384，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55（暫定） · 混合後量子：ML-DSA-65 與 ECDSA P-256，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54（暫定） · 混合後量子：ML-DSA-44 與 ECDSA P-256，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58（暫定） · 混合後量子：ML-DSA-44 與 Ed25519，兩者皆須驗證通過（draft-ietf-jose-pq-composite-sigs-07）"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的演算法（僅限開發）"
@@ -1720,8 +1748,8 @@
     "text": "只要求後量子演算法"
   },
   "webauthn.pqcOnly|description": {
-    "en": "bcc393b8d8606476",
-    "text": "開啟時「只」要求後量子密碼金鑰演算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50），以及混合複合演算法 `ML-DSA-87-ES384` 與 `ML-DSA-65-ES384`——取 `webauthn.algorithms` 所指名者，若都未指名則要求三種 ML-DSA。此時新的密碼金鑰必須是後量子的：以其他演算法建立的會在註冊時被拒絕（WebAuthn 第 7.1 節）。它縮小的是「要求」的範圍：已註冊的傳統金鑰仍可繼續登入。大多數驗證器目前尚不支援 ML-DSA，在此設定開啟時無法註冊。"
+    "en": "b3a8ae4631520d83",
+    "text": "開啟時「只」要求後量子密碼金鑰演算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）與 `ML-DSA-87`（-50），以及五種混合複合演算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256` 與 `ML-DSA-44-Ed25519`）——取 `webauthn.algorithms` 所指名者，若都未指名則要求三種 ML-DSA。此時新的密碼金鑰必須是後量子的：以其他演算法建立的會在註冊時被拒絕（WebAuthn 第 7.1 節）。它縮小的是「要求」的範圍：已註冊的傳統金鑰仍可繼續登入。大多數驗證器目前尚不支援 ML-DSA，在此設定開啟時無法註冊。"
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -1984,8 +2012,8 @@
     "text": "簽署者模型"
   },
   "keys.signerModel|description": {
-    "en": "2cfc3f704d76eaf9",
-    "text": "此領域的簽章金鑰如何劃分。`per-algorithm`——預設值——是每種 JWS 演算法一把金鑰（一把 RSA 金鑰、六把曲線金鑰與十一把後量子金鑰），由所有 JOSE 用途共用，另有一把 RSA 金鑰供所有 XML 簽章使用。`hybrid-groups` 讓五個簽署者群組——OAuth/OIDC 權杖、可驗證憑證、Security Event Token、WS-Trust 與 GNAP、XML——各自擁有「自己的」金鑰，採用所選的一組演算法：RSA-3072、P-256 與 P-384，各自與一把 ML-DSA 金鑰（65、44 與 87）一同在一張混合憑證中認證（ITU-T X.509 第 9.8 條），以及單獨的 SLH-DSA-SHA2-128s。屬於某群組用途的簽章，以該群組對應其演算法的金鑰簽署；不在該組內的演算法仍以 per-algorithm 金鑰簽署。每把金鑰都是獨立的金鑰對；混合憑證共用的是憑證。"
+    "en": "b61c6dc1dabf15dc",
+    "text": "此領域的簽章金鑰如何劃分。`per-algorithm`——預設值——是每種 JWS 演算法一把金鑰（一把 RSA 金鑰、六把曲線金鑰與十二把後量子金鑰），由所有 JOSE 用途共用，另有一把 RSA 金鑰供所有 XML 簽章使用。`hybrid-groups` 讓五個簽署者群組——OAuth/OIDC 權杖、可驗證憑證、Security Event Token、WS-Trust 與 GNAP、XML——各自擁有「自己的」金鑰，採用所選的一組演算法：RSA-3072、P-256 與 P-384，各自與一把 ML-DSA 金鑰（65、44 與 87）一同在一張混合憑證中認證（ITU-T X.509 第 9.8 條），以及單獨的 SLH-DSA-SHA2-128s。屬於某群組用途的簽章，以該群組對應其演算法的金鑰簽署；不在該組內的演算法仍以 per-algorithm 金鑰簽署。每把金鑰都是獨立的金鑰對；混合憑證共用的是憑證。"
   },
   "keys.credentialSigner|label": {
     "en": "550ef73b0777ea78",
@@ -2104,8 +2132,8 @@
     "text": "用於簽章的 COSE 演算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
+    "en": "dac80132fe715a07",
+    "text": "此領域依序用於簽署狀態清單 CWT 與 `vc+cose` 憑證的 COSE 演算法。**留空（預設）時維持每個使用案例目前的做法。**混合演算法（draft-ietf-jose-pq-composite-sigs-07 的五種複合演算法，`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256`、`ML-DSA-44-Ed25519`）僅在 `keys.postQuantumSigning` 開啟時才用於簽署，並且僅在此清單列出它時，或對狀態清單 CWT 而言，在 `oid4vci.credentialSigningAlgorithm` 選定它時：CWT 以憑證的演算法簽署。VC API 的後量子 `vc+cose` 簽發者（ML-DSA 與五種複合演算法）僅在此清單列出其演算法時提供。mdoc 從不使用複合演算法。通行金鑰不在此管理：請參閱 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -2522,6 +2550,14 @@
   "keys.pkcs11SynchronousSign|description": {
     "en": "328ad6368a172a36",
     "text": "關閉（預設）：用 HSM 中領域金鑰所做的任何事都不會在事件迴圈上等待。每個入口（JWS 或存取權杖、XML 簽章、SAML 斷言、WS-Federation 回應、WS-Trust 權杖、XML 或 JWE 解密、金鑰集的憑證）都使用繫結的非同步 `C_SignAsync`、`C_DecryptAsync` 與 `C_DeriveKeyAsync`。阻塞呼叫會被拒絕（`STS-KEYS-0209`）：沒有非同步呼叫的模組得到的就是這個結果。開啟：明確同意阻塞呼叫——這樣的模組呼叫 `C_Sign`、`C_Decrypt` 或 `C_DeriveKey`，事件迴圈等待權杖。可依領域設定。"
+  },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "在 HSM 中產生組合金鑰"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "關閉（預設）：每把組合 ML-DSA 金鑰都在軟體中產生。開啟後，ML-DSA-87-ES384 或 ML-DSA-65-ES384 金鑰在 HSM 中以兩把權杖金鑰產生，即一把 ML-DSA 金鑰和一把 EC P-384 金鑰，共用一個參照：每一半在權杖內簽章，組合簽章由兩者拼成，任何私密的一半都不會離開權杖。它適用於 keys.signingKeyStore 為 `pkcs11` 時領域發布的組合金鑰，以及 pki.caKeysInHsm 將 CA 金鑰放入權杖時使用上述演算法之一的憑證授權單位金鑰。權杖必須透過能夠傳遞內容字串的繫結，提供帶內容字串（CK_SIGN_ADDITIONAL_CONTEXT）的 CKM_ML_DSA；做不到時（`STS-KEYS-0291`），金鑰在軟體中產生，日誌會說明原因。適用於變更後產生的金鑰。可依領域設定。"
   },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
@@ -3056,8 +3092,8 @@
     "text": "存取權杖簽章演算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "9aed9ee4d0ed0f16",
-    "text": "簽署存取權杖（以及重新整理權杖）所用的 JWS 演算法，由此領域對應該演算法的金鑰簽署——每把金鑰都發佈於 JWKS。預設為 ES384（#2529，CNSA 1.0 的傳統簽章演算法；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，該設定檔也會拒絕 PS256 或 ES256 以外的任何演算法。具名的授權伺服器可帶有自己的值（access_token_signing_alg）。"
+    "en": "d4a144d325a65d54",
+    "text": "存取權杖（以及在 oauth2.refreshTokenSigningAlg 為 access-token 時的重新整理權杖）簽章所用的 JWS 演算法，使用本領域對應該演算法的金鑰——每個金鑰都發布在 JWKS 中。預設為 ES384（#2529，CNSA 1.0 的傳統簽章；從 1.1 升級的安裝保留 default）。default 為 RS256，在 FAPI 1.0 Advanced 下為 PS256，且該模式也拒絕 PS256 或 ES256 以外的任何演算法。具名授權伺服器可以有自己的設定（access_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時改由本領域的預設演算法簽章。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -3408,8 +3444,8 @@
     "text": "已簽署回應的演算法"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "以 JWS 演算法指定由領域的哪一把簽章金鑰簽署資源回應（RFC 9421 第 3.3.7 節）。簽章以金鑰已發佈的 kid 指名它，該金鑰以此 alg 列於 /oauth2/jwks。ES256 是 FAPI 2.0 允許的三者之一；EdDSA 只限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項為後量子演算法，用戶端必須支援 RFC 9964 才能驗證。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本領域的哪個簽章金鑰對資源回應簽章，依其 JWS 演算法指定（RFC 9421 第 3.3.7 節）。簽章以已發布的 kid 指明金鑰，該金鑰以此 alg 出現在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允許的三種之一；EdDSA 僅限其 Ed25519 變體（oauth2.eddsaCurve 必須為 Ed25519）。ML-DSA 選項是後量子演算法，用戶端必須支援 RFC 9964 才能驗證。複合 ML-DSA 選項（draft-ietf-jose-pq-composite-sigs）是混合演算法，用戶端必須支援該草案。FAPI 2.0 不允許任何後量子選項，因此 FAPI 2.0 用戶端在此預期 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -3474,6 +3510,14 @@
   "oauth2.softwareStatementLifetimeS|description": {
     "en": "c94aa6306d1eaa03",
     "text": "此領域「簽發」之軟體陳述的有效期——其 `exp`，以簽發後的秒數表示——除非簽發請求指名了自己的有效期。預設為一年，因為陳述是隨軟體版本一同發佈，而不是每次註冊時擷取。「零」會簽發完全不帶 `exp` 的陳述，這是 RFC 7591 所允許的。變更此值不會移動已簽發的陳述；其 `exp` 位於簽章之內。"
+  },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "簽發的軟體聲明簽章演算法"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "本領域簽發的軟體聲明（RFC 7591 第 2.3 節）所用的 JWS 簽章演算法，使用本領域對應該演算法的金鑰。預設為 RS256，與以往相同。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。只有本服務會驗證它簽發的聲明，並依聲明指明的演算法驗證，因此變更不會使任何已簽發的聲明失效。"
   },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
@@ -3616,8 +3660,8 @@
     "text": "signed_metadata 的簽章演算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "7e5622173c504403",
-    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者中繼資料之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 與 -87；不提供 SLH-DSA 與複合演算法，因為部分簽署的中繼資料是在請求執行緒上簽署。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256，或 keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文件、OpenID Provider Configuration 以及 OID4VCI 簽發者中繼資料之 `signed_metadata` 成員的 JWS 演算法。每個值都是此領域持有金鑰的演算法，每把金鑰都以其自己的 kid 列於 /oauth2/jwks。提供 ML-DSA-44、-65 與 -87 以及七種複合 ML-DSA 演算法；不提供 SLH-DSA，因為部分簽署的中繼資料是在請求執行緒上簽署。後量子值需要開啟 keys.postQuantumSigning。此領域不能用來簽署的值（keys.pqcOnly 下的 RS256、keys.signingAlgorithms 未列出的演算法）改用此領域的預設演算法簽署。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -3952,8 +3996,8 @@
     "text": "Android 證明狀態清單位址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "11023bdf6b6330ae",
-    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且有自己的大小上限。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 工作從何處下載 Google 的 Android 金鑰證明狀態清單（#256）：預設為 Google 自己的位址。擷取時遵循每份發佈文件都適用的外送規則（`federation.outbound`，https，不跟隨重新導向，有自己的大小上限）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線。下載被拒絕會使該工作失敗（STS-RISK-0046）。空白表示不連線任何地方；清單仍可在 Monitoring → Risk 上傳。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -4468,8 +4512,8 @@
     "text": "啟動時建置憑證授權單位"
   },
   "pki.autoBuild|description": {
-    "en": "70b348436d2d77fc",
-    "text": "預設為開啟，關閉它即可讓此服務的行為回到 2026-09-11 之前的樣子。\n\n開啟時，啟動時會為「服務」建置一個 Root CA、為程序建置一個 Intermediate CA，並為每個信任領域各建置一個，再在每個之下為每種使用案例建置一個 Issuing CA——此服務產生的每個金鑰組都會在其下取得憑證。金鑰產生本身不受影響：同樣的 RSA 金鑰、同樣的六把曲線金鑰、同樣延遲產生的十一把後量子金鑰，順序與時間點都相同。新增的部分發生在之後，且只會增加一張憑證。\n\n關閉時，在有人於 /admin/pki 按下 Build 之前不會建置任何東西，此服務自己的金鑰會攜帶其產生時附帶的自我簽署憑證。"
+    "en": "2ca79ead441eb2d3",
+    "text": "預設為開啟，關閉它即可讓此服務的行為回到 2026-09-11 之前的樣子。\n\n開啟時，啟動時會為「服務」建置一個 Root CA、為程序建置一個 Intermediate CA，並為每個信任領域各建置一個，再在每個之下為每種使用案例建置一個 Issuing CA——此服務產生的每個金鑰組都會在其下取得憑證。金鑰產生本身不受影響：同樣的 RSA 金鑰、同樣的六把曲線金鑰、同樣延遲產生的十二把後量子金鑰，順序與時間點都相同。新增的部分發生在之後，且只會增加一張憑證。\n\n關閉時，在有人於 /admin/pki 按下 Build 之前不會建置任何東西，此服務自己的金鑰會攜帶其產生時附帶的自我簽署憑證。"
   },
   "pki.autoBuild|restartReason": {
     "en": "6b7b314d17045ea7",
@@ -5096,8 +5140,8 @@
     "text": "原則匯出的簽署演算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "e41696cd89127392",
-    "text": "從 Directory → Policies 進行的原則匯出所用的 JWS 演算法（#1713）。每次匯出都由該演算法的一把新金鑰簽署，由本領域的 Policy Export Signing CA 認證，文件在 x5c 中攜帶該憑證及其整條鏈。自 #2529 起預設為 ES384（升級後的安裝保留 RS256）：領域自身 JOSE 簽署金鑰的演算法。RSA 金鑰為 3072 位元。變更適用於下一次匯出；已完成的匯出保留其簽署時的演算法。"
+    "en": "579383bb88f8d8e5",
+    "text": "從「目錄 → 原則」匯出原則時簽章所用的 JWS 演算法（#1713）。每次匯出都由該演算法的新金鑰簽章，該金鑰由本領域的原則匯出簽章 CA 認證，文件在 x5c 中攜帶該憑證及其完整鏈。自 #2529 起預設為 ES384（升級的安裝保留 RS256）：即本領域自身 JOSE 簽章金鑰的演算法。RSA 金鑰為 3072 位元；複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法，依 RFC 10073 認證。變更適用於下一次匯出；已完成的匯出保留其簽章時的演算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -5423,6 +5467,14 @@
     "en": "5ed00b104f42d5a2",
     "text": "存取權杖狀態清單在簽署後宣稱有效的時間（其 exp）。資源伺服器不得在此之後使用該清單。"
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "存取權杖狀態清單簽章演算法"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "f456182c33ad3ba7",
+    "text": "本領域存取權杖狀態清單的簽章演算法，適用於其 JWT 與 CWT 兩種形式，使用本領域對應該演算法的金鑰；權杖列出 alg 與 kid，金鑰位於 /oauth2/jwks 中。預設為 RS256，與以往相同。ML-DSA-44、-65 與 -87 為後量子演算法，需要開啟 keys.postQuantumSigning，並需要能驗證它們的資源伺服器；關閉時，或對 RS256 開啟了 keys.pqcOnly 時，改由本領域的預設演算法簽章。具有 COSE 識別碼的五種複合 ML-DSA 演算法依相同條件提供；不提供 SLH-DSA 與其餘兩種複合演算法：CWT 形式沒有它們的識別碼。變更後的選擇於下次擷取時生效。"
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "每個領域保留的撤銷權杖 ID 上限"
@@ -5454,6 +5506,14 @@
   "oauth2.loopbackPortWildcard|description": {
     "en": "767f0fe61c3c910d",
     "text": "在 RFC 9700 模式下，允許已註冊的「回送」重新導向 URI（127.0.0.1、[::1] 或 localhost）比對任何連接埠——RFC 8252 section 7.3，因為原生應用程式無法保留連接埠。URI 的其他部分仍必須完全相符，且主機必須是相同的字面值。預設為開啟，因為 RFC 9700 指出授權伺服器 MUST 允許它；關閉它會讓此伺服器刻意不合規，這是向原生應用程式用戶端展示遇到處理錯誤之伺服器時會發生什麼事的方式。"
+  },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "重新整理權杖簽章：演算法（alg）"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "每個重新整理權杖內部已簽章 JWT 的 JWS 演算法，使用本領域對應該演算法的金鑰；其外層 JWE 由 oauth2.refreshTokenEncryptionAlg 與 oauth2.refreshTokenEncryptionEnc 決定。預設值 access-token 以存取權杖的演算法簽章，與以往相同。具名授權伺服器可以有自己的設定（refresh_token_signing_alg）。後量子選項（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法）需要開啟 keys.postQuantumSigning；關閉時改由本領域的預設演算法簽章。在 FAPI 1.0 Advanced 下，PS256 或 ES256 以外的任何演算法都會被替換為 PS256。已簽發的重新整理權杖無論此處如何設定皆可兌換。"
   },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
@@ -6172,8 +6232,8 @@
     "text": "後端通道逾時（毫秒）"
   },
   "federation.outboundTimeoutMs|description": {
-    "en": "6a4ac147d740738b",
-    "text": "等待夥伴回應多久後放棄。它比一般逾時更重要，因為瀏覽器正在「等待」它——聯合登入時，某人正看著空白分頁，而此服務在兌換代碼——因此它短到足以讓失效的夥伴產生錯誤頁面而不是卡住，且錯誤會指出逾時。在 2026-08-30 之前它是 5000，改變的是此處的夥伴「通常就是此程序」：信任領域是此服務的邏輯副本，而任何人向全新領域要求的第一樣東西就是其 JWKS——這會促使該領域的十一把後量子金鑰產生，其中一把是 SLH-DSA-SHAKE-128s 金鑰，產生約需五秒。5000 這個預算之所以能運作，只是因為此服務「過去在回應時會阻塞」：事件迴圈停止時，強制執行該預算的計時器要等到回應完成後才能觸發。現在金鑰在 libuv 的執行緒集區上產生（common/pq_native.js），並在建立領域時預先產生，因此一般擷取只需數毫秒——此值是為領域仍在誕生時抵達的那次擷取所準備的預算。"
+    "en": "58b726bbc03dbc85",
+    "text": "等待夥伴回應多久後放棄。它比一般逾時更重要，因為瀏覽器正在「等待」它——聯合登入時，某人正看著空白分頁，而此服務在兌換代碼——因此它短到足以讓失效的夥伴產生錯誤頁面而不是卡住，且錯誤會指出逾時。在 2026-08-30 之前它是 5000，改變的是此處的夥伴「通常就是此程序」：信任領域是此服務的邏輯副本，而任何人向全新領域要求的第一樣東西就是其 JWKS——這會促使該領域的十二把後量子金鑰產生，其中一把是 SLH-DSA-SHAKE-128s 金鑰，產生約需五秒。5000 這個預算之所以能運作，只是因為此服務「過去在回應時會阻塞」：事件迴圈停止時，強制執行該預算的計時器要等到回應完成後才能觸發。現在金鑰在 libuv 的執行緒集區上產生（common/pq_native.js），並在建立領域時預先產生，因此一般擷取只需數毫秒——此值是為領域仍在誕生時抵達的那次擷取所準備的預算。"
   },
   "federation.outboundMaxSockets|label": {
     "en": "4d988a6f41b26e78",
@@ -6284,8 +6344,8 @@
     "text": "夥伴 JWT 接受的演算法"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "聯合夥伴的 ID Token 或 JWT 存取權杖可使用的 JWS 簽章演算法。它只會「縮小」而不會放寬：演算法家族仍取決於夥伴的「金鑰」（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*），這項規則可防止指定 HS256 的權杖以公開金鑰作為其密鑰來驗證，而此處的任何值都無法重新引入 `none` 或 HMAC。移除 RS256 即可要求夥伴使用更強的演算法。"
+    "en": "cf9695561a162089",
+    "text": "聯盟夥伴的 ID Token 或 JWT 存取權杖可以使用的 JWS 簽章演算法。它是收窄而非放寬：演算法家族仍由夥伴的金鑰決定（RSA 金鑰只允許 RS*/PS*，EC 金鑰只允許 ES*，AKP 金鑰只允許其指明的那一個 alg），這條規則防止宣稱 HS256 的權杖被以公開金鑰當作密鑰來驗證，此處任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求夥伴使用更強的演算法。後量子名稱（ML-DSA、SLH-DSA 與複合 ML-DSA 演算法，即 AKP 金鑰的演算法）僅在 keys.postQuantumSigning 開啟時被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -6976,12 +7036,60 @@
     "text": "伺服器憑證演算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主連接埠與 LDAPS 出示哪些伺服器憑證：「rsa」（預設值），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87 中的任意幾個。設定多個才是有意思的用法——OpenSSL 3.5 會提供符合「用戶端」所提供之簽章演算法的那張憑證，因此「rsa,ml-dsa-65」會在同一個連接埠上以 RSA 回應一般用戶端、以 ML-DSA 回應後量子用戶端，這正是實際遷移的進行方式。它不是預設值，因為比 OpenSSL 3.5 更舊的一切都會拒絕 ML-DSA 憑證，包括這些映像中的 openssl 執行檔。"
+    "en": "df47aa1db59585c9",
+    "text": "主連接埠、LDAPS 與偵錯工具的監聽器出示哪些伺服器憑證，依序為：「rsa」（預設值；長度為 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即該長度，不論 tls.selfSignedKeyBits 如何設定）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 與 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 與 ml-dsa-87（後量子，RFC 9881）。每一張都由本服務的 TLS 簽發 CA 簽發。多選才是有意義的設定——OpenSSL 會出示與用戶端所提供簽章演算法相符的憑證，因此「ec-p384,ml-dsa-87」在同一連接埠上以 ECDSA P-384 回應一般用戶端、以 ML-DSA 回應後量子用戶端，遷移正是如此進行。OpenSSL 每種金鑰類型只保存一張憑證，所以清單最多只能列出一種 RSA 長度與一條 ECDSA 曲線；列出兩個時服務無法啟動（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 沒有對應的 TLS 簽章方案）、複合 ML-DSA（OpenSSL 無法在監聽器上載入複合金鑰，STS-PKI-0273）、brainpool 與 DSA（依政策排除）。金鑰交換是後量子連線的另一半，屬於 tls.groups。ML-DSA 不是預設值，因為所有早於 OpenSSL 3.5 的軟體都會拒絕它。設定了 tls.certificateFile 時忽略此項。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "憑證在接聽程式繫結時簽發"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA，位元數為 tls.selfSignedKeyBits · 所有用戶端 · 預設值"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · 所有用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · 所有用戶端 · 128 位元安全強度的長度"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · 所有用戶端 · 交握較慢"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · 幾乎所有用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · 幾乎所有用戶端 · CNSA 1.0 的曲線，與 ES384 相同"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · 支援的用戶端較少"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL 與 Go 用戶端，少數瀏覽器"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · 少數用戶端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · 後量子 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · 後量子 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · 後量子，CNSA 2.0 的等級 · OpenSSL 3.5 用戶端，僅限 TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -7584,8 +7692,8 @@
     "text": "簽署認證所用的演算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "0c7bf351197fe7e1",
-    "text": "簽署 dc+sd-jwt 與 jwt_vc_json 認證所用的 JWS 演算法——包括後量子演算法——也是此領域狀態清單的簽署演算法，以及 DID Configuration 的 Domain Linkage Credential 所使用的演算法。中繼資料的 credential_signing_alg_values_supported 會指出它，/oauth2/jwks 與 /.well-known/did.json 會發佈其金鑰，本服務的 Verifier 也據此檢查。ldp_vc 使用 bbs-2023，不受影響。已簽發的認證保留其簽署時所用的演算法。oid4vc.walletCompatibility 會在此拒絕後量子或複合演算法。mso_mdoc 以 COSE ES256（-7）或 ESP256（-9）簽署，而非此演算法。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
+    "en": "9e3df7dd005ae7aa",
+    "text": "簽署 dc+sd-jwt 與 jwt_vc_json 認證所用的 JWS 演算法——包括後量子演算法——也是此領域狀態清單的簽署演算法，以及 DID Configuration 的 Domain Linkage Credential 所使用的演算法。中繼資料的 credential_signing_alg_values_supported 會指出它，/oauth2/jwks 與 /.well-known/did.json 會發佈其金鑰，本服務的 Verifier 也據此檢查。ldp_vc 使用 bbs-2023，不受影響。已簽發的認證保留其簽署時所用的演算法。oid4vc.walletCompatibility 會在此拒絕後量子或複合演算法。mso_mdoc 以 oid4vci.mdocSigningAlgorithm 簽署，而非此演算法。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 RS256，由升級指令碼寫入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7634,6 +7742,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "簽發機構 CA 通用名稱中的名稱，也是每個 mdoc 的 issuing_authority 元素。錢包登入會要求此元素，它一律存在。"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc 簽章演算法"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "此領域簽發之 mso_mdoc 的 Mobile Security Object 所用的 COSE 簽章演算法，因而也是其文件簽署者持有的金鑰。預設為 ES256（-7），即 ISO/IEC 18013-5 錢包驗證的演算法；要約仍可在同一金鑰下選擇 ESP256（-9）。可選擇 ML-DSA-44、-65 和 -87（RFC 9964，COSE -48 至 -50）以及複合演算法 ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，暫定 COSE -57、-56、-55、-54 和 -58）：ISO/IEC 18013-5 未列出其中任何一個，因此一般錢包不會驗證這樣的 mdoc。後量子選擇由持有該金鑰的文件簽署者簽署，該簽署者隸屬於第二個 ML-DSA-87 簽發機構 CA（IACA），於 GET /oid4vci/mdoc-iaca 中列在第一個之後；中繼資料將其列在最前，位於 -7 和 -9 之前，mdoc 狀態清單也以其簽署。當 keys.postQuantumSigning 關閉或 oid4vc.walletCompatibility 開啟時予以拒絕，且不會以其他演算法代為簽署。"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -7872,8 +7988,8 @@
     "text": "Federation Entity Key 演算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "6a94318eca1d17e5",
-    "text": "每個領域用來簽署其聯盟聲明的金鑰演算法（OpenID Federation 1.1 section 3.1.1），與協定簽署金鑰分開保存。變更會在下一把產生的金鑰生效；手動輪替則立即生效。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此若聯盟成員只能驗證它，請設定為 ES256；ML-DSA 金鑰是後量子的，成員都能驗證它們的聯盟才可以選用。"
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每個領域簽署其聯盟聲明所用金鑰的演算法（OpenID Federation 1.1 第 3.1.1 節），與協定簽章金鑰分開。變更在下一個產生的金鑰時生效；手動輪替會立即套用。自 #2529 起預設為 ES384（CNSA 1.0；從 1.1 升級的安裝保留 ES256）。ES256 是每個聯盟實作都能驗證的演算法，因此對於成員只驗證它的聯盟請選擇它；ML-DSA 金鑰是後量子金鑰，成員能驗證它們的聯盟可以選擇它們。複合 ML-DSA 演算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五種）是混合演算法：只有當其 ML-DSA 部分與傳統部分都驗證通過時，聲明才算驗證通過。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -8352,8 +8468,8 @@
     "text": "本領域產生的 DID 金鑰演算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "90d814aff5cc57dc",
-    "text": "在 `realm` 與 `download` 保管模式下，本領域為個人 DID 產生的金鑰所用的演算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由錢包自行選擇金鑰。已發布的金鑰維持其演算法不變。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 ES256，由升級指令碼寫入。"
+    "en": "2e492d80e3cda756",
+    "text": "在 `realm` 與 `download` 保管模式下，本領域為個人 DID 產生的金鑰所用的演算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519），或者 ML-DSA-44、ML-DSA-65、ML-DSA-87 或七種複合 ML-DSA 演算法之一，即 AKP 金鑰（RFC 9964），它需要開啟 keys.postQuantumSigning，關閉期間為 ES384。在 `wallet` 保管模式下，由錢包自行選擇金鑰。已發布的金鑰維持其演算法不變。預設為 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 將 ECDSA P-384 定為傳統簽章演算法；從 1.1 升級的安裝保留 ES256，由升級指令碼寫入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -8792,8 +8908,8 @@
     "text": "PKINIT KDC 金鑰演算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "17200e272b45b94f",
-    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 用來簽署其 PKINIT 回覆的金鑰，由領域的 Kerberos KDC Issuing CA 簽發憑證。變更會在程序下次產生其 KDC 憑證時生效——在下次啟動時，或在目前憑證到期前一天。自 #2529 起預設為 ec-p384（CNSA 1.0；從 1.1 升級的安裝為 ec-p256），之所以是傳統金鑰，是因為目前還沒有已發佈的 PKINIT 用戶端能驗證 ML-DSA 簽章，而在該預設值下進行的 ML-KEM 交換僅提供機密性。兩種混合複合演算法 mldsa87-ecdsa-p384-sha512 與 mldsa65-ecdsa-p384-sha512 依 RFC 10082 簽署，且僅在 keys.postQuantumSigning 開啟時簽署：關閉時 KDC 拒絕簽署回覆（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -9008,8 +9124,8 @@
     "text": "Bulk 作業上限"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "一次 POST /scim/v2/Bulk 可攜帶的作業數，以 bulk.maxOperations 發布。攜帶更多的要求會以 413 及 payloadTooLarge scimType 拒絕，這是值得具備的可觸及負面情境。"
+    "en": "6b931f759790b0e2",
+    "text": "一次 POST /scim/v2/Bulk 可攜帶的作業數，以 bulk.maxOperations 發布。攜帶更多的要求會以 413 拒絕，不附 scimType，這是值得具備的可觸及負面情境。"
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",
@@ -10572,8 +10688,8 @@
     "text": "Pwned Passwords range API"
   },
   "risk.breachApiUrl|description": {
-    "en": "902a3218ab990054",
-    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）。當公用 IP 位址被拒絕，或 `security.outboundAllowedHosts` 既未列出此主機也不允許其位址時，此主機仍保持可連線。"
+    "en": "513a9443e9854d73",
+    "text": "五字元前置詞送往的位置；前置詞會附加在其後。這是營運者的位址——鏡像站或該服務的內部副本——絕不是呼叫者的。每個要求都經過對外規則（`federation.outbound`，產品模式下驗證 TLS）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次要求允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線。要求被拒絕時，密碼會在未經檢查的情況下設定（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -10612,8 +10728,8 @@
     "text": "FIDO 中繼資料 BLOB 位址"
   },
   "risk.mdsUrl|description": {
-    "en": "81a33ae85e0bcaa8",
-    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https）。產品模式下拒絕公用 IP 位址，並且當 `security.outboundAllowedHosts` 允許時會連線私人位址；此主機無論哪種情況都會被連線，不跟隨重新導向，且只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 工作從何處下載 FIDO MDS3 BLOB（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的位址。MDS3 section 3.2 指出 FIDO 伺服器 MUST 能夠下載它。留空（預設值）不撥接任何地方，BLOB 如以往透過上傳、資料集目錄或安裝時載入器抵達。透過每份已發布文件都適用的對外規則擷取（`federation.outbound`，https，不跟隨重新導向）：無論 `security.outboundAllowedHosts` 是否列出，此設定都會為本次下載允許其自己的主機；對該主機的其他呼叫需要一個項目，私人位址也只有在清單允許時才會連線；下載被拒絕會使該工作失敗（STS-RISK-0027）。只在已記錄接受 `fido-mds3` 條款並通過完整 MDS3 驗證後才匯入；序號較舊或相同即為回復，會被拒絕。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",

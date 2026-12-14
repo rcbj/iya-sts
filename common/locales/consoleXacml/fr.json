@@ -811,7 +811,7 @@
   "tip.authz.appUrlUse": "Mettre la suggestion de l’application dans le champ de la ressource. Rien n’est enregistré avant le bouton du formulaire.",
   "authz.appUrlMismatch": "Son origine diffère de celle de la ressource : soit la page d’accueil ne pointe pas vers ce proxy, soit l’URL de base publique du proxy n’est pas l’adresse utilisée.",
   "authz.policy": "Politique existante",
-  "tip.authz.policy": "La politique du dépôt de ce royaume qui décide chaque requête de la route. Seule une politique activée et envoyée à un PEP distant peut être choisie : ni la politique d’accès ou d’émission propre à ce service, ni la politique d’autorisation fine d’une application.",
+  "tip.authz.policy": "La politique du dépôt de ce royaume qui décide chaque requête de la route. Seule une politique activée et envoyée à un PEP distant peut être choisie : ni l’une des politiques propres à ce service (accès, émission, réponse au risque ou réponse aux signaux), ni la politique d’autorisation fine d’une application.",
   "authz.noPolicy": "aucune choisie",
   "authz.policyFindPlaceholder": "Chercher une politique par nom, PolicyId ou description",
   "tip.authz.policyFind": "Chercher les politiques de ce royaume qu’une route peut choisir, {n} par page.",

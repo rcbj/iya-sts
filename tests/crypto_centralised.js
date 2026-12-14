@@ -21,11 +21,12 @@
 //
 //   1. no file this repository runs `require`s node's `crypto` (or imports
 //      it for a value) except `common/crypto.js` and the two post-quantum
-//      engines it is built on (`pq_native.js`, `pq_jose.js`), and the
-//      parent project's copies that may not be edited here — `common/
-//      vendored/` and the eight Kerberos codec files (#431 decides those
-//      case by case). A TYPE-only import (`import type … from 'crypto'`,
-//      a JSDoc `import('crypto')`) loads nothing and is allowed;
+//      engines it is built on (`pq_native.js`, `pq_jose.js`), the engines
+//      under `common/crypto_impl/` (skipped by the walk; this service's own
+//      since #1280), and the two Kerberos engines KERBEROS_COPIES names
+//      (`krb5_primitives.js`, `krb5_crypto.js`). A TYPE-only import
+//      (`import type … from 'crypto'`, a JSDoc `import('crypto')`) loads
+//      nothing and is allowed;
 //   2. the libraries that compute a token format's cryptography — GNAP's
 //      macaroon, zcap and Biscuit engines (rcbj's decision of 2026-10-05 on
 //      #453) — are required by `common/crypto.js` and nothing else, so it
@@ -72,14 +73,16 @@ const SKIP_PATHS = ['.claude', 'node-ldapjs', 'debugger/embedded', 'tests',
 const THE_MODULE = ['common/crypto.js', 'common/pq_native.js',
                     'common/pq_jose.js'];
 
-// The Kerberos codec modules (#431), exempt for the same reason as
-// common/crypto_impl/: they are the RFC 3961/3962/8009 engines the KDC runs
-// on, not callers that could ask crypto.js. This service's own since #1280.
+// The two Kerberos ENGINES (#431), exempt for the same reason as
+// common/crypto_impl/: they are the RFC 3961/3962/8009 engine the KDC runs
+// on and the hand-written primitives under it, which crypto.js requires
+// (through crypto_impl/door_kerberos.js) rather than callers that could ask
+// it. This service's own since #1280. Until #2647 P2 (2026-12-11) the list
+// named all eight codec modules; the other six (asn1, messages, ndr, pac,
+// gss, spnego) ask crypto.js for every Kerberos operation now, so they are
+// held to the claim like any other module.
 const KERBEROS_COPIES = ['kerberos/krb5_primitives.js',
-                         'kerberos/krb5_asn1.js', 'kerberos/krb5_crypto.js',
-                         'kerberos/krb5_messages.js', 'kerberos/krb5_ndr.js',
-                         'kerberos/krb5_pac.js', 'kerberos/krb5_gss.js',
-                         'kerberos/krb5_spnego.js'];
+                         'kerberos/krb5_crypto.js'];
 
 // Files still allowed while a decision about them is open, each with the
 // reason. It may only shrink (claim 3).

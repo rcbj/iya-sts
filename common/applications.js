@@ -156,6 +156,8 @@
 // `helpers.js` already requires, so this adds nothing to the load path and
 // closes no cycle.
 const ModelTables = require('./model_tables');
+// A leaf (bunyan only): the hybrid names an AKP DID key may carry.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const stsCrypto = require('./crypto');
 const config = require('./config');
 // The mode. A LEAF (rule 3) requiring only `config`, which is already required
@@ -1008,8 +1010,13 @@ const DID_KEY_ALGS = {
   RSA: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512']
 };
 
-/** The ML-DSA parameter sets an AKP key may be. */
-const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+/**
+ * The algorithms an AKP key may name: the ML-DSA parameter sets and, since
+ * #2685, every JOSE composite (the two hybrids since #2634), whose `pub` is
+ * the concatenation draft-ietf-jose-pq-composite-sigs section 4 defines.
+ */
+const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames());
 
 // An absolute http(s) URL with a host, parsed rather than matched; null when
 // it is not one.
@@ -12231,8 +12238,8 @@ function updateApplication(identifier, change) {
   // update may not add one — the attribute an administrator means is
   // `oauthAllowedScope`. (A set of a list is refused above, STS-REG-0008.) A
   // REMOVE stays open, the tidy-up door every derived list keeps. A CREATE
-  // still accepts it as a seed, because several of the parent project's
-  // vendored jobs create their clients with one; nothing reads it as a
+  // still accepts it as a seed, because several protocol jobs create
+  // their clients with one; nothing reads it as a
   // permission either way. The OID4VC wallet, which RECONCILES one shared
   // entry, declares its scopes on `oauthAllowedScope` instead.
   if (attribute === 'oauthScope' && mode === 'add') {
@@ -18497,6 +18504,15 @@ function forServicePrincipal(spn) {
   }
   const found = lookedUp('byServicePrincipal', wanted);
   if (!found.length) {
+    // THE OTHER SPELLING (#2668): `SPN@REALM` asked and the bare SPN
+    // listed, or the other way round, for the KDC's own realm — the one
+    // resolution every Kerberos reader shares.
+    const resolved = kerberosServiceOf(wanted);
+    if (resolved.via === 'listed') {
+      log.debug("Leaving forServicePrincipal(). " + resolved.identifier +
+                ", by the other spelling.");
+      return resolved.application;
+    }
     log.debug("Leaving forServicePrincipal(). None has registered it.");
     return null;
   }
@@ -18510,6 +18526,167 @@ function forServicePrincipal(spn) {
   }
   log.debug("Leaving forServicePrincipal(). " + found[0].identifier + ".");
   return found[0];
+}
+
+// ---------------------------------------------------------------------------
+// WHICH APPLICATION *IS* THIS KERBEROS SERVICE (#2668, rcbj 2026-12-12).
+//
+// ONE APPLICATION ENTRY IS THE WHOLE APPLICATION ACROSS PROTOCOLS. Until
+// #2668 a Kerberos service was always an entry of its own whose identifier
+// is its `SPN@REALM`: `create-service` made it, the KDC's sighting made it,
+// the delegation side named a service by it — so an application `webapp1`
+// used over OAuth, WS-Trust or GNAP had to be duplicated as
+// `HTTP/webapp1.example.com@REALM` for Kerberos, with delegation attributes
+// of its own and a second box on the map. Now an application that lists the
+// SPN on `krb5ServicePrincipalName` IS that service: its keys, its
+// delegation attributes, its role requirement, its PAC rows and its box.
+//
+// THIS IS THE ONE ANSWER, and every Kerberos reader asks it — the key
+// register (`kerberos/krb5_person_keys.ts`), the KDC's delegation side
+// (`kerberos/krb5_delegation.ts`), the KDC's register rows and sighting
+// (`kerberos/krb5_kdc.js`), the policy table (`krb5_principals.js`), the
+// issuance gate, the delegation policy and the register's map — so that
+// no two of them can disagree about which entry a service is.
+//
+// THE PRECEDENCE, and why it is this way round:
+//
+//   1. AN ENTRY WHOSE IDENTIFIER IS `SPN@REALM` wins. It is what every
+//      deployment before #2668 has, what the development fixtures seed and
+//      what `create-service` still makes when no application lists the
+//      SPN, so nothing that worked before changes. An application that
+//      ALSO lists the SPN is then not the Kerberos service; that is a
+//      conflict, said once at warn (STS-REG-0378), and refused at the
+//      key-management doors (STS-ADMIN-1103) so that no key is ever put on
+//      either of two entries that both claim one principal.
+//   2. Otherwise ONE application listing `SPN@REALM` — or, for the KDC's
+//      own realm, the bare SPN, which is how `krb5ServicePrincipalName` is
+//      often written — is the service.
+//   3. TWO OR MORE applications listing it, and no entry of its own, is
+//      NOBODY: the principal resolves to its own name, which no entry
+//      holds, so the KDC finds no stored key for it and the policy finds no
+//      registered service. Refused rather than guessed (STS-REG-0379):
+//      choosing the first would put one application's delegation rules on
+//      the other's tickets.
+//
+// NOT A SERVICE AT ALL: a name of one component (a person's) answers
+// `via: 'none'` at once, so a caller may ask about any principal.
+// Matched exactly, as a ticket's sname and realm are.
+// ---------------------------------------------------------------------------
+// The conflicts already said at warn, so a KDC answering the same
+// principal all day says it once per process (and once more after the
+// set is cleared at its bound).
+const kerberosConflictsSaid = new Set();
+const KERBEROS_CONFLICTS_SAID_MAX = 1000;
+
+/**
+ * Says a Kerberos service conflict at warn, once per process.
+ *
+ * @param code - the error code
+ * @param key - what identifies this conflict
+ * @param sentence - what to say
+ */
+function sayKerberosConflict(code, key, sentence) {
+  log.debug("Entering sayKerberosConflict().");
+  if (kerberosConflictsSaid.has(key)) {
+    log.debug("Leaving sayKerberosConflict(). Said before.");
+    return;
+  }
+  if (kerberosConflictsSaid.size >= KERBEROS_CONFLICTS_SAID_MAX) {
+    kerberosConflictsSaid.clear();
+  }
+  kerberosConflictsSaid.add(key);
+  log.warn(errorCodes.tag(code) + sentence);
+  log.debug("Leaving sayKerberosConflict().");
+}
+
+/**
+ * Resolves a Kerberos service principal to the application entry that is
+ * that service (#2668): an entry whose identifier is `SPN@REALM` first,
+ * else the one application listing it on `krb5ServicePrincipalName`.
+ *
+ * @param principal - `service/host@REALM`, or the bare SPN for the local
+ *   realm
+ * @param localRealm - the Kerberos realm of the ambient KDC; `krb5.realm`
+ *   when omitted
+ * @returns `{ principal, spn, realm, identifier, via, application,
+ *   conflicting }`: `via` is `entry` (the `SPN@REALM` entry), `listed` (an
+ *   application listing the SPN) or `none`, when `identifier` is the
+ *   principal itself and `application` null; `conflicting` names the other
+ *   entries claiming it
+ */
+function kerberosServiceOf(principal, localRealm) {
+  log.debug("Entering kerberosServiceOf(). principal=" + principal);
+  const text = String(principal == null ? '' : principal).trim();
+  let local = '';
+  if (localRealm !== undefined && localRealm !== null) {
+    local = String(localRealm);
+  } else {
+    local = String(config.value('krb5.realm') || '');
+  }
+  const at = text.lastIndexOf('@');
+  const spn = at >= 0 ? text.slice(0, at) : text;
+  const realm = at >= 0 ? text.slice(at + 1) : local;
+  const full = realm ? spn + '@' + realm : spn;
+  const out = { principal: full, spn: spn, realm: realm, identifier: full,
+                via: 'none', application: null, conflicting: [] };
+  if (!spn || spn.indexOf('/') < 0) {
+    log.debug("Leaving kerberosServiceOf(). Not a service principal.");
+    return out;
+  }
+  const names = [full];
+  if (realm && realm === local && spn !== full) {
+    names.push(spn);
+  }
+  const listers = [];
+  names.forEach(function (name) {
+    lookedUp('byServicePrincipal', name).forEach(function (row) {
+      const id = String(row.identifier);
+      if (id !== full && !listers.some(function (one) {
+        return String(one.identifier) === id;
+      })) {
+        listers.push(row);
+      }
+    });
+  });
+  const ids = listers.map(function (row) {
+    return String(row.identifier);
+  });
+  const own = get(full);
+  if (own) {
+    out.via = 'entry';
+    out.application = own;
+    out.conflicting = ids;
+    if (ids.length) {
+      sayKerberosConflict('STS-REG-0378', 'entry|' + full + '|' + ids.join(),
+        'applications: ' + full + ' has an entry of its own AND ' +
+        ids.join(', ') + ' list' + (ids.length === 1 ? 's' : '') +
+        ' it on krb5ServicePrincipalName. The entry ' + full + ' is the ' +
+        'Kerberos service (its keys, its delegation, its box); the ' +
+        'application listing it is not. Delete the ' + full + ' entry to ' +
+        'make the application the service, or remove the SPN from the ' +
+        'application.');
+    }
+    log.debug("Leaving kerberosServiceOf(). Its own entry.");
+    return out;
+  }
+  if (listers.length === 1) {
+    out.via = 'listed';
+    out.identifier = ids[0];
+    out.application = listers[0];
+    log.debug("Leaving kerberosServiceOf(). " + ids[0] + ".");
+    return out;
+  }
+  if (listers.length > 1) {
+    out.conflicting = ids;
+    sayKerberosConflict('STS-REG-0379', 'listed|' + full + '|' + ids.join(),
+      'applications: ' + ids.length + ' applications list ' + full +
+      ' on krb5ServicePrincipalName (' + ids.join(', ') + '), so it is ' +
+      'NONE of them: the KDC holds no key for it and the delegation policy ' +
+      'knows no such service until all but one of them drop it. An SPN ' +
+      'names one service.');
+  }
+  log.debug("Leaving kerberosServiceOf(). No application.");
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -20424,6 +20601,9 @@ function prose() {
  * @namespace
  */
 module.exports = {
+  // #2634: what an AKP key in didPublicKeyJwk may name, for
+  // `tests/hybrid_surfaces.js`.
+  DID_AKP_ALGS: DID_AKP_ALGS,
   // #543 phase 2b: the routes whose answers carry this module's prose, and
   // the prose by key.
   PROSE_ROUTES: PROSE_ROUTES,
@@ -20768,6 +20948,7 @@ module.exports = {
   // where the other two read one.
   forAppliesTo: forAppliesTo,
   forServicePrincipal: forServicePrincipal,
+  kerberosServiceOf: kerberosServiceOf,
   // ---------------------------------------------------------------------------
   // THE DELEGATED PERMISSION HALF. Everything a reader of ONE entry needs; what
   // needs two entries is common/app_permissions.ts, which requires this module

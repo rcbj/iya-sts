@@ -13,23 +13,26 @@
 // operator does with an issued certificate is import it somewhere else, which
 // means a keystore file.
 //
-// So this is the one implementation, and jwt_tools.js is now a caller of it
-// rather than the place it lives. A second copy would not have stayed a copy:
+// So this is the one implementation of those encodings. It was extracted
+// from the parent project's jwt_tools.js and is this service's own since
+// #1280, previously a copy, and not re-synced. A second implementation
+// would not have stayed in step:
 // these encodings are read by OpenSSL, keytool and somebody else's TLS stack,
 // and "close enough" is not a thing a wire format can be.
 //
 // TWO THINGS ARE DELIBERATELY NOT HERE.
 //
-//   * Certificates. Authoring an X.509 certificate is client/src/x509.js, which
+//   * Certificates. Authoring an X.509 certificate is `./x509.js`, which
 //     requires this module and not the other way round — one direction, so
 //     neither can pull the other into a bundle that wanted only keys.
 //     buildPkcs12() therefore takes the certificates it is to wrap rather than
 //     minting one, which is also what lets the PKI page put a real chain in a
-//     .p12 where jwt_tools puts the self-signed cert it makes for the purpose.
+//     .p12 where the parent's jwt_tools page put the self-signed
+//     certificate it made for the purpose.
 //   * The DOM. Everything below works on strings and bytes, and exportKeyPair()
 //     RETURNS the files rather than downloading them, so the whole export
-//     matrix is checkable in node (tests/pki_key_formats.js does exactly that,
-//     against OpenSSL). triggerDownload() is the one browser-only function
+//     matrix is checkable in node, against OpenSSL. triggerDownload()
+//     is the one browser-only function
 //     here, and it is what a page calls with what exportKeyPair() returned.
 // ---------------------------------------------------------------------------
 
@@ -40,6 +43,8 @@ var jose = require("./jose_jwe");
 var pkijs = require("pkijs");
 var pqx = require("./pqc_x509");
 var pqc = require("./pqc");
+// A composite's JOSE name for its X.509 one (#2685). A leaf, in this directory.
+var algorithmRegistry = require("./algorithm_registry");
 var asn1js = require("asn1js");
 // A leaf: the table requires nothing of this service, so this directory
 // still reaches only its own files and npm packages (#1280).
@@ -91,9 +96,10 @@ var concatBytes = jose.concatBytes;
 // The key algorithms this project generates.
 //
 // Keyed by the id a page's dropdown carries. `kind` is the family every
-// function below switches on, and it is the SAME vocabulary jwt_tools.js's
-// certDescriptor() has always produced ('rsa' | 'ec' | 'okp' | 'hmac') — so a
-// descriptor from either source is accepted anywhere here.
+// function below switches on, and it is the SAME vocabulary
+// certDescriptor() below has always produced ('rsa' | 'ec' | 'okp' |
+// 'hmac') — so a descriptor from either source is accepted anywhere
+// here.
 //
 // Ed25519 is Web Crypto's only Edwards curve; Ed448 is defined by RFC 8032 and
 // is not available in any browser, so it is absent rather than listed and
@@ -179,7 +185,7 @@ function keyAlg(id) {
 // ---------------------------------------------------------------------------
 // Describe how to import a private key for signing, from a JOSE `alg`.
 //
-// This is jwt_tools.js's certDescriptor(), moved here unchanged in behaviour:
+// Moved from the parent project's jwt_tools.js, unchanged in behaviour:
 // RSA keys (RS*/PS*/RSA-OAEP*) sign with RSASSA-PKCS1-v1_5/SHA-256, EC keys
 // (ES*/ECDH-ES) with ECDSA over the curve's natural hash.
 // ---------------------------------------------------------------------------
@@ -215,7 +221,7 @@ function certDescriptor(alg) {
 // works in. `spec` is a KEY_ALGS id or a descriptor object.
 //
 // HMAC is not a key pair and is refused here rather than returned as one: a
-// page that offers a symmetric secret (jwt_tools does) reads generateSecret()
+// caller that wants a symmetric secret reads generateSecret()
 // instead, so nothing downstream has to check whether `publicPem` is really a
 // public key.
 async function generateKeyPair(spec) {
@@ -303,21 +309,26 @@ function convParams(desc) {
 }
 
 // ---------------------------------------------------------------------------
-// A post-quantum key pair as JWK, and the one family that is refused.
+// A post-quantum key pair as JWK, and the composites that are refused.
 //
 // RFC 9964 gives these keys the "AKP" key type with exactly two parameters,
 // `pub` and `priv`, and pqc.js already produces it — so these three functions
 // are a conversion between the PEM this module deals in and the JWK that
 // module deals in, and nothing more.
 //
-// THE COMPOSITE ALGORITHMS ARE REFUSED HERE ON PURPOSE. A composite key has
-// two serializations that are the same length and different bytes: the one in
-// this file, from the LAMPS draft, whose ECDSA half keeps its 0x04 point
-// prefix and whose RSA half is a DER RSAPrivateKey, and the one in the JOSE
-// composite draft, which drops the prefix and has no RSA at all. Exporting
-// these bytes under a JOSE `alg` would produce a JWK that reads as valid
-// everywhere and verifies nowhere. The Digital Signature page's composite pane
-// is where a JOSE composite key comes from.
+// A COMPOSITE IS CONVERTED WHERE JOSE HAS A NAME FOR IT, AND REFUSED WHERE IT
+// HAS NONE (#2685). Until then every composite was refused here, on the
+// ground that the X.509 bytes (RFC 10073) and the JOSE bytes were different
+// serializations of one key: draft-ietf-jose-pq-composite-sigs-03 dropped the
+// ECDSA point's 0x04 prefix. Draft -07 does not, and the seven composites
+// JOSE names — the five of -07 and the two Edwards ones of -03, whose
+// Edwards halves never had a prefix — are now the same octets in both, `pub`,
+// signature and private key alike (`tests/jose_pq_surfaces.js` holds that
+// with keys from each side). So the JWK carries the JOSE name
+// (`compositeJoseNames()`) over the same bytes. The RSA and brainpool
+// composites, and the parameter sets JOSE names none of, are still refused:
+// writing them under an `alg` nobody defines would be a JWK that reads as
+// valid everywhere and verifies nowhere.
 function pqcAlgIdFromPem(pem, which) {
   log.debug("Entering pqcAlgIdFromPem(). which=" + which);
   var der = new Uint8Array(pemToDer(pem));
@@ -328,13 +339,17 @@ function pqcAlgIdFromPem(pem, which) {
                     'algorithm this build knows.');
   }
   if (read.entry.family === 'Composite ML-DSA') {
-    log.debug("Leaving pqcAlgIdFromPem(). Composite refused.");
-    throw new Error('A composite ML-DSA key has no JWK form here: the X.509 ' +
-                    'serialization in this file and the JOSE one are ' +
-                    'different bytes for the same key, and writing these ' +
-                    'under a JOSE "alg" would produce a JWK that verifies ' +
-                    'nowhere. Export it as PEM or DER, or use the Digital ' +
-                    'Signature page for the JOSE composite.');
+    var row = algorithmRegistry.bySpelling('x509', read.alg);
+    if (!row || typeof row.jose !== 'string') {
+      log.debug("Leaving pqcAlgIdFromPem(). A composite JOSE has no name for.");
+      throw new Error('This composite ML-DSA key (' + read.alg + ') has no ' +
+                      'JWK form: JOSE defines no algorithm for it, and ' +
+                      'writing it under one would produce a JWK that ' +
+                      'verifies nowhere. Export it as PEM or DER.');
+    }
+    // `alg` stays the X.509 name, which publicFromPrivate() reads; `jose`
+    // is the JWK's.
+    read.jose = row.jose;
   }
   log.debug("Leaving pqcAlgIdFromPem().");
   return read;
@@ -343,7 +358,7 @@ function pqcAlgIdFromPem(pem, which) {
 function pqcPublicJwk(pem, use) {
   log.debug("Entering pqcPublicJwk().");
   var read = pqcAlgIdFromPem(pem, 'public');
-  var jwk = pqc.akpPublicJwk(read.alg, read.pub);
+  var jwk = pqc.akpPublicJwk(read.jose || read.alg, read.pub);
   if (use) jwk.use = use;
   log.debug("Leaving pqcPublicJwk().");
   return jwk;
@@ -360,7 +375,7 @@ function pqcPrivateJwk(pem, use) {
                     'There is nothing to convert: the derivation is one-way.');
   }
   var pub = pqx.publicFromPrivate(read.alg, read.priv);
-  var jwk = pqc.akpPrivateJwk(read.alg, pub, read.priv);
+  var jwk = pqc.akpPrivateJwk(read.jose || read.alg, pub, read.priv);
   if (use) jwk.use = use;
   log.debug("Leaving pqcPrivateJwk().");
   return jwk;
@@ -369,6 +384,13 @@ function pqcPrivateJwk(pem, use) {
 function pqcPemFromJwk(jwk, which) {
   log.debug("Entering pqcPemFromJwk(). which=" + which);
   var read = pqc.akpImport(jwk);
+  // A JOSE composite is written under its RFC 10073 name, the same octets
+  // (#2685; see pqcAlgIdFromPem()).
+  var composite = algorithmRegistry.compositeJoseNames().indexOf(read.alg) >= 0
+    ? algorithmRegistry.spelling(read.alg, 'x509') : null;
+  if (composite) {
+    read.alg = composite;
+  }
   if (!pqx.alg(read.alg)) {
     log.debug("Leaving pqcPemFromJwk(). Unknown algorithm.");
     throw new Error('This build has no X.509 encoding for the AKP algorithm ' +
@@ -651,8 +673,8 @@ async function encryptedPkcs8Der(privDer, password) {
 
 // A certificate, however the caller has it, as a pkijs.Certificate. Accepts a
 // pkijs object, DER bytes, or PEM — which is what makes buildPkcs12() usable
-// both by jwt_tools (which has just minted one) and by the PKI page (which has
-// a chain in storage as PEM).
+// both by a caller that has just minted a pkijs certificate and by a
+// caller that has a chain in storage as PEM.
 function asCertificate(cert) {
   log.debug("Entering asCertificate().");
   if (cert && typeof cert.toSchema === 'function') {
@@ -671,9 +693,10 @@ function asCertificate(cert) {
 // the leaf first, then as much of its chain as the caller wants to ship.
 //
 // `certs` is REQUIRED and is the whole reason this function is here rather than
-// in jwt_tools.js: that page mints a self-signed certificate for the purpose,
-// the PKI page has the real one, and a keystore built around the wrong
-// certificate imports and then fails to authenticate anything.
+// in the parent's jwt_tools.js: that page minted a self-signed
+// certificate for the purpose, this service's PKI page has the real
+// one, and a keystore built around the wrong certificate imports and
+// then fails to authenticate anything.
 async function buildPkcs12(options) {
   log.debug("Entering buildPkcs12().");
   var opts = options || {};
@@ -827,11 +850,11 @@ async function exportKeyPair(options) {
 
   if (format === 'pkcs12') {
     // Ed25519 used to be refused here, and the refusal was misattributed:
-    // PKCS#12 carries an Ed25519 key perfectly well (OpenSSL reads both bags —
-    // tests/pki_key_formats.js checks exactly that). What failed was building
-    // the self-signed CERTIFICATE the keystore has to wrap it in, because
-    // pkijs cannot import an Ed25519 public key. client/src/x509.js does that
-    // by hand now, so the format works and the refusal has gone.
+    // PKCS#12 carries an Ed25519 key perfectly well (OpenSSL reads both
+    // bags). What failed was building the self-signed CERTIFICATE the
+    // keystore has to wrap it in, because pkijs cannot import an Ed25519
+    // public key. x509.js does that by hand, so the format works and the
+    // refusal has gone.
     if (!opts.password) {
       log.debug("Leaving exportKeyPair(). PKCS#12 needs a password.");
       throw new Error('PKCS#12 requires a password. Enter one in the ' +

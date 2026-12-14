@@ -185,6 +185,9 @@ coordination tables and risk scoring's datasets and history.
 schema change only ever adds; running `postgres/schema.sql` again upgrades an
 older database. A release 1.0.0 database (schema version 31) is upgraded by
 `postgres/upgrade-1.0.0.sql` instead, so the asked-names index is not rebuilt.
+A release 1.1.x database (schema version 32) is upgraded by
+`postgres/upgrade-1.1.0.sql`, as the table owner, before the 1.2.0 image
+starts ([PostgreSQL schema](postgres-schema.md#there-are-no-migrations-only-additions)).
 
 #### Building it, and the role that cannot rebuild it
 
@@ -799,6 +802,15 @@ reports:
 * `eventLoop`: how long the process's event loop was blocked, from the
   `persistence.event-loop-lag` job. Over five seconds, it is also logged as
   `STS-STORE-0068`.
+* `flush`: what the writes have cost the database since this process
+  started. A database store reports transactions, round trips, deadlock
+  retries, connections, and connection-hold and pool-wait milliseconds. They
+  are given per flush (`flush`), per minted write (`mintedFlush`), per
+  signing-key row (`keyRow`) and for everything else (`other`). `recent` gives
+  the mean, median, 95th percentile and maximum per operation over the latest
+  `window` operations. A minted write made by a flush counts in both. Every
+  request worker has its own pools, so the numbers are those of the process
+  that answered.
 
 ## Design decisions
 

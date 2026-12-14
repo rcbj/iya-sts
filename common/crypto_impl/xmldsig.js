@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 // File: xmldsig.js
 //
-// Shared in-browser XML security primitives used by the WS-Trust workflow
-// (and available to any other page that needs XML-DSIG / XML-Encryption without
-// a server round-trip). The implementations here are lifted from the proven
-// SAML code in saml_request.js — the same exclusive Canonical XML 1.0, RSA-SHA*
-// signing, and W3C XML-Encryption (xmlenc / xmlenc11) — but factored into a
-// reusable module whose functions take explicit arguments/options instead of
-// reading specific DOM element ids, so they are not tied to the SAML page.
+// XML Signature and XML Encryption for this service. This file is this
+// service's own since #363, previously a copy of the parent project's, and
+// it is not re-synced. The copy into the parent debugger's browser bundle
+// ended at #1280. The implementations were lifted from the SAML page — the
+// same exclusive Canonical XML 1.0, RSA-SHA* signing, and W3C XML Encryption
+// — and factored into functions that take explicit arguments instead of
+// reading specific DOM element ids.
 //
 // Every cryptographic primitive is node's OpenSSL: RSA signatures made and
 // checked, digests, HMAC and HKDF, the content ciphers, the content key, IV
@@ -18,9 +18,9 @@
 
 
 var bunyan = require("bunyan");
-// The log level comes from the same configuration the pages use. A consumer
-// outside the browser bundles (the node-based tests load this module directly)
-// may not have one, so fall back to info rather than failing to load.
+// The log level comes from CONFIG_FILE when one is set. A load with none
+// falls back to info rather than failing to load. This logger is not
+// registered with config.js, so a later change of global.logLevel misses it.
 var log = bunyan.createLogger({
   name: "xmldsig",
   level: (function () {
@@ -803,8 +803,9 @@ function encapsulateXml(xml, opts, ctx) {
     '</xenc:EncryptedData>';
 }
 
-// Bytes to the forge binary string the rest of this file speaks. One character
-// per byte — see client/src/xmldsig_pqc.js on why this is not a TextEncoder.
+// Bytes to the forge binary string the rest of this file speaks. One
+// character per byte: a TextEncoder writes UTF-8, so a byte above 127
+// would not stay one character.
 function toBinaryString(value) {
   log.debug("Entering toBinaryString().");
   if (typeof value === 'string') {
@@ -1959,10 +1960,10 @@ var PQ_SIGS = [
 // material to forge a third message. Nothing else in this table is like that,
 // and nothing in XML Signature expresses it — the URI says HSS/LMS and says
 // nothing about which leaf was spent, so a document signed with a reused index
-// verifies perfectly and is worthless. `client/src/hbs.js` is the
-// implementation and its pane keeps the index in the key; this registry exists
-// so that a SignatureMethod can name it, not so that this file can manage that
-// state.
+// verifies perfectly and is worthless. This registry names the method
+// and does not keep a spent-leaf index (the parent's `client/src/hbs.js`
+// did). It exists so a SignatureMethod can name HSS/LMS, not so this
+// file can manage that state.
 //
 // One URI for the whole scheme, per the draft: there is no per-parameter-set
 // identifier, so the sizes below are unknown until a key is chosen.
@@ -2040,10 +2041,11 @@ var KEM_METHODS = {};
 });
 
 // ---------------------------------------------------------------------------
-// FrodoKEM AND eFrodoKEM — draft section 3.6.10, and the only algorithm in
-// this project with no library behind it. `client/src/frodokem.js` is written
-// from the specification and held to the reference implementation's own Known
-// Answer Tests for all twelve, which caught a real defect on its first run.
+// FrodoKEM AND eFrodoKEM — draft section 3.6.10. The parent's
+// `client/src/frodokem.js` was written from the specification, with no
+// library behind it, and held to the reference implementation's Known
+// Answer Tests. This file names the methods and does not carry that
+// code.
 //
 // **eFrodoKEM IS NOT "FrodoKEM WITHOUT THE SALT".** It is the original,
 // pre-2023 scheme: the salt was added to the standard variant along with a
@@ -3336,9 +3338,8 @@ module.exports = {
   HSS_LMS_URI: HSS_LMS_URI,
   PQ_SIG_URIS: PQ_SIG_URIS,
   // The key-encapsulation half, and the derivation that turns a KEM's shared
-  // secret into a content encryption key. `hkdf` is exported because it is
-  // held to RFC 5869's own vectors in tests/xmldsig_pqc.js — a KDF is where
-  // two implementations diverge silently.
+  // secret into a content encryption key. `hkdf` is exported because a
+  // KDF is where two implementations diverge silently.
   KEM_METHODS: KEM_METHODS,
   KEM_URIS: KEM_URIS,
   kemMethod: kemMethod,

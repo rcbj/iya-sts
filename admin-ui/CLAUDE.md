@@ -1817,15 +1817,16 @@ That is `sts_metadata.ts`'s argument one layer down, and it is the design rather
 than a nicety. That page walks the live router because a hand-kept list of
 routes goes stale the first time somebody adds one and the failure is silent in
 the worst direction — the page still looks complete. An algorithm table is the
-same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are
-the vendored `xmldsig.js`'s three tables, the Kerberos encryption types are read
-back through the codec's own `etypeName()` (those modules are VENDORED and
-cannot be edited to export a list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
+same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are `xmldsig.js`'s
+three tables (this service's own since #363), the Kerberos encryption types
+are read back through the codec's own `etypeName()` (the codecs are this
+service's own since #1280; the page asks each type's name rather than keeping
+a second list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
 and so on for eleven modules.
 
 **`crypto_metadata.ts` is required at 20a, after `tls/tls_server`, and that is
 the constraint that decides the line.** It reads an algorithm table out of
-eleven modules — `common/crypto`, `pq_jose`, the vendored `xmldsig`,
+eleven modules — `common/crypto`, `pq_jose`, `xmldsig`,
 `krb5_crypto`, `webauthn`, `oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
 `scim_auth` and `tls_server` — and requiring one it has not yet loaded would
 have REGISTERED ITS ROUTES THERE (rule 1). Since #50's R1 that is still true of
@@ -1877,19 +1878,23 @@ blank cell and an unwritten cell look identical.
 ### THE POST-QUANTUM SECTION, AND WHY IT IS IN THREE PARTS
 
 Asked for on the day the page was written, and the headline is deliberately not
-the flattering one: **the signatures are partly post-quantum and the key
-establishment is entirely classical.** A page that said "supports ML-DSA"
-without separating them would be making exactly the claim this repository exists
-not to make.
+the flattering one: **the signatures are partly post-quantum, and the key
+establishment is post-quantum only where it is in force** — TLS's ML-KEM hybrid
+groups (first in `tls.groups` by default, #212), JWE's ML-KEM and HPKE algs
+(`keys.offerKemEncryption`, `keys.encryptionKemAlgs`, #82) and XML Encryption's
+ML-KEM for a recipient whose certificate holds an ML-KEM key (#2601) — **and
+classical elsewhere.** (It read "entirely classical" until #82.) A page that
+said "supports ML-DSA" without separating them would be making exactly the claim
+this repository exists not to make.
 
 The two halves are reported apart because the THREAT differs, not the effort. A
 signature is verified at the moment it is presented, so a signature algorithm
 that falls in 2035 is a problem in 2035; a key agreement is not, because
 ciphertext captured today can be kept and opened when the machine arrives. So
-the surface that most needs a post-quantum answer here is the one that has none
-— there is no ML-KEM in this process, in JWE, in XML Encryption or on any TLS
-socket — and that row says so rather than letting the post-quantum signatures
-above it imply otherwise.
+the surface that most needs a post-quantum answer here is key establishment,
+and its rows say surface by surface where a post-quantum answer is in force and
+where it is not (`keyEstablishment.surfaces`, read from the settings in force),
+rather than letting the post-quantum signatures above them imply it everywhere.
 
 **Symmetric cryptography is a third category and is the one people get wrong.**
 Grover costs a square root rather than breaking anything outright, so the answer

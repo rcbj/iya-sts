@@ -32,9 +32,9 @@ one, the paths it answers and where it is.
 | Application | What it is |
 |---|---|
 | `home` | `GET /`, the documentation, terms and policy pages, the realm list |
-| `authn` | The sign-in service, its second factors, the wallet, SPNEGO and certificate sign-ins (`/tls/sign-in`), and `/logout` |
+| `authn` | The sign-in service and `/authn-api`, its second factors, the wallet, SPNEGO and certificate sign-ins (`/tls/sign-in`), `/logout`, `/launch/{app}` and the YubiKey OTP validation server (`/wsapi`) |
 | `certificate-sign-in` | `/authn/certificate/continue`, the one request of a [certificate sign-in handoff](configure-tls.md#a-listener-of-its-own-for-the-card-the-handoff) that asks for a smart card or certificate. Map it to a listener whose `clientAuth` asks for one. It reads the sign-on session cookie, so the cookie rule below applies to it |
-| `portal` | The user portal |
+| `portal` | The user portal, and `/account-api` |
 | `report` | Reports at `/report`, and `/report-api` |
 | `admin-console` | The admin console, `/admin` |
 | `management-api` | `/admin-api` |
@@ -43,8 +43,9 @@ one, the paths it answers and where it is.
 | `federation`, `oidfed` | Federation relationships, and OpenID Federation |
 | `oid4vc` | OpenID4VCI, OpenID4VP, DIDs and the W3C VC API |
 | `scim`, `ssf`, `gnap`, `xacml` | SCIM, Shared Signals, GNAP, XACML |
-| `acme`, `est`, `scep`, `pki` | Certificate enrollment, and the certificate authority's public documents |
-| `kerberos`, `spiffe`, `tls`, `devices` | MS-KKDCP and SPNEGO pages, the SPIFFE bundle, the TLS views, the device test control |
+| `authzen`, `uma` | The AuthZEN Authorization API and its metadata; User-Managed Access 2.0 |
+| `acme`, `est`, `scep`, `pki` | Certificate enrollment, and the certificate authority's public documents (CRLs, OCSP, chains, the cryptographic metadata and the Web Key Directory) |
+| `kerberos`, `spiffe`, `tls` | MS-KKDCP, the SPIFFE bundle endpoint, the server certificate this service presents |
 
 `/healthcheck` is no application's: every listener answers it, for the load
 balancer in front of it.
@@ -73,6 +74,7 @@ A listener is a JSON object:
 | `publicBaseUrl` | The https origin the listener is reached at, with no path. Every URL of an application **advertised** on this listener is built on it. |
 | `hostnames` | The DNS names an issued certificate carries; the host of `publicBaseUrl` when left out. |
 | `certificateFile`, `privateKeyFile` | Your certificate (a public CA's for a browser-facing listener) and its key — both or neither. Without them the owning realm's certificate authority issues one for `hostnames` and renews it; a client must trust the service's Root to accept it. |
+| `certificateAlgorithms` | The issued certificates' keys, as an array (`["ec-p384", "ml-dsa-65"]`) or a comma-separated string; `["ec-p256"]` when left out. Any of `rsa` (of `tls.selfSignedKeyBits`), `rsa-2048`, `rsa-3072`, `rsa-4096`, `ec-p256`, `ec-p384`, `ec-p521`, `ed25519`, `ed448`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, with at most one RSA size and one ECDSA curve (`STS-TLS-0103`; an unknown value is `STS-CORE-0153`). Each is a leaf of its own, issued and renewed on its own, and OpenSSL serves the one matching the signature algorithms the client offered, as on the main port ([Post-quantum server certificates](tls.md#post-quantum-server-certificates)). Only without `certificateFile`: naming both is refused (`STS-CORE-0153`). |
 | `clientAuth` | `none` (no CertificateRequest), `optional` (asked, not required — the default, as on the main port) or `required` (a handshake without a certificate chaining to the [client truststore](tls.md) is refused). |
 | `tls` | The listener's own TLS settings, by the short names the main port's per-listener rows use: `minVersion`, `disableTls12`, `ciphers`, `tls13CipherSuites`, `pqcOnly`, `groups`, `signatureAlgorithms`, `trustAnchorsFile`, `trustIssuedClientCertificates`, `sessionTimeoutS`, `sessionCacheSize`, `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (`true`, `false`, `on` or `off`), `http2MaxConcurrentStreams`. A value left out, `inherit`, `""` or `-1` follows the service-wide setting. |
 

@@ -12,8 +12,8 @@
     "text": "Von der Intermediate signiert, und die einzige Stufe, die etwas signiert, das dieser Dienst ausgibt. pathLen ist 0 — sie signiert BLÄTTER und keine weitere CA, und genau das macht \"ein Anwendungszertifikat kann nicht dazu verwendet werden, ein weiteres zu prägen\" zu einer Eigenschaft der Kodierung und nicht der Umgangsformen dieses Dienstes."
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "Die Schlüssel, mit denen dieser Vertrauensbereich JWTs signiert — der RSA-Schlüssel hinter RS256, die vier ECDSA-Kurven, beide Edwards-Kurven und die elf Post-Quantum-Schlüssel, sobald sie erzeugt werden. Das, wogegen ein Client /oauth2/jwks prüft."
+    "en": "d57d5f044edebd0e",
+    "text": "Die Schlüssel, mit denen dieser Vertrauensbereich JWTs signiert — der RSA-Schlüssel hinter RS256, die vier ECDSA-Kurven, beide Edwards-Kurven und die zwölf Post-Quantum-Schlüssel, sobald sie erzeugt werden. Das, wogegen ein Client /oauth2/jwks prüft."
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

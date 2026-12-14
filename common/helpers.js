@@ -60,7 +60,7 @@ const config = require('./config');
 const bunyan = require("bunyan");
 // ---------------------------------------------------------------------------
 // THE ONE PLACE THIS SERVICE SIGNS, VERIFIES, ENCRYPTS AND DECRYPTS, since
-// 2026-08-27. It is a LEAF — it requires npm packages, the vendored XML signer
+// 2026-08-27. It is a LEAF — it requires npm packages, `xmldsig.js`
 // and `config.js`, which requires nothing here — so this require is downward
 // and cannot close a cycle. **IT MUST STAY THAT WAY**: `crypto.js` may never
 // require this file back, which is why every function over there takes the key
@@ -77,6 +77,8 @@ const signaturePolicy = require('./signature_policy');
 // service starts.
 const keystore = require('./keystore');
 const pqJose = require('./pq_jose');
+// A leaf (bunyan only): the hybrid names the federation key list carries.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
 // TRUST REALMS. Two things in this file are per realm and both are here rather
 // than in twenty modules for the same reason: this is where every one of them
@@ -125,7 +127,7 @@ const log = bunyan.createLogger({ name: 'sts',
                                 level: config.value('global.logLevel') });
 
 /**
- * Returns the vendored BBS suite, requiring it the first time (#348).
+ * Returns the BBS suite, requiring it the first time (#348).
  *
  * @returns {typeof import('./crypto_impl/bbs2023.js')} the suite
  */
@@ -140,7 +142,8 @@ function bbs2023Suite() {
 // /admin/config could change the setting and every line after it would still be
 // written at the level the process started with. This is the logger every
 // protocol module destructures, so it is nearly all of them; see the note in
-// config.js for the eight vendored krb5_* modules that cannot be registered.
+// config.js for the eight krb5_* codec modules, this service's own since
+// #1280 and not re-synced, which still do not register a logger.
 config.registerLogger(log);
 log.info("Log initialized. logLevel=" + log.level());
 
@@ -1439,7 +1442,8 @@ function hsmKeyReport() {
   });
   // The published post-quantum set (#2220): each key where it was made —
   // the ML-DSA and SLH-DSA keys in the token where it offers CKM_ML_DSA or
-  // CKM_SLH_DSA, the composites always in software.
+  // CKM_SLH_DSA, the composites in software but for ML-DSA-87-ES384 and
+  // ML-DSA-65-ES384 where keys.pkcs11CompositeKeys put them there (#2637).
   (keys.pqKeys || []).forEach(function (one) {
     place(one.alg, one.privateKey);
   });
@@ -3196,8 +3200,9 @@ const stsKeysFor = realms.keyed(function (realm) {
   // signs already destructures `STS` from this file, so the eight call sites
   // needed nothing new imported. `privateKeyPem` is still what the XML
   // signer reads (made at each read since #2361, below) — `crypto.js`'s
-  // `signXml()` hands a PEM to the vendored signer (it was three xml-crypto signers when this was written) — so
-  // nothing that read it before had to change.
+  // `signXml()` hands a PEM to `xmldsig.js` (it was three xml-crypto
+  // signers when this was written) — so nothing that read it before
+  // had to change.
   //
   // It is derived rather than stored: there is exactly one private key per
   // realm and this is the same one, so the two cannot drift apart.
@@ -4639,6 +4644,98 @@ function vcApiKeyFor(curve) {
   log.debug("Leaving vcApiKeyFor().");
   return { alg: spec.alg, privateKey: held.privateKey,
            publicJwk: held.publicJwk };
+}
+
+// ---------------------------------------------------------------------------
+// THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
+// key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
+// where an administrator lists the algorithm in `cose.algorithms`. SINCE
+// #2686 A KEY FOR EVERY POST-QUANTUM `vc+cose` ISSUER: the three other
+// composites with a COSE identifier, and RFC 9964's ML-DSA three, made the
+// same way (`pq_jose.js`'s generateFromSeed() reads an ML-DSA key from the
+// first 32 bytes, its seed). The info string names the algorithm, so the
+// two keys made before #2686 are the bytes they were.
+//
+// **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
+// own P-384 private key, with an `info` naming the algorithm and this
+// purpose, turned into a key pair by `pq_jose.js`'s generateFromSeed(). So
+// it has every property of the VC-API keys above for free, and nothing new
+// to arbitrate: sealed and stored because its input is, the SAME in every
+// worker and every node because its input is agreed there (a set made twice
+// loses at `keystore.js`'s `decideKeys()`, and the adopt listener drops the
+// loser's cache, which is keyed on the very KeyObject a derivation reads),
+// never rotated because a did is its key (`makeVcApiKeys()`), and never in a
+// JWKS: a verifier finds it in its did:jwk. A worker racing another to the
+// first hybrid credential computes the same bytes and needs no lock, claim
+// or compare-and-set; the per-process cache below is only a saving, and two
+// requests filling it at once fill it with one value.
+//
+// **NOT THE P-384 KEY ITSELF.** draft-ietf-jose-pq-composite-sigs-07 asks
+// that a composite's component keys not be reused outside it, and the ES384
+// issuer signs with that key. HKDF's output is independent of its input for
+// anyone who does not hold the input, so the composite's ECDSA half is
+// another key.
+// ---------------------------------------------------------------------------
+// AND, SINCE #2685, A KEY FOR EVERY OTHER JOSE COMPOSITE AND EACH ML-DSA SET,
+// derived the same way, for the VC API's post-quantum `vc+jwt` and
+// `vc+sd-jwt` issuers — each named by its caller, none in the issuer list
+// while `keys.postQuantumSigning` is off. The `info` of the two hybrids is
+// unchanged, so their keys are the keys they were. SLH-DSA has none: its key
+// cannot be derived (`pq_jose.generateFromSeed()`), and a key made and
+// stored for it would be a member of the key set of its own, which this
+// does not add.
+/**
+ * The post-quantum algorithms the VC API has a key of: every JOSE composite
+ * (a superset of the five with a COSE identifier its `vc+cose` issuers use,
+ * #2686) and each ML-DSA set.
+ */
+const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384']
+  .concat(algorithmRegistry.compositeJoseNames().filter(function (alg) {
+    return alg !== 'ML-DSA-87-ES384' && alg !== 'ML-DSA-65-ES384';
+  }))
+  .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+// The P-384 private KeyObject a derivation read -> alg -> the derived key.
+// Weak, so a set replaced by an adoption takes its derivations with it.
+const vcApiCompositeCache = new WeakMap();
+
+/**
+ * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
+ * #2685, #2686), derived from its VC-API P-384 key.
+ *
+ * @param alg - one of `VC_API_COMPOSITES`: a JOSE composite or an ML-DSA set
+ * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
+ *   `pq_jose.js` signs with and the public key an AKP JWK
+ * @throws Error for any other algorithm
+ */
+function vcApiCompositeKeyFor(alg) {
+  log.debug("Entering vcApiCompositeKeyFor(). " + alg);
+  if (VC_API_COMPOSITES.indexOf(String(alg)) < 0) {
+    log.debug("Leaving vcApiCompositeKeyFor(). Not one.");
+    // error-code: none — a programming error; vc_api.ts names one of these
+    throw new Error('the VC-API has no ' + alg + ' key; its post-quantum ' +
+                    'keys are ' + VC_API_COMPOSITES.join(', ') + '.');
+  }
+  const base = vcApiKeysFor().p384.privateKey;
+  let byAlg = vcApiCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    vcApiCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg);
+  if (!out) {
+    const material = stsCrypto.hkdf('sha384',
+      Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
+      Buffer.alloc(0), 'iya-sts vc-api composite key v1 ' + alg, 96);
+    const pair = pqJose.generateFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = pqJose.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-vcapi-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving vcApiCompositeKeyFor().");
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -6841,15 +6938,22 @@ async function mintStandbyKey(unitRow, role, realmId) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 were
+// offered since #2634, and every JOSE composite since #2685
+// (`compositeJoseNames()`): `pq_jose.js` makes and signs them as it does
+// ML-DSA, and a Federation Entity Key published as an AKP JWK names its one
+// alg, so a member that verifies only ML-DSA refuses the statement rather
+// than misreading it. A statement is SENT with one only when an
+// administrator chooses it in `oidfed.signingAlg`, whose default is ES384.
 // ---------------------------------------------------------------------------
 /**
- * The algorithms an OpenID Federation Entity Key is made for: the curve and
- * ML-DSA ones, never RSA.
+ * The algorithms an OpenID Federation Entity Key is made for: the curve,
+ * ML-DSA and hybrid ones, never RSA.
  */
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
-                                           'ML-DSA-87']);
+                                           'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638
@@ -8280,8 +8384,14 @@ function oauthError(res, status, error, description) {
 // SLH-DSA-SHA2-128s and -SHAKE-128s — is made in the token when it lists
 // PKCS#11 3.2's generation mechanism and CKM_ML_DSA or CKM_SLH_DSA with
 // CKF_SIGN (`Pkcs11Token.canGenerate()`), and in software only when it does
-// not; the seven composites stay in software, because no PKCS#11 mechanism
-// signs one. `hsmKeyReport()` says which went where, per key.
+// not. The composites stay in software, because no PKCS#11 mechanism signs
+// one — except ML-DSA-87-ES384 and ML-DSA-65-ES384 since #2637, which are
+// made in the token as TWO token keys under one reference where the realm
+// turns `keys.pkcs11CompositeKeys` on (off by default) and the token can
+// hold them (`crypto.js`, *Composite keys in the HSM*: CKM_ML_DSA with a
+// context string, which pkcs11js 2.1.7 cannot pass, so with the shipped
+// binding they are still made in software and STS-KEYS-0291 says why).
+// `hsmKeyReport()` says which went where, per key.
 //
 // The private key of a key made in the token is its REFERENCE (a string,
 // `pkcs11-key:v1:…`), which every signing door asks `isHsmKey()` of; the
@@ -8315,10 +8425,74 @@ function pqPairFromHsm(made) {
            priv: made.privateKey.ref };
 }
 
+// A COMPOSITE OF THE PUBLISHED SET IN THE HSM (#2637): only where the
+// realm asks (`keys.pkcs11CompositeKeys`, off by default) and only the two
+// algorithms an HSM can hold as two token keys. A token that cannot hold
+// one (STS-KEYS-0291) leaves the key in software, logged with the reason;
+// asked and not had is said, never silent.
+function pqCompositeInHsm(alg, hsm, realmId) {
+  log.debug("Entering pqCompositeInHsm(). " + alg);
+  if (!hsm || !stsCrypto.isHsmCompositeAlg(alg)) {
+    log.debug("Leaving pqCompositeInHsm(). Not one.");
+    return false;
+  }
+  const realm = realmForKeys(realmId);
+  const asked = realms.run(realm, function () {
+    return config.value('keys.pkcs11CompositeKeys') === true;
+  });
+  if (!asked) {
+    log.debug("Leaving pqCompositeInHsm(). Not asked.");
+    return false;
+  }
+  const problem = stsCrypto.hsmCompositeProblem(hsm.token, alg);
+  if (problem) {
+    realms.run(realm, function () {
+      compositeInSoftware(alg, problem);
+    });
+    log.debug("Leaving pqCompositeInHsm(). The token cannot.");
+    return false;
+  }
+  log.debug("Leaving pqCompositeInHsm(). In the HSM.");
+  return true;
+}
+
+// A composite asked of the HSM and made in software: the token cannot hold
+// one (STS-KEYS-0291), or a half could not be made and the other went with
+// it (STS-KEYS-0294). Anything else is thrown, as for every other key.
+function compositeInSoftware(alg, e) {
+  log.debug("Entering compositeInSoftware(). " + alg);
+  const code = errorCodes.codeOf(e);
+  if (code !== 'STS-KEYS-0291' && code !== 'STS-KEYS-0294' &&
+      code !== 'STS-KEYS-0207') {
+    throw e;
+  }
+  log.warn(errorCodes.tag(code) + 'helpers: keys.pkcs11CompositeKeys is on ' +
+           'and the "' + realms.currentId() + '" realm\'s ' + alg + ' key is ' +
+           'made in software: ' + ((e && e.message) || e));
+  log.debug("Leaving compositeInSoftware().");
+}
+
 // One key of the published set: in the token where it offers the
 // algorithm, in software otherwise. Synchronous (`pqKeysFor()`'s door).
 function pqPairFor(alg, hsm, realmId) {
   log.debug("Entering pqPairFor(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    try {
+      const made = realms.run(realmForKeys(realmId), function () {
+        return stsCrypto.generatePkcs11CompositeKeyPair(hsm.token, hsm.uri,
+          alg, hsmLabel(alg.toLowerCase()));
+      });
+      log.debug("Leaving pqPairFor(). A composite in the HSM.");
+      return pqPairFromHsm(made);
+    } catch (e) {
+      log.debug("Caught in pqPairFor(): " + ((e && e.message) || e));
+      realms.run(realmForKeys(realmId), function () {
+        compositeInSoftware(alg, e);
+      });
+    }
+    log.debug("Leaving pqPairFor(). The composite in software.");
+    return pqJose.generate(alg);
+  }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
     try {
@@ -8343,6 +8517,21 @@ function pqPairFor(alg, hsm, realmId) {
 // child processes `pq_jose.js` makes the rest in.
 function pqPairForAsync(alg, hsm, realmId) {
   log.debug("Entering pqPairForAsync(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    const label = realms.run(realmForKeys(realmId), function () {
+      return hsmLabel(alg.toLowerCase());
+    });
+    log.debug("Leaving pqPairForAsync(). A composite in the HSM.");
+    return stsCrypto.generatePkcs11CompositeKeyPairAsync(hsm.token, hsm.uri,
+                                                         alg, label)
+      .then(pqPairFromHsm, function (e) {
+        log.debug("Caught in pqPairForAsync(): " + ((e && e.message) || e));
+        realms.run(realmForKeys(realmId), function () {
+          compositeInSoftware(alg, e);
+        });
+        return pqJose.generateAsync(alg);
+      });
+  }
   const spec = { kty: 'AKP', alg: alg };
   if (hsm && hsm.token.canGenerate(spec)) {
     const label = realms.run(realmForKeys(realmId), function () {
@@ -10783,6 +10972,7 @@ module.exports = {
   joseSlotForAlg: joseSlotForAlg,
   standbyOf: standbyOf,
   ownRsaCertificates: ownRsaCertificates,
+  ownCandidatesFor: ownCandidatesFor,
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,
@@ -10955,6 +11145,8 @@ module.exports = {
   browserDeviceKeysFor: browserDeviceKeysFor,
   vcApiKeysFor: vcApiKeysFor,
   vcApiKeyFor: vcApiKeyFor,
+  vcApiCompositeKeyFor: vcApiCompositeKeyFor,
+  VC_API_COMPOSITES: VC_API_COMPOSITES,
   browserDeviceSigner: browserDeviceSigner,
   browserDeviceVerifiers: browserDeviceVerifiers,
   makeRefreshTokenEncryptionKeys: makeRefreshTokenEncryptionKeys,

@@ -241,6 +241,157 @@ Scope: `admin:read`.
 | `status (shape 1).eventLoop.sinceReport.p99Ms` | number |  |  |
 | `status (shape 1).eventLoop.warnAboveMs` | number |  |  |
 | `status (shape 1).failures` | integer |  |  |
+| `status (shape 1).flush` | object |  | What the writes cost the store, in the process that answered (#1590): per flush, per minted write and per key row, and everything else as `other`. A minted write a flush makes is counted in both. |
+| `status (shape 1).flush.flush` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `status (shape 1).flush.flush.autocommits` | integer |  |  |
+| `status (shape 1).flush.flush.connections` | integer |  |  |
+| `status (shape 1).flush.flush.count` | integer |  |  |
+| `status (shape 1).flush.flush.durationMs` | number |  |  |
+| `status (shape 1).flush.flush.holdMs` | number |  |  |
+| `status (shape 1).flush.flush.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `status (shape 1).flush.flush.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.flush.recent.durationMs.max` | number |  |  |
+| `status (shape 1).flush.flush.recent.durationMs.mean` | number |  |  |
+| `status (shape 1).flush.flush.recent.durationMs.p50` | number |  |  |
+| `status (shape 1).flush.flush.recent.durationMs.p95` | number |  |  |
+| `status (shape 1).flush.flush.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.flush.recent.holdMs.max` | number |  |  |
+| `status (shape 1).flush.flush.recent.holdMs.mean` | number |  |  |
+| `status (shape 1).flush.flush.recent.holdMs.p50` | number |  |  |
+| `status (shape 1).flush.flush.recent.holdMs.p95` | number |  |  |
+| `status (shape 1).flush.flush.recent.operations` | integer |  |  |
+| `status (shape 1).flush.flush.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.flush.recent.roundTrips.max` | number |  |  |
+| `status (shape 1).flush.flush.recent.roundTrips.mean` | number |  |  |
+| `status (shape 1).flush.flush.recent.roundTrips.p50` | number |  |  |
+| `status (shape 1).flush.flush.recent.roundTrips.p95` | number |  |  |
+| `status (shape 1).flush.flush.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.flush.recent.transactions.max` | number |  |  |
+| `status (shape 1).flush.flush.recent.transactions.mean` | number |  |  |
+| `status (shape 1).flush.flush.recent.transactions.p50` | number |  |  |
+| `status (shape 1).flush.flush.recent.transactions.p95` | number |  |  |
+| `status (shape 1).flush.flush.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.flush.recent.waitMs.max` | number |  |  |
+| `status (shape 1).flush.flush.recent.waitMs.mean` | number |  |  |
+| `status (shape 1).flush.flush.recent.waitMs.p50` | number |  |  |
+| `status (shape 1).flush.flush.recent.waitMs.p95` | number |  |  |
+| `status (shape 1).flush.flush.retries` | integer |  |  |
+| `status (shape 1).flush.flush.roundTrips` | integer |  |  |
+| `status (shape 1).flush.flush.transactions` | integer |  |  |
+| `status (shape 1).flush.flush.waitMs` | number |  |  |
+| `status (shape 1).flush.keyRow` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `status (shape 1).flush.keyRow.autocommits` | integer |  |  |
+| `status (shape 1).flush.keyRow.connections` | integer |  |  |
+| `status (shape 1).flush.keyRow.count` | integer |  |  |
+| `status (shape 1).flush.keyRow.durationMs` | number |  |  |
+| `status (shape 1).flush.keyRow.holdMs` | number |  |  |
+| `status (shape 1).flush.keyRow.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `status (shape 1).flush.keyRow.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.keyRow.recent.durationMs.max` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.durationMs.mean` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.durationMs.p50` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.durationMs.p95` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.keyRow.recent.holdMs.max` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.holdMs.mean` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.holdMs.p50` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.holdMs.p95` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.operations` | integer |  |  |
+| `status (shape 1).flush.keyRow.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.keyRow.recent.roundTrips.max` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.roundTrips.mean` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.roundTrips.p50` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.roundTrips.p95` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.keyRow.recent.transactions.max` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.transactions.mean` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.transactions.p50` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.transactions.p95` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.keyRow.recent.waitMs.max` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.waitMs.mean` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.waitMs.p50` | number |  |  |
+| `status (shape 1).flush.keyRow.recent.waitMs.p95` | number |  |  |
+| `status (shape 1).flush.keyRow.retries` | integer |  |  |
+| `status (shape 1).flush.keyRow.roundTrips` | integer |  |  |
+| `status (shape 1).flush.keyRow.transactions` | integer |  |  |
+| `status (shape 1).flush.keyRow.waitMs` | number |  |  |
+| `status (shape 1).flush.mintedFlush` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `status (shape 1).flush.mintedFlush.autocommits` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.connections` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.count` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.durationMs` | number |  |  |
+| `status (shape 1).flush.mintedFlush.holdMs` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `status (shape 1).flush.mintedFlush.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.mintedFlush.recent.durationMs.max` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.durationMs.mean` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.durationMs.p50` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.durationMs.p95` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.mintedFlush.recent.holdMs.max` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.holdMs.mean` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.holdMs.p50` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.holdMs.p95` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.operations` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.mintedFlush.recent.roundTrips.max` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.roundTrips.mean` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.roundTrips.p50` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.roundTrips.p95` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.mintedFlush.recent.transactions.max` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.transactions.mean` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.transactions.p50` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.transactions.p95` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.mintedFlush.recent.waitMs.max` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.waitMs.mean` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.waitMs.p50` | number |  |  |
+| `status (shape 1).flush.mintedFlush.recent.waitMs.p95` | number |  |  |
+| `status (shape 1).flush.mintedFlush.retries` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.roundTrips` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.transactions` | integer |  |  |
+| `status (shape 1).flush.mintedFlush.waitMs` | number |  |  |
+| `status (shape 1).flush.other` | object |  | What one kind of operation asked of the store since this process started: operations, transactions (BEGIN), autocommitted statements, round trips, transactions run again after a deadlock, connections lent, and the milliseconds connections were held, waited for and the operations took. |
+| `status (shape 1).flush.other.autocommits` | integer |  |  |
+| `status (shape 1).flush.other.connections` | integer |  |  |
+| `status (shape 1).flush.other.count` | integer |  |  |
+| `status (shape 1).flush.other.durationMs` | number |  |  |
+| `status (shape 1).flush.other.holdMs` | number |  |  |
+| `status (shape 1).flush.other.recent` | object |  | Per operation, over the latest `window` operations of one kind. |
+| `status (shape 1).flush.other.recent.durationMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.other.recent.durationMs.max` | number |  |  |
+| `status (shape 1).flush.other.recent.durationMs.mean` | number |  |  |
+| `status (shape 1).flush.other.recent.durationMs.p50` | number |  |  |
+| `status (shape 1).flush.other.recent.durationMs.p95` | number |  |  |
+| `status (shape 1).flush.other.recent.holdMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.other.recent.holdMs.max` | number |  |  |
+| `status (shape 1).flush.other.recent.holdMs.mean` | number |  |  |
+| `status (shape 1).flush.other.recent.holdMs.p50` | number |  |  |
+| `status (shape 1).flush.other.recent.holdMs.p95` | number |  |  |
+| `status (shape 1).flush.other.recent.operations` | integer |  |  |
+| `status (shape 1).flush.other.recent.roundTrips` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.other.recent.roundTrips.max` | number |  |  |
+| `status (shape 1).flush.other.recent.roundTrips.mean` | number |  |  |
+| `status (shape 1).flush.other.recent.roundTrips.p50` | number |  |  |
+| `status (shape 1).flush.other.recent.roundTrips.p95` | number |  |  |
+| `status (shape 1).flush.other.recent.transactions` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.other.recent.transactions.max` | number |  |  |
+| `status (shape 1).flush.other.recent.transactions.mean` | number |  |  |
+| `status (shape 1).flush.other.recent.transactions.p50` | number |  |  |
+| `status (shape 1).flush.other.recent.transactions.p95` | number |  |  |
+| `status (shape 1).flush.other.recent.waitMs` | object |  | The mean, median, 95th percentile and largest of one count over a kind's latest operations. |
+| `status (shape 1).flush.other.recent.waitMs.max` | number |  |  |
+| `status (shape 1).flush.other.recent.waitMs.mean` | number |  |  |
+| `status (shape 1).flush.other.recent.waitMs.p50` | number |  |  |
+| `status (shape 1).flush.other.recent.waitMs.p95` | number |  |  |
+| `status (shape 1).flush.other.retries` | integer |  |  |
+| `status (shape 1).flush.other.roundTrips` | integer |  |  |
+| `status (shape 1).flush.other.transactions` | integer |  |  |
+| `status (shape 1).flush.other.waitMs` | number |  |  |
+| `status (shape 1).flush.since` | string |  |  |
+| `status (shape 1).flush.window` | integer |  |  |
 | `status (shape 1).healthy` | boolean, or null |  |  |
 | `status (shape 1).lastError` | string, or null |  |  |
 | `status (shape 1).lastWriteAt` | string, or null |  |  |
@@ -423,11 +574,34 @@ Scope: `admin:read`.
 | `status (shape 2).otherCells.askedAt` | number |  |  |
 | `status (shape 2).otherCells.cells` | list |  |  |
 | `status (shape 2).otherCells.cells[].answeredMs` | number |  |  |
+| `status (shape 2).otherCells.cells[].build` | string |  | The build the other cell answered with, `M.N.O.<build>`, or '' when it named none. Where it is not this one's, `summary` is absent and the page says why (#2671). |
 | `status (shape 2).otherCells.cells[].cell` | string |  |  |
 | `status (shape 2).otherCells.cells[].error` | string |  |  |
 | `status (shape 2).otherCells.cells[].jurisdiction` | string, or null |  |  |
 | `status (shape 2).otherCells.cells[].reachable` | boolean |  |  |
-| `status (shape 2).otherCells.cells[].summary` | any JSON |  | Another cell's own cluster summary, relayed: that cell may run another build, so this one does not narrow it. Another cell's own cluster summary, relayed: that cell may run another build, so this one does not narrow it. |
+| `status (shape 2).otherCells.cells[].summary` | object |  | The other cell's own cluster summary (`cluster-summary`), relayed only when that cell runs this very build, so this build's model of it is that cell's too (#2671). Names, never addresses. |
+| `status (shape 2).otherCells.cells[].summary.at` | number |  |  |
+| `status (shape 2).otherCells.cells[].summary.build` | string | yes | The other cell's build, `M.N.O.<build>`: the same as this one's, or the summary would not be relayed. |
+| `status (shape 2).otherCells.cells[].summary.cell` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.clustered` | boolean |  |  |
+| `status (shape 2).otherCells.cells[].summary.jurisdiction` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.leases` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.leases[].expiresAt` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.leases[].holder` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.leases[].name` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members` | object |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.gone` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.gone[]` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members.live` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.members.live[]` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.members.restarts` | map |  | By node name: how many earlier lives it had, and when the last ended. |
+| `status (shape 2).otherCells.cells[].summary.members.restarts.{key}` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.mode` | string |  |  |
+| `status (shape 2).otherCells.cells[].summary.pools` | list |  |  |
+| `status (shape 2).otherCells.cells[].summary.pools[].name` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.pools[].pools` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.pools[].state` | object |  | Nested deeper than this page draws. |
+| `status (shape 2).otherCells.cells[].summary.poolsError` | string |  |  |
 | `status (shape 2).otherCells.error` | string, or null |  |  |
 | `status (shape 2).secrets` | object |  | Where each shared secret's value came from, never the value. |
 | `status (shape 2).secrets.secrets` | list |  |  |

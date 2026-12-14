@@ -36,7 +36,7 @@
 // evaluates them: the document pulled in section 6 is checked for a `<Policy`
 // and thrown away.
 //
-// `tests/vendored/sts_xacml_remote_pep.js` (2026-09-06) drives
+// `tests/protocol/sts_xacml_remote_pep.js` (2026-09-06) drives
 // `xacml-pep/pep.js` in a second CONTAINER and asserts the other half — that a
 // policy deployed through `/admin-api/xacml` reaches it by POLLING and changes
 // what it ALLOWS, and that a policy disabled here stops being ENFORCED there.
@@ -150,7 +150,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -322,7 +322,7 @@ async function resetSetting(key) {
   log.debug("Entering resetSetting().");
   // `reset` RATHER THAN WRITING THE OLD VALUE BACK, for the reason
   // tests/CLAUDE.md's *Restore a setting with `reset`* records: a `set` leaves
-  // `source: override` behind, and tests/vendored/admin_api.js reads that
+  // `source: override` behind, and tests/protocol/admin_api.js reads that
   // field.
   const r = await postJson(api("/config/reset"), { key: key });
   assert.ok(r.status === 200 && r.body && r.body.ok !== false,

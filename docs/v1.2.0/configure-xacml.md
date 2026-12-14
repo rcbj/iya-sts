@@ -29,7 +29,7 @@ below, and the console's settings forms.
 
 | Page | Console menu | What you do there |
 |---|---|---|
-| `/admin/xacml` | **Protocols → XACML** | Six tabs: **Metadata**, **Global settings** (every `xacml.*` setting, saved with **Save XACML**), **Policies**, **Policy editor**, **Remote PEPs** and **Try a decision**. |
+| `/admin/xacml` | **Protocols → XACML** | Eight tabs: **Metadata**, **Global settings** (every `xacml.*` setting, saved with **Save XACML**), **Policies**, **Policy editor**, **Remote PEPs**, **PEP clusters**, **Try a decision** and **AuthZEN**. |
 | `/admin/xacml#xacml-tab-policies` | the **Policies** tab | Create a policy from a template, import ALFA, **Enable** / **Disable** / **Make root** / **Delete**, and **Create an override** of this service's own policies. |
 | `/admin/xacml#xacml-tab-editor` | the **Policy editor** tab | Change an existing policy element by element, and read it as ALFA and as stored XML. |
 | `/admin/xacml#xacml-tab-peps` | the **Remote PEPs** tab | A **Clustered** column, **Issue certificate**, **Stop nudging** / **Nudge**, **Sync**, **Forget**. |
@@ -241,7 +241,10 @@ the certificate verifies against the truststore, it resolves to a directory
 entry — a certificate from your own CA is **stored byte for byte in that
 entry's `userCertificate`** and on no other entry ([TLS](tls.md#a-certificate-from-an-outside-certificate-authority)); its common name
 and subject are never read — the entry holds the role the endpoint needs, and
-the access policy permits it. There are two roles, each granted by a group:
+the access policy permits it. (A remote PEP at the `REMOTE_PEPS` endpoints
+presents a DPoP-bound access token instead by default; see
+[Run the container against a realm](#run-the-container-against-a-realm).)
+There are two roles, each granted by a group:
 
 | Endpoints | Role | Group (setting) |
 |---|---|---|
@@ -360,7 +363,10 @@ A remote PEP holds the engine but not the directory. `POST /xacml/pip`
 resolves the attributes its request did not carry. It takes the
 `REMOTE_PEPS` role, not `XACML_USER`, because what it returns is a person's
 directory data. Request and response are XACML's own XML in a two-element
-envelope. Taken from `sts_xacml_endpoints.js`:
+envelope. Taken from `sts_xacml_endpoints.js`, which sets
+`xacml.pepAuthentication` to `either` so that a client certificate is
+accepted; under the default, `token`, the caller sends
+`Authorization: DPoP <token>` and a proof instead:
 
 ```bash
 curl -sk --cert pep.crt --key pep.key -X POST "$BASE/xacml/pip" --data-binary @- <<'EOF'
@@ -534,14 +540,14 @@ api xacml/forget-pep  '{"name":"remote-pep-1"}'
 
 Four built-in policies decide for this service itself, each named by a
 setting. They are **built in and called, not seeded**, so every realm has
-them, and none is ever sent to a remote PEP.
+them. The issuance and access policies are never sent to a remote PEP.
 
 | Setting | Default name | Decides |
 |---|---|---|
 | `xacml.issuancePolicy` | `role-issuance` | every issuance: sessions, tokens, assertions, tickets; which scopes, GNAP rights and delegations are issued |
-| `xacml.accessPolicy` | `access-control` | who reaches the console, the management API, the user portal, SCIM, the SPIRE Server API and the debugger |
+| `xacml.accessPolicy` | `access-control` | who reaches the console, the management API, the user portal, SCIM, the SPIRE Server API, the debugger, the `/xacml` surface and the report API |
 | `xacml.riskResponsePolicy` | `risk-response` | what a change of a person's risk level leads to |
-| `xacml.signalResponsePolicy` | `signal-response` | what this service's console and portal do with a CAEP or RISC event they receive |
+| `xacml.signalResponsePolicy` | `signal-response` | what this service's console, portal and reports application do with a CAEP or RISC event they receive |
 
 ## Require a role to use an application
 

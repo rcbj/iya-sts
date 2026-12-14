@@ -40,7 +40,7 @@
 // second line, dropping any member whose NAME says it is one, and a JWK's
 // private members wherever a JWK appears.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ---------------------------------------------------------------------------
 
 const fs = require("fs");

@@ -37,10 +37,11 @@
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+// THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 const bbs2023: Bbs2023 = stsCrypto.bbs;
 import InstanceSlot = require('../common/instance_slot');
@@ -486,7 +487,7 @@ class VcDid {
       try {
         key = stsCrypto.privateKeyFrom({ key: jwk, format: 'jwk' });
         kid = stsCrypto.jwkThumbprint(
-          stsCrypto.publicKeyOf(key).export({ format: 'jwk' }));
+          stsCrypto.exportJwk(stsCrypto.publicKeyOf(key)));
       } catch (e) {
         log.debug("Caught in VcDid.applicationDomainLinkage(): " +
                   ((e && e.message) || e));
@@ -626,8 +627,8 @@ class VcDid {
       if (own.role === 'current') {
         return;
       }
-      const jwk: any = stsCrypto.publicKeyOf(own.certPem)
-        .export({ format: 'jwk' });
+      const jwk: any = stsCrypto.exportJwk(
+        stsCrypto.publicKeyOf(own.certPem));
       methods.push({ id: did + '#' + own.kid, type: 'JsonWebKey2020',
                      controller: did,
                      publicKeyJwk: { kty: 'RSA', use: 'sig', alg: 'RS256',

@@ -238,8 +238,8 @@ class CryptoMetadataDocument {
       let currentPem = '';
       if (row.unit === 'jose:RS256') {
         currentPem = keys.selfSignedCertPem || keys.certPem;
-        current.jwk = Object.assign(stsCrypto.publicKeyOf(currentPem)
-          .export({ format: 'jwk' }), { kid: row.kid, use: 'sig' });
+        current.jwk = Object.assign(stsCrypto.exportJwk(
+          stsCrypto.publicKeyOf(currentPem)), { kid: row.kid, use: 'sig' });
       } else if (row.unit === 'xml:RS256') {
         currentPem = xml.selfSignedCertPem;
       } else if (row.kind === 'bbs') {

@@ -335,6 +335,14 @@
     "en": "f2b7f8d0b97ba58f",
     "text": "OpenID Connect فقط. ملف عميل FAPI المستخدم حين تسجّل هذه الخدمة دخول شخص لدى الشريك (#931). فارغ، الافتراضي، هو طرف OpenID Connect المعتمد اليوم. 1-advanced (FAPI 1.0 Advanced) يفرض نوع الاستجابة code id_token، وPKCE S256، وجسم طلب PS256 بالقيمة، ويقدّم شهادة عميل TLS للعلاقة (fedClientCertificate) إلى نقطتي نهاية الرمز وUserInfo حتى يستطيع الشريك ربط رموز الوصول بها (RFC 8705)، ويصادق بـ private_key_jwt أو، حيث يكون fedTokenAuth هو tls_client_auth، بتلك الشهادة، ولا يستخدم DPoP. 2-security (FAPI 2.0 Security Profile) يفرض الاكتشاف، وطلب التفويض المدفوع، ونوع الاستجابة code، وPKCE S256، وprivate_key_jwt وDPoP. 2-message-signing يضيف جسم طلب PS256 داخل ذلك الدفع واستجابة تفويض موقعة (JARM). ملف 2.x يفرض private_key_jwt مهما قال fedTokenAuth. لا تعمل هذه الخدمة كعميل CIBA، و1-advanced وحده يقدّم شهادة عميل."
   },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "OpenID Connect و fedFapi فقط (#2694). الخوارزمية التي توقّع بها هذه الخدمة private_key_jwt الخاص بها وكائن الطلب الخاص بها، بمفتاح هذا النطاق: PS256 (فارغ، الافتراضي) أو ES256، وهما الاثنتان اللتان يسمّيهما FAPI 1.0 Advanced و FAPI 2.0؛ أو ML-DSA-44 أو ML-DSA-65 أو ML-DSA-87 ‏(RFC 9964) أو إحدى خوارزميات ML-DSA المركّبة السبع، التي لا يسمّيها أي ملف FAPI والمخصّصة لشريك صرّح بأنه يقبلها. ويتبعها المفتاح المسجّل لدى الشريك (fedRegister) و token_endpoint_auth_signing_alg و request_object_signing_alg. والخيار ما بعد الكمّي أثناء تعطيل keys.postQuantumSigning يوقّع بـ PS256، ويُبلَّغ عن ذلك مرة واحدة (STS-KEYS-0178)."
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security و 2-message-signing، وعلاقة BLUESKY ‏(atproto-oauth) (#2694). خوارزمية المفتاح المُنشأ لكل تسجيل دخول والذي تُوقَّع به براهين DPoP الخاصة به (RFC 9449): ES256 (فارغ، الافتراضي) أو ES384 أو EdDSA (Ed25519) أو ML-DSA-44 أو ML-DSA-65 أو ML-DSA-87 أو إحدى خوارزميات ML-DSA المركّبة السبع. وخادم Bluesky الذي تسرد بيانات وصفه dpop_signing_alg_values_supported من دونها يرفض تسجيل الدخول مع تسميتها (STS-FED-0270)؛ وخوادم AT Protocol تسرد ES256 وحدها. والخيار ما بعد الكمّي أثناء تعطيل keys.postQuantumSigning يُنشئ مفتاح ES256، ويُبلَّغ عن ذلك مرة واحدة (STS-KEYS-0178)."
+  },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
     "text": "OpenID Connect فقط. TRUE يجيب نقطة نهاية بدء تسجيل الدخول لهذه العلاقة، /federation/initiate-login/{id}، التي يسجّلها الشريك بوصفها initiate_login_uri (OpenID Connect Core 1.0 section 4): تسجيل دخول يبدأه الشريك، مسمياً نفسه في iss، الذي يجب أن يكون fedPeer. يُمرَّر login_hint، ولا يُتبع target_link_uri إلا إلى مسار على هذه الخدمة. FALSE، الافتراضي، يرفضه: وإلا أمكن لصفحة في أي مكان أن تبدأ تسجيل دخول في متصفح شخص."
@@ -464,8 +472,8 @@
     "text": "اشترط توقيع LogoutRequest وLogoutResponse في SAML لدى الشريك، كما يقول saml-profiles-2.0-os section 4.4.4.1 إنهما يجب أن يكونا موقّعين. مشغّل افتراضياً ومشغّل دائماً في وضع المنتج، حيث يُرفض إطفاؤه (STS-FED-0132). المطفأ — التطوير فقط — يقبل رسالة تسجيل خروج غير موقعة، فيتيح لمن يستطيع تسمية جلسة الشريك لشخص أن ينهيها: شريك قيد الاختبار لا يستطيع التوقيع بعد هو السبب الوحيد. توقيع موجود يُتحقق منه في الحالين."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "نوع المفتاح الذي يشفّر الشريك إليه: rsa-3072 (الافتراضي لـ SAML 2.0 وWS-Federation) أو ec-p256 (الافتراضي لـ OpenID Connect) — أو، لـ OpenID Connect فقط، مفتاح ما بعد الكم (#82): x-wing (HPKE-10-KE، ML-KEM-768 + X25519) أو ml-kem-768 (ML-KEM-768)، مفتاح AKP يُنشر في JWKS العلاقة بلا شهادة، من Internet-Drafts لا ينفّذها إلا قليل من الشركاء بعد. تغييره يصدر مفتاحاً جديداً من ذلك النوع فوراً ويبقي القديم لمدة federation.encryptionKeyGraceS، كما يفعل التدوير."
+    "en": "3c1a87044ac471e4",
+    "text": "نوع المفتاح الذي يشفّر الشريك إليه: rsa-3072 (الافتراضي لـ SAML 2.0 وWS-Federation) أو ec-p256 (الافتراضي لـ OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — أو، لـ OpenID Connect فقط، مفتاح ما بعد الكم (#82): x-wing (HPKE-10-KE، ML-KEM-768 + X25519) أو ml-kem-768 (ML-KEM-768)، مفتاح AKP يُنشر في JWKS العلاقة بلا شهادة، من Internet-Drafts لا ينفّذها إلا قليل من الشركاء بعد. تغييره يصدر مفتاحاً جديداً من ذلك النوع فوراً ويبقي القديم لمدة federation.encryptionKeyGraceS، كما يفعل التدوير."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

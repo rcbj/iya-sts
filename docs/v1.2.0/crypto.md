@@ -58,6 +58,34 @@ The SSH user certificate authority has its own settings too: `pki.sshUserCaAlgor
 
 `keys.pqcOnly` cannot be on while `keys.postQuantumSigning` is off.
 
+## Hybrid COSE signatures
+
+A realm can sign a COSE_Sign1 with a hybrid of ML-DSA and a classical algorithm:
+
+| Algorithm | COSE (provisional) | Halves |
+|---|---|---|
+| `ML-DSA-87-ES384` | -57 | ML-DSA-87 and ECDSA P-384 |
+| `ML-DSA-65-ES384` | -56 | ML-DSA-65 and ECDSA P-384 |
+| `ML-DSA-65-ES256` | -55 | ML-DSA-65 and ECDSA P-256 |
+| `ML-DSA-44-ES256` | -54 | ML-DSA-44 and ECDSA P-256 |
+| `ML-DSA-44-Ed25519` | -58 | ML-DSA-44 and Ed25519 |
+
+A signature verifies only when both halves do. The draft's two older composites, `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448`, are JOSE only: no draft gives them a COSE identifier. They follow [draft-ietf-jose-pq-composite-sigs-07](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/07/), whose COSE identifiers IANA has not yet assigned. The identifiers are provisional, and a later draft may change them.
+
+**Nothing signs with a hybrid until you choose one.** To turn one on:
+
+1. Keep `keys.postQuantumSigning` on. While it is off, a hybrid COSE signature is refused (`STS-KEYS-0282`), whatever the list says.
+2. Name the hybrid in `cose.algorithms`, for example `ML-DSA-87-ES384,ES256`. An empty list never signs with a hybrid, and a list that leaves it out refuses it (`STS-KEYS-0186`).
+3. If `cose.acceptedAlgorithms` is set, include the hybrid there too, or the write is refused (`STS-KEYS-0190`).
+
+The hybrids sign `vc+cose` credentials and presentations from the [VC API](vc-api.md#issuing)'s `cose-ml-dsa-87-es384`, `cose-ml-dsa-65-es384`, `cose-ml-dsa-65-es256`, `cose-ml-dsa-44-es256` and `cose-ml-dsa-44-ed25519` issuers (and ML-DSA from `cose-ml-dsa-87`, `cose-ml-dsa-65` and `cose-ml-dsa-44`, on the same terms). Each signs with a key of the VC API's own, named by its `did:jwk`. The key is derived from the VC API's P-384 key, so it is the same in every worker and node and never rotates. A `vc+cose` credential signed with a hybrid verifies on the same realm while `keys.postQuantumSigning` is on.
+
+A **credential status list in CWT form** is signed with the key and algorithm the credentials are, `oid4vci.credentialSigningAlgorithm`. When that is a hybrid, the CWT is signed with it too: choosing it for the credentials counts as choosing it here, so an empty `cose.algorithms` does not refuse it, but a list that names other algorithms does. An algorithm with no COSE identifier (SLH-DSA, or `ML-DSA-65-Ed25519` and `ML-DSA-87-Ed448`) leaves the list in JWT form only, and a request for the CWT is answered 406 (`STS-VC-0189`). The list is never signed in another algorithm instead.
+
+**mdoc** never signs with a hybrid, because ISO/IEC 18013-5 fixes its algorithm list.
+
+Passkeys have their own hybrid settings: see [Hybrid (composite) passkeys](passkeys.md#hybrid-composite-passkeys).
+
 ## What is published
 
 Discovery, the authorization server document, the JWK Set, OpenID4VCI metadata and the Entity Configuration all follow these settings. A signing list narrows what the realm says it signs with and which keys it publishes. An accept list narrows what it says it accepts.

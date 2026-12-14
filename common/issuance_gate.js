@@ -857,16 +857,19 @@ function protocolFactsOf(asked) {
 // So the name is resolved HERE, once, and the question carries it: the bare
 // SPN when an entry has that name (what was enforced before, unchanged, and
 // still the one that decides when both exist, as protocolFactsOf() chose),
-// then `SPN@REALM`, and the name as asked when neither exists. The realm is
-// the one the caller names (the KDC sends `SPN@<answering realm>`), or the
-// ambient trust realm's `krb5.realm` for a bare name. The registry is the
-// ambient realm's, so another trust realm's entry of the same name is never
-// read. Required LAZILY, for `disabledSubject()`'s reason. Never throws: a
-// registry that cannot be read leaves the name as asked.
+// then `SPN@REALM`, then (#2668) the one application listing the SPN on
+// `krb5ServicePrincipalName`, and the name as asked when none does. The
+// realm is the one the caller names (the KDC sends `SPN@<answering
+// realm>`), or the ambient trust realm's `krb5.realm` for a bare name. The
+// registry is the ambient realm's, so another trust realm's entry of the
+// same name is never read. Required LAZILY, for `disabledSubject()`'s
+// reason. Never throws: a registry that cannot be read leaves the name as
+// asked.
 // ---------------------------------------------------------------------------
 /**
  * Returns the request with a Kerberos service's application named by the
- * entry that exists for it, bare SPN first, then `SPN@REALM`.
+ * entry that exists for it, bare SPN first, then `SPN@REALM`, then the
+ * application listing it (#2668).
  *
  * @param asked - the issuance request
  * @returns the request itself, or a copy carrying the resolved `application`
@@ -888,6 +891,16 @@ function kerberosEntryOf(asked) {
     for (let i = 0; i < names.length && !found; i += 1) {
       if (applications.get(names[i])) {
         found = names[i];
+      }
+    }
+    // AN APPLICATION THAT LISTS THE SPN IS THE SERVICE (#2668), when no
+    // entry is named after it: its `appRequiredRole` is the one asked, by
+    // the registry's one resolution (`kerberosServiceOf()`).
+    if (!found && typeof applications.kerberosServiceOf === 'function') {
+      const resolved = applications.kerberosServiceOf(
+        at >= 0 ? given : (realm ? given + '@' + realm : given), realm);
+      if (resolved.via === 'listed') {
+        found = String(resolved.identifier);
       }
     }
   } catch (e) {

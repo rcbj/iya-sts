@@ -1295,8 +1295,9 @@ all, as an RFC 9101 `request_uri` was until #1609. It now takes
 `federation/federation_http.ts`'s rules, through `gnap_http.ts`'s
 `addressVerdict()`: nothing with `federation.outbound` off, a host
 `security.outboundAllowedHosts` leaves a public IP or a domain name out
-refused in either mode (an empty list still dials a private address and the
-three risk-download hosts; `*` names any host name and does not name a
+refused in either mode (an empty list still dials a private address in
+development, and GNAP's push is never one of the three risk downloads whose
+URL setting admits its own host, #2619; `*` names any host name and does not name a
 public IP; product defaults the list to `private,loopback` and development
 to `*`), and in product a cloud metadata address refused, a listed public IP
 dialled and pinned, and a private, loopback, link-local or reserved address

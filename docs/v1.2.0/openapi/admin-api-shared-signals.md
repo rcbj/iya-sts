@@ -115,8 +115,8 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `everyRealm` | boolean |  | Every realm, not only this one. |
-| `message` | string | yes | Plain text, at most ssf.announcementMaxChars characters. |
+| `everyRealm` | boolean |  | Every realm, not only this one. true is refused unless the caller is a service administrator in the default realm. |
+| `message` | string | yes | Plain text, at most ssf.announcementMaxChars characters. At most `ssf.announcementMaxChars` characters (default 500), counted after trimming. |
 | `surfaces` | list | yes | Which applications show it. |
 | `surfaces[]` | one of `admin-console`, `user-portal`, `report` |  |  |
 

@@ -35,8 +35,9 @@ covers:
   to match an existing person. People with an account already connect a
   provider to it themselves, from the portal.
 * **Provider tokens are not kept.** iya-sts reads the person's profile at
-  sign-in, then discards the provider's access token. It asks for no refresh
-  token.
+  sign-in, then discards the provider's access token. It keeps no refresh
+  token unless an OpenID Connect provider's relationship turns on
+  `fedRefreshTokens` ([Federation](federation.md#openid-connect-as-the-relying-party)).
 
 ## Supported providers
 
@@ -530,7 +531,8 @@ endpoint, described [above](#sign-in-with-apple).
 * **The client secret is sealed** under the key-encryption key wherever keys
   persist. Apple's signing key is sealed the same way. Neither is ever shown
   or returned by the management API, nor written to the audit log.
-* **The provider's tokens are not kept**, and no refresh token is asked for.
+* **The provider's tokens are not kept**, and no refresh token is kept
+  unless `fedRefreshTokens` is turned on.
 * **Every address iya-sts calls is a field an administrator set**, or one the
   profile wrote when the relationship was added. It is never an address taken
   from a request.

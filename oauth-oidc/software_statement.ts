@@ -130,6 +130,7 @@ interface SoftwareStatementDeps {
   STS: typeof helpers.STS;
   signJwtAs: typeof helpers.signJwtAs;
   signJwtAsOffLoop: typeof helpers.signJwtAsOffLoop;
+  signJwtAsAsync: typeof helpers.signJwtAsAsync;
   nowSec: typeof helpers.nowSec;
   randomId: typeof helpers.randomId;
   assertionGrant: typeof assertionGrant;
@@ -212,6 +213,7 @@ class SoftwareStatement {
       STS: helpers.STS,
       signJwtAs: helpers.signJwtAs,
       signJwtAsOffLoop: helpers.signJwtAsOffLoop,
+      signJwtAsAsync: helpers.signJwtAsAsync,
       nowSec: helpers.nowSec,
       randomId: helpers.randomId,
       assertionGrant: assertionGrant,
@@ -520,9 +522,18 @@ class SoftwareStatement {
       issuerKind = 'realm';
       publisher = String(unverified.sub || '');
       // EVERY LIVE GENERATION of the realm's key (#42): a statement issued
-      // before a rotation still verifies until that key's grace ends.
-      helpers.ownRsaCertificates('jose').forEach(function (own: any): void {
-        candidates.push({ kid: String(own.kid || ''), key: own.certPem,
+      // before a rotation still verifies until that key's grace ends. AND
+      // THE KEY OF THE ALGORITHM IT NAMES (#2694), since
+      // `oauth2.softwareStatementSigningAlg` may have chosen any: a curve or
+      // post-quantum key of this realm, found as `verifyOwnJws()` finds it
+      // (`helpers.ownCandidatesFor()`, which never makes a key). An RSA
+      // algorithm keeps the RSA certificates alone, as before.
+      const own = stsCrypto.JWS_ALGS[alg] &&
+        stsCrypto.JWS_ALGS[alg].family === 'rsa'
+        ? helpers.ownRsaCertificates('jose')
+        : helpers.ownCandidatesFor(alg);
+      own.forEach(function (one: any): void {
+        candidates.push({ kid: String(one.kid || ''), key: one.certPem,
                           source: 'realm' });
       });
     } else {
@@ -882,6 +893,26 @@ class SoftwareStatement {
   // able to register a `client_credentials` client should be issued a statement
   // whose `grant_types` says so.
   // ---------------------------------------------------------------------------
+  // THE ALGORITHM A STATEMENT THIS REALM ISSUES IS SIGNED WITH (#2694):
+  // `oauth2.softwareStatementSigningAlg`, RS256 by default as it always was,
+  // through the access token's rule — a choice the realm may not sign with
+  // (RS256 under `keys.pqcOnly`, where no statement could be issued until
+  // now; a post-quantum one while keys.postQuantumSigning is off) is the
+  // realm's default instead, said once (STS-KEYS-0178).
+  /**
+   * The algorithm an issued statement is signed with.
+   *
+   * @returns the JWS algorithm
+   */
+  signingAlg(): string {
+    const { config, log } = this.deps;
+    log.debug("Entering SoftwareStatement.signingAlg().");
+    const alg = helpers.usableSigningAlg(String(
+      config.value('oauth2.softwareStatementSigningAlg') || 'RS256'));
+    log.debug("Leaving SoftwareStatement.signingAlg(). " + alg + ".");
+    return alg;
+  }
+
   /**
    * Issues a statement as this realm for a publisher and writes it onto the
    * publisher's entry.
@@ -905,7 +936,7 @@ class SoftwareStatement {
       // certificate-header: none — a software statement is verified only by
       // this service, against its own key, so a certificate naming that key
       // tells no verifier anything it needs.
-      statement = signJwtAs(claims, 'RS256', null,
+      statement = signJwtAs(claims, this.signingAlg(), null,
                             { header: { typ: TYPE } });
     } catch (e) {
       log.debug("Caught in SoftwareStatement.issue(): " +
@@ -926,7 +957,7 @@ class SoftwareStatement {
    * @returns a promise of `issue()`'s answer
    */
   async issueAsync(opts: Json): Promise<Json> {
-    const { log, signJwtAsOffLoop } = this.deps;
+    const { log, signJwtAsOffLoop, signJwtAsAsync, stsCrypto } = this.deps;
     log.debug("Entering SoftwareStatement.issueAsync().");
     const planned = this.draft(opts);
     if (!planned.ok || !planned.claims) {
@@ -936,9 +967,18 @@ class SoftwareStatement {
     const { identifier, claims, options } = planned;
     let statement;
     try {
-      // certificate-header: none — as in issue().
-      statement = await signJwtAsOffLoop(claims, 'RS256', null,
+      // A post-quantum algorithm on libuv's thread pool (#2694); any other
+      // off the event loop for an HSM key, as before.
+      const alg = this.signingAlg();
+      if (stsCrypto.isPqJwsAlg(alg)) {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsAsync(claims, alg, null,
                                          { header: { typ: TYPE } });
+      } else {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsOffLoop(claims, alg, null,
+                                           { header: { typ: TYPE } });
+      }
     } catch (e) {
       log.debug("Caught in SoftwareStatement.issueAsync(): " +
                 ((e && e.message) || e));
@@ -1135,8 +1175,10 @@ class SoftwareStatement {
     let verifies = false;
     let why = '';
     try {
+      // Whatever algorithm it names (#2694), against this realm's own keys.
       helpers.verifyOwnJws(String(statement),
-                           { algorithms: ['RS256'], clockTolerance: 0 });
+                           { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS,
+                             clockTolerance: 0 });
       verifies = true;
     } catch (e) {
       log.debug("Caught in SoftwareStatement.describe(): " +
@@ -1211,5 +1253,6 @@ export = {
   updateProblem: slot.forward('updateProblem'),
   issue: slot.forward('issue'),
   issueAsync: slot.forward('issueAsync'),
+  signingAlg: slot.forward('signingAlg'),
   describe: slot.forward('describe')
 };

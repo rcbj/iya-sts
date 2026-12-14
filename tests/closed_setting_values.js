@@ -209,16 +209,22 @@ function childMain() {
     probe('federation.jwtAlgorithms', function () {
       const fedSp = rq('federation/federation_sp');
       return withDeclared(config, 'federation.jwtAlgorithms', function () {
+        // And an AKP key's own alg (#2685), one per post-quantum name.
         return fedSp.familyAlgorithms('RSA')
-          .concat(fedSp.familyAlgorithms('EC'));
+          .concat(fedSp.familyAlgorithms('EC'))
+          .concat(rq('common/crypto_impl/algorithm_registry')
+            .postQuantumJoseNames().reduce(function (out, alg) {
+              return out.concat(fedSp.familyAlgorithms('AKP', alg));
+            }, []));
       });
     });
     probe('tls.certificateAlgorithms', function () {
-      // tls_server.js builds `rsa` itself and every ML_DSA_OIDS key through
-      // makeMlDsaServerCertificate(); anything else it warns about and skips.
+      // tls_server.js builds every entry of crypto.js's
+      // TLS_CERTIFICATE_ALGORITHMS (#2681: `rsa`, the RSA sizes, the ECDSA
+      // curves, EdDSA and ML-DSA); anything else it warns about and skips.
       // Read from crypto.js rather than by requiring tls_server.js, which is
       // a JavaScript route module that issues certificates at load.
-      return ['rsa'].concat(Object.keys(stsCrypto.ML_DSA_OIDS));
+      return stsCrypto.tlsCertificateAlgorithmIds();
     });
     ['oid4vci.requestEncryptionEncValues',
      'oid4vci.responseEncryptionEncValues'].forEach(function (key) {

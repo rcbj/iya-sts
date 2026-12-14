@@ -610,7 +610,7 @@ class ScepCms {
                 ((e && e.message) || e));
       ski = null;
     }
-    const spki = x509.publicKey.export({ type: 'spki', format: 'der' });
+    const spki = stsCrypto.exportSpkiDer(x509.publicKey);
     log.debug("Leaving ScepCms.describeCertificate().");
     return {
       der: Buffer.from(der),

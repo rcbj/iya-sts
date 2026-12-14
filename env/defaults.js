@@ -86,6 +86,7 @@ var config = {
   security: {
     fileRoots: "/etc/ssl,/etc/pki,/usr/share/ca-certificates,/usr/local/share/ca-certificates,/run/secrets,/var/run/secrets,/etc/sts", // Directories a named file may be read from; restart to apply
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
+    freeFormCredentials: "block",                                                                                                      // A credential in a relayed value
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
@@ -179,6 +180,7 @@ var config = {
     softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
     softwareStatementRequired: false,              // Require a software statement on every registration
     softwareStatementLifetimeS: 31536000,          // Issued software statement lifetime (s)
+    softwareStatementSigningAlg: "RS256",          // Issued software statement signing algorithm
     clientSecretOverlapS: 604800,                  // Keep a rotated client secret working for (seconds)
     clientSecretsMax: 5,                           // Client secrets an application may hold
     clientSecretAutoRotate: "",                    // Rotate these clients' secrets automatically
@@ -250,10 +252,12 @@ var config = {
     expiredTokenRetentionS: 86400,                 // Keep an expired token on /admin/tokens for (seconds)
     accessTokenStatusListTtlS: 60,                 // Access-token status list time to live (s)
     accessTokenStatusListLifetimeS: 3600,          // Access-token status list lifetime (s)
+    accessTokenStatusListSigningAlg: "RS256",      // Access-token status list signing algorithm
     maxRevokedJtis: 100000,                        // Most revoked token ids kept per realm
     clockSkewS: 30,                                // Token clock skew (s)
     redirectUris: "",                              // Registered redirect URIs
     loopbackPortWildcard: true,                    // Loopback port wildcard
+    refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
     refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
@@ -306,36 +310,36 @@ var config = {
 
   // --- Federation ------------------------------------------------------
   federation: {
-    allowUntypedLogoutToken: false,                                          // Accept a partner's Logout Token with no explicit type
-    maxPartnerAuthAgeS: 0,                                                   // Oldest partner authentication accepted (s)
-    allowAssertionWithoutAudience: false,                                    // Accept an assertion that names no audience
-    enabled: true,                                                           // Federation endpoints answer
-    max: 50,                                                                 // Relationships remembered
-    usernamePrefix: "",                                                      // Prefix for federated usernames
-    loginButtons: true,                                                      // Offer partners at the sign-in screen
-    consumerProviders: false,                                                // Consumer and social identity providers
-    connectRecentAuthMinutes: 10,                                            // Connecting a provider: how recent the sign-in must be (min)
-    consumerProvisionCap: 10000,                                             // Consumer providers: accounts each may create
-    outbound: true,                                                          // Make back-channel requests to partners
-    outboundTimeoutMs: 15000,                                                // Back-channel timeout (ms)
-    outboundMaxSockets: 64,                                                  // Outbound connections per destination
-    outboundMaxTotalSockets: 1024,                                           // Outbound connections in all
-    outboundDeadlineMs: 120000,                                              // Outbound overall deadline (ms)
-    outboundConnectTimeoutMs: 10000,                                         // Outbound connect timeout (ms)
-    outboundAllowHttp: false,                                                // Allow http:// to a partner (development only)
-    outboundSkipTlsVerification: false,                                      // Skip TLS verification to a partner (development only)
-    outboundCaFile: "",                                                      // CA certificates for outbound requests
-    requestTtlMin: 10,                                                       // Outbound request lifetime (minutes)
-    maxContexts: 500,                                                        // Sign-ins in flight per realm
-    maxApplicationLength: 256,                                               // Longest application a sign-in may name
-    maxApplicationUse: 64,                                                   // Per-application counters kept per relationship
-    releaseIndexTtlMs: 5000,                                                 // Release-policy index lifetime (ms)
-    maxResponseBytes: 262144,                                                // Largest back-channel response (bytes)
-    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512",  // Algorithms accepted on a partner's JWT
-    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified", // NameIDFormat in this service's SP metadata
-    atprotoPlcDirectory: "https://plc.directory",                            // PLC directory for Bluesky sign-ins
-    encryptionKeyGraceS: 86400,                                              // Previous encryption key kept for (seconds)
-    clientCertificateRenewDays: 30                                           // Renew a FAPI client certificate this many days before it expires
+    allowUntypedLogoutToken: false,                                                                                                                                                                                                                                // Accept a partner's Logout Token with no explicit type
+    maxPartnerAuthAgeS: 0,                                                                                                                                                                                                                                         // Oldest partner authentication accepted (s)
+    allowAssertionWithoutAudience: false,                                                                                                                                                                                                                          // Accept an assertion that names no audience
+    enabled: true,                                                                                                                                                                                                                                                 // Federation endpoints answer
+    max: 50,                                                                                                                                                                                                                                                       // Relationships remembered
+    usernamePrefix: "",                                                                                                                                                                                                                                            // Prefix for federated usernames
+    loginButtons: true,                                                                                                                                                                                                                                            // Offer partners at the sign-in screen
+    consumerProviders: false,                                                                                                                                                                                                                                      // Consumer and social identity providers
+    connectRecentAuthMinutes: 10,                                                                                                                                                                                                                                  // Connecting a provider: how recent the sign-in must be (min)
+    consumerProvisionCap: 10000,                                                                                                                                                                                                                                   // Consumer providers: accounts each may create
+    outbound: true,                                                                                                                                                                                                                                                // Make back-channel requests to partners
+    outboundTimeoutMs: 15000,                                                                                                                                                                                                                                      // Back-channel timeout (ms)
+    outboundMaxSockets: 64,                                                                                                                                                                                                                                        // Outbound connections per destination
+    outboundMaxTotalSockets: 1024,                                                                                                                                                                                                                                 // Outbound connections in all
+    outboundDeadlineMs: 120000,                                                                                                                                                                                                                                    // Outbound overall deadline (ms)
+    outboundConnectTimeoutMs: 10000,                                                                                                                                                                                                                               // Outbound connect timeout (ms)
+    outboundAllowHttp: false,                                                                                                                                                                                                                                      // Allow http:// to a partner (development only)
+    outboundSkipTlsVerification: false,                                                                                                                                                                                                                            // Skip TLS verification to a partner (development only)
+    outboundCaFile: "",                                                                                                                                                                                                                                            // CA certificates for outbound requests
+    requestTtlMin: 10,                                                                                                                                                                                                                                             // Outbound request lifetime (minutes)
+    maxContexts: 500,                                                                                                                                                                                                                                              // Sign-ins in flight per realm
+    maxApplicationLength: 256,                                                                                                                                                                                                                                     // Longest application a sign-in may name
+    maxApplicationUse: 64,                                                                                                                                                                                                                                         // Per-application counters kept per relationship
+    releaseIndexTtlMs: 5000,                                                                                                                                                                                                                                       // Release-policy index lifetime (ms)
+    maxResponseBytes: 262144,                                                                                                                                                                                                                                      // Largest back-channel response (bytes)
+    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,ML-DSA-44,ML-DSA-65,ML-DSA-87,SLH-DSA-SHA2-128s,SLH-DSA-SHAKE-128s,ML-DSA-44-ES256,ML-DSA-65-ES256,ML-DSA-65-ES384,ML-DSA-87-ES384,ML-DSA-44-Ed25519,ML-DSA-65-Ed25519,ML-DSA-87-Ed448", // Algorithms accepted on a partner's JWT
+    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified",                                                                                                                                                                                       // NameIDFormat in this service's SP metadata
+    atprotoPlcDirectory: "https://plc.directory",                                                                                                                                                                                                                  // PLC directory for Bluesky sign-ins
+    encryptionKeyGraceS: 86400,                                                                                                                                                                                                                                    // Previous encryption key kept for (seconds)
+    clientCertificateRenewDays: 30                                                                                                                                                                                                                                 // Renew a FAPI client certificate this many days before it expires
   },
 
   // --- Web security ----------------------------------------------------
@@ -453,6 +457,7 @@ var config = {
   gnap: {
     enabled: true,                                                         // Run the GNAP authorization server
     accessTokenFormat: "jwt-signed",                                       // Default access token format
+    accessTokenSigningAlg: "default",                                      // JWT access token signing algorithm
     tokenFormats: "jwt-signed,jwt-encrypted,macaroon,biscuit,zcap",        // Token formats offered
     zcapCryptosuite: "eddsa-jcs-2022",                                     // ZCAP proof suite
     accessTokenLifetimeS: 3600,                                            // Access token lifetime (seconds)
@@ -695,6 +700,7 @@ var config = {
     signingKeyStore: "software",               // Where a realm's signing keys are made
     signingKeyToken: "",                       // The HSM token signing keys are made on; restart to apply
     pkcs11SynchronousSign: false,              // Allow blocking PKCS#11 calls
+    pkcs11CompositeKeys: false,                // Make composite keys in the HSM
     cellKekProvider: "none",                   // Where the cell key-encryption key is read from; restart to apply
     cellKekRef: "",                            // The cell key-encryption key's location; restart to apply
     cellKekField: "",                          // The field the cell key is in; restart to apply
@@ -1191,6 +1197,7 @@ var config = {
     mdocAgeThresholds: "18,21",                                        // mdoc age-over thresholds
     mdocIssuingCountry: "US",                                          // mdoc issuing country
     mdocIssuingAuthority: "Iya STS",                                   // mdoc issuing authority
+    mdocSigningAlgorithm: "ES256",                                     // mdoc signature algorithm
     credentialCertificateHeader: "x5c",                                // Credential certificate header
     trustedListCertificateHeader: "x5c",                               // Trusted list certificate header
     trustedListTerritory: "",                                          // Trusted list scheme territory

@@ -94,8 +94,9 @@ const DECLARABLE_CLAIMS: string[] = Object.keys(SCOPE_OF_CLAIM);
 // attribute on the application, by claim set id: the five sets #495 gave an
 // application rows and a selection of. NOT the Kerberos PAC set (#493): a
 // service ticket's claims are its TGT's with the application's rows over
-// them, merged inside the KDC's `claimsForTicket()`, which is a vendored
-// file this repository may not edit (`kerberos/CLAUDE.md`).
+// them, merged inside the KDC's `claimsForTicket()`
+// (`kerberos/krb5_kdc.js`, this service's own since #1280, not
+// re-synced), rather than in this table.
 const COMBINE_ATTRIBUTES: Record<string, string> = {
   access_token: 'oauthClaimsCombineAccessToken',
   id_token: 'oauthClaimsCombineIdToken',

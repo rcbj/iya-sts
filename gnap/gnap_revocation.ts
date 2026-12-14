@@ -595,7 +595,7 @@ class GnapRevocation {
         // A certificate's key, matched to a device's `jwk` key too.
         if (described.format !== 'jwk') {
           out.push(stsCrypto.jwkThumbprint(
-            described.publicKey.export({ format: 'jwk' })));
+            stsCrypto.exportJwk(described.publicKey)));
         }
         out.push(stsCrypto.publicKeySpkiThumbprint(described.publicKey));
       } catch (e) {

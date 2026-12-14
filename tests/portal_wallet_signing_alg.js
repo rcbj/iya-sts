@@ -96,20 +96,27 @@ function childMain() {
       .filter(function (a) {
         return a.alg === 'ML-DSA-44';
       })[0] || {};
+    // ML-DSA is published (RFC 9964); SLH-DSA in JOSE is still a draft.
+    const slhdsa = (byId.IdentityCredential.signingAlgs || [])
+      .filter(function (a) {
+        return a.alg === 'SLH-DSA-SHA2-128s';
+      })[0] || {};
     note(sd[0] === configured &&
          byId.IdentityCredential.defaultSigningAlg === configured &&
          sd.indexOf('ES256') > 0 && sd.indexOf('ML-DSA-44') > 0 &&
          sd.indexOf('SLH-DSA-SHA2-128s') > 0 &&
          sd.indexOf('ML-DSA-44-ES256') > 0 && sd.indexOf('HS256') < 0 &&
-         /draft/.test(String(mldsa.spec)) &&
+         String(mldsa.spec) === 'RFC 9964' &&
+         /draft/.test(String(slhdsa.spec)) &&
          JSON.stringify(ldp) === JSON.stringify(['bbs-2023']) &&
          did[0] === configured && did.indexOf('RS256') >= 0 &&
          did.length === (configured === 'RS256' ? 1 : 2),
          '1a. each configuration names its algorithms, the configured one ' +
-         'first: every JOSE one (PQC drafts named as drafts), the DID-named ' +
+         'first: every JOSE one (ML-DSA as RFC 9964, PQC drafts named as ' +
+         'drafts), the DID-named ' +
          'one\'s two keys, and bbs-2023 for ldp_vc',
          JSON.stringify({ configured: configured, sd: sd.length, did: did,
-                          ldp: ldp, mldsa: mldsa }));
+                          ldp: ldp, mldsa: mldsa, slhdsa: slhdsa }));
     const meta = await w.request('GET',
                                  '/.well-known/openid-credential-issuer');
     const supported = (meta.json &&

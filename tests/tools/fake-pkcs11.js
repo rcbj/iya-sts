@@ -21,6 +21,17 @@
 // the binding can be told to lose every session (`loseDevice()`), which is
 // what a connector restart looks like from the client.
 //
+// ML-DSA (#2637), only when asked (`pq: true`): CKM_ML_DSA_KEY_PAIR_GEN
+// with the parameter set on the key (CKA_PARAMETER_SET) and CKM_ML_DSA,
+// signed by @noble/post-quantum inside the fake, hedged. With
+// `contextParams: true` the binding also declares
+// `CK_PARAMS_SIGN_ADDITIONAL_CONTEXT`, the parameter type a PKCS#11 3.2
+// binding would carry for CK_SIGN_ADDITIONAL_CONTEXT, and C_Sign signs with
+// its `context`; without it a parameter is refused (CKR_MECHANISM_PARAM_
+// INVALID), as pkcs11js 2.1.7, which has no such type, would leave a
+// module unable to receive one. No real module or binding offers both
+// today, which is why this exists.
+//
 // It is a TEST'S fake: it holds the PKCS#11 numbers it needs, and nothing
 // in the service requires it.
 // ---------------------------------------------------------------------------
@@ -35,7 +46,13 @@ const CKM = { AES_KEY_GEN: 0x1080, AES_GCM: 0x1087, KWP: 0x210a,
               YUBICO_CCM: 0xd9554204, RSA_GEN: 0x0, EC_GEN: 0x1040,
               ED_GEN: 0x1055, ECDSA: 0x1041, EDDSA: 0x1057,
               RS256: 0x40, RS384: 0x41, RS512: 0x42, PS256: 0x43,
-              PS384: 0x44, PS512: 0x45, OAEP: 0x9, ECDH: 0x1050 };
+              PS384: 0x44, PS512: 0x45, OAEP: 0x9, ECDH: 0x1050,
+              ML_DSA_GEN: 0x1c, ML_DSA: 0x1d };
+const CKA_PARAMETER_SET = 0x61d;
+// CKP_ML_DSA_44/65/87, and the noble implementation of each.
+const ML_DSA_SETS = { 1: 'ml_dsa44', 2: 'ml_dsa65', 3: 'ml_dsa87' };
+// The parameter type a 3.2 binding would declare, when asked for.
+const CK_PARAMS_SIGN_ADDITIONAL_CONTEXT = 0x7001;
 const FLAGS = { ENCRYPT: 0x100, DECRYPT: 0x200, SIGN: 0x800, WRAP: 0x20000,
                 UNWRAP: 0x40000, GENERATE_PAIR: 0x10000, GENERATE: 0x8000 };
 const CURVES = { '06082a8648ce3d030107': 'prime256v1',
@@ -93,11 +110,13 @@ function norm(type, value) {
  *
  * @param options - `{ modulePath, tokens: [{ label, serial, pin, mechs }] }`
  *   where `mechs` is a list of mechanism numbers (all when absent)
- * @returns the binding, with `state`, `addSecretKey()`, `loseDevice()` and
- *   `breakAlways()` for the test
+ * @returns the binding, with `state`, `addSecretKey()`, `loseDevice()`,
+ *   `breakAlways()` and `failGenerate()` for the test
  */
 function fakeBinding(options) {
   const o = options || {};
+  const pqMechs = o.pq ? [[CKM.ML_DSA_GEN, FLAGS.GENERATE_PAIR],
+                          [CKM.ML_DSA, FLAGS.SIGN]] : [];
   const state = {
     modulePath: o.modulePath || '/fake/libfake-pkcs11.so',
     initialized: false,
@@ -105,8 +124,10 @@ function fakeBinding(options) {
                                                                          i) {
       return { label: t.label, serial: t.serial || ('S' + i), pin: t.pin,
                mechs: t.mechs ? new Map(t.mechs.map(function (m) {
-                 return [m, ALL_MECHS.get(m) || 0];
-               })) : new Map(ALL_MECHS),
+                 return [m, ALL_MECHS.get(m) || (m === CKM.ML_DSA_GEN
+                   ? FLAGS.GENERATE_PAIR : m === CKM.ML_DSA ? FLAGS.SIGN
+                     : 0)];
+               })) : new Map(Array.from(ALL_MECHS).concat(pqMechs)),
                objects: new Map(), loggedIn: false };
     }),
     sessions: new Map(),
@@ -121,6 +142,8 @@ function fakeBinding(options) {
     asyncDelayMs: 0,
     refuseBlocking: false,
     blockingCalls: [],
+    // The context every CKM_ML_DSA signature was asked with (#2637).
+    mlDsaContexts: [],
     calls: []
   };
 
@@ -480,7 +503,29 @@ function fakeBinding(options) {
     if (!t.mechs.has(mech.mechanism)) {
       fail('CKR_MECHANISM_INVALID', 0x70);
     }
+    if (state.failGenerate === mech.mechanism) {
+      fail('CKR_DEVICE_MEMORY', 0x31);
+    }
     let pair;
+    if (mech.mechanism === CKM.ML_DSA_GEN) {
+      const set = pubT.filter(function (a) {
+        return a.type === CKA_PARAMETER_SET;
+      })[0];
+      const name = set ? ML_DSA_SETS[Number(set.value)] : null;
+      if (!name) {
+        fail('CKR_TEMPLATE_INCOMPLETE', 0xd0);
+      }
+      const made = require('@noble/post-quantum/ml-dsa.js')[name]
+        .keygen(nodeCrypto.randomBytes(32));
+      const rawPub = Buffer.from(made.publicKey);
+      const pubH = addObject(t, pubT.concat([{ type: CKA.CLASS, value: 2 }]),
+                             { secret: rawPub });
+      const privH = addObject(t, privT.concat([{ type: CKA.CLASS,
+                                                 value: 3 }]),
+        { privateKey: { mldsa: name,
+                        secretKey: Buffer.from(made.secretKey) } });
+      return { publicKey: pubH, privateKey: privH };
+    }
     if (mech.mechanism === CKM.RSA_GEN) {
       const bits = pubT.filter(function (a) {
         return a.type === CKA.MODULUS_BITS;
@@ -569,6 +614,21 @@ function fakeBinding(options) {
       fail('CKR_OPERATION_NOT_INITIALIZED', 0x91);
     }
     const m = op.mech.mechanism;
+    if (m === CKM.ML_DSA) {
+      const param = op.mech.parameter;
+      if (param && (!o.contextParams ||
+                    param.type !== CK_PARAMS_SIGN_ADDITIONAL_CONTEXT)) {
+        fail('CKR_MECHANISM_PARAM_INVALID', 0x71);
+      }
+      if (!op.key.mldsa) {
+        fail('CKR_KEY_TYPE_INCONSISTENT', 0x63);
+      }
+      state.mlDsaContexts.push(param ? Buffer.from(param.context) : null);
+      const prim = require('@noble/post-quantum/ml-dsa.js')[op.key.mldsa];
+      return Buffer.from(prim.sign(op.key.secretKey, Buffer.from(data),
+                                   param ? Buffer.from(param.context)
+                                         : undefined));
+    }
     const hashes = { [CKM.RS256]: 'sha256', [CKM.RS384]: 'sha384',
                      [CKM.RS512]: 'sha512', [CKM.PS256]: 'sha256',
                      [CKM.PS384]: 'sha384', [CKM.PS512]: 'sha512' };
@@ -599,6 +659,8 @@ function fakeBinding(options) {
     CK_PARAMS_RSA_PSS: 5,
     CK_PARAMS_RSA_OAEP: 4,
     CK_PARAMS_EC_DH: 6,
+    CK_PARAMS_SIGN_ADDITIONAL_CONTEXT: o.contextParams
+      ? CK_PARAMS_SIGN_ADDITIONAL_CONTEXT : undefined,
     // A key made by the first cut of #1955 P8: CKA_DECRYPT and CKA_DERIVE
     // taken away, as they were never set.
     withoutDecrypt: function (handle) {
@@ -639,6 +701,12 @@ function fakeBinding(options) {
     // The device stays away until put back.
     breakAlways: function (down) {
       state.down = down ? 1 : 0;
+    },
+    // A generation with this mechanism fails (CKR_DEVICE_MEMORY, a full
+    // token) until `failGenerate(null)`: the second half of a composite
+    // that cannot be made (#2637).
+    failGenerate: function (mechanism) {
+      state.failGenerate = mechanism === null ? null : Number(mechanism);
     },
     // Asynchronous calls settle `ms` later on a timer, and a blocking
     // C_Sign, C_Decrypt (RSA) or C_DeriveKey throws (#1955 P8 follow-up);

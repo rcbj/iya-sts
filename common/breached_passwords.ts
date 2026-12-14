@@ -26,7 +26,9 @@
 // path segment computed here. It goes through `federation_http.ts`'s
 // `fetchPublished()`, so `federation.outbound` switches it off with every
 // other outbound request and product mode verifies its TLS (#171). The root
-// CLAUDE.md's list of addresses the service dials names it.
+// CLAUDE.md's list of addresses the service dials names it. Its host is
+// admitted for this request by the setting itself (`ownDownload`, #2619),
+// never for another caller dialling the same host.
 //
 // **HOW IT IS USED, WITHOUT MAKING EVERY PASSWORD DOOR ASYNCHRONOUS.**
 // `screen(password)` asks (a range answer is cached per prefix for
@@ -266,8 +268,12 @@ class BreachedPasswords {
       const base = String(config.value('risk.breachApiUrl') || '');
       let answer: Json = null;
       try {
+        // `ownDownload` (#2619): this setting admits its own host for this
+        // request, whether or not `security.outboundAllowedHosts` names it;
+        // every other rule of `fetchPublished()` still applies.
         answer = await fetch(base + prefix, { accept: 'text/plain',
-          timeoutMs: Number(config.value('risk.breachTimeoutMs')) });
+          timeoutMs: Number(config.value('risk.breachTimeoutMs')),
+          ownDownload: 'risk.breachApiUrl' });
       } catch (e) {
         log.debug("Caught in BreachedPasswords.screen(): " +
                   ((e && e.message) || e));

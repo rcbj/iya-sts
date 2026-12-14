@@ -321,10 +321,12 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `tags`?: ({`name`?: string})[];
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `components`?: unknown
   },
@@ -3743,9 +3745,17 @@ op `getSigningKeys`(`responses/200/content/application~1json/schema`: WithUserna
 
   
 
-@js(#{`description`:"For `generate-tls-client`: the key algorithm."}) @hoisted union post_account_api_signing_key_b_application_json_key_alg_h293 {
+// The key algorithms are the PKI's, written at build time (#2694): a
+// signing key pair (`generate`) may be any the realm's floors admit, which
+// `GET /account-api/signing-key` lists per profile as `keyAlgs`, post-quantum
+// ones among them; a TLS client certificate is held to its own four.
+@js(#{
+    `$enumFrom`:#{`module`:"common/crypto_impl/algorithm_registry.js",`export`:"PKI_KEY_ALGORITHMS"}
+  }) @hoisted scalar PkiKeyAlgorithmId extends string;
+
+@js(#{`description`:"For `generate-tls-client` (rsa-2048, rsa-3072, ec-p256 or ec-p384) and `generate` (one of the profile's `keyAlgs`; empty is the certificate authority's): the key algorithm."}) @hoisted union post_account_api_signing_key_b_application_json_key_alg_h293 {
     EmptyText,
-    "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"
+    PkiKeyAlgorithmId
   }
 
   

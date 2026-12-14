@@ -10,6 +10,12 @@
 // EvidenceRecord and the exact DER object whose existence was timestamped.
 // Timestamp renewal extends the first ArchiveTimeStampChain by timestamping
 // the prior TSA token, as RFC 4998 section 5.2 specifies.
+//
+// A TSA that signs with an RFC 10082 composite (ML-DSA-87-ES384,
+// ML-DSA-65-ES384 or ML-DSA-65-ES256; #2636) is verified too: pkijs chains
+// the signer's certificate, and `crypto.js`'s `cmsCompositeVerify()` checks
+// the signature, refusing it while `keys.postQuantumSigning` is off. Every
+// other algorithm is pkijs's, as it was.
 
 import helpers = require('./helpers');
 import config = require('./config');
@@ -275,16 +281,29 @@ class PasskeyEvidence {
                       'evidence.');
     }
     const trust = pemCertificates(anchors);
-    // pkijs will not verify an id-ct-TSTInfo token until the stamped
-    // bytes are supplied, and it reports that as a missing detached
-    // input. The imprint check above is the same comparison; this
-    // argument is what lets the CMS signature and the chain run.
-    const verified = await signed.verify({ signer: 0,
-      data: bytes(data), trustedCerts: trust, checkChain: true,
-      checkDate: info.genTime });
-    if (verified !== true) {
-      throw new Error('The timestamp token signature or TSA chain did not ' +
-                      'verify against the configured trust anchors.');
+    const signerAlgorithm = signed.signerInfos && signed.signerInfos[0]
+      ? String(signed.signerInfos[0].signatureAlgorithm.algorithmId) : '';
+    if (crypto.cmsCompositeSignature(signerAlgorithm)) {
+      // An RFC 10082 composite TSA (#2636): pkijs cannot verify one, so the
+      // chain is pkijs's and the signature `crypto.js`'s one composite
+      // verifier, over the token's bytes as they arrived.
+      // `any`: asn1js types valueBlock as a union of every block, and the
+      // TimeStampResp above has already been read as a SEQUENCE.
+      const parts = (decoded.result as any).valueBlock.value;
+      await PasskeyEvidence.verifyCompositeToken(Buffer.from(
+        parts[1].valueBeforeDecodeView), signed, trust, info.genTime);
+    } else {
+      // pkijs will not verify an id-ct-TSTInfo token until the stamped
+      // bytes are supplied, and it reports that as a missing detached
+      // input. The imprint check above is the same comparison; this
+      // argument is what lets the CMS signature and the chain run.
+      const verified = await signed.verify({ signer: 0,
+        data: bytes(data), trustedCerts: trust, checkChain: true,
+        checkDate: info.genTime });
+      if (verified !== true) {
+        throw new Error('The timestamp token signature or TSA chain did ' +
+                        'not verify against the configured trust anchors.');
+      }
     }
     const signerCert = PasskeyEvidence.signerCertificate(signed);
     const eku = signerCert && (signerCert.extensions || []).filter(
@@ -319,6 +338,64 @@ class PasskeyEvidence {
       renewAfter: Math.max(info.genTime.getTime() + DAY_MS,
                            expiry - 30 * DAY_MS),
       toSchema: () => content.toSchema() };
+  }
+
+  /**
+   * Verifies a timestamp token signed with an RFC 10082 composite (#2636):
+   * one SignerInfo with signed attributes (RFC 3161 section 2.4.2), the
+   * signer's certificate chained by pkijs to the configured anchors at the
+   * token's genTime, and the composite signature by `crypto.js`, which also
+   * refuses it while `keys.postQuantumSigning` is off. A chain whose
+   * authorities are composite does not verify: pkijs cannot check their
+   * signatures, and nothing here pretends to.
+   */
+  private static async verifyCompositeToken(tokenDer: Buffer, signed: any,
+      trust: any[], at: Date): Promise<void> {
+    log.debug('Entering PasskeyEvidence.verifyCompositeToken().');
+    const read = crypto.pkinitReadSignedData(tokenDer);
+    if (read.signerInfos.length !== 1) {
+      log.debug('Leaving PasskeyEvidence.verifyCompositeToken(). Signers.');
+      throw new Error('The timestamp token has ' + read.signerInfos.length +
+                      ' signers; RFC 3161 section 2.4.2 requires one.');
+    }
+    const signer = read.signerInfos[0];
+    const leaf = read.certificates.filter(function (one: Buffer): boolean {
+      return crypto.pkinitSignerIdentifies(signer.sid, one);
+    })[0];
+    if (!leaf) {
+      log.debug('Leaving PasskeyEvidence.verifyCompositeToken(). No leaf.');
+      throw new Error('The timestamp token does not carry its signer\'s ' +
+                      'certificate.');
+    }
+    const engine = new pkijs.CertificateChainValidationEngine({
+      trustedCerts: trust,
+      certs: (signed.certificates || []).filter(function (one: any) {
+        return one instanceof pkijs.Certificate;
+      }),
+      checkDate: at
+    });
+    let chained: any = null;
+    try {
+      chained = await engine.verify();
+    } catch (e) {
+      log.debug('Caught in PasskeyEvidence.verifyCompositeToken(): ' +
+                ((e && e.message) || e));
+      chained = null;
+    }
+    if (!chained || chained.result !== true) {
+      log.debug('Leaving PasskeyEvidence.verifyCompositeToken(). Chain.');
+      throw new Error('The composite timestamp signer\'s chain did not ' +
+                      'verify against the configured trust anchors.');
+    }
+    const verified = crypto.cmsCompositeVerify(read, signer, leaf,
+                                               { requireSignedAttrs: true });
+    if (!verified.ok) {
+      log.debug('Leaving PasskeyEvidence.verifyCompositeToken(). ' +
+                verified.reason);
+      throw new Error('The timestamp token signature did not verify: ' +
+                      verified.why + '.');
+    }
+    log.debug('Leaving PasskeyEvidence.verifyCompositeToken().');
   }
 
   private static signerCertificate(signed: any): any {

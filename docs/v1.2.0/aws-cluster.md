@@ -439,7 +439,7 @@ members ─443──▶ NAT gateway (one fixed address) ────────
 ### Choosing how the members authenticate
 
 `PEP_MODE` picks one of the two arrangements in
-[One certificate per instance, or one shared](remote-pep.md#one-certificate-per-instance-or-one-shared):
+[One entry per instance, or one shared](remote-pep.md#one-entry-per-instance-or-one-shared):
 
 | `PEP_MODE` | Members | Rows on the console |
 |---|---|---|

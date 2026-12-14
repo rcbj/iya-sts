@@ -30,13 +30,13 @@
 // leaf whose issuer is gone is a leaf that stopped verifying and there is no
 // honest way to hide that.
 //
-// The three tiers are the debugger's own `root-ca`, `intermediate-ca` and
-// `issuing-ca` PROFILES, taken from `common/crypto_impl/x509.js` rather than
-// written out again — same `pathLen` (null, 1, 0), same key usages, same
-// default lifetimes. That module is byte-identical to the parent project's, so
-// a certificate issued here and one issued on that project's PKI / X.509 page
-// are built by ONE encoder, and a difference between them is a difference in
-// the arguments rather than in two implementations that drifted.
+// The three tiers are the `root-ca`, `intermediate-ca` and `issuing-ca`
+// PROFILES, taken from `common/crypto_impl/x509.js` rather than written
+// out again — same `pathLen` (null, 1, 0), same key usages, same default
+// lifetimes. That module is this service's own since #1280, previously a
+// copy of the parent project's, and it is not re-synced. A certificate
+// issued here is built by that one encoder, so a difference is a
+// difference in the arguments rather than in two implementations here.
 //
 // ---------------------------------------------------------------------------
 // WHERE THE PRIVATE KEYS LIVE, AND WHY IT IS NOT A STORE OF THIS MODULE'S OWN.
@@ -71,10 +71,12 @@
 // signing key" and the second one unreadable.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `crypto`,
-// `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs`
-// and four vendored modules (`x509`, `key_material`, `pqc_x509`, `pqc`) —
-// none of which requires it back — so it is a LEAF and anything here may
-// require it.
+// `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities` and
+// `pkijs` — none of which requires it back — so it is a LEAF and anything
+// here may require it. The engines (`x509`, `key_material`, `pqc_x509`,
+// `pqc`) are not required here: they are reached through `crypto.js`
+// (#2647 P3). They are this service's own since #1280 (`pqc.js` and
+// `pqc_x509.js` since #363), previously copies, and are not re-synced.
 // ===========================================================================
 
 // A LOGGER OF ITS OWN rather than helpers.js's, for `keystore.js`'s reason one
@@ -97,8 +99,8 @@ const log = bunyan.createLogger({
 // THE ONE PLACE THIS SERVICE SIGNS AND HASHES. Used here for the thumbprints,
 // the JWK canonicalisation, and since #453 for every certificate parse, key
 // import and digest this file makes — node's own `crypto` is not required
-// here. The certificate encoding is the vendored module's, which is the point
-// of vendoring it.
+// here. The certificate encoding is x509.js's, reached through crypto.js
+// (below). One encoder, not a second written in this file.
 const stsCrypto = require('./crypto');
 const keystore = require('./keystore');
 const realms = require('./realms');
@@ -120,17 +122,14 @@ const mode = require('./mode');
 // merge. A LEAF (`config` and bunyan), already loaded through `keystore.js`,
 // which requires it at load.
 const pkiMerge = require('./pki_merge');
-// The debugger's own PKI code, byte-identical. DO NOT EDIT THEM HERE — see
-// `common/crypto_impl/CLAUDE.md`.
-const x509 = require('./crypto_impl/x509');
+// NO ENGINE IS REQUIRED HERE (#2647 P3, 2026-12-11). The X.509 encoder
+// (`x509.js`), the key material (`key_material.js`) and the post-quantum
+// encodings (`pqc.js`, `pqc_x509.js`) are reached through `crypto.js`, whose
+// `x509…`, `keyMaterial…`, `pqcX509…` and `pqc…` functions and tables are
+// those engines' own, forwarded unchanged (`crypto_impl/door_pki.js`). The
+// one engine file required is the algorithm registry, which is pure data
+// (#2647's rule 2 names it as the exception).
 const algorithmRegistry = require('./crypto_impl/algorithm_registry');
-const keyMaterial = require('./crypto_impl/key_material');
-// The X.509 binding of the post-quantum algorithms, and the algorithm table it
-// rests on — for ONE thing: writing the SubjectPublicKeyInfo of a
-// post-quantum JOSE key this service holds, so that key can be certified.
-// See `PQ_JOSE_IN_X509` below for what may cross and what may not.
-const pqcX509 = require('./crypto_impl/pqc_x509');
-const pqc = require('./crypto_impl/pqc');
 // An npm leaf, for one reading node cannot make: the SubjectPublicKeyInfo of a
 // certificate whose key OpenSSL does not parse, which `certificateHoldsKey()`
 // compares against a registered post-quantum JWK.
@@ -140,7 +139,14 @@ const pkijs = require('pkijs');
 // does not hold through the slot this module fills, here at load — the
 // reference test and the token's signature, both `crypto.js`'s. x509.js's
 // header argues the slot; `pki_revocation.js` reaches it through x509.js.
-x509.setExternalSigner({
+// The fill goes through `crypto.js`'s `x509SetExternalSigner()` (#2647 P3):
+// the slot stays in `x509.js`, and this module still fills it. `crypto.js`
+// could fill it at its own load — the signer is its own `isHsmKey()` and
+// `hsmX509SignatureAsync()` — but that would install it earlier and in
+// every process that loads `crypto.js`, which is a change of WHEN, and P3
+// changes no behaviour. So the one wiring call stays here, at this
+// module's load, as before.
+stsCrypto.x509SetExternalSigner({
   holds: function (privatePem) {
     log.debug("Entering holds().");
     log.debug("Leaving holds().");
@@ -160,10 +166,10 @@ const asn1js = require('asn1js');
 const capabilities = require('../cluster/cluster_capabilities');
 
 // ---------------------------------------------------------------------------
-// THE THREE TIERS. The `profile` names an entry in the vendored module's
-// PROFILES table, which is where the basicConstraints, the key usages and the
-// default lifetime come from — so a change to what an Intermediate CA IS
-// happens in one place and reaches the debugger's page and this one together.
+// THE THREE TIERS. The `profile` names an entry in `x509.js`'s PROFILES
+// table, which is where the basicConstraints, the key usages and the
+// default lifetime come from, so a change to what an Intermediate CA IS
+// happens in that one table.
 //
 // `order` is the position from the ROOT downwards, which is the order they are
 // built in and the reverse of the order they are sent in a chain. Both
@@ -172,7 +178,8 @@ const capabilities = require('../cluster/cluster_capabilities');
 // ---------------------------------------------------------------------------
 /**
  * The three tiers of the hierarchy (Root, Intermediate, Issuing), each with
- * the vendored profile it is issued under and its `order` from the Root down.
+ * the `x509.js` profile it is issued under and its `order` from the Root
+ * down.
  */
 const TIERS = [
   { id: 'root', order: 0, profile: 'root-ca', label: 'Root CA',
@@ -277,7 +284,7 @@ const USE_CASES = [
   { id: 'jose', scope: 'realm', label: 'JOSE signing',
     cn: 'JOSE Signing CA',
     what: 'The keys this realm signs JWTs with — the RSA key behind RS256, ' +
-          'the four ECDSA curves, both Edwards curves, and the eleven ' +
+          'the four ECDSA curves, both Edwards curves, and the twelve ' +
           'post-quantum keys when they are made. What a client verifies ' +
           'against /oauth2/jwks.' },
   { id: 'xml', scope: 'realm', label: 'XML signing',
@@ -351,7 +358,7 @@ const USE_CASES = [
   // **AND A USE CASE WITH A KEY ALGORITHM OF ITS OWN** (the TLS listeners'
   // and SCEP's are the others, since #2529), for the reason
   // `spiffe/spiffe_ca.ts`'s header gives at length and which is why the
-  // vendored encoder is here at all: EC P-256 is what SPIRE issues and what
+  // `x509.js` is here at all: EC P-256 is what SPIRE issues and what
   // the X509-SVID specification recommends, and `node-forge` — what this
   // service used before that module arrived — cannot sign with an EC key at
   // all. It is a PREFERENCE and not an override: an operator who chose an
@@ -717,7 +724,7 @@ const DEFAULT_ORGANISATION = 'iya-sts';
 // over the preTBSCertificate — made with that key's private half. The
 // extensions are non-critical, so a validator that has never heard of them
 // sees an ordinary classical chain; one that has, checks both. The encoder
-// and the verifier are the vendored `x509.js`'s (`issueCertificate()`'s
+// and the verifier are `x509.js`'s (`issueCertificate()`'s
 // `subjectAltPublicKey` and `altSignature`, `verifyChain()`'s
 // `link.alternative`); what is HERE is which key, where it is held, and the
 // policy `alternativeProblem()` enforces.
@@ -741,8 +748,8 @@ const DEFAULT_ALTERNATIVE_KEY_ALG = 'none';
  */
 function alternativeKeyAlgs() {
   log.debug("Entering alternativeKeyAlgs().");
-  const out = keyMaterial.keyAlgIds().filter(function (id) {
-    const desc = keyMaterial.keyAlg(id);
+  const out = stsCrypto.keyMaterialKeyAlgIds().filter(function (id) {
+    const desc = stsCrypto.keyMaterialKeyAlg(id);
     return !!desc && desc.kind === 'pqc' && desc.use === 'sig' &&
            (desc.family === 'ML-DSA' || desc.family === 'SLH-DSA');
   });
@@ -822,7 +829,7 @@ async function issueSigned(ca, altSigner, spec) {
       full.issuer = Object.assign({}, spec.issuer,
                                   { privateKeyPem: key.key });
     }
-    const issued = await x509.issueCertificate(full);
+    const issued = await stsCrypto.x509IssueCertificate(full);
     log.debug("Leaving issueSigned().");
     return issued;
   } finally {
@@ -840,10 +847,12 @@ async function issueSigned(ca, altSigner, spec) {
 //
 // `leafLifetimeDays()` is `pki.leafLifetimeDays`, read in ONE place for both
 // doors that issue a leaf. `configuredTierYears()` is the three
-// `pki.*LifetimeYears` rows, where ZERO means "the vendored profile's own
-// number" — so an unedited service builds the twenty, ten and five it always
-// did, and a change to a profile in the parent project still reaches this
-// service instead of being frozen into a default here.
+// `pki.*LifetimeYears` rows, where ZERO means "the profile's own
+// number" — so an unedited service builds the twenty, ten and five it
+// always did. The profiles live in `common/crypto_impl/x509.js`, this
+// service's own since #1280 (previously a copy of the parent's, not
+// re-synced), so a change to one is an edit there, not a pull from the
+// parent.
 //
 // `tierYearsFrom()` exists because the three builders were handed `years` in
 // TWO shapes and read one of them. `buildScope()` passes the `{ root,
@@ -963,8 +972,8 @@ function certificateLifetimeProblem(years) {
  */
 function keyAlgorithms() {
   log.debug('Entering keyAlgorithms().');
-  const out = keyMaterial.keyAlgIds().map(function (id) {
-    const desc = keyMaterial.keyAlg(id);
+  const out = stsCrypto.keyMaterialKeyAlgIds().map(function (id) {
+    const desc = stsCrypto.keyMaterialKeyAlg(id);
     // `tlsUsable` (2026-11-12): false for a composite ML-DSA key, which this
     // service's OpenSSL cannot read, so a TLS peer can never be shown one.
     // The console leaves those out of every build form (a CA is on the
@@ -993,11 +1002,96 @@ function signingKeyAlgorithms(realmId, purposeId) {
   log.debug('Entering signingKeyAlgorithms().');
   const purpose = String(purposeId || 'jwt');
   const out = keyAlgorithms().filter(function (one) {
-    const desc = keyMaterial.keyAlg(one.id);
+    const desc = stsCrypto.keyMaterialKeyAlg(one.id);
     return !desc || !signingKeyFloorProblem(realmId, purpose, desc);
   });
   log.debug('Leaving signingKeyAlgorithms(). ' + out.length + ' admitted.');
   return out;
+}
+
+// THE FAMILY A PERSON IS SHOWN BESIDE A SIGNING KEY ALGORITHM (#2713). The
+// portal's key-algorithm choice drew the bare id (`ml-dsa-65`); the console
+// draws the registry's label, which names the algorithm but not what kind of
+// thing it is, and a person choosing a key wants to know whether it is
+// post-quantum, and if it is composite, what it is paired with. The answer is
+// a TOKEN, never words: the account API stays language-free and the
+// browser draws the token from its own catalog (`signingKey.keyFamily.*`),
+// so a new token owes a key in every portal catalog —
+// `tests/portal_key_algorithm_labels.js` fails otherwise. It is read off the
+// registry's descriptor (`family`, `use`, `kind`), never off a list written
+// here, so an algorithm added to the registry is classified or is null.
+/**
+ * The family token of a signing key algorithm.
+ *
+ * @param keyAlgId - the key algorithm id
+ * @returns `classical`, `ml-dsa`, `slh-dsa`, `composite-ecdsa`,
+ *   `composite-eddsa` or `composite-rsa`; null for an id that is unknown or
+ *   cannot sign (ML-KEM)
+ */
+function signingKeyFamily(keyAlgId) {
+  log.debug('Entering signingKeyFamily(). ' + keyAlgId);
+  const id = String(keyAlgId || '');
+  const desc = stsCrypto.keyMaterialKeyAlg(id);
+  let out = null;
+  if (!desc) {
+    out = null;
+  } else if (desc.kind !== 'pqc') {
+    // RSA, ECDSA and EdDSA: what every relying party has verified for years.
+    out = 'classical';
+  } else if (desc.use !== 'sig') {
+    // ML-KEM establishes keys and signs nothing.
+    out = null;
+  } else if (desc.family === 'ML-DSA') {
+    out = 'ml-dsa';
+  } else if (desc.family === 'SLH-DSA') {
+    out = 'slh-dsa';
+  } else if (desc.family === 'Composite ML-DSA') {
+    // The traditional half is named in the id after the ML-DSA parameter set
+    // (draft-ietf-lamps-pq-composite-sigs): `mldsa65-ecdsa-p384-sha512`,
+    // `mldsa44-ed25519-sha512`, `mldsa87-ed448-shake256`,
+    // `mldsa65-rsa3072-pss-sha512`.
+    const traditional = id.split('-')[1] || '';
+    out = traditional === 'ecdsa' ? 'composite-ecdsa'
+      : /^ed(25519|448)$/.test(traditional) ? 'composite-eddsa'
+      : /^rsa\d+$/.test(traditional) ? 'composite-rsa' : null;
+  }
+  log.debug('Leaving signingKeyFamily(). ' + out);
+  return out;
+}
+
+// WHAT A SIGNING KEY PAIR ASKED FOR WITH NO KEY ALGORITHM IS ISSUED WITH: the
+// Issuing CA's own, raised to the smallest RSA size the realm's floors admit
+// for the purpose when it is under one (#2543). `issueSigningKeyPair()`
+// decides it through this, and the portal names it on its default choice
+// (#2713), so the two cannot disagree about what "the certificate
+// authority's" is.
+/**
+ * The key algorithm an unnamed request would be issued with.
+ *
+ * @param realmId - the realm; the ambient realm when absent
+ * @param purposeId - `jwt` (the default) or `saml`
+ * @param keyAlgId - the Issuing CA's key algorithm, when the caller holds it
+ * @returns the id, or '' where the realm has no hierarchy
+ */
+function defaultSigningKeyAlg(realmId, purposeId, keyAlgId) {
+  log.debug('Entering defaultSigningKeyAlg().');
+  const id = realmIdOf(realmId);
+  const purpose = String(purposeId || 'jwt');
+  let chosen = String(keyAlgId || '');
+  if (!chosen) {
+    const chain = rawChainFor(id);
+    chosen = chain ? String(chain.keyAlg || '') : '';
+  }
+  const asIs = chosen ? stsCrypto.keyMaterialKeyAlg(chosen) : null;
+  if (asIs && signingKeyFloorProblem(id, purpose, asIs)) {
+    const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
+      return !signingKeyFloorProblem(id, purpose,
+                                     stsCrypto.keyMaterialKeyAlg(one));
+    })[0];
+    chosen = raised || chosen;
+  }
+  log.debug('Leaving defaultSigningKeyAlg(). ' + chosen);
+  return chosen;
 }
 
 // The signature algorithms a key of this kind can produce. Handed the KEY
@@ -1011,7 +1105,7 @@ function signingKeyAlgorithms(realmId, purposeId) {
  */
 function signatureAlgorithms(keyAlgId) {
   log.debug('Entering signatureAlgorithms(). keyAlg=' + keyAlgId);
-  const desc = keyMaterial.keyAlg(keyAlgId || DEFAULT_KEY_ALG);
+  const desc = stsCrypto.keyMaterialKeyAlg(keyAlgId || DEFAULT_KEY_ALG);
   if (!desc) {
     log.debug('Leaving signatureAlgorithms(). Unknown key algorithm.');
     return [];
@@ -1020,8 +1114,8 @@ function signatureAlgorithms(keyAlgId) {
   // from `sigAlg()` beside it — so this maps rather than reshapes. Getting
   // that backwards produces a dropdown of `undefined`, which is what the
   // first version of this function did.
-  const out = x509.signatureAlgorithmsFor(desc).map(function (id) {
-    const spec = x509.sigAlg(id) || {};
+  const out = stsCrypto.x509SignatureAlgorithmsFor(desc).map(function (id) {
+    const spec = stsCrypto.x509SigAlg(id) || {};
     return { id: id, label: spec.label || id, weak: !!spec.weak };
   });
   log.debug('Leaving signatureAlgorithms(). ' + out.length + ' algorithm(s).');
@@ -1038,17 +1132,17 @@ function signatureAlgorithms(keyAlgId) {
  */
 function defaultSignatureAlgorithmFor(keyAlgId) {
   log.debug("Entering defaultSignatureAlgorithmFor().");
-  // The vendored module's own answer, not a first-non-weak scan: for an EC key
+  // `x509.js`'s own answer, not a first-non-weak scan: for an EC key
   // the right digest is decided by the CURVE (P-384 wants SHA-384) and a scan
   // over its list would hand a P-521 key SHA-256, which is legal, verifies,
   // and is nobody's intention.
-  const desc = keyMaterial.keyAlg(keyAlgId || DEFAULT_KEY_ALG);
+  const desc = stsCrypto.keyMaterialKeyAlg(keyAlgId || DEFAULT_KEY_ALG);
   if (!desc) {
     log.debug("Leaving defaultSignatureAlgorithmFor().");
     return DEFAULT_SIG_ALG;
   }
   log.debug("Leaving defaultSignatureAlgorithmFor().");
-  return x509.defaultSignatureAlgorithm(desc) || DEFAULT_SIG_ALG;
+  return stsCrypto.x509DefaultSignatureAlgorithm(desc) || DEFAULT_SIG_ALG;
 }
 
 // ---------------------------------------------------------------------------
@@ -1091,7 +1185,7 @@ function realmIdOf(realmId) {
 // the preference stands; under a parent it is the parent's, and a preference
 // its key cannot produce is REPLACED rather than refused — the caller asked
 // for an EC *hierarchy*, and the tier they asked for is EC whatever signed it.
-// A SHA-1 value (`weak` in the vendored table) is passed over the same way in
+// A SHA-1 value (`weak` in `x509.js`'s table) is passed over the same way in
 // PRODUCT (#181, `mode.usesBrokenAlgorithms()`): a tier or a leaf under an
 // authority a development realm built with SHA-1 is signed with the key's
 // default once the realm is switched, rather than refused — the refusal is
@@ -1100,14 +1194,14 @@ function realmIdOf(realmId) {
 function signatureForIssuer(parent, preferred, subjectKeyAlg) {
   log.debug("Entering signatureForIssuer().");
   const issuerKeyAlg = parent ? parent.keyAlg : subjectKeyAlg;
-  const issuerDesc = keyMaterial.keyAlg(issuerKeyAlg);
-  const wanted = x509.sigAlg(preferred);
+  const issuerDesc = stsCrypto.keyMaterialKeyAlg(issuerKeyAlg);
+  const wanted = stsCrypto.x509SigAlg(preferred);
   // A post-quantum key produces exactly one algorithm, and a KEM produces
   // none. Matching on `kind` alone handed an ML-KEM issuer a composite
   // signature, and signing the Issuing CA then threw (#1409). A signature
   // this issuer cannot produce is replaced, which is the rule above.
   const producible = issuerDesc
-    ? x509.signatureAlgorithmsFor(issuerDesc) : [];
+    ? stsCrypto.x509SignatureAlgorithmsFor(issuerDesc) : [];
   if (wanted && producible.indexOf(wanted.id) >= 0 &&
       (!wanted.weak || mode.usesBrokenAlgorithms())) {
     log.debug("Leaving signatureForIssuer().");
@@ -1124,7 +1218,7 @@ function signatureForIssuer(parent, preferred, subjectKeyAlg) {
 // signs itself.
 //
 // It is a function rather than three because the three differ ONLY in the
-// profile and the parent, and the vendored PROFILES table already holds every
+// profile and the parent, and x509.js's PROFILES table already holds every
 // other difference — the basicConstraints, the pathLen, the key usages and the
 // default lifetime. Writing them out here would be a second table that agrees
 // with that one until somebody edits one of them.
@@ -1151,14 +1245,12 @@ function signatureForIssuer(parent, preferred, subjectKeyAlg) {
 // the OpenID Connect back channel puts exactly that certificate in its
 // truststore to dial itself.
 //
-// **IT IS FIXED HERE AND NOT IN THE ENCODER**, and that is a rule rather than
-// a preference: `common/crypto_impl/x509.js` is a byte-identical copy of the
-// parent project's file and the root CLAUDE.md says not to edit one here. The
-// encoder writing what it is handed is defensible; handing it a time with
-// milliseconds in it is what this module was doing wrong. The parent project
-// should still drop fractional seconds on the way out — that is its bug to
-// fix, and `docs/v1.2.0/parent-project-migration.md` is where this repository
-// records what it owes that one.
+// **IT IS FIXED HERE AND NOT IN THE ENCODER.** The encoder writes the
+// Date it is handed; handing it a time with milliseconds in it is what
+// this module was doing wrong. `common/crypto_impl/x509.js` is this
+// service's own since #1280, previously a copy of the parent project's,
+// and it is not re-synced. Stripping the fractional seconds stays at
+// this door, which is the caller that passed `new Date()`.
 // ---------------------------------------------------------------------------
 function certificateInstant(at) {
   log.debug("Entering certificateInstant().");
@@ -1200,6 +1292,17 @@ function certificateInstant(at) {
 // post-quantum — no PKCS#11 mechanism here signs an X.509 structure with
 // one — and a kind the module cannot make (Ed25519 on a module without
 // CKM_EC_EDWARDS_KEY_PAIR_GEN).
+//
+// **BUT A COMPOSITE ML-DSA-87 OR ML-DSA-65 WITH ECDSA P-384 CA KEY MAY BE
+// TWO TOKEN KEYS (#2637)**, where an administrator chose that key
+// algorithm AND turned `keys.pkcs11CompositeKeys` on (off by default): the
+// tier row holds the one reference that names both halves
+// (`crypto.js`, *Composite keys in the HSM*), its public key is RFC 10073's
+// SubjectPublicKeyInfo of the concatenation, and every signature is the two
+// halves signed in the token and assembled — RFC 10073's form, which is the
+// JOSE composite's byte for byte. A token that cannot hold one (no
+// CKM_ML_DSA with a context string; pkcs11js 2.1.7 cannot pass one) leaves
+// it in software with STS-PKI-0314 and the reason.
 //
 // **A KEY ALREADY HELD IS NEVER MOVED BY THE SETTING** (backwards
 // compatibility: moving a CA key is an operator's deliberate act). The act
@@ -1254,7 +1357,7 @@ function caKeysInHsm() {
 // key is made for (post-quantum and composite keys).
 function hsmCaKeySpec(keyAlgId) {
   log.debug("Entering hsmCaKeySpec(). " + keyAlgId);
-  const desc = keyMaterial.keyAlg(keyAlgId) || {};
+  const desc = stsCrypto.keyMaterialKeyAlg(keyAlgId) || {};
   let out = null;
   if (desc.kind === 'rsa') {
     out = { kty: 'RSA', bits: desc.bits || 3072 };
@@ -1266,6 +1369,54 @@ function hsmCaKeySpec(keyAlgId) {
   }
   log.debug("Leaving hsmCaKeySpec(). " + (out ? out.kty : 'none'));
   return out ? Object.assign({ signOnly: true }, out) : null;
+}
+
+// The JOSE name of a composite CA key algorithm an HSM can hold as two token
+// keys (#2637), where keys.pkcs11CompositeKeys asks for it; '' otherwise.
+function hsmCompositeCaAlg(keyAlgId) {
+  log.debug("Entering hsmCompositeCaAlg(). " + keyAlgId);
+  const row = algorithmRegistry.bySpelling('x509',
+                                           String(keyAlgId).toLowerCase());
+  const jose = row && stsCrypto.isHsmCompositeAlg(row.jose)
+    ? String(row.jose) : '';
+  const out = jose && config.value('keys.pkcs11CompositeKeys') === true
+    ? jose : '';
+  log.debug("Leaving hsmCompositeCaAlg(). " + (out || 'none'));
+  return out;
+}
+
+// A composite CA key made in the HSM as two token keys, or in software
+// (STS-PKI-0314) where the token cannot hold one.
+async function compositeCaKeyPair(keyAlgId, jose, held, label) {
+  log.debug("Entering compositeCaKeyPair(). " + jose);
+  const problem = stsCrypto.hsmCompositeProblem(held.token, jose);
+  if (problem) {
+    log.debug("Leaving compositeCaKeyPair(). The token cannot.");
+    return caKeyInSoftware(keyAlgId, label, (problem && problem.message) ||
+                           String(problem));
+  }
+  let made;
+  try {
+    made = await stsCrypto.generatePkcs11CompositeKeyPairAsync(held.token,
+      held.uri, jose, label);
+  } catch (e) {
+    log.debug("Caught in compositeCaKeyPair(): " + ((e && e.message) || e));
+    const code = errorCodes.codeOf(e);
+    if (code !== 'STS-KEYS-0207' && code !== 'STS-KEYS-0291' &&
+        code !== 'STS-KEYS-0294') {
+      throw e;
+    }
+    log.debug("Leaving compositeCaKeyPair(). Refused.");
+    return caKeyInSoftware(keyAlgId, label, (e && e.message) || String(e));
+  }
+  log.info('pki: the ' + label + ' key (' + keyAlgId + ') was made in the ' +
+           'HSM, ' + held.uri + ', as two token keys (ML-DSA and P-384): ' +
+           'sensitive, not extractable, sign only.');
+  log.debug("Leaving compositeCaKeyPair().");
+  // Through crypto.js (#2647 rule 4): the composite's own key object answers
+  // RFC 10073's SubjectPublicKeyInfo PEM for any `format: 'pem'`.
+  return { privatePem: made.privateKey.ref,
+           publicPem: stsCrypto.exportSpkiPem(made.publicKey) };
 }
 
 // The CKA_LABEL a CA key is made under, so an operator listing the token
@@ -1285,7 +1436,7 @@ function caKeyInSoftware(keyAlgId, label, why) {
   log.warn(errorCodes.tag('STS-PKI-0314') + 'pki: the ' + label + ' key (' +
            keyAlgId + ') is made in software, not in the HSM: ' + why + '.');
   log.debug("Leaving caKeyInSoftware().");
-  return keyMaterial.generateKeyPair(keyAlgId);
+  return stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
 }
 
 // Whether this process has said that it makes CA keys in software with a
@@ -1330,10 +1481,15 @@ async function caKeyPair(keyAlgId, label) {
                'process.');
     }
     log.debug("Leaving caKeyPair(). Software.");
-    return keyMaterial.generateKeyPair(keyAlgId);
+    return stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
   }
   const spec = hsmCaKeySpec(keyAlgId);
   const held = require('./secrets').heldSigningToken();
+  const composite = hsmCompositeCaAlg(keyAlgId);
+  if (composite && held) {
+    log.debug("Leaving caKeyPair(). A composite.");
+    return compositeCaKeyPair(keyAlgId, composite, held, label);
+  }
   if (!spec) {
     log.debug("Leaving caKeyPair(). Not a kind the HSM holds.");
     return caKeyInSoftware(keyAlgId, label, 'no PKCS#11 mechanism signs a ' +
@@ -1360,7 +1516,7 @@ async function caKeyPair(keyAlgId, label) {
            'HSM, ' + held.uri + ': sensitive, not extractable, sign only.');
   log.debug("Leaving caKeyPair(). In the HSM.");
   return { privatePem: made.privateKey.ref,
-           publicPem: made.publicKey.export({ type: 'spki', format: 'pem' }) };
+           publicPem: stsCrypto.exportSpkiPem(made.publicKey) };
 }
 
 /**
@@ -1551,7 +1707,7 @@ function lendTierKeys(out, tier) {
 // ---------------------------------------------------------------------------
 async function issueCaTier(spec) {
   log.debug('Entering issueCaTier(). profile=' + spec.profile);
-  const profile = x509.profile(spec.profile);
+  const profile = stsCrypto.x509Profile(spec.profile);
   const keyAlgId = spec.keyAlg;
   // **THE SIGNATURE IS THE PARENT'S TO MAKE, NOT THE SUBJECT'S**, and this
   // line is the whole of that. Asking for an EC hierarchy under an RSA Root
@@ -1575,7 +1731,7 @@ async function issueCaTier(spec) {
     altKeyAlg = chosenAlt.ok ? chosenAlt.altKeyAlg : null;
   }
   const altPair = altKeyAlg
-    ? await keyMaterial.generateKeyPair(altKeyAlg) : null;
+    ? await stsCrypto.keyMaterialGenerateKeyPair(altKeyAlg) : null;
   // The alternative SIGNATURE is the issuer's to make, as the classical one
   // is: the parent's alternative key, or this tier's own for a self-signed
   // Root. A parent with none (classical, or imported) leaves this tier
@@ -1752,8 +1908,9 @@ function scopeChainsToRoot(scopeId) {
     return true;
   }
   try {
-    const signed = stsCrypto.parseCertificate(intermediate.certificatePem)
-      .verify(stsCrypto.parseCertificate(root.certificatePem).publicKey);
+    const signed = stsCrypto.certificateSignedWith(
+      stsCrypto.parseCertificate(intermediate.certificatePem),
+      stsCrypto.parseCertificate(root.certificatePem).publicKey);
     log.debug('Leaving scopeChainsToRoot(). ' + signed);
     return signed;
   } catch (e) {
@@ -2341,13 +2498,13 @@ function algorithmsFrom(options) {
   log.debug("Entering algorithmsFrom().");
   const keyAlgId = String(options.keyAlg || config.value('pki.keyAlgorithm') ||
                           DEFAULT_KEY_ALG);
-  const keyDesc = keyMaterial.keyAlg(keyAlgId);
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
   if (!keyDesc) {
     log.debug("Leaving algorithmsFrom().");
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm this ' +
                       'service can generate. It knows ' +
-                      keyMaterial.keyAlgIds().join(', ') + '.'] },
+                      stsCrypto.keyMaterialKeyAlgIds().join(', ') + '.'] },
                            'STS-PKI-0002');
   }
   // -------------------------------------------------------------------------
@@ -2377,7 +2534,7 @@ function algorithmsFrom(options) {
   // -------------------------------------------------------------------------
   const configuredSig = String(mode.valueInForce('pki.signatureAlgorithm') ||
                                '').trim();
-  const configuredSpec = x509.sigAlg(configuredSig);
+  const configuredSpec = stsCrypto.x509SigAlg(configuredSig);
   // Membership, not kind. Two post-quantum algorithms are both `pqc`, so a
   // kind check treated a composite setting as a signature an ML-DSA key can
   // produce and the build was then refused. A setting the key cannot
@@ -2390,7 +2547,7 @@ function algorithmsFrom(options) {
   const sigAlgId = String(options.signatureAlg ||
                           (configuredFits ? configuredSig : '') ||
                           defaultSignatureAlgorithmFor(keyAlgId));
-  const sig = x509.sigAlg(sigAlgId);
+  const sig = stsCrypto.x509SigAlg(sigAlgId);
   if (!sig) {
     log.debug("Leaving algorithmsFrom().");
     return errorCodes.mark({ ok: false,
@@ -2622,10 +2779,10 @@ function listenerPqSignatureBytes(alg) {
     log.debug('Leaving listenerPqSignatureBytes(). None.');
     return 0;
   }
-  const desc = keyMaterial.keyAlg(alg);
+  const desc = stsCrypto.keyMaterialKeyAlg(alg);
   let signatureBytes = 0;
   try {
-    const found = desc && desc.pqc ? pqc.signatureAlg(desc.pqc) : null;
+    const found = desc && desc.pqc ? stsCrypto.pqcSignatureAlg(desc.pqc) : null;
     signatureBytes = (found && found.lengths &&
                       found.lengths.signature) || 0;
   } catch (e) {
@@ -2734,7 +2891,7 @@ function processListenerAltSignatureProblem(altKeyAlg, keyAlg) {
 function listenerUnreadableKeyAlg(keyAlg) {
   log.debug('Entering listenerUnreadableKeyAlg().');
   const unreadable = !!keyAlg &&
-    Object.prototype.hasOwnProperty.call(pqcX509.COMPOSITE_ALGS,
+    Object.prototype.hasOwnProperty.call(stsCrypto.PQC_X509_COMPOSITE_ALGS,
                                          String(keyAlg));
   log.debug('Leaving listenerUnreadableKeyAlg(). ' + unreadable);
   return unreadable;
@@ -3584,7 +3741,8 @@ function chainThroughRoot(certificatePem, chainPem, opts) {
     }
     try {
       // `verify()` is the SIGNATURE — see the header.
-      return top.verify(stsCrypto.parseCertificate(pem).publicKey);
+      return stsCrypto.certificateSignedWith(top,
+        stsCrypto.parseCertificate(pem).publicKey);
     } catch (e) {
       log.debug("Caught in chainThroughRoot(): " + ((e && e.message) || e));
       return false;
@@ -3835,10 +3993,17 @@ function purposeFor(id) {
 // body passed through to that function can ask for it.
 // ---------------------------------------------------------------------------
 const ENCRYPTION_LEAF = Symbol('encryption-leaf');
+// EC P-384 SINCE #2660 (rcbj, 2026-12-12): CNSA 1.0's classical key
+// agreement is ECDH on P-384, and a WS-Trust exchange run under CNSA
+// (ECDSA P-384 signatures, `keys.signerModel` hybrid-groups) needs its
+// decryption key on that curve too. Nothing else changed for it: the
+// `key-encipherment` profile writes keyAgreement for any EC key, and XML
+// Encryption's ECDH-ES (`crypto.js`, XML_EC_CURVES) and JWE's (EC_CURVES)
+// agree over P-256, P-384 and P-521 alike, reading the curve off the key.
 /**
  * The key algorithms `issueEncryptionKeyPair()` issues.
  */
-const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256'];
+const ENCRYPTION_KEY_ALGS = ['rsa-3072', 'ec-p256', 'ec-p384'];
 // ML-KEM (FIPS 203) FOR AN APPLICATION'S WS-TRUST DECRYPTION KEY (#2601),
 // and for nothing else: XML Encryption decapsulates it (`crypto.js`, *ML-KEM
 // AS AN XML ENCRYPTION KEY ENCAPSULATION*), and a federation relationship's
@@ -3942,7 +4107,7 @@ async function issueFederationClientKeyPair(realmId, opts) {
   }
   const keyAlg = String(options.keyAlg || 'rsa-2048');
   if (FEDERATION_CLIENT_KEY_ALGS.indexOf(keyAlg) < 0 ||
-      !keyMaterial.keyAlg(keyAlg)) {
+      !stsCrypto.keyMaterialKeyAlg(keyAlg)) {
     log.debug('Leaving issueFederationClientKeyPair(). Unknown key type.');
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlg + '" is not a key type a federation ' +
@@ -3965,8 +4130,8 @@ async function issueFederationClientKeyPair(realmId, opts) {
       forgetCertificate(scope, 'tls-client', one.slot);
     }
   });
-  const pair = await keyMaterial.generateKeyPair(keyAlg);
-  const keyDesc = keyMaterial.keyAlg(keyAlg);
+  const pair = await stsCrypto.keyMaterialGenerateKeyPair(keyAlg);
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlg);
   const made = await certify(scope, 'tls-client', {
     slot: prefix + stsCrypto.randomBytes(6).toString('hex'),
     label: 'Federation client certificate (' + identifier + ')',
@@ -4144,18 +4309,12 @@ async function issueSigningKeyPair(realmId, opts) {
   // (#2543): an upgraded realm's Issuing CA may be RSA-2048 under a 3072-bit
   // floor, and the portal and the console's default ask for "the CA's".
   // The smallest RSA size the floor admits keeps the family; the CA's key
-  // signs the leaf whatever the leaf's size.
+  // signs the leaf whatever the leaf's size. `defaultSigningKeyAlg()` is the
+  // one copy, which the portal's default choice names (#2713).
   if (!options.keyAlg && !encryption) {
-    const asIs = keyMaterial.keyAlg(keyAlgId);
-    if (asIs && signingKeyFloorProblem(id, purpose.id, asIs)) {
-      const raised = ['rsa-3072', 'rsa-4096'].filter(function (one) {
-        return !signingKeyFloorProblem(id, purpose.id,
-                                       keyMaterial.keyAlg(one));
-      })[0];
-      keyAlgId = raised || keyAlgId;
-    }
+    keyAlgId = defaultSigningKeyAlg(id, purpose.id, keyAlgId) || keyAlgId;
   }
-  const keyDesc = keyMaterial.keyAlg(keyAlgId);
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
   if (!keyDesc) {
     log.debug("Leaving issueSigningKeyPair().");
     return errorCodes.mark({ ok: false,
@@ -4179,9 +4338,9 @@ async function issueSigningKeyPair(realmId, opts) {
   // issuer's algorithm that constrains it and not the subject's. Getting this
   // the wrong way round produces a certificate whose declared algorithm and
   // actual signature disagree, which `openssl verify` reports as a bad
-  // signature naming neither — the vendored module's header says so at length.
+  // signature naming neither — `x509.js`'s header says so at length.
   if (options.signatureAlg &&
-      (x509.sigAlg(String(options.signatureAlg)) || {}).weak &&
+      (stsCrypto.x509SigAlg(String(options.signatureAlg)) || {}).weak &&
       !mode.usesBrokenAlgorithms()) {
     log.debug("Leaving issueSigningKeyPair(). SHA-1, in product.");
     return errorCodes.mark({ ok: false,
@@ -4191,13 +4350,14 @@ async function issueSigningKeyPair(realmId, opts) {
   }
   // An algorithm INHERITED from the branch is passed over in product when it
   // is SHA-1 (#181), as `signatureForIssuer()` does for the tiers.
-  const inherited = x509.sigAlg(String(chain.signatureAlg || '')) || {};
+  const inherited =
+    stsCrypto.x509SigAlg(String(chain.signatureAlg || '')) || {};
   const sigAlgId = String(options.signatureAlg ||
                           (inherited.weak && !mode.usesBrokenAlgorithms()
                             ? defaultSignatureAlgorithmFor(issuing.keyAlg)
                             : chain.signatureAlg));
-  const sig = x509.sigAlg(sigAlgId);
-  const issuerDesc = keyMaterial.keyAlg(issuing.keyAlg);
+  const sig = stsCrypto.x509SigAlg(sigAlgId);
+  const issuerDesc = stsCrypto.keyMaterialKeyAlg(issuing.keyAlg);
   if (!sig || !issuerDesc || sig.kind !== issuerDesc.kind) {
     log.debug("Leaving issueSigningKeyPair().");
     return errorCodes.mark({ ok: false,
@@ -4242,7 +4402,7 @@ async function issueSigningKeyPair(realmId, opts) {
   // exists here to return. Everything below is the same leaf either way.
   const pair = options.publicKeyPem
     ? { publicPem: String(options.publicKeyPem), privatePem: '' }
-    : await keyMaterial.generateKeyPair(keyAlgId);
+    : await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
   const subject = [{ name: 'CN', value: commonName },
                    { name: 'O', value: chain.organisation }]
     .concat(chain.country ? [{ name: 'C', value: chain.country }] : []);
@@ -4318,19 +4478,20 @@ async function issueSigningKeyPair(realmId, opts) {
   // OpenSSL has no decoder for these OIDs, and `createPublicKey` throws
   // `error:03000072`, which left this call as an uncaught 500 on
   // `POST /admin-api/pki/issue` (#1418). `pubToJwk()` is the AKP conversion
-  // already used everywhere else, and it refuses a composite ML-DSA key on
-  // purpose — the X.509 bytes and the JOSE bytes are not the same key.
+  // already used everywhere else. A composite ML-DSA key converts under its
+  // JOSE name since #2685 — the RFC 10073 octets are the JOSE composite's —
+  // and only a composite JOSE has no name for (RSA, brainpool) is refused.
   let publicJwk;
   try {
     if (keyDesc.kind === 'pqc') {
-      publicJwk = await keyMaterial.pubToJwk(pair.publicPem, keyDesc);
+      publicJwk = await stsCrypto.keyMaterialPubToJwk(pair.publicPem, keyDesc);
     } else {
       publicJwk = publicJwkOf(pair.publicPem);
     }
   } catch (e) {
-    // The composite refusal, or a PEM this build cannot read. The sentence
-    // the caller sees names neither the key nor the OpenSSL text: both are
-    // an operator's, and the code is recorded rather than sent.
+    // A composite JOSE has no name for, or a PEM this build cannot read. The
+    // sentence the caller sees names neither the key nor the OpenSSL text:
+    // both are an operator's, and the code is recorded rather than sent.
     log.debug('Caught in issueSigningKeyPair(): ' +
               ((e && e.message) || e));
     log.debug('Leaving issueSigningKeyPair(). No JWK.');
@@ -5985,7 +6146,7 @@ function pathValidityProblem(path, now, skewMs) {
 }
 
 // Did `issuer` sign `cert`? Names first — the RDN lists compared as section
-// 7.1 compares them — then the signature, with the vendored engine, which
+// 7.1 compares them — then the signature, with `x509.js`, which
 // reads ML-DSA, SLH-DSA and Ed25519 as well as what pkijs reads.
 async function pathSigned(cert, issuer) {
   log.debug("Entering pathSigned().");
@@ -5998,7 +6159,7 @@ async function pathSigned(cert, issuer) {
   }
   let ok = false;
   try {
-    ok = !!(await x509.verifySignature(a.pk, b.pk));
+    ok = !!(await stsCrypto.x509VerifySignature(a.pk, b.pk));
   } catch (e) {
     log.debug("Caught in pathSigned(): " + ((e && e.message) || e));
     ok = false;
@@ -6039,7 +6200,7 @@ async function pathSigned(cert, issuer) {
 // ===========================================================================
 async function basicConstraintsOf(pem) {
   log.debug("Entering basicConstraintsOf().");
-  const described = await x509.describeCertificate(pem);
+  const described = await stsCrypto.x509DescribeCertificate(pem);
   const bc = (described.extensions || []).filter(function (ext) {
     return ext.name === 'basicConstraints';
   })[0];
@@ -6097,7 +6258,7 @@ async function signerProblem(leafPem, links, opts) {
       return { check: 'is-ca' };
     }
   }
-  if (!x509.keyUsagePermits(links[0] && links[0].keyUsage,
+  if (!stsCrypto.x509KeyUsagePermits(links[0] && links[0].keyUsage,
                             'digitalSignature')) {
     log.debug("Leaving signerProblem(). digitalSignature not permitted.");
     return { check: 'digital-signature' };
@@ -6185,7 +6346,7 @@ async function holdsAlternativeKey(pem) {
   log.debug("Entering holdsAlternativeKey().");
   let described;
   try {
-    described = await x509.describeCertificate(pem);
+    described = await stsCrypto.x509DescribeCertificate(pem);
   } catch (e) {
     log.debug("Caught in holdsAlternativeKey(): " + ((e && e.message) || e));
     // Unreadable: the classical link walk has already refused anything that
@@ -6195,7 +6356,7 @@ async function holdsAlternativeKey(pem) {
   }
   const held = (described.extensions || []).some(function (ext) {
     return ext.name === 'subjectAltPublicKeyInfo' ||
-           ext.oid === x509.EXT_OIDS.subjectAltPublicKeyInfo;
+           ext.oid === stsCrypto.X509_EXT_OIDS.subjectAltPublicKeyInfo;
   });
   log.debug("Leaving holdsAlternativeKey(). " + held);
   return held;
@@ -6434,7 +6595,7 @@ async function verifyLeaf(realmId, leafPem, presentedChainPems, opts) {
   }
   let links;
   try {
-    links = await x509.verifyChain(path);
+    links = await stsCrypto.x509VerifyChain(path);
   } catch (e) {
     log.debug('Leaving verifyLeaf(). The path would not parse.');
     return errorCodes.mark({ ok: false,
@@ -6791,7 +6952,8 @@ function issuedBy(cert, issuer) {
     return 0;
   }
   try {
-    if (cert.checkIssued(issuer) && cert.verify(issuer.publicKey)) {
+    if (cert.checkIssued(issuer) &&
+        stsCrypto.certificateSignedWith(cert, issuer.publicKey)) {
       log.debug("Leaving issuedBy(). It signed it.");
       return 2;
     }
@@ -6831,13 +6993,13 @@ function selfSignedCert(cert) {
     return false;
   }
   try {
-    const signed = cert.verify(cert.publicKey);
+    const signed = stsCrypto.certificateSignedWith(cert, cert.publicKey);
     log.debug("Leaving selfSignedCert(). " + signed);
     return signed;
   } catch (e) {
     log.debug("Caught in selfSignedCert(): " + ((e && e.message) || e));
     // A key node cannot read: the names say self-issued, and verifyChain()
-    // below checks the self-signature with the vendored engine.
+    // below checks the self-signature with `x509.js`.
     log.debug("Leaving selfSignedCert(). Unverifiable here.");
     return true;
   }
@@ -7142,7 +7304,7 @@ async function registerCertificate(realmId, opts) {
     const pems = path.map(function (one) { return one.pem; });
     let links;
     try {
-      links = await x509.verifyChain(pems);
+      links = await stsCrypto.x509VerifyChain(pems);
     } catch (e) {
       log.debug("Caught in registerCertificate(): " + ((e && e.message) || e));
       log.debug('Leaving registerCertificate(). The path would not parse.');
@@ -7193,7 +7355,7 @@ async function registerCertificate(realmId, opts) {
       return uploadRefusal('STS-PKI-0201', alternativeSentence(altProblem,
         oneLineName(path[altProblem.index].cert.subject)));
     }
-    if (!x509.keyUsagePermits(links[0].keyUsage, 'digitalSignature')) {
+    if (!stsCrypto.x509KeyUsagePermits(links[0].keyUsage, 'digitalSignature')) {
       log.debug('Leaving registerCertificate(). No digitalSignature.');
       return uploadRefusal('STS-PKI-0146', 'The certificate "' +
                            oneLineName(leaf.cert.subject) + '" carries a ' +
@@ -7219,7 +7381,7 @@ async function registerCertificate(realmId, opts) {
     storedChain = path.slice(1).map(function (one) { return one.pem; });
   }
 
-  const publicJwk = leaf.cert.publicKey.export({ format: 'jwk' });
+  const publicJwk = stsCrypto.exportJwk(leaf.cert.publicKey);
   publicJwk.kid = subjectKind.kidPrefix +
                   stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
   publicJwk.use = 'sig';
@@ -7405,8 +7567,8 @@ function chainPemsOf(value) {
 function certificateSpkiDer(pem) {
   log.debug("Entering certificateSpkiDer().");
   try {
-    const der = stsCrypto.parseCertificate(pem).publicKey
-      .export({ type: 'spki', format: 'der' });
+    const der = stsCrypto.exportSpkiDer(
+      stsCrypto.parseCertificate(pem).publicKey);
     log.debug("Leaving certificateSpkiDer(). node.");
     return der;
   } catch (e) {
@@ -7432,12 +7594,11 @@ function certificateHoldsKey(pem, key) {
                                                                   key)),
                          'base64');
     } else if (key && typeof key.export === 'function') {
-      want = key.export({ type: 'spki', format: 'der' });
+      want = stsCrypto.exportSpkiDer(key);
     } else {
       const jwk = Object.assign({}, key);
       delete jwk.x5c;
-      want = stsCrypto.publicKeyFromJwk(jwk)
-        .export({ type: 'spki', format: 'der' });
+      want = stsCrypto.exportSpkiDer(stsCrypto.publicKeyFromJwk(jwk));
     }
     const held = certificateSpkiDer(pem);
     const same = Buffer.isBuffer(held) && held.equals(want);
@@ -7599,7 +7760,7 @@ async function verifySignerChain(realmId, material) {
   if (selfSignedCert(leaf.cert)) {
     let links;
     try {
-      links = await x509.verifyChain([leaf.pem]);
+      links = await stsCrypto.x509VerifyChain([leaf.pem]);
     } catch (e) {
       log.debug("Caught in verifySignerChain(): " + ((e && e.message) || e));
       log.debug('Leaving verifySignerChain(). The pinned certificate would ' +
@@ -7719,7 +7880,7 @@ async function verifySignerChain(realmId, material) {
   });
   let links;
   try {
-    links = await x509.verifyChain(chainPems);
+    links = await stsCrypto.x509VerifyChain(chainPems);
   } catch (e) {
     log.debug("Caught in verifySignerChain(): " + ((e && e.message) || e));
     log.debug('Leaving verifySignerChain(). The path would not parse.');
@@ -7843,9 +8004,10 @@ function thumbprintOf(pem) {
   return stsCrypto.certificateThumbprint(pem, { format: 'hex' });
 }
 
-// A certificate PEM as DER. Here rather than in one of the vendored modules
-// because those are byte-identical to the parent project's and must stay so;
-// `spiffe/spiffe_ca.ts` has the same three lines for the same reason.
+// A certificate PEM as DER. It stays in this module, beside the other
+// small certificate helpers. `common/crypto_impl/x509.js` is this
+// service's own since #1280, previously a copy of the parent's, and is
+// not re-synced; `spiffe/spiffe_ca.ts` has the same three lines.
 function pemToDer(pem) {
   log.debug("Entering pemToDer().");
   log.debug("Leaving pemToDer().");
@@ -7856,7 +8018,7 @@ function pemToDer(pem) {
 function publicJwkOf(publicPem) {
   log.debug("Entering publicJwkOf().");
   log.debug("Leaving publicJwkOf().");
-  return stsCrypto.publicKeyOf(publicPem).export({ format: 'jwk' });
+  return stsCrypto.exportJwk(stsCrypto.publicKeyOf(publicPem));
 }
 
 // The refusal `issueSigningKeyPair()` returns when the subject key has no
@@ -7869,7 +8031,8 @@ function unpublishedJwk(identifier, why) {
   log.debug('Leaving unpublishedJwk().');
   return errorCodes.mark({ ok: false,
            errors: ['That key cannot be published as a JWK. A composite ' +
-                    'ML-DSA key is kept as PEM, and a key-establishment ' +
+                    'ML-DSA key JOSE has no name for (an RSA or brainpool ' +
+                    'one) is kept as PEM, and a key-establishment ' +
                     'algorithm is not a signing key.'] },
                          'STS-PKI-0269');
 }
@@ -7881,7 +8044,7 @@ function unpublishedJwk(identifier, why) {
 // than approximately true.
 function jwsAlgFor(keyDesc, sigAlgId) {
   log.debug('Entering jwsAlgFor(). sigAlg=' + sigAlgId);
-  const sig = x509.sigAlg(sigAlgId) || {};
+  const sig = stsCrypto.x509SigAlg(sigAlgId) || {};
   const digit = /512/.test(sig.hash || '') ? '512'
     : (/384/.test(sig.hash || '') ? '384' : '256');
   if (keyDesc.kind === 'okp') {
@@ -7913,11 +8076,15 @@ function jwsAlgFor(keyDesc, sigAlgId) {
   // for it (#1368). The name is the SUBJECT's, not the issuer's signature:
   // a classical Issuing CA can certify an ML-DSA leaf, and the JWK's `alg`
   // is the leaf's (#1418). `null` for a parameter set JOSE has none for, and
-  // for a KEM, which signs nothing. A composite ML-DSA key never reaches
-  // here with a JWK: `pubToJwk()` refuses it, because the X.509 bytes and
-  // the JOSE bytes are not the same key.
+  // for a KEM, which signs nothing — and for a composite JOSE has no name
+  // for, which `pubToJwk()` has already refused. A composite JOSE names
+  // (#2685) gets that name: its X.509 and JOSE octets are the same key.
   if (keyDesc.kind === 'pqc') {
-    const subject = algorithmRegistry.byId(keyDesc.pqc);
+    // An ML-DSA or SLH-DSA key is described by its registry id; a composite
+    // by its X.509 spelling (`mldsa65-ecdsa-p256-sha512`), which byId()
+    // does not know (#2685).
+    const subject = algorithmRegistry.byId(keyDesc.pqc) ||
+                    algorithmRegistry.bySpelling('x509', keyDesc.pqc);
     log.debug('Leaving jwsAlgFor(). ' +
               ((subject && subject.jose) || 'None') + '.');
     return (subject && subject.jose) || null;
@@ -8258,7 +8425,7 @@ async function certify(scopeId, useCaseId, spec) {
   // can produce it and the right default when it cannot, so this is a repair
   // and not a new policy.
   // ---------------------------------------------------------------------
-  const issuerDesc = keyMaterial.keyAlg(ca.keyAlg);
+  const issuerDesc = stsCrypto.keyMaterialKeyAlg(ca.keyAlg);
   const sigAlgId = signatureForIssuer(ca, ca.signatureAlg, ca.keyAlg);
   const days = Number(spec.days) > 0 ? Math.floor(Number(spec.days))
                                      : Number(config.value(
@@ -8692,6 +8859,18 @@ function detachCertificate(scopeId, useCaseId, slot, holder) {
 const TLS_SERVER_KEY_ALGS = ['ec-p256', 'ec-p384', 'ec-p521', 'rsa-2048',
                              'rsa-3072', 'rsa-4096'];
 /**
+ * The key algorithms a CUSTOM LISTENER's certificate (`realm-tls`) may be
+ * issued with (#2681): every TLS server certificate algorithm OpenSSL serves
+ * and this authority certifies — `TLS_SERVER_KEY_ALGS` and Ed25519, Ed448
+ * and ML-DSA-44/65/87 — less the bare `rsa`, whose size the listener names.
+ * A remote PEP's listener (`pep-tls`) keeps the narrower list: its client is
+ * another program's TLS stack, which this service does not choose.
+ */
+const LISTENER_TLS_KEY_ALGS = stsCrypto.tlsCertificateAlgorithmIds()
+  .filter(function (one) {
+    return one !== 'rsa';
+  });
+/**
  * The key algorithm `issueTlsServerKeyPair()` uses when none is named.
  */
 const DEFAULT_TLS_SERVER_KEY_ALG = 'ec-p256';
@@ -8787,14 +8966,22 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
                            'STS-PKI-0166');
   }
   const keyAlgId = String(s.keyAlg || DEFAULT_TLS_SERVER_KEY_ALG);
-  const keyDesc = keyMaterial.keyAlg(keyAlgId);
-  if (!keyDesc || TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) < 0) {
+  // A custom listener's (`realm-tls`) takes every algorithm OpenSSL serves
+  // (#2681); a remote PEP's the RSA and NIST-curve keys alone.
+  const allowedAlgs = uc.id === 'realm-tls' ? LISTENER_TLS_KEY_ALGS
+                                            : TLS_SERVER_KEY_ALGS;
+  const tlsAlg = stsCrypto.tlsCertificateAlgorithm(keyAlgId);
+  if (!tlsAlg || allowedAlgs.indexOf(keyAlgId) < 0) {
     log.debug('Leaving issueTlsServerKeyPair(). Key algorithm refused.');
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a TLS ' +
                       'listener certificate is issued with here. It may be ' +
-                      TLS_SERVER_KEY_ALGS.join(', ') + '.'] }, 'STS-PKI-0167');
+                      allowedAlgs.join(', ') + '.'] }, 'STS-PKI-0167');
   }
+  // What the log line below calls it: the key-material label where there is
+  // one (Ed448 has none: Web Crypto has no Ed448).
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId) ||
+                  { kind: tlsAlg.family, label: keyAlgId };
 
   // THE BRANCH, AND THE ISSUING CA IN IT. `ensureScope()` builds a branch that
   // is not there and tops up one built before this use case existed, so an
@@ -8811,9 +8998,15 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
   // possession its caller verified, so the private half never reaches this
   // process and nothing is handed back. The algorithm named must be the
   // key's; the caller read it off the request.
+  // The RSA and NIST-curve keys come from Web Crypto as they always did; the
+  // EdDSA and ML-DSA ones a custom listener may ask for (#2681) from node's
+  // OpenSSL, which makes Ed448 and writes an ML-DSA key in the PKCS #8 a TLS
+  // context loads.
   const pair = s.publicKeyPem
     ? { publicPem: String(s.publicKeyPem), privatePem: null }
-    : await keyMaterial.generateKeyPair(keyAlgId);
+    : TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) >= 0
+      ? await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId)
+      : await stsCrypto.generateTlsServerKeyPair(keyAlgId);
   const was = certificateFor(id, uc.id, slot);
   const names = dnsNames.map(function (one) {
     return { kind: 'dns', value: one };
@@ -8887,7 +9080,7 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
 // **THE CALLER ENCODES THE NAME.** The id-pkinit-san's value is a Kerberos
 // KRB5PrincipalName, which `kerberos/krb5_pkinit_codec.ts` writes; this
 // module takes its DER and puts it in an otherName, so the certificate
-// authority learns nothing about Kerberos. (The vendored encoder's `krb5`
+// authority learns nothing about Kerberos. (`x509.js`'s `krb5`
 // kind writes a UTF8String there, which no PKINIT client reads as a name —
 // the reason the raw `otherName` kind is used instead.)
 //
@@ -8902,9 +9095,14 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
  * ec-p256, which every current PKINIT client verifies. ML-DSA is offered
  * for a realm whose clients verify RFC 9882; no shipping client does yet,
  * and an ML-KEM exchange under the default key is confidentiality only.
+ * The two hybrid composites (#2636) are offered for a realm whose clients
+ * verify RFC 10082: a composite leaf is never loaded into OpenSSL, so the
+ * listener-chain refusal (STS-PKI-0272) does not reach it.
  */
 const KDC_KEY_ALGS = ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
-                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
+                      'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                      'mldsa87-ecdsa-p384-sha512',
+                      'mldsa65-ecdsa-p384-sha512'];
 /**
  * The key algorithm a KDC certificate is issued with when none is named.
  */
@@ -8934,7 +9132,7 @@ async function issueKdcKeyPair(scopeId, spec) {
                       'missing.'] }, 'STS-PKI-0219');
   }
   const keyAlgId = String(s.keyAlg || DEFAULT_KDC_KEY_ALG);
-  const keyDesc = keyMaterial.keyAlg(keyAlgId);
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
   if (!keyDesc || KDC_KEY_ALGS.indexOf(keyAlgId) < 0) {
     log.debug('Leaving issueKdcKeyPair(). Key algorithm refused.');
     return errorCodes.mark({ ok: false,
@@ -8947,7 +9145,7 @@ async function issueKdcKeyPair(scopeId, spec) {
     log.debug('Leaving issueKdcKeyPair(). No branch.');
     return branch;
   }
-  const pair = await keyMaterial.generateKeyPair(keyAlgId);
+  const pair = await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
   const was = certificateFor(id, 'kdc', slot);
   const made = await certify(id, 'kdc', {
     slot: slot,
@@ -9681,7 +9879,7 @@ async function issueUnder(scopeId, useCaseId, spec) {
   try {
     issued = await issueSigned(ca, ca, Object.assign({
       // A STRING OR A LIST, both passed straight through. `spiffe.svidSubject`
-      // is the string `C=US,O=SPIRE` and the vendored encoder parses one; the
+      // is the string `C=US,O=SPIRE` and `x509.js` parses one; the
       // realm's own tiers build a list. One parameter rather than two shapes
       // to reconcile here.
       subject: spec.subject,
@@ -9806,7 +10004,7 @@ async function issueEnrolled(scopeId, useCaseId, spec) {
   // digitalSignature or nonRepudiation would claim a use it cannot have.
   // `stsCrypto.smimeKemPublicKeyOf()` is the reading of an ML-KEM key; any
   // other key keeps the profile's usages.
-  const profiled = x509.defaultExtensions(asked.profile);
+  const profiled = stsCrypto.x509DefaultExtensions(asked.profile);
   if (stsCrypto.smimeKemPublicKeyOf(asked.publicKeyPem).ok) {
     profiled.keyUsage = Object.assign({}, profiled.keyUsage,
                                       { usages: ['keyEncipherment'] });
@@ -10344,12 +10542,12 @@ function joseSlotsOf(keys) {
 // `common/crypto_impl/CLAUDE.md` says DO NOT WIRE `pq_jose.js` TO THE CERTIFICATE
 // ENCODER, and the danger it names is specific: a key GENERATED by this
 // service's own reading of the constructions handed to a module that expects
-// the vendored reading's BYTE LAYOUT. That is still not done. The key is still
-// generated, held, signed with and published by `pq_jose.js` alone; the worker
-// pool still runs that file; no private key of these eleven ever reaches a
-// vendored module. **What a certificate needs is the PUBLIC key, and only the
-// public key crosses** — out of the AKP JWK `/oauth2/jwks` already publishes,
-// into a SubjectPublicKeyInfo.
+// `pqc_x509.js`'s BYTE LAYOUT. That is still not done. The key is still
+// generated, held, signed with and published by `pq_jose.js` alone; the
+// worker pool still runs that file; no private key of these eleven ever
+// reaches `x509.js` or `pqc_x509.js`. **What a certificate needs is the
+// PUBLIC key, and only the public key crosses** — out of the AKP JWK
+// `/oauth2/jwks` already publishes, into a SubjectPublicKeyInfo.
 //
 // **THE ONE PLACE THE TWO READINGS DIFFERED IS WRITTEN OUT HERE, NOT
 // INFERRED.** For ML-DSA and SLH-DSA the JOSE `pub` and the X.509 BIT STRING
@@ -10363,7 +10561,7 @@ function joseSlotsOf(keys) {
 //
 // **AND THE CROSSING IS WHERE THE TWO READINGS ARE CHECKED AGAINST EACH OTHER,
 // WHICH IS THE INDEPENDENCE BEING USED RATHER THAN SPENT.** A signature made by
-// `pq_jose.js` must verify under the vendored X.509 reading against the key in
+// `pq_jose.js` must verify under `pqc_x509.js` against the key in
 // the certificate — `tests/pq_key_certification.js` asserts exactly that for
 // every ML-DSA and composite algorithm here. A misunderstanding shared by both
 // would still pass; a misunderstanding in EITHER is now a failure, where
@@ -10386,14 +10584,14 @@ function joseSlotsOf(keys) {
 // subject key can still build and verify the path.
 // ===========================================================================
 
-// JOSE `alg` → the vendored registry's id for the same algorithm in X.509.
+// JOSE `alg` → `pqc_x509.js`'s id for the same algorithm in X.509.
 // `ecField` is set for the composites whose traditional half is ECDSA: the
 // field length of the curve, so the JOSE `x || y` can be recognised and given
 // its prefix. `tests/pq_key_certification.js` holds this table against
 // `pq_jose.PQ_ALGS` in both directions and against both files' domain-separator
 // labels, so a twelfth algorithm cannot arrive in one and not the other.
 /**
- * Maps each post-quantum JOSE `alg` to the vendored registry's X.509 id,
+ * Maps each post-quantum JOSE `alg` to `pqc_x509.js`'s X.509 id,
  * with `ecField` set for the ECDSA composites.
  */
 const PQ_JOSE_IN_X509 = {
@@ -10426,7 +10624,7 @@ const PQ_JOSE_IN_X509 = {
 function pqSubjectPublicKeyPem(alg, publicJwk) {
   log.debug("Entering pqSubjectPublicKeyPem(). alg=" + alg);
   const entry = PQ_JOSE_IN_X509[String(alg)];
-  const x = entry ? pqcX509.alg(entry.id) : null;
+  const x = entry ? stsCrypto.pqcX509Alg(entry.id) : null;
   if (!entry || !x) {
     log.debug("Leaving pqSubjectPublicKeyPem(). Unknown algorithm.");
     throw new Error(alg + ' has no X.509 encoding this service knows, so it ' +
@@ -10439,9 +10637,10 @@ function pqSubjectPublicKeyPem(alg, publicJwk) {
                     ' with a "pub" member (RFC 9964 section 3).');
   }
   let pub = Buffer.from(String(publicJwk.pub), 'base64url');
-  const composite = pqcX509.COMPOSITE_ALGS[entry.id];
+  const composite = stsCrypto.PQC_X509_COMPOSITE_ALGS[entry.id];
   if (composite) {
-    const mlLength = pqc.SIGNATURE_ALGS[composite.mldsa].lengths.publicKey;
+    const mlLength = stsCrypto.PQC_SIGNATURE_ALGS[composite.mldsa]
+      .lengths.publicKey;
     const trad = pub.subarray(mlLength);
     if (entry.ecField &&
         !(trad.length === 1 + 2 * entry.ecField && trad[0] === 0x04)) {
@@ -10461,7 +10660,7 @@ function pqSubjectPublicKeyPem(alg, publicJwk) {
                            trad]);
     }
   }
-  const pem = pqcX509.publicPem(entry.id, pub);
+  const pem = stsCrypto.pqcX509PublicPem(entry.id, pub);
   log.debug("Leaving pqSubjectPublicKeyPem().");
   return pem;
 }
@@ -10486,7 +10685,7 @@ function pqSubjectPublicKeyPem(alg, publicJwk) {
  */
 function pqJwkFromCertificate(certificatePem) {
   log.debug("Entering pqJwkFromCertificate().");
-  const spki = pqcX509.decodeSpki(new Uint8Array(
+  const spki = stsCrypto.pqcX509DecodeSpki(new Uint8Array(
     certificateSpkiDer(String(certificatePem || ''))));
   if (!spki || !spki.alg) {
     log.debug("Leaving pqJwkFromCertificate(). Classical.");
@@ -10506,9 +10705,10 @@ function pqJwkFromCertificate(certificatePem) {
   }
   let pub = Buffer.from(spki.pub);
   const entry = PQ_JOSE_IN_X509[alg];
-  const composite = pqcX509.COMPOSITE_ALGS[entry.id];
+  const composite = stsCrypto.PQC_X509_COMPOSITE_ALGS[entry.id];
   if (composite && entry.ecField) {
-    const mlLength = pqc.SIGNATURE_ALGS[composite.mldsa].lengths.publicKey;
+    const mlLength = stsCrypto.PQC_SIGNATURE_ALGS[composite.mldsa]
+      .lengths.publicKey;
     const trad = pub.subarray(mlLength);
     if (trad.length !== 1 + 2 * entry.ecField || trad[0] !== 0x04) {
       log.debug("Leaving pqJwkFromCertificate(). EC half is not an " +
@@ -10768,8 +10968,8 @@ async function certifySignerGroups(realmId, members, attempt) {
     try {
       spkiPem = one.kind === 'pq'
         ? pqSubjectPublicKeyPem(one.alg, one.publicJwk)
-        : String(stsCrypto.publicKeyFromJwk(one.publicJwk)
-                   .export({ type: 'spki', format: 'pem' }));
+        : String(stsCrypto.exportSpkiPem(
+                   stsCrypto.publicKeyFromJwk(one.publicJwk)));
       // The ALTERNATIVE key is a classical key's ML-DSA partner; an ML-DSA
       // key's own certificate (D7) carries none.
       const partner = one.pairedSlot && one.kind !== 'pq'
@@ -11086,10 +11286,9 @@ async function certifyStandbyKeys(realmId, keys) {
       publicPem = one.kind === 'pq'
         ? pqSubjectPublicKeyPem(one.alg, one.publicJwk)
         : one.kind === 'rsa'
-          ? stsCrypto.publicKeyOf(one.certPem)
-              .export({ type: 'spki', format: 'pem' })
-          : stsCrypto.publicKeyFromJwk(one.publicJwk)
-              .export({ type: 'spki', format: 'pem' });
+          ? stsCrypto.exportSpkiPem(stsCrypto.publicKeyOf(one.certPem))
+          : stsCrypto.exportSpkiPem(
+              stsCrypto.publicKeyFromJwk(one.publicJwk));
     } catch (e) {
       failed.push(one.unit + '@' + one.kid + ': ' + e.message);
       continue;
@@ -11141,8 +11340,8 @@ async function certifyStandbyGroupEntry(id, one, standby) {
   try {
     publicPem = one.memberKind === 'pq'
       ? pqSubjectPublicKeyPem(one.alg, one.publicJwk)
-      : String(stsCrypto.publicKeyFromJwk(one.publicJwk)
-                 .export({ type: 'spki', format: 'pem' }));
+      : String(stsCrypto.exportSpkiPem(
+                 stsCrypto.publicKeyFromJwk(one.publicJwk)));
     if (one.pairedSlot && one.memberKind !== 'pq') {
       const partner = standby.filter(function (other) {
         return other.unit === one.unit && other.role === one.role &&
@@ -11260,8 +11459,8 @@ async function certifyKeySetNow(realmId, keys) {
   // --- the RSA key, under JOSE and under XML -------------------------------
   let rsaPublicPem = '';
   try {
-    rsaPublicPem = stsCrypto.publicKeyOf(keys.privateKeyPem)
-      .export({ type: 'spki', format: 'pem' });
+    rsaPublicPem = stsCrypto.exportSpkiPem(
+      stsCrypto.publicKeyOf(keys.privateKeyPem));
   } catch (e) {
     log.error(errorCodes.tag('STS-PKI-0030') + 'pki: the "' + id + '" ' +
               'realm\'s signing key could not be read to certify ' +
@@ -11276,8 +11475,8 @@ async function certifyKeySetNow(realmId, keys) {
   let xmlPublicPem = rsaPublicPem;
   if (keys.xmlKey && keys.xmlKey.privateKeyPem) {
     try {
-      xmlPublicPem = stsCrypto.publicKeyOf(keys.xmlKey.privateKeyPem)
-        .export({ type: 'spki', format: 'pem' });
+      xmlPublicPem = stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyOf(keys.xmlKey.privateKeyPem));
     } catch (e) {
       log.debug("Caught in certifyKeySetNow(): " + ((e && e.message) || e));
       xmlPublicPem = rsaPublicPem;
@@ -11330,8 +11529,8 @@ async function certifyKeySetNow(realmId, keys) {
     const slot = jwk.crv ? (one.alg + ':' + jwk.crv) : one.alg;
     let publicPem = '';
     try {
-      publicPem = String(stsCrypto.publicKeyFromJwk(jwk)
-        .export({ type: 'spki', format: 'pem' }));
+      publicPem = String(stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyFromJwk(jwk)));
     } catch (e) {
       failed.push('jose/' + slot + ': ' + e.message);
       continue;
@@ -11767,8 +11966,8 @@ async function recertifyUseCase(scopeId, useCaseId, options) {
     let publicPem = was.subjectPublicKeyPem || '';
     if (!publicPem) {
       try {
-        publicPem = stsCrypto.parseCertificate(was.certificatePem)
-          .publicKey.export({ type: 'spki', format: 'pem' });
+        publicPem = stsCrypto.exportSpkiPem(
+          stsCrypto.parseCertificate(was.certificatePem).publicKey);
       } catch (e) {
         failed.push(was.slot + ': ' + e.message);
         continue;
@@ -11873,8 +12072,8 @@ async function recertifyOrphanedSlots(scopeId, slots) {
     let publicPem = was.subjectPublicKeyPem || '';
     if (!publicPem) {
       try {
-        publicPem = stsCrypto.parseCertificate(was.certificatePem)
-          .publicKey.export({ type: 'spki', format: 'pem' });
+        publicPem = stsCrypto.exportSpkiPem(
+          stsCrypto.parseCertificate(was.certificatePem).publicKey);
       } catch (e) {
         failed.push(name + ': ' + e.message);
         continue;
@@ -12037,7 +12236,7 @@ function caRenewalLeadMs(tierName) {
 // parent's expiry, as `issueCaTier()` clips it.
 function caRenewedValidity(tier, parent, nowMs) {
   log.debug("Entering caRenewedValidity().");
-  const profile = x509.profile(tier.tier === 'root' ? 'root-ca'
+  const profile = stsCrypto.x509Profile(tier.tier === 'root' ? 'root-ca'
     : tier.tier === 'intermediate' ? 'intermediate-ca' : 'issuing-ca');
   const configured = configuredTierYears(tier.tier);
   const years = configured > 0 ? configured : profile.years;
@@ -12160,8 +12359,8 @@ async function issueRenewedCaCertificate(tier, parent, scopeId, nowMs) {
   const validity = caRenewedValidity(tier, parent, nowMs);
   const subject = caSubjectOf(tier.certificatePem);
   const publicKeyPem = tier.publicKeyPem ||
-    stsCrypto.parseCertificate(tier.certificatePem).publicKey
-             .export({ type: 'spki', format: 'pem' });
+    stsCrypto.exportSpkiPem(
+      stsCrypto.parseCertificate(tier.certificatePem).publicKey);
   const sigAlgId = signatureForIssuer(parent, tier.signatureAlg, tier.keyAlg);
   // A self-signed Root's alternative signature is its own: the tier itself,
   // asked without unsealing its key (#2361's follow-up).
@@ -12496,7 +12695,7 @@ async function importCa(scopeId, useCaseId, material) {
   // answers it directly, and without it an authority whose key belongs to a
   // different certificate would be stored, would issue, and would produce
   // certificates whose signature verifies against nothing.
-  if (!cert.checkPrivateKey(key)) {
+  if (!stsCrypto.certificateHoldsPrivateKey(cert, key)) {
     log.debug("Leaving importCa().");
     return errorCodes.mark({ ok: false,
              errors: ['That private key does not belong to that certificate. ' +
@@ -12530,8 +12729,8 @@ async function importCa(scopeId, useCaseId, material) {
     return errorCodes.mark({ ok: false, errors: ['That authority is refused: ' +
              imported.why] }, imported.code);
   }
-  const desc = await keyMaterial.describePublicPem(
-    cert.publicKey.export({ type: 'spki', format: 'pem' }));
+  const desc = await stsCrypto.keyMaterialDescribePublicPem(
+    stsCrypto.exportSpkiPem(cert.publicKey));
   const record = {
     tier: useCaseId === 'root' ? 'root' : 'issuing',
     useCase: useCaseId === 'root' ? null : useCaseId,
@@ -12548,7 +12747,7 @@ async function importCa(scopeId, useCaseId, material) {
     notAfter: new Date(cert.validTo).toISOString(),
     certificatePem: certificatePem,
     privateKeyPem: privateKeyPem,
-    publicKeyPem: cert.publicKey.export({ type: 'spki', format: 'pem' }),
+    publicKeyPem: stsCrypto.exportSpkiPem(cert.publicKey),
     thumbprint: thumbprintOf(certificatePem),
     imported: true,
     createdAt: Date.now()
@@ -12715,8 +12914,7 @@ async function pinKeyPair(scopeId, useCaseId, slot, material, options) {
   let publicKeyPem;
   try {
     key = stsCrypto.privateKeyFrom(privateKeyPem);
-    publicKeyPem = stsCrypto.publicKeyOf(key)
-      .export({ type: 'spki', format: 'pem' });
+    publicKeyPem = stsCrypto.exportSpkiPem(stsCrypto.publicKeyOf(key));
   } catch (e) {
     log.debug("Leaving pinKeyPair().");
     return errorCodes.mark({ ok: false,
@@ -12734,7 +12932,7 @@ async function pinKeyPair(scopeId, useCaseId, slot, material, options) {
                errors: ['That certificate could not be read: ' + e.message] },
                              'STS-PKI-0038');
     }
-    if (!cert.checkPrivateKey(key)) {
+    if (!stsCrypto.certificateHoldsPrivateKey(cert, key)) {
       log.debug("Leaving pinKeyPair().");
       return errorCodes.mark({ ok: false,
                errors: ['That private key does not belong to that ' +
@@ -12868,10 +13066,15 @@ async function pinKeyPair(scopeId, useCaseId, slot, material, options) {
 // (STS-PKI-0207): an RSA key of at least 2048 bits for RS256 (every RS* and
 // PS* signature), the slot's curve for ES* and EdDSA, and the slot's own
 // parameter set for ML-DSA and SLH-DSA — the post-quantum keys `pq_jose.js`
-// signs with. A signer-group slot (#68), a composite, and an xml slot other
-// than RS256 are refused (STS-PKI-0208): a group key is one half of a hybrid
-// certificate, and the composites' private-key encodings are not the ones
-// `pq_jose.js` signs with.
+// signs with — and, since #2634, the hybrids ML-DSA-87-ES384 and
+// ML-DSA-65-ES384. A signer-group slot (#68), any other composite, and an xml
+// slot other than RS256 are refused (STS-PKI-0208): a group key is one half of
+// a hybrid certificate. The composites WERE refused whole on the ground that
+// their private-key encoding was not the one `pq_jose.js` signs with; since
+// #2545 it is — RFC 10073's privateKey octets are the 32-byte ML-DSA seed and
+// the traditional key's ECPrivateKey, `pq_jose.generate()`'s own layout — so
+// a hybrid's PKCS#8 is read by `pqcX509.decodePkcs8()` and signs as it stands.
+// The other composites stay refused because #2632 carries these two only.
 // ===========================================================================
 /**
  * The use cases whose pins become real signers when `pki.pinnedSigners` is
@@ -12892,7 +13095,8 @@ const PINNED_CURVE_SLOTS = {
   'EdDSA:Ed448': { type: 'ed448', alg: 'EdDSA', crv: 'Ed448' }
 };
 const PINNED_PQ_SLOTS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87',
-                         'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s'];
+                         'SLH-DSA-SHA2-128s', 'SLH-DSA-SHAKE-128s']
+  .concat(algorithmRegistry.compositeJoseNames());
 const PINNED_RSA_MIN_BITS = 2048;
 
 // Is the setting on in the realm this scope names? Read INSIDE that realm,
@@ -12948,9 +13152,9 @@ function pinnedSlotSpec(useCaseId, slot) {
                       : 'The slots are RS256, ' +
                         Object.keys(PINNED_CURVE_SLOTS).join(', ') + ', ' +
                         PINNED_PQ_SLOTS.join(', ') + '. A signer-group ' +
-                        'slot is one half of a hybrid certificate and a ' +
-                        'composite\'s private key is not in the encoding ' +
-                        'its signer takes, so neither can be pinned.')] },
+                        'slot is one half of a hybrid certificate, so it ' +
+                        'cannot be pinned, and nor can a composite JOSE ' +
+                        'has no name for.')] },
                          'STS-PKI-0208');
 }
 
@@ -12969,7 +13173,7 @@ function readPinnedKey(spec, slot, privateKeyPem) {
   if (spec.kind === 'pq') {
     let parsed = null;
     try {
-      parsed = pqcX509.decodePkcs8(pemToDer(privateKeyPem));
+      parsed = stsCrypto.pqcX509DecodePkcs8(pemToDer(privateKeyPem));
     } catch (e) {
       log.debug("Caught in readPinnedKey(): " + ((e && e.message) || e));
       log.debug("Leaving readPinnedKey(). Unreadable post-quantum key.");
@@ -12982,7 +13186,13 @@ function readPinnedKey(spec, slot, privateKeyPem) {
       return wrong('it is not a post-quantum key, and the slot is ' + slot +
                    '.');
     }
-    if (parsed.alg !== spec.alg) {
+    // An X.509 id is the JOSE name for ML-DSA and SLH-DSA and RFC 10073's id
+    // for a composite (`PQ_JOSE_IN_X509`), so the slot is compared in the
+    // key's own spelling.
+    const wanted = PQ_JOSE_IN_X509[spec.alg]
+      ? PQ_JOSE_IN_X509[spec.alg].id
+      : spec.alg;
+    if (parsed.alg !== wanted) {
       log.debug("Leaving readPinnedKey(). Another parameter set.");
       return wrong('it is a ' + parsed.alg + ' key, and the slot is ' +
                    spec.alg + '.');
@@ -12993,8 +13203,8 @@ function readPinnedKey(spec, slot, privateKeyPem) {
                    'and the signer here takes the 32-byte seed (RFC 9881 ' +
                    'section 6\'s seed or both form).');
     }
-    const pub = pqcX509.publicFromPrivate(parsed.alg, parsed.priv);
-    const publicKeyPem = pqcX509.publicPem(parsed.alg, pub);
+    const pub = stsCrypto.pqcX509PublicFromPrivate(parsed.alg, parsed.priv);
+    const publicKeyPem = stsCrypto.pqcX509PublicPem(parsed.alg, pub);
     log.debug("Leaving readPinnedKey(). " + parsed.alg + ".");
     return { ok: true, publicKeyPem: publicKeyPem,
              spkiDer: pemToDer(publicKeyPem) };
@@ -13035,9 +13245,8 @@ function readPinnedKey(spec, slot, privateKeyPem) {
   const publicKey = stsCrypto.publicKeyOf(key);
   log.debug("Leaving readPinnedKey(). " + type + ".");
   return { ok: true,
-           publicKeyPem: String(publicKey.export({ type: 'spki',
-                                                   format: 'pem' })),
-           spkiDer: publicKey.export({ type: 'spki', format: 'der' }) };
+           publicKeyPem: String(stsCrypto.exportSpkiPem(publicKey)),
+           spkiDer: stsCrypto.exportSpkiDer(publicKey) };
 }
 
 // The internal `kid` of a pinned key: derived from its SubjectPublicKeyInfo,
@@ -13110,7 +13319,8 @@ function checkOperatorCertificate(certificatePem, chainText, spkiDer, nowMs) {
     }
     let signed = false;
     try {
-      signed = below.checkIssued(one) && below.verify(one.publicKey);
+      signed = below.checkIssued(one) &&
+               stsCrypto.certificateSignedWith(below, one.publicKey);
     } catch (e) {
       // A post-quantum issuer node cannot read: the names must still link.
       log.debug("Caught in checkOperatorCertificate(): " +
@@ -13316,13 +13526,13 @@ function pinnedPublicJwk(meta, kid, publicKeyPem) {
   log.debug("Entering pinnedPublicJwk(). " + kid);
   try {
     if (meta.kind === 'pq') {
-      const spki = pqcX509.decodeSpki(pemToDer(publicKeyPem));
+      const spki = stsCrypto.pqcX509DecodeSpki(pemToDer(publicKeyPem));
       log.debug("Leaving pinnedPublicJwk(). AKP.");
       return { kty: 'AKP', alg: meta.alg, use: 'sig', kid: kid,
                pub: Buffer.from(spki.pub).toString('base64url') };
     }
-    const jwk = /** @type {any} */ (stsCrypto.publicKeyOf(publicKeyPem)
-      .export({ format: 'jwk' }));
+    const jwk = /** @type {any} */ (stsCrypto.exportJwk(
+      stsCrypto.publicKeyOf(publicKeyPem)));
     jwk.kid = kid;
     jwk.use = 'sig';
     if (meta.kind !== 'rsa') {
@@ -13389,7 +13599,8 @@ function pinnedSigningKey(scopeId, useCaseId, slot, kid) {
   }
   try {
     if (found.pinnedSigner.kind === 'pq') {
-      const parsed = pqcX509.decodePkcs8(pemToDer(found.privateKeyPem));
+      const parsed =
+        stsCrypto.pqcX509DecodePkcs8(pemToDer(found.privateKeyPem));
       log.debug("Leaving pinnedSigningKey(). Post-quantum.");
       return parsed && parsed.priv ? parsed.priv : null;
     }
@@ -14639,8 +14850,8 @@ function prose() {
 
 // ---------------------------------------------------------------------------
 // THE REPORT `/admin/crypto-metadata` DRAWS. Every table in it is read from the
-// module that performs the algorithm — which for the encoding is the vendored
-// x509 module and for the hashing is `crypto.js` — rather than written here.
+// module that performs the algorithm — which for the encoding is `x509.js`
+// and for the hashing is `crypto.js` — rather than written here.
 // That is `crypto_metadata.js`'s own rule applied to its newest family.
 // ---------------------------------------------------------------------------
 /**
@@ -14657,17 +14868,18 @@ function report(realmId) {
     tiers: TIERS.map(function (one) {
       return { id: one.id, label: one.label, profile: one.profile,
                what: one.what,
-               pathLen: (x509.profile(one.profile) || {}).pathLen,
-               keyUsage: (x509.profile(one.profile) || {}).keyUsage || [],
-               years: (x509.profile(one.profile) || {}).years };
+               pathLen: (stsCrypto.x509Profile(one.profile) || {}).pathLen,
+               keyUsage: (stsCrypto.x509Profile(one.profile) || {})
+                 .keyUsage || [],
+               years: (stsCrypto.x509Profile(one.profile) || {}).years };
     }),
     keyAlgorithms: keyAlgorithms(),
     // The choices for a tier's alternative key (#68), and `none`.
     alternativeKeyAlgorithms: alternativeKeyAlgs().concat([ALTERNATIVE_NONE]),
     signatureAlgorithms: ['rsa', 'ec', 'okp'].reduce(function (all, kind) {
-      return all.concat(x509.signatureAlgorithmsFor({ kind: kind })
+      return all.concat(stsCrypto.x509SignatureAlgorithmsFor({ kind: kind })
         .map(function (id) {
-          const spec = x509.sigAlg(id) || {};
+          const spec = stsCrypto.x509SigAlg(id) || {};
           return { id: id, label: spec.label || id, weak: !!spec.weak,
                    kind: kind };
         }));
@@ -14728,7 +14940,7 @@ function report(realmId) {
 // attestors copy. Since #201 it BACKTRACKS over every issuer whose name
 // matches and whose key verifies — it took the first name match and stopped,
 // until x509-limbo's path-building cases — checks each signature with the
-// vendored engine, which reads ML-DSA, SLH-DSA and composite signatures, and
+// `x509.js`, which reads ML-DSA, SLH-DSA and composite signatures, and
 // holds the path to `pathRuleProblem()` and `pathValidityProblem()`, the one
 // set of RFC 5280 rules every path here is held to (see the section header
 // above `pathRuleProblem()`). The path must end at a certificate in the
@@ -14916,10 +15128,10 @@ function rsaKeyBits(one) {
   return bits;
 }
 
-// The described extensions of one certificate, from the vendored engine.
+// The described extensions of one certificate, from `x509.js`.
 async function extensionsOf(one) {
   log.debug("Entering extensionsOf().");
-  const described = await x509.describeCertificate(one.pem);
+  const described = await stsCrypto.x509DescribeCertificate(one.pem);
   log.debug("Leaving extensionsOf().");
   return (described && described.extensions) || [];
 }
@@ -15102,7 +15314,8 @@ function anchorProblemSync(cert, options) {
   if (read.role === 'anchor') {
     let signed = true;
     try {
-      signed = read.entry.x509.verify(read.entry.x509.publicKey);
+      signed = stsCrypto.certificateSignedWith(read.entry.x509,
+                                               read.entry.x509.publicKey);
     } catch (e) {
       log.debug("Caught in anchorProblemSync(): " + ((e && e.message) || e));
     }
@@ -15324,7 +15537,7 @@ async function verifyPathToAnchors(leafDer, intermediateDers, anchors, opts) {
       return one.pem;
     });
     const altProblem = await alternativeProblem(altPems,
-      await x509.verifyChain(altPems), { required: false });
+      await stsCrypto.x509VerifyChain(altPems), { required: false });
     if (altProblem) {
       log.debug("Leaving verifyPathToAnchors(). A wrong alternative " +
                 "signature.");
@@ -15479,7 +15692,8 @@ function verifyIssuedDirectly(leafDer, authorities, opts) {
     let signed = false;
     try {
       signed = leaf.x509.checkIssued(authority.x509) &&
-               leaf.x509.verify(authority.x509.publicKey);
+               stsCrypto.certificateSignedWith(leaf.x509,
+                                               authority.x509.publicKey);
     } catch (e) {
       // `verify` throws for a key of the wrong type — the ordinary case when
       // the authorities hold an EC and an RSA key. It did not sign this.
@@ -15641,7 +15855,7 @@ function attestationCertificateFacts(der) {
       keyType = String(node.publicKey.asymmetricKeyType || '');
       curve = String((node.publicKey.asymmetricKeyDetails || {})
         .namedCurve || '');
-      publicKeyJwk = node.publicKey.export({ format: 'jwk' });
+      publicKeyJwk = stsCrypto.exportJwk(node.publicKey);
     } catch (e) {
       log.debug("Caught in attestationCertificateFacts(): " +
                 ((e && e.message) || e));
@@ -15653,14 +15867,14 @@ function attestationCertificateFacts(der) {
     try {
       const spki = Buffer.from(cert.subjectPublicKeyInfo.toSchema()
         .toBER(false));
-      const decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+      const decoded = stsCrypto.pqcX509DecodeSpki(new Uint8Array(spki));
       if (decoded && decoded.pub && decoded.alg) {
         // RFC 9964: { kty, alg, pub }, pub the raw key octets. The same
         // shape a COSE ML-DSA credential key is stored as, so a thumbprint
         // of the two is a thumbprint of the same members. A key this does
         // not know stays without a JWK, and a caller comparing keys finds
         // no match.
-        publicKeyJwk = pqc.akpPublicJwk(decoded.alg, decoded.pub);
+        publicKeyJwk = stsCrypto.pqcAkpPublicJwk(decoded.alg, decoded.pub);
         keyType = 'akp';
       }
     } catch (e) {
@@ -15815,11 +16029,11 @@ function attestationSignatureAlgorithm(der) {
     log.debug("Leaving attestationSignatureAlgorithm(). Unreadable.");
     return null;
   }
-  const spec = x509.sigAlgForOid(oid) || null;
+  const spec = stsCrypto.x509SigAlgForOid(oid) || null;
   let algorithm = oid;
   let family = 'unknown';
   if (spec && spec.kind === 'pqc') {
-    const entry = pqcX509.alg(spec.pqc) || {};
+    const entry = stsCrypto.pqcX509Alg(spec.pqc) || {};
     algorithm = String(entry.name || spec.pqc);
     family = String(spec.family || entry.family || 'unknown');
   } else if (spec) {
@@ -17131,7 +17345,7 @@ function sshMpint(magnitude) {
 function sshPublicKeyOf(key) {
   log.debug("Entering sshPublicKeyOf().");
   const pub = stsCrypto.publicKeyOf(key);
-  const jwk = pub.export({ format: 'jwk' });
+  const jwk = stsCrypto.exportJwk(pub);
   let type = '';
   let body = null;
   if (jwk.kty === 'OKP' && jwk.crv === 'Ed25519') {
@@ -17204,8 +17418,7 @@ async function generateSshCaKey(algorithm) {
   const pub = sshPublicKeyOf(pair.publicKey);
   log.debug("Leaving generateSshCaKey().");
   return { algorithm: algorithm, privateSeed: null,
-           privatePem: String(pair.privateKey.export({ type: 'pkcs8',
-                                                       format: 'pem' })),
+           privatePem: String(stsCrypto.exportPkcs8Pem(pair.privateKey)),
            publicBlob: pub.blob, publicLine: pub.line,
            fingerprint: sshFingerprint({ blob: pub.blob }) };
 }
@@ -17547,10 +17760,8 @@ function sshKeyMatches(sshKey, publicKey) {
   log.debug("Entering sshKeyMatches().");
   let same = false;
   try {
-    const a = stsCrypto.publicKeyOf(sshKey.key)
-      .export({ type: 'spki', format: 'der' });
-    const b = stsCrypto.publicKeyOf(publicKey)
-      .export({ type: 'spki', format: 'der' });
+    const a = stsCrypto.exportSpkiDer(stsCrypto.publicKeyOf(sshKey.key));
+    const b = stsCrypto.exportSpkiDer(stsCrypto.publicKeyOf(publicKey));
     same = Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
   } catch (e) {
     log.debug("Caught in sshKeyMatches(): " + ((e && e.message) || e));
@@ -18298,7 +18509,7 @@ async function verifyEmbeddedScts(leafDer, issuerDer, logs) {
 function verifyChain(pems) {
   log.debug("Entering verifyChain().");
   log.debug("Leaving verifyChain().");
-  return x509.verifyChain(pems);
+  return stsCrypto.x509VerifyChain(pems);
 }
 
 /**
@@ -18312,7 +18523,7 @@ function verifyChain(pems) {
 function issueOutsideHierarchy(spec) {
   log.debug("Entering issueOutsideHierarchy().");
   log.debug("Leaving issueOutsideHierarchy().");
-  return x509.issueCertificate(spec);
+  return stsCrypto.x509IssueCertificate(spec);
 }
 
 /**
@@ -18337,9 +18548,9 @@ async function csrProofOfPossession(csr, spkiPem, desc) {
   const tbs = csr.tbsView ? Buffer.from(csr.tbsView)
     : Buffer.from(csr.encodeTBS().toBER(false));
   const signature = Buffer.from(csr.signatureValue.valueBlock.valueHexView);
-  const sig = x509.sigAlgForOid(oid);
+  const sig = stsCrypto.x509SigAlgForOid(oid);
   if (sig && sig.kind === 'pqc') {
-    const ok = await x509.verifyBytes(sig, spkiPem, signature, tbs);
+    const ok = await stsCrypto.x509VerifyBytes(sig, spkiPem, signature, tbs);
     log.debug("Leaving csrProofOfPossession(). pqc=" + ok);
     return !!ok;
   }
@@ -18350,7 +18561,7 @@ async function csrProofOfPossession(csr, spkiPem, desc) {
     log.debug("Leaving csrProofOfPossession(). Ed25519=" + ok);
     return !!ok;
   }
-  const ok = await csr.verify();
+  const ok = await stsCrypto.pkijsVerifyCertificationRequest(csr);
   log.debug("Leaving csrProofOfPossession(). pkijs=" + ok);
   return !!ok;
 }
@@ -18395,6 +18606,8 @@ function sshUserCaLaneWriteRule(key, parsed, inRealm, beside) {
 config.addWriteRule(sshUserCaLaneWriteRule);
 
 module.exports = {
+  // #2634: the post-quantum JOSE slots a pinned key may sign from.
+  PINNED_PQ_SLOTS: PINNED_PQ_SLOTS,
   verifyChain: verifyChain,
   issueOutsideHierarchy: issueOutsideHierarchy,
   csrProofOfPossession: csrProofOfPossession,
@@ -18505,6 +18718,8 @@ module.exports = {
   describeScope: describeScope,
   describeTree: describeTree,
   caKeysInHsm: caKeysInHsm,
+  // A composite CA key in the HSM (#2637), for tests/pkcs11_composite.js.
+  caKeyPair: caKeyPair,
   caKeyLocation: caKeyLocation,
   caKeysReport: caKeysReport,
   rekeyIntoHsmProblem: rekeyIntoHsmProblem,
@@ -18584,6 +18799,7 @@ module.exports = {
   verifierCertificateFor: verifierCertificateFor,
   MAX_VERIFIER_CERTIFICATES: MAX_VERIFIER_CERTIFICATES,
   TLS_SERVER_KEY_ALGS: TLS_SERVER_KEY_ALGS,
+  LISTENER_TLS_KEY_ALGS: LISTENER_TLS_KEY_ALGS,
   DEFAULT_TLS_SERVER_KEY_ALG: DEFAULT_TLS_SERVER_KEY_ALG,
   // Startup. `common/service_state.ts` calls it, for `server.js` and a
   // request worker, after `keystore.start()` and before anything binds.
@@ -18599,6 +18815,8 @@ module.exports = {
   DEFAULT_SIG_ALG: DEFAULT_SIG_ALG,
   keyAlgorithms: keyAlgorithms,
   signingKeyAlgorithms: signingKeyAlgorithms,
+  signingKeyFamily: signingKeyFamily,
+  defaultSigningKeyAlg: defaultSigningKeyAlg,
   signatureAlgorithms: signatureAlgorithms,
   alternativeKeyAlgs: alternativeKeyAlgs,
   // Whether an alternative key's signatures fit the process listener's

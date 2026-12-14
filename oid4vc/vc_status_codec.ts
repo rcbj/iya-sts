@@ -48,7 +48,7 @@
 // bytes it was given, not over a re-encoding.
 //
 // **POST-QUANTUM.** COSE carries ML-DSA-44/65/87 as -48/-49/-50
-// (draft-ietf-cose-dilithium). The signature itself is `common/pq_jose.js`'s
+// (RFC 9964). The signature itself is `common/pq_jose.js`'s
 // — the same code, and the same key shape (the 32-byte seed of RFC 9964), the
 // JOSE side uses — with the `*Async` variants handing the work to the worker
 // pool exactly as `common/crypto.js`'s `signJwsAsync()` does.
@@ -110,16 +110,29 @@ const DEFAULT_MAX_INFLATED = 32 * 1024 * 1024;
 const CBOR_MAX_DEPTH = 64;
 
 // COSE algorithm identifiers (IANA "COSE Algorithms"), by JOSE name. The
-// ML-DSA rows are draft-ietf-cose-dilithium's.
+// ML-DSA rows are RFC 9964's (published from draft-ietf-cose-dilithium), and
+// since #2686 the five composites of draft-ietf-jose-pq-composite-sigs-07
+// are here too, at its provisional identifiers: a Status List Token is
+// signed in the credentials' algorithm, a composite included (`cwtInput()`).
 /**
- * COSE algorithm identifiers by JOSE name, the ML-DSA rows from
- * draft-ietf-cose-dilithium.
+ * COSE algorithm identifiers by JOSE name, the ML-DSA rows from RFC 9964
+ * and the composites at draft-ietf-jose-pq-composite-sigs-07's provisional
+ * identifiers.
  */
 const COSE_ALGS: Record<string, number> =
   algorithmRegistry.coseIdsByName('cose.status');
+// AND EVERY PROVISIONAL COMPOSITE (#2635), for a `vc+cose` envelope's
+// COSE_Sign1, read from the registry. Since #2686 the status list's table
+// holds the same five, so this adds nothing today; it stays so that a
+// composite the status list does not take can never be named by `algOf()`
+// for a `vc+cose` envelope only because the two lists differ. This table is
+// what `algOf()` can NAME; what a verification accepts is still the caller's
+// list.
+const SIGN1_ALGS: Record<string, number> = Object.assign({}, COSE_ALGS,
+  algorithmRegistry.provisionalCoseIds().ids);
 const COSE_ALG_NAMES: Record<string, string> = {};
-Object.keys(COSE_ALGS).forEach(function (name) {
-  COSE_ALG_NAMES[String(COSE_ALGS[name])] = name;
+Object.keys(SIGN1_ALGS).forEach(function (name) {
+  COSE_ALG_NAMES[String(SIGN1_ALGS[name])] = name;
 });
 
 // A CBOR tag (RFC 8949 section 3.4): a number and the item it qualifies.
@@ -166,6 +179,10 @@ interface CoseSignInput {
   payload: Buffer;
   key: any;
   alg: string;
+  // What the signature policy is told of the caller (#2686): `chosenBy`,
+  // the setting that chose a provisional composite (`crypto.js`'s
+  // `coseSign1Sign()`).
+  signContext?: { chosenBy?: string };
 }
 
 interface CwtInput {
@@ -184,6 +201,8 @@ interface CwtInput {
   // The document signer's DER (COSE header 33). When it is set, `kid`
   // is not: an mdoc's list is found by the chain, not by a JOSE kid.
   x5chain?: Buffer;
+  // As `CoseSignInput.signContext` (#2686).
+  signContext?: { chosenBy?: string };
 }
 
 /**
@@ -818,14 +837,14 @@ class VcStatusCodec {
     log.debug("Entering VcStatusCodec.algOf(). " + String(alg));
     const name = typeof alg === 'number' ? COSE_ALG_NAMES[String(alg)]
                                          : String(alg || '');
-    if (!name || COSE_ALGS[name] === undefined) {
+    if (!name || SIGN1_ALGS[name] === undefined) {
       log.debug("Leaving VcStatusCodec.algOf(). Unknown.");
       throw new Error('COSE: algorithm ' + String(alg) + ' is not one this ' +
                       'service signs or verifies (' +
-                      Object.keys(COSE_ALGS).join(', ') + ').');
+                      Object.keys(SIGN1_ALGS).join(', ') + ').');
     }
     log.debug("Leaving VcStatusCodec.algOf().");
-    return { name: name, id: COSE_ALGS[name],
+    return { name: name, id: SIGN1_ALGS[name],
              spec: stsCrypto.jwsSpec(name) };
   }
 
@@ -879,7 +898,8 @@ class VcStatusCodec {
     log.debug("Entering VcStatusCodec.coseSign1Sign(). alg=" + input.alg);
     const setup = this.coseSetup(input);
     const signature = stsCrypto.coseSign1Sign(setup.alg.id, input.key,
-      setup.protectedBytes, Buffer.from(input.payload));
+      setup.protectedBytes, Buffer.from(input.payload),
+      { signContext: input.signContext });
     const out = this.coseAssemble(input, setup.protectedBytes, signature);
     log.debug("Leaving VcStatusCodec.coseSign1Sign().");
     return out;
@@ -899,7 +919,8 @@ class VcStatusCodec {
               input.alg);
     const setup = this.coseSetup(input);
     const signature = await stsCrypto.coseSign1SignAsync(setup.alg.id,
-      input.key, setup.protectedBytes, Buffer.from(input.payload));
+      input.key, setup.protectedBytes, Buffer.from(input.payload),
+      { signContext: input.signContext });
     log.debug("Leaving VcStatusCodec.coseSign1SignAsync().");
     return this.coseAssemble(input, setup.protectedBytes, signature);
   }
@@ -1026,6 +1047,18 @@ class VcStatusCodec {
       log.debug("Leaving VcStatusCodec.cwtInput(). Missing claims.");
       throw new Error('a Status List Token needs sub and iat (section 5.2).');
     }
+    // ONLY THE STATUS LIST'S OWN ALGORITHMS, the five composites among them
+    // since #2686. One with no COSE identifier at all (SLH-DSA, the two -03
+    // composites, an HMAC) is refused by `vc_status.ts`'s `tslCwt()` under
+    // its own code before it reaches here.
+    if (COSE_ALGS[String(input.alg || '')] === undefined) {
+      log.debug("Leaving VcStatusCodec.cwtInput(). Not a status algorithm.");
+      // error-code: none — a programming error; `tslCwt()` refuses such an
+      // algorithm first (STS-VC-0189), and the mdoc list signs ES256
+      throw new Error('COSE: a Status List Token is not signed with ' +
+                      String(input.alg) + ' (' +
+                      Object.keys(COSE_ALGS).join(', ') + ').');
+    }
     const claims = new Map<number, unknown>();
     claims.set(2, String(input.sub));
     claims.set(6, input.iat);
@@ -1051,7 +1084,8 @@ class VcStatusCodec {
       unprotectedHeader: unprotectedHeader,
       payload: this.cborEncode(claims),
       key: input.key,
-      alg: input.alg
+      alg: input.alg,
+      signContext: input.signContext
     };
   }
 

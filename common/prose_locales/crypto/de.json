@@ -272,8 +272,8 @@
     "text": "Die Claim-Menge im JWS. `oauth2.clockSkewS` wird überall angewendet, wo dieser Dienst ein Token zurückliest, das er signiert hat, an EINER Stelle seit dem 2026-08-27 — vier der zehn Aufrufstellen, die das früher taten, hatten leise aufgehört."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full für RSA, EC, OKP und oct, und das ist jeder Schlüsseltyp, für den das RFC Member definiert. ES GIBT KEINEN FINGERABDRUCK FÜR `AKP`, den Post-Quanten-Schlüsseltyp, und deshalb sind die PQ-Algorithmen von DPoP ausgeschlossen."
+    "en": "2aeec8b127bca5d7",
+    "text": "full für RSA, EC, OKP und oct, und das ist jeder Schlüsseltyp, für den das RFC Member definiert, und für `AKP`, den Post-Quanten-Schlüsseltyp, dessen Member RFC 9964 definiert (`alg`, `kty`, `pub`). DPoP bindet jeden Post-Quanten-Algorithmus darüber."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -1056,8 +1056,8 @@
     "text": "Was auch immer die `DigestMethod` des Partners nennt, aus der mitgelieferten Tabelle unten."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Ein Verschlüsselungsschlüsselpaar je SAML-2.0-, WS-Federation- oder OpenID-Connect-Beziehung, erzeugt, wenn die Beziehung angelegt wird: RSA 3072 oder EC P-256 unter der Intermediate des Vertrauensbereichs, oder für OpenID Connect X-Wing oder ML-KEM-768, die kein Zertifikat tragen. Die private Hälfte wird überall dort unter dem Schlüsselverschlüsselungsschlüssel versiegelt, wo Schlüssel fortbestehen; eine Rotation behält den ersetzten für `federation.encryptionKeyGraceS`, und nur der aktuelle Schlüssel wird veröffentlicht. Was signiert wird, wird mit dem Signierschlüssel des Vertrauensbereichs signiert."
+    "en": "0bc95804de1d04eb",
+    "text": "Ein Verschlüsselungsschlüsselpaar je SAML-2.0-, WS-Federation- oder OpenID-Connect-Beziehung, erzeugt, wenn die Beziehung angelegt wird: RSA 3072 oder EC P-256/P-384 unter der Intermediate des Vertrauensbereichs, oder für OpenID Connect X-Wing oder ML-KEM-768, die kein Zertifikat tragen. Die private Hälfte wird überall dort unter dem Schlüsselverschlüsselungsschlüssel versiegelt, wo Schlüssel fortbestehen; eine Rotation behält den ersetzten für `federation.encryptionKeyGraceS`, und nur der aktuelle Schlüssel wird veröffentlicht. Was signiert wird, wird mit dem Signierschlüssel des Vertrauensbereichs signiert."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1336,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "JEDES SECURITY EVENT TOKEN, und es ist das Dokument in diesem Dienst, bei dem das Nachdenken über den Algorithmus am meisten lohnt. Ein SET hält fest, dass etwas GESCHEHEN ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, sodass es lange nach dem Schreiben gelesen wird — genau der Fall, um den es bei einem Harvest-now-decrypt-later-Argument eigentlich geht. Die Signatur geht durch DENSELBEN Signierer, durch den hier jedes andere JWT geht, sodass `ssf.signingAlgorithm` die ganze Tabelle erreicht: standardmäßig RS256, die Familien PS und ES, EdDSA und die Post-Quanten-Algorithmen — ML-DSA in drei Größen, SLH-DSA in zwei und die sechs zusammengesetzten Algorithmen aus ML-DSA und einem klassischen. Eine SLH-DSA-Signatur braucht bis zu einer Sekunde und läuft auf dem Thread-Pool von libuv, sodass dieser Dienst durchgehend antwortet und der Empfänger wartet."
+    "en": "8a2879343ab681f9",
+    "text": "JEDES SECURITY EVENT TOKEN, und es ist das Dokument in diesem Dienst, bei dem das Nachdenken über den Algorithmus am meisten lohnt. Ein SET hält fest, dass etwas GESCHEHEN ist, und RFC 8417 Abschnitt 4.1.4 verbietet ihm abzulaufen, sodass es lange nach dem Schreiben gelesen wird — genau der Fall, um den es bei einem Harvest-now-decrypt-later-Argument eigentlich geht. Die Signatur geht durch DENSELBEN Signierer, durch den hier jedes andere JWT geht, sodass `ssf.signingAlgorithm` die ganze Tabelle erreicht: standardmäßig RS256, die Familien PS und ES, EdDSA und die Post-Quanten-Algorithmen — ML-DSA in drei Größen, SLH-DSA in zwei und die sieben zusammengesetzten Algorithmen aus ML-DSA und einem klassischen. Eine SLH-DSA-Signatur braucht bis zu einer Sekunde und läuft auf dem Thread-Pool von libuv, sodass dieser Dienst durchgehend antwortet und der Empfänger wartet."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",

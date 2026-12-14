@@ -17,7 +17,7 @@
 // message about the guess. So a job asks: every effective setting is on
 // `GET /admin-api/config`, in the realm the given API base names.
 //
-// A LOCAL HELPER (tests/vendored/MANIFEST.js), owned here. The /admin-api token
+// A LOCAL HELPER (tests/protocol/MANIFEST.js), owned here. The /admin-api token
 // is attached by the runner (tests/tools/attach-admin-token.js).
 // ---------------------------------------------------------------------------
 const log = require("bunyan").createLogger({ name: "service_facts",
