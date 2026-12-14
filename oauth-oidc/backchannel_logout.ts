@@ -181,10 +181,11 @@ const EXPIRY_MARGIN_S = OauthOidcProperties.EXPIRY_MARGIN_S;
 
 // One delivery — a row of the store: `outbound_delivery.ts`'s generic fields
 // and this family's own (the session, the client, the Logout Token, its
-// `jti` and `exp`). The token IS on it: a Logout Token is not a credential anybody
-// can use to act as the person, it is a statement that a session ended, and
-// a retry after a restart must resend the same one. The store is sealed at
-// rest like every minted row; no page or answer shows it (`view()`).
+// `jti` and `exp`). The token IS on it: a Logout Token is not a credential
+// anybody can use to act as the person, it is a statement that a session
+// ended, and a retry after a restart must resend the same one. The store is
+// sealed at rest like every minted row; no page or answer shows it
+// (`view()`).
 
 interface PlanOptions {
   via?: string;
