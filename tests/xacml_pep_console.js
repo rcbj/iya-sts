@@ -2250,7 +2250,7 @@ async function run(t) {
         at = up && up.parent ? up.parent : at;
       } else {
         const attrs = {};
-        const re = /([^\s"'=\/>]+)(?:\s*=\s*"([^"]*)")?/g;
+        const re = /([^\s"'=/>]+)(?:\s*=\s*"([^"]*)")?/g;
         let a = re.exec(m[3]);
         while (a) {
           attrs[a[1].toLowerCase()] = (a[2] || '').replace(/&amp;/g, '&');

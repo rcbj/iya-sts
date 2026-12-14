@@ -176,7 +176,7 @@ function childMain() {
          '1a. /gnap/code answers the shell: the bundle, the card, the ' +
          'notice, and no form', r.status + ' ' + r.text.slice(0, 600));
     note(/frame-ancestors 'none'/.test(csp) &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) &&
          /connect-src 'self'/.test(csp) && !/unsafe-inline/.test(csp),
          '1b. its policy keeps frame-ancestors and allows script and API ' +
          'from \'self\' only', csp);

@@ -130,7 +130,7 @@ function childMain() {
     note(shell.status === HttpStatus.OK &&
          /<script src="\/authn\/signin\.js"/.test(shell.text) &&
          /<noscript>/.test(shell.text) && !/<form/.test(shell.text) &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) &&
          /frame-ancestors 'none'/.test(csp) &&
          !!shellWho.cookies.sts_session &&
          !shellWho.cookies.sts_wallet_binding,

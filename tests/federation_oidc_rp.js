@@ -627,7 +627,7 @@ function childMain() {
     note(r.status === HttpStatus.OK &&
          r.text.indexOf('<script src="/federation/fragment.js" integrity="') >
            0 && r.text.indexOf('id="fed-fragment"') > 0 &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
          /no-store/.test(String(r.headers['cache-control'])),
          '3a. the bare GET is answered with the fragment page and its one ' +
          'script', r.status + ' ' + csp + ' ' + r.text.slice(0, 300));

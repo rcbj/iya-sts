@@ -81,7 +81,7 @@ const CASES = [
 function reference(value, initial, any, final) {
   log.debug('Entering reference().');
   const escape = function (text) {
-    return text.replace(/[\-\[\]\/\{\}\(\)\*\+\?\.\\\^\$\|]/g, '\\$&');
+    return text.replace(/[-[\]/{}()*+?.\\^$|]/g, '\\$&');
   };
   let re = '';
   if (initial) {

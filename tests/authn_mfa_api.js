@@ -130,7 +130,7 @@ function childMain() {
                             'integrity="') > 0 &&
          !/<form/.test(shell.text) && !/name="mfa_id"/.test(shell.text) &&
          /frame-ancestors 'none'/.test(csp) &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp),
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp),
          '1b. /authn/totp answers the sign-in surface\'s shell, no form, ' +
          'frame-ancestors kept', shell.status + ' ' + csp);
     let r = await screen.call({ port: port, jar: {}, method: 'GET',

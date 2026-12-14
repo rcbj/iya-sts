@@ -82,7 +82,7 @@ function childMain() {
   function policyOk(r) {
     const csp = String(r.headers['content-security-policy'] || '');
     return /frame-ancestors 'none'/.test(csp) &&
-      /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+      /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
   }
 
   function headersOk(r, status) {
