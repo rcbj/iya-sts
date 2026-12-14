@@ -260,7 +260,8 @@ var config = {
     refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
-    refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
+    refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
+    refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
     authorizationDetailsMaxEntries: 20,            // Most authorization_details entries in one request (RFC 9396)
     requestUriTimeoutMs: 5000,                     // request_uri fetch timeout (ms)

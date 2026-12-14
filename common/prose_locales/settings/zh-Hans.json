@@ -5520,32 +5520,32 @@
     "text": "刷新令牌加密：密钥管理（alg）"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。"
+    "en": "9465ee3712af3344",
+    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。A256KW（默认值）是 AES-256 密钥封装，符合 CNSA 1.0；A128KW、A192KW 及其 GCM 形式低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_alg）。"
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "刷新令牌加密：内容（enc）"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "刷新令牌的 JWE 内容加密算法。与上面的 alg 一样，它在每次签发时读取，更改不会使任何已签发的令牌失效。"
+    "en": "c4d43543f2ee3efa",
+    "text": "刷新令牌的 JWE 内容加密算法。默认值 A256GCM 即 AES-256，为 CNSA 1.0 所要求；128 位和 192 位选项低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_enc）。与上面的 alg 一样，每次签发时读取，更改不会使任何已签发的令牌失效。"
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "刷新令牌加密：RSA 密钥长度（位）"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数长度。每个领域都有自己的密钥，随其密钥集生成，因此更改只影响此后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥才能使其生效。"
+    "en": "53590cbb10b71ce6",
+    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数。所有模式下默认均为 3072，即 CNSA 1.0 的最低要求；2048 仍被接受，但低于该标准。每个领域都有自己的密钥，随其密钥集生成，因此更改只作用于之后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥是应用更改的方式，而在被替换密钥下密封的令牌在轮换宽限期内仍可打开。"
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "刷新令牌加密：EC 曲线"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。与密钥长度一样，更改只影响此后生成的密钥。"
+    "en": "909c03925d8c27e7",
+    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。默认为 P-384，即 CNSA 1.0 的曲线；P-256 低于该标准。与密钥大小一样，更改只作用于之后生成的密钥，而在轮换所替换的密钥下密封的令牌在其宽限期内仍可打开。"
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",

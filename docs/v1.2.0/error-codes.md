@@ -6591,6 +6591,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1104` | A Kerberos service principal was not created: the application listing its SPN already holds the stored key of another SPN it lists, and one entry holds one service key (#2668). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1105` | A Kerberos service principal's key was created or rotated by another request worker or node at the same moment, and the store kept that key (#2503, #2668); no keytab was handed over, because it would hold a key nothing accepts. | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1120` | A named authorization server's refresh_token_signing_alg was refused: it is not an asymmetric JWS algorithm this service signs refresh tokens with (#2694). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1130` | A named authorization server's refresh_token_encryption_alg was refused: it is not a JWE key management algorithm oauth2.refreshTokenEncryptionAlg offers (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1131` | A named authorization server's refresh_token_encryption_enc was refused: it is not a JWE content encryption oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while crypto.allowCbcJwe is off (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

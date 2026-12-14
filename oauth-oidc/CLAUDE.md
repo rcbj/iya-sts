@@ -2596,6 +2596,26 @@ Three decisions, each asked of the user before it was built:
   (alg, enc) — `info` names the pair, because HKDF at 16 bytes is the prefix of
   HKDF at 32 under the same info.
 
+**THE DEFAULTS ARE CNSA 1.0, AND A NAMED SERVER MAY CHOOSE ITS OWN (#2712,
+rcbj 2026-12-12).** A256KW / A256GCM (unchanged), and the realm's RSA and EC
+keys at 3072 bits and P-384 in every mode (they were 2048 in development and
+P-256). No post-quantum or hybrid default until rcbj moves it. Changing the
+size or curve remakes no key: a realm keeps its set until a rotation, which
+retires the old set to open what it sealed (`tests/refresh_token_encryption.js`
+section 7 drives a 2048 / P-256 realm across both). A named authorization
+server's `refresh_token_encryption_alg` and `…_enc` (beside #2694's
+`refresh_token_signing_alg`, published in no document) are held at the write
+to the realm settings' own enum lists (STS-ADMIN-1130, -1131), and
+`oauth2.ts`'s `refreshTokenEncryption()` puts each over its half of
+`configured()` and hands the pair to `seal()` through the refresh-token plan;
+a stored value the engine no longer performs (a CBC enc with
+`crypto.allowCbcJwe` off) falls back to the realm's half under
+STS-OAUTH-0241 rather than failing the grant. **The inner JWS is not
+observable over the wire** — the JWE is sealed to keys never published — so
+the named server's inner alg and signature are asserted in process
+(`tests/pq_signing_choices.js` D6b) and the wire half in
+`tests/protocol/sts_named_server_refresh_tokens.js`.
+
 **A REFRESHED ID TOKEN KEEPS THE ORIGINAL `auth_time`, `amr` AND `acr`
 (2026-09-12).** OpenID Connect Core section 12.2 says an ID Token from a refresh
 response describes the original authentication. The refresh grant minted it with

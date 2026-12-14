@@ -5520,32 +5520,32 @@
     "text": "Kryptering av uppdateringstoken: nyckelhantering (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "Den JWE-algoritm för nyckelhantering som varje uppdateringstoken krypteras under. En uppdateringstoken är en signerad JWT förseglad till DEN HÄR sfärens egna nycklar och är ogenomskinlig för sin klient, så valet syns inte utanför den här tjänsten. RSA-OAEP-algoritmerna använder sfärens RSA-nyckel, ECDH-ES-algoritmerna dess EC-nyckel och resten en hemlighet som är sfärens egen. PBES2 erbjuds inte: hemligheten är slumpmässig, så att sträcka ut den som ett lösenord tillför ingenting. En ändring påverkar tokens som utfärdas därefter; redan utfärdade tokens kan fortfarande öppnas, eftersom sfären har en nyckel av varje slag. RSA1_5 erbjuds inte. ML-KEM- och HPKE-algoritmerna (#82 — utkast, se keys.encryptionKemAlgs) förseglar till ett nyckelpar som HÄRLETTS från sfärens hemlighet för den algoritmen och aldrig publiceras, så att välja en här kräver ingen nyckel och ändrar inget som en klient ser; HPKE-10-KE (X-Wing) gör en uppdateringstoken som fångas i dag säker mot en framtida kvantmotståndare såväl som en klassisk."
+    "en": "9465ee3712af3344",
+    "text": "Den JWE-algoritm för nyckelhantering som varje uppdateringstoken krypteras under. En uppdateringstoken är en signerad JWT förseglad till DEN HÄR sfärens egna nycklar och är ogenomskinlig för sin klient, så valet syns inte utanför den här tjänsten. RSA-OAEP-algoritmerna använder sfärens RSA-nyckel, ECDH-ES-algoritmerna dess EC-nyckel och resten en hemlighet som är sfärens egen. PBES2 erbjuds inte: hemligheten är slumpmässig, så att sträcka ut den som ett lösenord tillför ingenting. En ändring påverkar tokens som utfärdas därefter; redan utfärdade tokens kan fortfarande öppnas, eftersom sfären har en nyckel av varje slag. RSA1_5 erbjuds inte. ML-KEM- och HPKE-algoritmerna (#82 — utkast, se keys.encryptionKemAlgs) förseglar till ett nyckelpar som HÄRLETTS från sfärens hemlighet för den algoritmen och aldrig publiceras, så att välja en här kräver ingen nyckel och ändrar inget som en klient ser; HPKE-10-KE (X-Wing) gör en uppdateringstoken som fångas i dag säker mot en framtida kvantmotståndare såväl som en klassisk. A256KW, standardvärdet, är AES-256-nyckelinpackning, som uppfyller CNSA 1.0; A128KW, A192KW och deras GCM-former ligger under det. En namngiven auktoriseringsserver kan ha en egen (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Kryptering av uppdateringstoken: innehåll (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "JWE-algoritmen för innehållskryptering av uppdateringstokens. Liksom alg ovan läses den vid varje utfärdande och en ändring strandsätter ingen redan utfärdad token."
+    "en": "c4d43543f2ee3efa",
+    "text": "JWE-algoritmen för innehållskryptering av uppdateringstoken. A256GCM, standardvärdet, är AES-256, som CNSA 1.0 kräver; valen på 128 och 192 bitar ligger under det. En namngiven auktoriseringsserver kan ha en egen (refresh_token_encryption_enc). Liksom alg ovan läses den vid varje utfärdande, och en ändring gör ingen redan utfärdad token oanvändbar."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Kryptering av uppdateringstoken: RSA-nyckelstorlek (bitar)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Modulus för den RSA-nyckel som varje sfär krypterar uppdateringstokens till under RSA-OAEP. Varje sfär har sin egen, skapad med dess nyckeluppsättning, så en ändring når nycklar som skapas EFTER den och aldrig en nyckel som redan finns — att rotera sfärens nycklar är sättet att tillämpa den."
+    "en": "53590cbb10b71ce6",
+    "text": "Modulus för den RSA-nyckel som varje realm krypterar uppdateringstoken till med RSA-OAEP. 3072 som standard i alla lägen, CNSA 1.0:s minimum; 2048 accepteras fortfarande och ligger under det. Varje realm har sin egen, skapad med dess nyckeluppsättning, så en ändring når nycklar som skapas EFTER den och aldrig en nyckel som redan finns — att rotera realmens nycklar är sättet att tillämpa den, och en token som förseglats med den ersatta nyckeln öppnas fortfarande under rotationens respitperiod."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Kryptering av uppdateringstoken: EC-kurva"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "Kurvan för den EC-nyckel som varje sfär krypterar uppdateringstokens till under ECDH-ES. Liksom nyckelstorleken når en ändring nycklar som skapas efter den."
+    "en": "909c03925d8c27e7",
+    "text": "Kurvan för den EC-nyckel som varje realm krypterar uppdateringstoken till med ECDH-ES. P-384 som standard, CNSA 1.0:s kurva; P-256 ligger under det. Liksom nyckelstorleken når en ändring nycklar som skapas efter den, och en token som förseglats med den nyckel en rotation ersätter öppnas fortfarande under dess respitperiod."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",

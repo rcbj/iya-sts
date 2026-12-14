@@ -2347,6 +2347,12 @@ const JOBS = [
   // change (tests/refresh_token_encryption.js).
   { file: 'sts_refresh_token_encryption.js', browser: false, local: true,
     optIn: '444' },
+  // #2712: a named authorization server's own refresh_token_signing_alg,
+  // refresh_token_encryption_alg and _enc (ML-DSA-65 in ML-KEM-768, the
+  // composite ML-DSA-65-ES384 in HPKE-10-KE) at its own token and
+  // introspection endpoints, their refusals by code, and the realm's
+  // CNSA 1.0 default beside them. Not a #444 job, so it runs by default.
+  { file: 'sts_named_server_refresh_tokens.js', browser: false, local: true },
   // D12 (#444): /admin-api/keys/history through a rotation and an emergency
   // rotation — retired, dropped with the certificate kept, no private
   // material (tests/signing_history.js).

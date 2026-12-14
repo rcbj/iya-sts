@@ -31394,6 +31394,19 @@ const CODES = [
       'refused: it is not an asymmetric JWS algorithm this service signs ' +
       'refresh tokens with (#2694).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  // 1121-1129 are left for the other #2683 branches numbering in parallel
+  // (#2712).
+  { code: 'STS-ADMIN-1130',
+    summary: 'A named authorization server\'s refresh_token_encryption_alg ' +
+      'was refused: it is not a JWE key management algorithm ' +
+      'oauth2.refreshTokenEncryptionAlg offers (#2712).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1131',
+    summary: 'A named authorization server\'s refresh_token_encryption_enc ' +
+      'was refused: it is not a JWE content encryption ' +
+      'oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while ' +
+      'crypto.allowCbcJwe is off (#2712).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

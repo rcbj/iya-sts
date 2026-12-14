@@ -5520,32 +5520,32 @@
     "text": "Chiffrement du jeton d’actualisation : gestion de clé (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "L’algorithme de gestion de clé JWE sous lequel chaque jeton d’actualisation est chiffré. Un jeton d’actualisation est un JWT signé scellé pour les propres clés de CE domaine et opaque pour son client : le choix est donc invisible hors de ce service. Les algorithmes RSA-OAEP utilisent la clé RSA du domaine, les ECDH-ES sa clé EC, et les autres un secret propre au domaine. PBES2 n’est pas proposé : le secret est aléatoire, donc l’étirer comme un mot de passe n’apporte rien. Le modifier affecte les jetons émis à partir de ce moment ; les jetons déjà émis s’ouvrent toujours, car le domaine détient une clé de chaque type. RSA1_5 n’est pas proposé. Les algorithmes ML-KEM et HPKE (#82 — des drafts, voir keys.encryptionKemAlgs) scellent pour une paire de clés DÉRIVÉE du secret du domaine pour cet algorithme, jamais publiée : en choisir un ici ne nécessite donc aucune clé et ne change rien de ce que voit un client ; HPKE-10-KE (X-Wing) protège un jeton d’actualisation capturé aujourd’hui contre un futur adversaire quantique aussi bien que contre un adversaire classique."
+    "en": "9465ee3712af3344",
+    "text": "L’algorithme de gestion de clé JWE sous lequel chaque jeton d’actualisation est chiffré. Un jeton d’actualisation est un JWT signé scellé pour les propres clés de CE domaine et opaque pour son client : le choix est donc invisible hors de ce service. Les algorithmes RSA-OAEP utilisent la clé RSA du domaine, les ECDH-ES sa clé EC, et les autres un secret propre au domaine. PBES2 n’est pas proposé : le secret est aléatoire, donc l’étirer comme un mot de passe n’apporte rien. Le modifier affecte les jetons émis à partir de ce moment ; les jetons déjà émis s’ouvrent toujours, car le domaine détient une clé de chaque type. RSA1_5 n’est pas proposé. Les algorithmes ML-KEM et HPKE (#82 — des drafts, voir keys.encryptionKemAlgs) scellent pour une paire de clés DÉRIVÉE du secret du domaine pour cet algorithme, jamais publiée : en choisir un ici ne nécessite donc aucune clé et ne change rien de ce que voit un client ; HPKE-10-KE (X-Wing) protège un jeton d’actualisation capturé aujourd’hui contre un futur adversaire quantique aussi bien que contre un adversaire classique. A256KW, la valeur par défaut, est l’encapsulation de clé AES-256, conforme à CNSA 1.0 ; A128KW, A192KW et leurs formes GCM sont en dessous. Un serveur d’autorisation nommé peut avoir le sien (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Chiffrement du jeton d’actualisation : contenu (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "L’algorithme de chiffrement de contenu JWE des jetons d’actualisation. Comme l’alg ci-dessus, il est lu à chaque émission et une modification ne laisse en plan aucun jeton déjà émis."
+    "en": "c4d43543f2ee3efa",
+    "text": "L’algorithme de chiffrement de contenu JWE des jetons d’actualisation. A256GCM, la valeur par défaut, est AES-256, qu’exige CNSA 1.0 ; les choix à 128 et 192 bits sont en dessous. Un serveur d’autorisation nommé peut avoir le sien (refresh_token_encryption_enc). Comme l’alg ci-dessus, il est lu à chaque émission et une modification ne laisse en plan aucun jeton déjà émis."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Chiffrement du jeton d’actualisation : taille de clé RSA (bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Le module de la clé RSA pour laquelle chaque domaine chiffre les jetons d’actualisation sous RSA-OAEP. Chaque domaine a la sienne, créée avec son jeu de clés : une modification s’applique donc aux clés créées APRÈS elle et jamais à une clé existante — c’est en renouvelant les clés du domaine qu’on l’applique."
+    "en": "53590cbb10b71ce6",
+    "text": "Le module de la clé RSA pour laquelle chaque domaine chiffre les jetons d’actualisation sous RSA-OAEP. 3072 par défaut dans tous les modes, le minimum de CNSA 1.0 ; 2048 reste accepté et est en dessous. Chaque domaine a la sienne, créée avec son jeu de clés, donc une modification s’applique aux clés créées APRÈS elle et jamais à une clé existante — faire tourner les clés du domaine est le moyen de l’appliquer, et un jeton scellé sous la clé remplacée s’ouvre encore pendant le délai de grâce de la rotation."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Chiffrement du jeton d’actualisation : courbe EC"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "La courbe de la clé EC pour laquelle chaque domaine chiffre les jetons d’actualisation sous ECDH-ES. Comme pour la taille de clé, une modification s’applique aux clés créées après elle."
+    "en": "909c03925d8c27e7",
+    "text": "La courbe de la clé EC pour laquelle chaque domaine chiffre les jetons d’actualisation sous ECDH-ES. P-384 par défaut, la courbe de CNSA 1.0 ; P-256 est en dessous. Comme pour la taille de clé, une modification s’applique aux clés créées après elle, et un jeton scellé sous la clé qu’une rotation remplace s’ouvre encore pendant son délai de grâce."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",

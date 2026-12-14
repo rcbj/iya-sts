@@ -5520,32 +5520,32 @@
     "text": "Encryption ng refresh token: key management (alg)"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "Ang JWE key management algorithm na ginagamit sa pag-encrypt ng bawat refresh token. Ang refresh token ay isang pinirmahang JWT na naka-seal sa sariling mga key ng realm NA ITO at opaque sa client nito, kaya hindi nakikita sa labas ng serbisyong ito ang pagpili. Ginagamit ng mga RSA-OAEP algorithm ang RSA key ng realm, ng mga ECDH-ES ang EC key nito, at ng iba pa ang sariling secret ng realm. Hindi iniaalok ang PBES2: random ang secret, kaya walang naidaragdag ang pag-stretch dito bilang password. Ang pagbabago nito ay nakakaapekto sa mga token na iniisyu mula noon; nabubuksan pa rin ang mga naiisyu na, dahil may hawak ang realm na key ng bawat uri. Hindi iniaalok ang RSA1_5. Ang mga ML-KEM at HPKE algorithm (#82 — mga draft, tingnan ang keys.encryptionKemAlgs) ay nagse-seal sa key pair na HINANGO mula sa secret ng realm para sa algorithm na iyon, hindi kailanman inilalathala, kaya ang pagpili ng isa rito ay hindi nangangailangan ng key at walang binabagong nakikita ng client; ginagawang ligtas ng HPKE-10-KE (X-Wing) ang refresh token na nakuha ngayon laban sa hinaharap na quantum na kalaban pati sa classical."
+    "en": "9465ee3712af3344",
+    "text": "Ang JWE key management algorithm na ginagamit sa pag-encrypt ng bawat refresh token. Ang refresh token ay isang pinirmahang JWT na naka-seal sa sariling mga key ng realm NA ITO at opaque sa client nito, kaya hindi nakikita sa labas ng serbisyong ito ang pagpili. Ginagamit ng mga RSA-OAEP algorithm ang RSA key ng realm, ng mga ECDH-ES ang EC key nito, at ng iba pa ang sariling secret ng realm. Hindi iniaalok ang PBES2: random ang secret, kaya walang naidaragdag ang pag-stretch dito bilang password. Ang pagbabago nito ay nakakaapekto sa mga token na iniisyu mula noon; nabubuksan pa rin ang mga naiisyu na, dahil may hawak ang realm na key ng bawat uri. Hindi iniaalok ang RSA1_5. Ang mga ML-KEM at HPKE algorithm (#82 — mga draft, tingnan ang keys.encryptionKemAlgs) ay nagse-seal sa key pair na HINANGO mula sa secret ng realm para sa algorithm na iyon, hindi kailanman inilalathala, kaya ang pagpili ng isa rito ay hindi nangangailangan ng key at walang binabagong nakikita ng client; ginagawang ligtas ng HPKE-10-KE (X-Wing) ang refresh token na nakuha ngayon laban sa hinaharap na quantum na kalaban pati sa classical. Ang A256KW, ang default, ay AES-256 key wrap, na tumutugon sa CNSA 1.0; ang A128KW, A192KW at ang kanilang mga GCM form ay mas mababa rito. Maaaring may sariling setting ang isang pinangalanang authorization server (refresh_token_encryption_alg)."
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "Encryption ng refresh token: content (enc)"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "Ang JWE content encryption algorithm para sa mga refresh token. Gaya ng alg sa itaas, binabasa ito sa bawat pag-isyu at walang naiiwang token na naiisyu na dahil sa pagbabago."
+    "en": "c4d43543f2ee3efa",
+    "text": "Ang JWE content encryption algorithm para sa mga refresh token. Ang A256GCM, ang default, ay AES-256, na hinihingi ng CNSA 1.0; ang mga pagpipiliang 128 at 192 bit ay mas mababa rito. Maaaring may sariling setting ang isang pinangalanang authorization server (refresh_token_encryption_enc). Gaya ng alg sa itaas, binabasa ito sa bawat pag-issue at walang token na nai-issue na ang naiiwan ng isang pagbabago."
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "Encryption ng refresh token: laki ng RSA key (bits)"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "Ang modulus ng RSA key na pinag-e-encrypt-an ng bawat realm ng mga refresh token sa ilalim ng RSA-OAEP. May sarili ang bawat realm, ginawa kasama ng key set nito, kaya ang pagbabago ay umaabot sa mga key na ginawa PAGKATAPOS nito at hindi kailanman sa umiiral na key — ang pag-rotate sa mga key ng realm ang paraan para ilapat ito."
+    "en": "53590cbb10b71ce6",
+    "text": "Ang modulus ng RSA key na pinag-e-encrypt-an ng bawat realm ng mga refresh token sa ilalim ng RSA-OAEP. 3072 bilang default sa bawat mode, ang minimum ng CNSA 1.0; tinatanggap pa rin ang 2048 at mas mababa ito rito. May sariling key ang bawat realm, ginawa kasama ng key set nito, kaya ang isang pagbabago ay umaabot sa mga key na ginawa PAGKATAPOS nito at hindi kailanman sa key na umiiral na — ang pag-rotate ng mga key ng realm ang paraan para ilapat ito, at ang token na na-seal sa ilalim ng key na pinalitan ay nabubuksan pa rin sa loob ng grace ng rotation."
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "Encryption ng refresh token: EC curve"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "Ang curve ng EC key na pinag-e-encrypt-an ng bawat realm ng mga refresh token sa ilalim ng ECDH-ES. Gaya ng laki ng key, umaabot ang pagbabago sa mga key na ginawa pagkatapos nito."
+    "en": "909c03925d8c27e7",
+    "text": "Ang curve ng EC key na pinag-e-encrypt-an ng bawat realm ng mga refresh token sa ilalim ng ECDH-ES. P-384 bilang default, ang curve ng CNSA 1.0; mas mababa rito ang P-256. Gaya ng laki ng key, ang isang pagbabago ay umaabot sa mga key na ginawa pagkatapos nito, at ang token na na-seal sa ilalim ng key na pinalitan ng isang rotation ay nabubuksan pa rin sa loob ng grace nito."
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
