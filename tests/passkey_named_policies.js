@@ -328,9 +328,7 @@ function childMain() {
     const passkeyPolicy = require(ROOT + '/common/passkey_policy');
     const applications = require(ROOT + '/common/applications');
     const credentials = require(ROOT + '/common/credentials');
-    const errorCodes = require(ROOT + '/common/error_codes');
     const ldap = require(ROOT + '/ldap/ldap_server');
-    const audit = require(ROOT + '/common/audit');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -353,17 +351,6 @@ function childMain() {
         credentials.setPassword(name, PASSWORD);
       });
 
-    const sessionRefused = function (name, code) {
-      return audit.list().some(function (row) {
-        return row.action === 'session.refuse' && row.errorCode === code &&
-               String(row.actor) === name;
-      });
-    };
-    const codeRecorded = function (code) {
-      return audit.list().some(function (row) {
-        return row.errorCode === code;
-      });
-    };
     const policy = function (fields, name, selectors) {
       return passkeyPolicy.save(name || 'default', Object.assign({},
         passkeyPolicy.DEFAULTS, fields, selectors || {}));
@@ -421,22 +408,6 @@ function childMain() {
       return ceremony(f, function (c) {
         return key.register(c.challenge, c.user.id);
       });
-    };
-    const signIn = async function (name, key, passwordless) {
-      const f = await firstStep(name, passwordless);
-      return ceremony(f, function (c) {
-        return key.assert(c.challenge);
-      });
-    };
-    const usernameless = async function (key) {
-      const s = await screenFor();
-      // Armed and sent as the screen's page does (#571).
-      const armed = await authnScreen.passkeyOptions({ port: port,
-        jar: s.b.jar, opened: s.opened });
-      return authnScreen.act({ port: port, jar: s.b.jar, opened: s.opened,
-        path: '/authn-api/pending/' + encodeURIComponent(s.opened.id) +
-              '/passkey',
-        body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
     };
     const redirected = function (r) {
       return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;

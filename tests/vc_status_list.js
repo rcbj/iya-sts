@@ -83,7 +83,7 @@ function childMain() {
     });
     // The Client Identifier a sign-in signs under, the audience a holder
     // proves for: x509_hash's since 2026-10-12 (`w.signInAudience()`).
-    const aud = await w.signInAudience();
+    await w.signInAudience();
 
     // ==================================================================
     // 1. THE LISTS
@@ -118,7 +118,8 @@ function childMain() {
     let cwtRead = null;
     try {
       cwtRead = m.codec.cborDecode(cwt.buffer);
-    } catch (e) {
+    } catch {
+      // Not CBOR: the note below reports the null.
       cwtRead = null;
     }
     note(cwt.status === HttpStatus.OK &&
@@ -150,7 +151,8 @@ function childMain() {
     let bits = null;
     try {
       bits = m.codec.decodeEncodedList(subject.encodedList);
-    } catch (e) {
+    } catch {
+      // Not a valid encoded list: the note below reports the null.
       bits = null;
     }
     note(bitstring.status === HttpStatus.OK &&

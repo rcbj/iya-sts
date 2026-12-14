@@ -647,7 +647,6 @@ function checkEveryNameResolves(t) {
 
   LAYERS.forEach(function (layer) {
     const src = read(layer);
-    const code = codeOf(src);
     // PER FUNCTION, which is the only version of this that works.
     //
     // The first attempt collected every declaration in the file and treated a

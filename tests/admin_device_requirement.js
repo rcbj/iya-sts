@@ -125,10 +125,6 @@ function childMain() {
       const adminsFact = function () {
         return factOf(adminJwk, ADMIN);
       };
-      const othersFact = function () {
-        return recognition.recognize({
-          dpopJkt: otherDevice.device.keys[0].thumbprint, subject: ADMIN });
-      };
       // The console's token request, as `oauth2.ts`'s checkIssuance() asks.
       const ask = function (who, fact, extra) {
         return gate.check(Object.assign({

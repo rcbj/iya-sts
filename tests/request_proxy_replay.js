@@ -45,12 +45,6 @@ const log = require('bunyan').createLogger({ name: 'request_proxy_replay',
   level: process.env.LOG_LEVEL || 'info' });
 const HttpStatus = require('../common/http_status');
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) { setTimeout(resolve, ms); });
-}
-
 // A worker socket whose server does whatever `behave` says with each
 // connection and each request. Records what it was handed.
 async function workerSocket(tag, behave) {

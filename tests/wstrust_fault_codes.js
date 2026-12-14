@@ -44,9 +44,6 @@
 
 delete process.env.CONFIG_FILE;
 
-// An address compared by parsing it, not searched for as text
-// (`protocol/url_match.js`).
-const urls = require('./protocol/url_match.js');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const HttpStatus = require('../common/http_status');

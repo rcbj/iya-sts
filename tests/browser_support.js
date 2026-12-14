@@ -878,7 +878,7 @@ function childMain() {
            'J2. ' + one[0] + '\'s shell runs the check and holds its ' +
            'notice hidden, in German');
       const csp = String(r.headers['content-security-policy'] || '');
-      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && !/unsafe-inline/.test(
+      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && !/unsafe-inline/.test(
         /script-src[^;]*/.exec(csp)[0]),
            'J3. ' + one[0] + '\'s policy names its scripts by hash and ' +
            'nonce', csp);

@@ -136,7 +136,6 @@ function childMain() {
     const app = require(ROOT + '/common/app');
     const applications = require(ROOT + '/common/applications');
     const config = require(ROOT + '/common/config');
-    const audit = require(ROOT + '/common/audit');
     const authn = require(ROOT + '/authn/authn');
     const realms = require(ROOT + '/common/realms');
     const stsCrypto = require(ROOT + '/common/crypto');
@@ -1035,7 +1034,7 @@ function childMain() {
     held.forEach(function (res) {
       try {
         res.end();
-      } catch (e) {
+      } catch {
         // A socket already closed by the timeout.
       }
     });

@@ -366,7 +366,7 @@ function parseArgs(argv) {
 
 // The environments of the OTHER services in the parent's stack. A job naming
 // any of them needs more than a lone mock, so it is not one of ours.
-const OTHER_SERVICE_ENV =
+const _OTHER_SERVICE_ENV =
   /process\.env\.(WALTID[A-Z_]*|KEYCLOAK[A-Z_]*|DEBUGGER_BASE_URL|API_[A-Z_]*|WSFED_[A-Z_]*|STS_TEST_POSTGRES_URL|MOCK_STS_DIR)/;
 // A job that drives a BROWSER, and — separately — one that drives the
 // DEBUGGER'S OWN SITE.
@@ -457,9 +457,9 @@ function stackDeploymentVariables() {
 
 const STACK_ENV = stackDeploymentVariables();
 
-const SELENIUM_REQUIRE = /require\(\s*["']selenium-webdriver/;
-const DEBUGGER_SITE = /localhost:3000|127\.0\.0\.1:3000/;
-const NEEDS_THE_MOCK = /WSTRUST_STS_URL|OID4VCI_ISSUER_URL/;
+const _SELENIUM_REQUIRE = /require\(\s*["']selenium-webdriver/;
+const _DEBUGGER_SITE = /localhost:3000|127\.0\.0\.1:3000/;
+const _NEEDS_THE_MOCK = /WSTRUST_STS_URL|OID4VCI_ISSUER_URL/;
 
 // ---------------------------------------------------------------------------
 // The protocol jobs, as tests/protocol/MANIFEST.js lists them — the copies of
@@ -2056,7 +2056,6 @@ async function main() {
   // longer any way for them to be absent. What used to be a warning that
   // thirteen jobs would be skipped is gone with the condition that
   // produced it.
-  let missingDeps = [];
   if (wantProtocol) {
     let theirs = vendoredJobs(opts);
     if (opts.only.length) {
@@ -2080,7 +2079,7 @@ async function main() {
     }
     jobs.push.apply(jobs, theirs);
     if (theirs.length && !opts.list) {
-      missingDeps = checkTestDependencies();
+      checkTestDependencies();
     }
   }
   if (!jobs.length) {

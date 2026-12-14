@@ -284,7 +284,8 @@ function childMain() {
       const hs = stsCrypto.signJws({ sub: 'x', iat: now, exp: now + 60 },
         Buffer.from(rsaPub), { algorithm: 'HS256' });
       forged = helpers.verifyOwnJws(hs);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       forged = null;
     }
     eq(forged, null, 'B. an HS256 token keyed by the public certificate is ' +

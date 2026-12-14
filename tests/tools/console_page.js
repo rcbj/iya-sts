@@ -104,7 +104,7 @@ const HttpStatus = require('../../common/http_status');
           let json = null;
           try {
             json = typeof value === 'string' ? JSON.parse(value) : value;
-          } catch (e) {
+          } catch {
             // Not JSON (a document, a drawing): answered as its text.
             json = null;
           }

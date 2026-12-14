@@ -145,7 +145,7 @@ function install(file) {
   }
   [http, https].forEach(function (mod) {
     const real = mod.request;
-    mod.request = function (a, b, c) {
+    mod.request = function (a, b, _c) {
       log.debug('Entering request().');
       const req = real.apply(this, arguments);
       let options = null;

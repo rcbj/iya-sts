@@ -320,7 +320,7 @@ function childMain() {
       let idToken = '';
       try {
         idToken = JSON.parse(token.text).id_token || '';
-      } catch (e) {
+      } catch {
         // A token response that is not JSON: no ID Token, which the check
         // that reads this says with the response beside it.
         idToken = '';
@@ -385,7 +385,7 @@ function childMain() {
     const armed = await challengeAnswer(s);
     note(s.view.passkey === true &&
          /<script src="\/authn\/signin\.js"/.test(s.screen.text) &&
-         /script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && /frame-ancestors/.test(csp) &&
          armed.apiStatus === 200 && armed.challenge &&
          armed.rpId === RPID &&
          (armed.options || {}).userVerification === 'required',

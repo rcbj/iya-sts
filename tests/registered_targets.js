@@ -390,7 +390,7 @@ async function token(t, f, base, server) {
   log.debug("Leaving token().");
 }
 
-async function gnap(t, f, base) {
+async function gnap(t, f, _base) {
   log.debug("Entering gnap().");
   const grantsModule = require('../gnap/gnap_grants');
   const grants = new grantsModule.GnapGrants(

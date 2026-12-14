@@ -588,7 +588,8 @@ function childMain() {
         Buffer.from(parts[0] + '.' + parts[1]),
         crypto.createPublicKey({ key: jwk, format: 'jwk' }),
         Buffer.from(parts[2], 'base64url'));
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       verified = false;
     }
     note(verified, '2c4. its signature verifies against the realm JWKS ' +
