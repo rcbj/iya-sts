@@ -15261,6 +15261,11 @@ async function coseSign1VerifyAsync(coseAlg, key, protectedBytes, payload,
     return coseSign1Verify(coseAlg, key, protectedBytes, payload, signature,
                            options);
   }
+  if (coseAkpAlgMismatch(spec, key)) {
+    log.debug("Leaving coseSign1VerifyAsync(). An AKP key for " + key.alg +
+              ", where the header names " + spec.name + ".");
+    return false;
+  }
   const ok = !!(await pqJose.verifyAsync(spec.name, pqPublicBytes(key),
     coseSigStructure(protectedBytes, options && options.external, payload),
     Buffer.from(signature || [])));
@@ -15408,6 +15413,22 @@ function coseNameOfPqKey(pqcId) {
   return row ? row.id : '';
 }
 
+// AN AKP KEY IS A KEY FOR ONE ALGORITHM (RFC 9964 section 3), in COSE as in
+// JOSE (#2685's `pqKeyKindProblem()`): a JWK naming its `alg` verifies only
+// under the COSE row of that name. Until this, a caller-supplied
+// `verificationMethod` `{ kty: 'AKP', alg: 'ML-DSA-44', pub }` was handed to
+// whatever algorithm the COSE header named. A key with no `alg` is left as it
+// was: a stored passkey's key is `{ kty: 'AKP', pub }`, and every algorithm's
+// public key is a length no other has, so it cannot stand for another.
+// coseAkpAlgMismatch() is a hot path: every post-quantum COSE verification; no
+// Entering/Leaving pair.
+function coseAkpAlgMismatch(spec, key) {
+  return !!key && typeof key === 'object' && !Buffer.isBuffer(key) &&
+    !ArrayBuffer.isView(key) && key.kty === 'AKP' &&
+    typeof key.alg === 'string' && !!key.alg &&
+    coseNameOfPqKey(key.alg) !== spec.name;
+}
+
 // Does `signature` verify over `data` under `key` with COSE algorithm
 // `coseAlg`? SYNCHRONOUS — the WebAuthn assertion is checked inside a
 // synchronous block of `authn.ts`, and every algorithm here is microseconds
@@ -15469,6 +15490,11 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       key = key.key;
     }
     if (spec.family === 'pq') {
+      if (coseAkpAlgMismatch(spec, key)) {
+        log.debug("Leaving verifyCoseSignature(). An AKP key for " +
+                  key.alg + ", where the header names " + spec.name + ".");
+        return false;
+      }
       const pub = key && key.pub !== undefined
         ? Buffer.from(key.pub, typeof key.pub === 'string' ? 'base64url'
                                                            : undefined)

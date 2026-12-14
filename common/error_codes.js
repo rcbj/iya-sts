@@ -16046,6 +16046,16 @@ const CODES = [
       'relationship\'s fedDpopAlg names, so it would refuse every DPoP ' +
       'proof. The line names both (#2694).',
     spec: 'HTTP 502 page' },
+  { code: 'STS-FED-0271',
+    summary: 'A relationship with fedRegister needed registering at its ' +
+      'partner — it held no client for this issuer, or what its signing ' +
+      'depends on (fedFapiSigningAlg, fedRequestObjectSigningAlg, the key) ' +
+      'changed since its client was registered (#2737) — and another ' +
+      'request was already registering it, whose client did not appear ' +
+      'within the wait; or the claim store that keeps two requests from ' +
+      'both registering could not be asked. The sign-in is refused; the ' +
+      'next one finds the registration made.',
+    spec: 'HTTP 502 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18862,7 +18872,7 @@ const CODES = [
     summary: 'A SCIM client action, or the view of the clients across cells, failed unexpectedly.',
     spec: 'HTTP 500 (console and API)' },
   { code: 'STS-SCIMC-0019',
-    summary: 'A SCIM service provider\'s /ServiceProviderConfig or /ResourceTypes could not be read or was not a SCIM document (RFC 7644 section 4); the client assumes /Users and /Groups and no PATCH, filter or ETag support.',
+    summary: 'A SCIM service provider\'s /ServiceProviderConfig or /ResourceTypes could not be read or was not a SCIM document (RFC 7644 section 4); the client assumes /Users and /Groups and no PATCH, filter or ETag support. Also logged when the User type lists the custom-attribute extension and /Schemas does not define it (#2732): the realm\'s custom attributes are then not sent.',
     spec: 'none' },
   { code: 'STS-SCIMC-0020',
     summary: 'A create answered 409 uniqueness (RFC 7644 section 3.3) and no resource could be found by externalId, userName or displayName to adopt; dead-lettered for an operator.',
@@ -18892,7 +18902,7 @@ const CODES = [
     summary: 'A SCIM service provider answered 400 tooMany (RFC 7644 section 3.4.2) to a query this client had already narrowed as far as it can: an externalId lookup asked for a page of two, or a reconciliation listing asked for one resource a page and, where filtering is supported, for externalId pr; dead-lettered, or the reconciliation reports the listing failed.',
     spec: 'none' },
   { code: 'STS-SCIMC-0029',
-    summary: 'A SCIM service provider\'s /ResourceTypes marks a schema extension required that this client has no values for (anything but the enterprise User extension, which is sent empty if need be); the resource is not sent and the delivery is dead-lettered naming the extension (RFC 7643 sections 3.3, 6).',
+    summary: 'A SCIM service provider\'s /ResourceTypes marks a schema extension required that this client has no values for (anything but the enterprise User extension and, where the provider\'s /Schemas defines it, this service\'s custom-attribute extension, which are sent empty if need be); the resource is not sent and the delivery is dead-lettered naming the extension (RFC 7643 sections 3.3, 6).',
     spec: 'none — nothing is sent' },
   { code: 'STS-SCIMC-0030',
     summary: 'A resource this client would send lacks an attribute RFC 7643 requires — a User\'s userName or a Group\'s displayName — so no create or replace is sent (RFC 7644 section 3.5.1); dead-lettered.',
@@ -18919,6 +18929,19 @@ const CODES = [
       'security.outboundAllowedHosts, or, in product mode, it is a cloud ' +
       'metadata address or could not be resolved (#2481).',
     spec: 'none — nothing is sent' },
+  // #2733 (2026-12-14): administrators are never pushed.
+  { code: 'STS-SCIMC-0037',
+    summary: 'An outbound SCIM client kept a resource out of its service ' +
+      'provider because it is an administrator of the realm: a person who ' +
+      'holds a console role (Admin Read, Admin Write, Security ' +
+      'Administrator) or is the realm\'s bootstrap administrator, or a ' +
+      'group that confers one of this service\'s own roles (the console\'s ' +
+      'three, remote-peps, xacml-users, authzen-peps, the SSF and report ' +
+      'groups, as configured). It is not a dead letter: it is never ' +
+      'sent, and one pushed before is deprovisioned as the client\'s ' +
+      'deprovision setting says. Recorded once per change of the decision, ' +
+      'and listed on the client\'s page.',
+    spec: 'none — nothing is sent; audit row scim-client.kept-out' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -19273,6 +19296,18 @@ const CODES = [
     summary: 'A SCIM create that was refused after its entry was written ' +
       'could not delete that entry again (ASVS 5.0.0 2.3.3).',
     spec: '' },
+  // #2733 (2026-12-14): administrators are not written over SCIM.
+  { code: 'STS-SCIM-0091',
+    summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
+      'a create, PUT, PATCH or delete of a group that confers one of this ' +
+      'service\'s own roles in the realm (the console\'s three, the ' +
+      'groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and ' +
+      'PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by ' +
+      'cn or DN, or a displayName naming one), or a PUT, PATCH or delete ' +
+      'of the User of a person who holds a console role in the realm or ' +
+      'is its bootstrap administrator, while scim.protectAdministrators is ' +
+      'on (the default). Inside a Bulk the operation is refused alone.',
+    spec: 'HTTP 403 (SCIM Error)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +

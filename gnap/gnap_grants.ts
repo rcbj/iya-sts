@@ -2969,7 +2969,8 @@ class GnapGrants {
           });
         });
         if (digests.length) {
-          consent.record(username, grant.client.identifier, digests, username);
+          consent.record(username, grant.client.identifier, digests, username,
+                         { protocol: PROTOCOL, channel: 'http' });
         }
       }
       signals.noteApprover(grant.client.identifier, username);

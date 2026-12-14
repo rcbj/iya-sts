@@ -186,6 +186,37 @@ A resource that does not mention `active` **leaves the lock as it was**, so a
 client that never sends the member cannot re-enable an account an administrator
 disabled. On the way out `active` is always present.
 
+### Administrators are not written over SCIM
+
+**By default, `/scim/v2` refuses every write of an administrator, whoever
+asks — a Security Administrator included** (#2733). That covers:
+
+* a group that confers one of this service's own roles in the realm: the
+  console's `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`;
+  the groups named by `roles.remotePepGroup`, `roles.xacmlUserGroup`,
+  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`; and the groups the
+  SSF and report roles list (seeded as `ssf-read`, `ssf-manage`,
+  `report-users`, `report-admins`). A create, `PUT`, `PATCH` or `DELETE` of
+  one is refused, and so is a `POST` or a rename whose `displayName` is one
+  of their names;
+* the User of a person who holds a console role in the realm (Admin Read,
+  Admin Write, Security Administrator) or is its bootstrap administrator: a
+  `PUT`, `PATCH` or `DELETE` is refused, which includes a client's
+  409-adoption `PUT` by `userName`.
+
+The answer is `403` with an RFC 7644 Error naming
+`scim.protectAdministrators`, recorded as `STS-SCIM-0091`. Inside a Bulk the
+operation is refused alone. **Reads are unchanged.** So a SCIM client,
+however it is scoped, cannot make anybody an administrator of the realm,
+change one or remove one: administrators are made on the console,
+`/admin-api` or LDAP. If whether an entry holds a role cannot be read, it is
+treated as holding one.
+
+`scim.protectAdministrators` off restores the earlier behaviour: those
+writes are allowed again, and the Security Administrator's group and the
+User of a person who holds that role still need a caller holding
+SECURITY_ADMIN (`403`, `STS-SCIM-0086`).
+
 ### Authentication: all six schemes of RFC 7644 section 2
 
 RFC 7644 section 2 defines no SCIM credential of its own: "The SCIM protocol is
@@ -400,6 +431,7 @@ address on the strength of it.
 | `scim.bulkMaxPayloadSize` | `SCIM_BULK_MAX_PAYLOAD_SIZE` | `1048576` | yes | The largest Bulk body in bytes, published as `bulk.maxPayloadSize` and checked against that number. |
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether the three discovery documents also need a credential. Off is what RFC 7643 section 5 asks (authenticationSchemes SHOULD be readable without prior authentication); **on departs from it**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: fill a provisioned person in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. |
+| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | Refuse every SCIM write of a role group or of an administrator's User, from every caller ([Administrators are not written over SCIM](#administrators-are-not-written-over-scim)). Off restores the earlier behaviour. |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space in every challenge; Digest and HOBA credentials are computed over it. |
 | `scim.scopeRead` | `SCIM_SCOPE_READ` | `scim:read` | yes | The OAuth scope needed to read, published in `scopes_supported`. |
 | `scim.scopeWrite` | `SCIM_SCOPE_WRITE` | `scim:write` | yes | The OAuth scope needed to create, replace, patch, delete or bulk; it does not imply the read scope. |
@@ -643,12 +675,38 @@ a person who leaves the scope or is deleted:
 a disabled person is still in scope, and is replaced with `active` false. A
 group that leaves the scope is deleted there.
 
+**Administrators are never pushed, by any client, whatever the scope says**
+(#2733). There is no setting for it:
+
+* a person who holds a console role in the realm (Admin Read, Admin Write,
+  Security Administrator) or is its bootstrap administrator is never sent;
+* a group that confers one of this service's own roles — the console's
+  three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup`,
+  `roles.authzenPepGroup` and `roles.pivKeyRecoveryGroup`, and the groups
+  the SSF and report roles list — is never sent, whatever `groupMode` says;
+* a group that is pushed leaves its administrator members out.
+
+These are **kept out**, not dead letters. Each one the scope would otherwise
+push is listed under **Kept out** on the client's page, and in `keptOut` of
+`GET /admin-api/scim/clients?client=`, with why (`console-role`,
+`bootstrap-administrator`, `role-group`, or `not-known` when the roster
+could not be read, which is treated as an administrator). Each decision is
+audited once, when it changes (`scim-client.kept-out`, `STS-SCIMC-0037`), not
+on every reconciliation. **A person who becomes an administrator after being
+pushed is deprovisioned** as `deprovision` says, like a person who left the
+scope, and pushed again once they hold no console role. The service provider
+can refuse the same writes itself: this service's own `/scim/v2` does by
+default ([Administrators are not written over
+SCIM](#administrators-are-not-written-over-scim)).
+
 ### What the client sends (RFC 7643 and RFC 7644)
 
 * **Discovery first.** Before it writes anything the client reads
   `/ServiceProviderConfig` (PATCH, filtering and its `maxResults`, ETags) and
   `/ResourceTypes` (the User and Group endpoints, and their **required** schema
-  extensions). What it learns is kept for ten minutes. **Test connection**
+  extensions). Where the User type lists the custom-attribute extension, it
+  also reads that schema from `/Schemas` (see the next point). What it learns
+  is kept for ten minutes. **Test connection**
   (`test-connection`) and a reconciliation read it again. A service provider
   that cannot be reached holds the delivery as a failure. One that answers but
   not with SCIM is assumed to support `/Users` and `/Groups` and nothing
@@ -658,7 +716,8 @@ group that leaves the scope is deleted there.
 * **`application/scim+json`** both ways.
 * **A User** is this service's own SCIM mapping of the entry — the same
   resource `/scim/v2` would answer — without `id`, `meta`, `groups` or a
-  password, with no extension but the enterprise one, and with **`externalId`
+  password, with the enterprise extension and, where the service provider
+  takes them, the realm's custom attributes (below), and with **`externalId`
   set to the entry's `entryUUID`**. A `manager` is sent as the service
   provider's id for that person, or not at all. When `/ResourceTypes` marks the
   enterprise extension required, it is sent, empty if need be. Any other
@@ -666,6 +725,27 @@ group that leaves the scope is deleted there.
   not sent and the delivery is a dead letter naming it (`STS-SCIMC-0029`). A
   User without `userName`, or a Group without `displayName`, is not sent
   (`STS-SCIMC-0030`).
+* **The realm's custom attributes** go in the extension
+  `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes`
+  ([The realm's custom attributes](#the-realms-custom-attributes)), and only
+  to a service provider whose `/ResourceTypes` lists that extension for User,
+  required or not (RFC 7643 section 6). The client reads the extension's
+  schema from `/Schemas/{id}`, or from the `/Schemas` list where that is not
+  answered (RFC 7643 section 7), and sends only the members it defines, under
+  the provider's spelling of each name. A member that is read-only or complex
+  there is not sent. Each value goes in the type the provider declares: an
+  `integer` as a JSON number, a `boolean` as `true` or `false`, a date as
+  `YYYY-MM-DD` to a `string` member and as midnight UTC to a `dateTime` one.
+  A value that would have to change to fit is left out. An attribute the
+  provider does not define, or defines as single-valued where this realm's
+  is multi-valued, is not sent; the client's page names those under **What
+  the service provider supports** (`customAttributes.notDefined` in
+  `/admin-api`). A service provider whose User type does not list the
+  extension gets exactly the resource it got before. **When the provider is
+  another iya-sts realm, that TARGET realm must define the same custom
+  attributes** (Directory → Policies → Attribute policy): a realm that
+  defines none does not list the extension, and one that does not define an
+  attribute does not take its value.
 * **Create** is a `POST`. The returned `id` (and ETag) are kept as the
   resource's link. A **`409` with `scimType` `uniqueness` adopts** the resource
   already there: the client looks for it by `externalId`, then by `userName` or
@@ -675,7 +755,9 @@ group that leaves the scope is deleted there.
 * **Replace** is a `PUT` of everything this client owns to the linked id. An
   attribute the client sent before and the entry no longer has is sent as
   `null`, or `[]` for a multi-valued one, so the service provider clears it
-  (RFC 7644 section 3.5.1). A `404` there creates the resource again.
+  (RFC 7644 section 3.5.1). That includes the custom attributes, while the
+  service provider still defines them. A `404` there creates the resource
+  again.
 * **Groups** are changed by `PATCH` where the service provider supports it:
   `replace` of `displayName`, `add` of the new members, and one `remove` per
   departed member by `members[value eq "<id>"]`. Otherwise they are replaced by
@@ -925,7 +1007,9 @@ cell. Only the console and `/admin-api` do.
 * **Bulk** (RFC 7644 section 3.7). Every change is its own request.
 * **Choose a scheme from `authenticationSchemes`.** It authenticates as
   configured.
-* **Send a password**, or this service's own User extension.
+* **Send a password**, or this service's own User extension
+  (`urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User`). The
+  custom-attribute extension is sent, as described above.
 * **Push a group nested in a group** as a member.
 * **Delete what it pushed when a client is removed.**
 * **Sweep a service provider for users no cell knows**, in a service deployed
@@ -948,8 +1032,8 @@ attributes.
 
 Every failure of the client is recorded under an `STS-SCIMC-NNNN` code: on the
 dead letter, on the `scim-client.delivery`, `scim-client.reconcile`,
-`scim-client.change` and `scim-client.queue` audit rows, and at the front of
-a log line. The most common:
+`scim-client.change`, `scim-client.queue` and `scim-client.kept-out` audit
+rows, and at the front of a log line. The most common:
 
 | Code | Meaning |
 |---|---|
@@ -960,16 +1044,17 @@ a log line. The most common:
 | `STS-SCIMC-0008` | another error status; `429` and `5xx` are retried and pause the client |
 | `STS-SCIMC-0009`, `0010` | the credential, token or certificate was refused; the token request failed |
 | `STS-SCIMC-0017` | a client definition was refused |
-| `STS-SCIMC-0019` | discovery could not be read |
+| `STS-SCIMC-0019` | discovery could not be read, or the custom-attribute extension is listed and `/Schemas` does not define it |
 | `STS-SCIMC-0020` | a `409 uniqueness` with nothing to adopt |
 | `STS-SCIMC-0021` | stale too often (`412` / `invalidVers`) |
 | `STS-SCIMC-0026` | more than one resource there with this entry's `externalId` |
 | `STS-SCIMC-0028` | `tooMany`, even narrowed |
-| `STS-SCIMC-0029` | a required schema extension the client cannot send |
+| `STS-SCIMC-0029` | a required schema extension the client cannot send (the custom-attribute extension, when required, is sent empty if need be once its schema has been read) |
 | `STS-SCIMC-0030` | a required attribute missing |
 | `STS-SCIMC-0031` | in a service deployed as cells, the issuance policy kept a person's data out of the provider's jurisdiction; the person is out of scope |
 | `STS-SCIMC-0032` | in a service deployed as cells, another cell could not be asked for its share of a group; the group is not deleted or replaced, and the delivery is retried |
 | `STS-SCIMC-0033`, `0034` | an act named a cell it cannot go to; another cell did not answer the console's question or an act |
+| `STS-SCIMC-0037` | an administrator or a role group was kept out; nothing is sent, and one pushed before is deprovisioned |
 
 [Error codes](error-codes.md) lists all of them.
 

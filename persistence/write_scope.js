@@ -1493,20 +1493,34 @@ function unit(name, fn) {
   const failed = function (e) {
     end(u, 'abort', (e && e.message) || String(e));
   };
+  const refusedBy = function (doomed) {
+    const err = new Error(u.name + ' was rolled back: ' + doomed.why + '.');
+    Object.assign(err, { code: doomed.code,
+                         status: HttpStatus.SERVICE_UNAVAILABLE,
+                         retryAfter: 5, unitRefused: true });
+    return err;
+  };
   const finish = function (value) {
     if (nested) {
-      end(u, 'commit');
+      // A SAVEPOINT THE STORE ROLLED BACK FAILS (#2737). A cycle its write
+      // closed, or a unit it wrote on top of rolled back, dooms the
+      // savepoint and not its operation (`noteDependency()`,
+      // `abortUnit()`'s dependants): answered as success here, its writes
+      // were undone and the operation around it committed the rest — the
+      // partial commit #1590 exists to prevent. It throws as the top level
+      // refuses, so the operation fails unless it chose to handle it. A
+      // savepoint that aborted itself (`abort()`) is the operation's
+      // choice and still answers.
+      const ended = end(u, 'commit');
+      if (ended.state === 'rolledBack' && ended.doom && ended.doom.refuse) {
+        throw refusedBy(ended.doom);
+      }
       return value;
     }
     return ready(u).then(function (doomed) {
       const ended = end(u, 'commit');
       if (doomed && doomed.refuse) {
-        const err = new Error(u.name + ' was rolled back: ' + doomed.why +
-                              '.');
-        Object.assign(err, { code: doomed.code,
-                             status: HttpStatus.SERVICE_UNAVAILABLE,
-                             retryAfter: 5, unitRefused: true });
-        throw err;
+        throw refusedBy(doomed);
       }
       log.debug("unit(): " + u.name + " ended " + ended.state + ".");
       return value;

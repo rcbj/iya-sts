@@ -384,6 +384,14 @@ async function ambiguitySection(t) {
           'bare): create-service refused (STS-ADMIN-1103), nobody is the ' +
           'service, and no entry is made', JSON.stringify({ r: r.errors,
             code: codeOf(r), resolved: resolved.via }));
+  const readers = [applications.forServicePrincipal(twice + '@' + REALM),
+                   applications.forServicePrincipal(twice)];
+  t.check(readers[0] === null && readers[1] === null,
+          'E1b. and the registry answers no application for it either ' +
+          'spelling, so the PAC\'s claims and the role eligibility agree ' +
+          'with the KDC (#2737)', JSON.stringify(readers.map(function (one) {
+            return one && one.identifier;
+          })));
   const own = hostSpn('kas-own');
   r = await Promise.resolve(personKeys.createServicePrincipal(own,
     { actor: 'tester', via: 'api' }));

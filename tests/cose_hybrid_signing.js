@@ -405,9 +405,12 @@ async function run(t) {
       JSON.stringify([listedOut, pqOffCwt]));
     t.check(COMPOSITES.every(function (name) {
       return acceptedOn.indexOf(name) >= 0 && acceptedOff.indexOf(name) < 0;
-    }) && acceptedOff.indexOf('ES256') >= 0,
-    'C8. a fetched CWT in a composite is accepted only while ' +
-    'keys.postQuantumSigning is on');
+    }) && acceptedOff.indexOf('ES256') >= 0 &&
+      acceptedOff.every(function (name) {
+        return !/^ML-DSA/.test(name);
+      }) && acceptedOn.indexOf('ML-DSA-65') >= 0,
+    'C8. a fetched CWT in a composite or in ML-DSA is accepted only while ' +
+    'keys.postQuantumSigning is on', JSON.stringify(acceptedOff));
     t.check(Object.values(ids).every(function (id) {
       return registry.coseIds('cose.mdoc').indexOf(id) >= 0;
     }), 'C9. mdoc\'s COSE list names all five composites (#2687, reversing ' +

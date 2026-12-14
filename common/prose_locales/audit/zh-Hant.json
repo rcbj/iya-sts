@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "外送 SCIM 用戶端的無法投遞信件被重試或清除"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "出站 SCIM 用戶端將一名管理員或一個角色群組排除在外，或不再將其排除"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "服務帳戶的密碼被推送到秘密目的地"

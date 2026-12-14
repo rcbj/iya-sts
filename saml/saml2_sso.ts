@@ -4667,9 +4667,15 @@ class Saml2Sso {
       ? (nameIdEl.getAttribute('Format') ||
          NAMEID_UNSPECIFIED) : '';
     const authnApi = this.deps.authn;
+    const self = this;
+    // The value and the Format the session gave it (#2744, `gaveNameId()`);
+    // the Format was read above and only echoed into the answer until then.
+    // A session from before #192 recorded no NameID and is not answered
+    // about, as before.
     const live = nameId ? authnApi.sessionsMatching(function (session) {
       const there = (session.saml2ServiceProviders || {})[spEntityId];
-      return !!there && there.nameId === nameId &&
+      return !!there && there.nameId !== undefined &&
+             self.gaveNameId(session, spEntityId, nameId, nameIdFormat) &&
              !authnApi.sessionEnded(session);
     }) : [];
     // Null is an unread page. UnknownPrincipal is a page that was read
@@ -5983,6 +5989,12 @@ class Saml2Sso {
                ((nameIdEl && nameIdEl.textContent) || '(nothing)') + '.');
     }
     const nameId = nameIdEl ? (nameIdEl.textContent || '').trim() : '';
+    // A NameID is its value AND its Format (saml-core-2.0-os section 2.2.2),
+    // and the request's is compared with the one the session gave this
+    // service provider (#2744). Until then this was read and never used:
+    // only the value was compared.
+    const nameIdFormat = nameIdEl ?
+                         (nameIdEl.getAttribute('Format') || '') : '';
     const sessionIndex = textByLocal(root, 'SessionIndex');
     const idpEntityId = this.idpEntityId();
     const arrivedBy = req.method !== 'POST' ? BINDING_REDIRECT
@@ -6001,7 +6013,8 @@ class Saml2Sso {
     // `authn.multipleAccounts` off.
     let session = endSession(req, res, this.sloAccountOf(req, spEntityId,
                                                           sessionIndex,
-                                                          nameId));
+                                                          nameId,
+                                                          nameIdFormat));
     // THE BACK CHANNEL (#192). A LogoutRequest a service provider sends
     // SERVER TO SERVER — Keycloak's broker does, and saml-profiles-2.0-os
     // section 4.4 allows every binding for it — arrives with no browser and
@@ -6013,7 +6026,8 @@ class Saml2Sso {
     // answered UnknownPrincipal (STS-SAML-0090).
     let principalRefused = false;
     if (!session && sessionIndex) {
-      const back = this.sessionNamedBy(spEntityId, sessionIndex, nameId);
+      const back = this.sessionNamedBy(spEntityId, sessionIndex, nameId,
+                                       nameIdFormat);
       if (back.session) {
         session = this.deps.authn.endSessionById(
           back.session.id, 'a SAML 2.0 Single Logout request from ' +
@@ -6026,8 +6040,10 @@ class Saml2Sso {
         errorCodes.mark(res, 'STS-SAML-0090');
         log.warn(errorCodes.tag('STS-SAML-0090') + 'saml2: a LogoutRequest ' +
                  'from "' + spEntityId + '" named session ' + sessionIndex +
-                 ' and the NameID "' + nameId + '", which is not the ' +
-                 'NameID that session was issued there; nothing was ended.');
+                 ' and the NameID "' + nameId + '"' +
+                 (nameIdFormat ? ' (' + nameIdFormat + ')' : '') +
+                 ', which is not the NameID that session was issued there; ' +
+                 'nothing was ended.');
       }
     }
     const others = (session && session.saml2ServiceProviders) || {};
@@ -6131,8 +6147,10 @@ class Saml2Sso {
   // signed in to this service provider with this NameID, else the session in
   // the set that was issued this NameID there; '' for none, or with
   // `authn.multipleAccounts` off.
-  private sloAccountOf(req, spEntityId, sessionIndex, nameId): string {
+  private sloAccountOf(req, spEntityId, sessionIndex, nameId,
+                       nameIdFormat): string {
     const { authn } = this.deps;
+    const self = this;
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.sloAccountOf().");
     if (!authn.multipleAccounts()) {
@@ -6140,24 +6158,65 @@ class Saml2Sso {
       return '';
     }
     const named = sessionIndex
-      ? this.sessionNamedBy(spEntityId, sessionIndex, nameId) : {};
+      ? this.sessionNamedBy(spEntityId, sessionIndex, nameId, nameIdFormat)
+      : {};
     if (named.session) {
       log.debug("Leaving Saml2Sso.sloAccountOf(). By SessionIndex.");
       return String(named.session.id);
     }
     const byName = nameId ? authn.accountSessionsOf(req)
       .filter(function (one) {
-        const there = (one.saml2ServiceProviders || {})[spEntityId];
-        const given = there && there.nameId !== undefined ? there.nameId
-          : ((one.user && one.user.username) || '');
-        return !!there && given === nameId;
+        return self.gaveNameId(one, spEntityId, nameId, nameIdFormat);
       })[0] : null;
     log.debug("Leaving Saml2Sso.sloAccountOf(). " +
               (byName ? 'By NameID.' : 'None.'));
     return byName ? String(byName.id) : '';
   }
 
-  private sessionNamedBy(spEntityId, sessionIndex, nameId): any {
+  // WHETHER A SESSION GAVE THIS SERVICE PROVIDER THIS NameID (#2744): the
+  // value, and the Format when the request names one. A NameID is the pair
+  // (saml-core-2.0-os section 2.2.2), and until #2744 Single Logout and the
+  // attribute query compared the value alone, so an emailAddress NameID and
+  // a persistent one of the same spelling were the same principal. It
+  // worked because the value nearly always tells sessions apart and a
+  // SessionIndex pins the session; it was still the wrong question.
+  //
+  // A request with NO Format, or `unspecified`, matches whatever was given:
+  // section 8.3.1 leaves `unspecified` to the parties, and an absent Format
+  // is `unspecified` (section 2.2.2). The Format given is the one recorded
+  // with the session, or for a session from before that was recorded the
+  // service provider's configured format, as `logoutTargetsFor()` reads it.
+  private gaveNameId(session, spEntityId, nameId, nameIdFormat): boolean {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.gaveNameId().");
+    const there = ((session && session.saml2ServiceProviders) ||
+                   {})[spEntityId];
+    if (!there) {
+      log.debug("Leaving Saml2Sso.gaveNameId(). Not signed in there.");
+      return false;
+    }
+    const given = there.nameId !== undefined ? there.nameId
+      : ((session.user && session.user.username) || '');
+    if (given !== nameId) {
+      log.debug("Leaving Saml2Sso.gaveNameId(). Another value.");
+      return false;
+    }
+    const asked = String(nameIdFormat || '');
+    if (!asked || asked === NAMEID_UNSPECIFIED) {
+      log.debug("Leaving Saml2Sso.gaveNameId(). Any format.");
+      return true;
+    }
+    const givenFormat = String(there.nameIdFormat ||
+                               this.settingFor(spEntityId,
+                                               'saml2.nameIdFormat') || '');
+    const same = asked === givenFormat;
+    log.debug("Leaving Saml2Sso.gaveNameId(). " +
+              (same ? 'The same.' : 'Another format.'));
+    return same;
+  }
+
+  private sessionNamedBy(spEntityId, sessionIndex, nameId,
+                         nameIdFormat): any {
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.sessionNamedBy().");
     const named = this.deps.authn.sessionById(sessionIndex);
@@ -6165,10 +6224,7 @@ class Saml2Sso {
       log.debug("Leaving Saml2Sso.sessionNamedBy(). No such session.");
       return {};
     }
-    const there = (named.saml2ServiceProviders || {})[spEntityId];
-    const given = there && there.nameId !== undefined ? there.nameId
-      : ((named.user && named.user.username) || '');
-    if (!there || given !== nameId) {
+    if (!this.gaveNameId(named, spEntityId, nameId, nameIdFormat)) {
       log.debug("Leaving Saml2Sso.sessionNamedBy(). Not this principal's.");
       return { mismatch: true };
     }

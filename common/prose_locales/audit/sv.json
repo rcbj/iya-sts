@@ -2063,6 +2063,10 @@
     "en": "91401140d4bddd06",
     "text": "En dead letter för en utgående SCIM-klient prövades igen eller rensades"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "En utgående SCIM-klient höll en administratör eller en rollgrupp utanför, eller slutade hålla den utanför"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Ett tjänstekontos lösenord skickades till en hemlighetsdestination"

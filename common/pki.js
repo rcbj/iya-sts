@@ -5108,10 +5108,8 @@ function ipConstraintValid(bytes) {
 
 // Whether a constraint's own base is well formed for its form. A malformed
 // one refuses the path: what it was meant to limit cannot be known.
-// NEVER CALLED since it was added (#201), so a malformed base does NOT refuse
-// a path here today. Kept, and reported, rather than deleted or wired in by
-// a lint fix (#2744): whether it should be called is a decision of its own.
-// oxlint-disable-next-line no-unused-vars -- never called; see above
+// `pathRuleProblem()` asks it of every subtree of every certificate that
+// carries nameConstraints (#2744).
 function constraintBaseProblem(subtree) {
   log.debug("Entering constraintBaseProblem(). " + subtree.form);
   const v = subtree.value;
@@ -6075,6 +6073,27 @@ function pathRuleProblem(path, opts) {
       log.debug("Leaving pathRuleProblem(). nameConstraints on a non-CA.");
       return refuse('malformed', i, 'carries nameConstraints and is not a ' +
                     'CA (RFC 5280 section 4.2.1.10)');
+    }
+    // A CONSTRAINT WHOSE OWN BASE IS MALFORMED refuses the path, whatever the
+    // names below it are (#2744). What a dNSName of ".example.com" or
+    // "*.example.com", an rfc822Name with two @s or an iPAddress with a
+    // broken mask was meant to limit cannot be known, so no name can be
+    // judged inside or outside it. `constraintBaseProblem()` was written with
+    // #201 and never called until the linter found it: the five x509-limbo
+    // cases built this way failed anyway, because no leaf name matched the
+    // broken base, which is right for the wrong reason, and an excluded
+    // subtree with a broken base excluded nothing.
+    if (facts.nameConstraints) {
+      const nc = facts.nameConstraints;
+      const bases = (nc.permitted || []).concat(nc.excluded || []);
+      for (let b = 0; b < bases.length; b++) {
+        const baseProblem = constraintBaseProblem(bases[b]);
+        if (baseProblem) {
+          log.debug("Leaving pathRuleProblem(). A malformed constraint.");
+          return refuse('malformed', i, baseProblem + ' (nameConstraints, ' +
+                        'RFC 5280 section 4.2.1.10)');
+        }
+      }
     }
     if (i === 0) {
       continue;

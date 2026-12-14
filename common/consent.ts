@@ -163,6 +163,10 @@ import errorCodes = require('./error_codes');
 // admin_stats.js registers no route and does not require this file, so this
 // closes no cycle and moves nothing in the router.
 import stats = require('./admin_stats');
+// The audit log, for `record()`'s one row (#2744). A plain import: `audit.js`
+// requires none of this service's registers, and `admin_stats` above has
+// already loaded it, so this moves no load and closes no cycle.
+import audit = require('./audit');
 import InstanceSlot = require('./instance_slot');
 // FAPI 1.0 Part 1 section 5.2.2 item 12 (#138): a leaf requiring helpers and
 // config only, with no instance, so requiring it this early builds nothing.
@@ -257,6 +261,16 @@ interface ConsentDeps {
   grants: () => GrantBookkeeping;
   gate: typeof gate;
   scopeVerdicts: typeof scopeVerdicts;
+  audit: typeof audit;
+}
+
+// How an agreement arrived, for `record()`'s audit row: the protocol that
+// sent the person to the question, the channel, and the names the row lists
+// when they are more than the scopes (an RFC 9396 detail's type).
+interface ConsentVia {
+  protocol?: string;
+  channel?: string;
+  names?: string[];
 }
 
 // A GeneralizedTime stamp's exact shape — see `parseConsentValue()`.
@@ -347,6 +361,7 @@ class Consent {
       fapi: fapi,
       gate: gate,
       scopeVerdicts: scopeVerdicts,
+      audit: audit,
       // LAZILY, and it is the one module here that is: `oauth2_bcp.js` is
       // loaded by the OAuth modules at 9, this one at 8a, and a require at
       // the top of this file would run that module's store declarations
@@ -1213,10 +1228,12 @@ class Consent {
    * @param username - the person
    * @param clientId - the application's client_id
    * @param scopes - the scopes agreed to
-   * @param _actor - who did it, for the audit row
+   * @param actor - who did it, for the audit row; the person when omitted
+   * @param via - how it arrived, for the audit row: `protocol`, `channel`,
+   *   and `names` to list in place of the scopes
    * @returns `{ ok, stored, dn, scopes, reason }`
    */
-  record(username, clientId, scopes, _actor?) {
+  record(username, clientId, scopes, actor?, via?: ConsentVia) {
     const { log, errorCodes, stats } = this.deps;
     const self = this;
     log.debug("Entering Consent.record().");
@@ -1224,19 +1241,21 @@ class Consent {
     const who = String(clientId || '').trim();
     const list = (Array.isArray(scopes) ? scopes : self.scopesOf(scopes))
       .filter(Boolean);
+    if (!key || !who || !list.length) {
+      log.debug("Leaving Consent.record(). Nothing to record.");
+      return { ok: true, stored: false, scopes: [] };
+    }
     if (!this.directory) {
       log.warn(errorCodes.tag('STS-REG-0029') +
                'consent: no directory is installed, so "' + key +
                '" agreeing to ' +
                list.join(', ') + ' for "' + who + '" was not written down. ' +
                'They will be asked again.');
+      self.auditGrant(key, who, list, { ok: false, reason: 'no directory' },
+                      actor, via, 'STS-REG-0029');
       log.debug("Leaving Consent.record(). No directory.");
       return errorCodes.mark({ ok: true, stored: false, scopes: list },
                              'STS-REG-0029');
-    }
-    if (!key || !who || !list.length) {
-      log.debug("Leaving Consent.record(). Nothing to record.");
-      return { ok: true, stored: false, scopes: [] };
     }
     // ONE INSTANT FOR THE WHOLE BATCH, and it is a Date rather than a formatted
     // string: `consentValueOf()` formats, so handing it something already
@@ -1249,6 +1268,7 @@ class Consent {
       return self.consentValueOf(scope, who, when);
     });
     const written = this.directory.addConsent(key, values) || {};
+    self.auditGrant(key, who, list, written, actor, via);
     log.info('consent: "' + key + '" agreed that "' + who + '" may ask for ' +
              list.join(', ') + ' on their behalf. It is on ' +
              (written.dn || 'their entry') + ' as ' + USER_ATTRIBUTE +
@@ -1262,6 +1282,41 @@ class Consent {
     // is asked again next time, which is the honest consequence and still one
     // an operator wants to count.
     return written.ok ? recorded : errorCodes.mark(recorded, 'STS-REG-0030');
+  }
+
+  // THE AUDIT ROW AN AGREEMENT IS OWED (#2744): one `consent.grant` per
+  // `record()`, whoever called it. It was the consent screen's alone until
+  // the linter found `actor` unread here, so a GNAP approval remembered as
+  // consent was written onto the entry with no row.
+  //
+  // THE OUTCOME IS ONE `audit.js` KNOWS (success, refused, error). This
+  // asked for `warning`, as the screen's own row had, and `audit.js` turns an
+  // outcome it does not know into `success` without a word. The agreement was
+  // given and the request goes on under it, so a person with no entry to
+  // write it on is a `success` whose summary says it was not kept and they
+  // will be asked again; no directory at all is this service's fault, an
+  // `error` carrying STS-REG-0029. The sentence is the row's summary
+  // (`audit.js` keeps a string detail there).
+  private auditGrant(key: string, who: string, list: string[],
+                     written: { ok?: boolean; reason?: string },
+                     actor?: string, via?: ConsentVia,
+                     errorCode?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Consent.auditGrant().");
+    const how = via || {};
+    const names = how.names && how.names.length ? how.names : list;
+    this.deps.audit.record({
+      action: 'consent.grant', actor: String(actor || key), target: who,
+      protocol: String(how.protocol || 'OAuth 2.0 / OIDC'),
+      channel: String(how.channel || 'http'),
+      outcome: errorCode ? 'error' : 'success',
+      errorCode: errorCode || undefined,
+      detail: 'consented ' + names.join(', ') +
+              (written.ok ? '' :
+               ' (not written down: ' + (written.reason || 'no entry') +
+               ', so they will be asked again)')
+    });
+    log.debug("Leaving Consent.auditGrant().");
   }
 
   // REVOKE one triple. The value is REBUILT from the entry rather than taken
