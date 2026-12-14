@@ -2330,9 +2330,8 @@ function prose() {
 // deleteGroupEntry()), after the delete, in the realm that deleted it.
 //
 // It is the role REGISTER only, which is this service's authorization record.
-// A deleted person's DN is still left in the groups that list it, on purpose
-// (`ldap/ldap_server.js`, above deletePerson()): that is directory
-// referential integrity, and /admin/groups reports it.
+// The groups that list a deleted person are the directory's half, done there
+// (`ldap/ldap_server.js`'s forgetGroupMemberships(), #1612).
 //
 // Each role is written back whole, as `remove-member` writes it, because
 // write() REPLACES an entry. A console role's people are the roster's, so its

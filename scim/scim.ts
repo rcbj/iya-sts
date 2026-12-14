@@ -2726,11 +2726,10 @@ class Scim {
               : 'There is no entry at ' + resource.id + ' under ' +
                 directory.usersDn() + '.'));
         }
-        // The dangling memberships a delete leaves are logged by the
-        // directory for the batch, in one walk (#351): referential integrity
-        // is a directory feature and not a protocol rule, and /admin/groups
-        // exists to report exactly this. A SCIM client that means to remove
-        // somebody from their groups has to say so.
+        // The directory takes the person out of every group that lists them
+        // (forgetGroupMemberships(), #1612) and logs it for the batch, in one
+        // walk (#351); a SCIM client need not remove them from their groups
+        // first.
         this.auditScim('user.delete', resource.id, {}, (ctx || {}).req);
         // INSIDE A BULK (#351), every so many deletes: the batch's gathered
         // sign-outs are handed over and the event loop turns once, so a

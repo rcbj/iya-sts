@@ -588,7 +588,7 @@ An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group 
 
 **The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; " \`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.
 
-**A member that names nothing is WRITTEN, not refused.** This directory does no referential integrity in either direction — deleting a person leaves their DN in every group that listed them — so a create that refused a dangling member would make the state /admin/groups exists to report impossible to produce from this door. They come back in `dangling`.
+**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.
 
 **An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.
 

@@ -6787,7 +6787,7 @@ class AdminActions {
   //
   // **IT DECIDES NOTHING.** Every rule about what a group may be called, the
   // refusal of one that is already there, what a membership value points at and
-  // the choice to write a dangling one rather than refuse it, are in
+  // the refusal of one that names nothing (since #1612), are in
   // ldap_server.js's createGroup() and addGroupMember() — reached through the
   // slot above. This function reads the form and phrases the answer, which is
   // the same split usersAction() keeps with createUser() and the reason POST

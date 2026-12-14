@@ -24,8 +24,8 @@
     "text": "SKRIVSKYDDAT, som RFC 7643 avsnitt 4.1.2 kräver. Medlemskap är ett faktum om GRUPPENS post, så det ändras genom en Group-resurs och aldrig genom en User-resurs. Upplöses av ldap_server.js groupsOfUser(), som är samma funktion som groups-anspråket läser — så en token och en SCIM-resurs kan inte vara oense om vem som är med i vad."
   },
   "scimmap.group.members.note": {
-    "en": "e791c95075db5178",
-    "text": "LÄSNING upplöser member, uniqueMember och memberUid likadant; SKRIVNING lägger ett nytt värde i `member`, eftersom ett SCIM-medlems-id är ett DN. En dinglande medlem — ett DN där ingenting är lagrat — returneras som medlem, eftersom gruppens påstående är faktumet, och den här katalogen gör avsiktligt ingen referensintegritet."
+    "en": "034cddfbb2ebbd4a",
+    "text": "LÄSNING upplöser member, uniqueMember och memberUid likadant; SKRIVNING lägger ett nytt värde i `member`, eftersom ett SCIM-medlems-id är ett DN. En dinglande medlem — ett DN där ingenting är lagrat — returneras som medlem, eftersom gruppens påstående är faktumet; katalogen nekar en ny sedan 2026-11-10, så bara ett äldre lager innehåller en."
   },
   "scimmap.schema.plain": {
     "en": "9eb4e31a2b06f959",

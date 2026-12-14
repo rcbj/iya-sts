@@ -24,8 +24,8 @@
     "text": "NUR LESEN, wie RFC 7643 Abschnitt 4.1.2 es verlangt. Die Mitgliedschaft ist eine Tatsache über den Eintrag der GRUPPE, daher wird sie über eine Group-Ressource geändert und nie über eine User-Ressource. Aufgelöst durch groupsOfUser() von ldap_server.js, und das ist dieselbe Funktion, die der Claim groups liest — sodass ein Token und eine SCIM-Ressource nicht uneins sein können, wer worin ist."
   },
   "scimmap.group.members.note": {
-    "en": "e791c95075db5178",
-    "text": "LESEN löst member, uniqueMember und memberUid gleichermaßen auf; SCHREIBEN setzt einen neuen Wert in `member`, da eine SCIM-Member-id ein DN ist. Ein hängendes Mitglied — ein DN, an dem nichts gespeichert ist — wird als Mitglied zurückgegeben, weil die Aussage der Gruppe die Tatsache ist und dieses Verzeichnis absichtlich keine referenzielle Integrität pflegt."
+    "en": "034cddfbb2ebbd4a",
+    "text": "LESEN löst member, uniqueMember und memberUid gleichermaßen auf; SCHREIBEN setzt einen neuen Wert in `member`, da eine SCIM-Member-id ein DN ist. Ein hängendes Mitglied — ein DN, an dem nichts gespeichert ist — wird als Mitglied zurückgegeben, weil die Aussage der Gruppe die Tatsache ist; das Verzeichnis lehnt ein neues seit 2026-11-10 ab, sodass nur ein älterer Bestand eines enthält."
   },
   "scimmap.schema.plain": {
     "en": "9eb4e31a2b06f959",

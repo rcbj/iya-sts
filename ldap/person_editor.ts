@@ -113,9 +113,10 @@
 //     the URI must be http or https, because it is released as the
 //     `website` claim and a relying party renders it as a link;
 //   * `seeAlso`, `manager` and `secretary` hold a DN. It is checked for the
-//     SHAPE of one and not for an entry being there: this directory keeps no
-//     referential integrity (`GET /admin/ldap/service` says so) and a
-//     manager in another directory is an ordinary thing to record.
+//     SHAPE of one and not for an entry being there: the directory's
+//     referential integrity covers group membership only (`GET
+//     /admin/ldap/service`, #1671), and a manager in another directory is an
+//     ordinary thing to record.
 //
 // ---------------------------------------------------------------------------
 // WHAT AN EDIT DOES BESIDES THE WRITE — nothing this file decides.

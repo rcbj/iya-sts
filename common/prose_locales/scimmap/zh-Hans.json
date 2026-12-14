@@ -24,8 +24,8 @@
     "text": "只读，符合 RFC 7643 section 4.1.2 的要求。成员关系是组条目上的事实，因此通过 Group 资源更改，绝不通过 User 资源更改。由 ldap_server.js 的 groupsOfUser() 解析，groups 声明读取的也是同一函数——因此令牌和 SCIM 资源在谁属于什么组的问题上不会不一致。"
   },
   "scimmap.group.members.note": {
-    "en": "e791c95075db5178",
-    "text": "读取时同等解析 member、uniqueMember 和 memberUid；写入时将新值放入 `member`，因为 SCIM 成员 id 是 DN。悬空成员——即未存储任何内容的 DN——仍作为成员返回，因为组如此声明就是事实，而本目录有意不做引用完整性检查。"
+    "en": "034cddfbb2ebbd4a",
+    "text": "读取时同等解析 member、uniqueMember 和 memberUid；写入时将新值放入 `member`，因为 SCIM 成员 id 是 DN。悬空成员——即未存储任何内容的 DN——仍作为成员返回，因为组如此声明就是事实；目录自 2026-11-10 起拒绝新的悬空成员，因此只有较旧的存储中才会有。"
   },
   "scimmap.schema.plain": {
     "en": "9eb4e31a2b06f959",

@@ -294,7 +294,7 @@ model Group {
     kind: "members",
     cite: "RFC 4519 2.17",
     alsoClears: #["uniqueMember", "memberUid"],
-    note: "READ resolves member, uniqueMember and memberUid alike; WRITE puts a new value in `member`, since a SCIM member id is a DN. A dangling member — a DN nothing is stored at — is returned as a member, because the group saying so is the fact, and this directory does no referential integrity on purpose."
+    note: "READ resolves member, uniqueMember and memberUid alike; WRITE puts a new value in `member`, since a SCIM member id is a DN. A dangling member — a DN nothing is stored at — is returned as a member, because the group saying so is the fact; the directory has refused a new one since 2026-11-10, so only an older store holds one."
   })
   `members`?: GroupMember[];
 }

@@ -24,8 +24,8 @@
     "text": "SOLO LECTURA, como exige la sección 4.1.2 de RFC 7643. La pertenencia es un hecho de la entrada del GRUPO, así que se cambia mediante un recurso Group y nunca mediante uno User. Se resuelve con groupsOfUser() de ldap_server.js, que es la misma función que lee el claim groups — así un token y un recurso SCIM no pueden discrepar sobre quién está en qué."
   },
   "scimmap.group.members.note": {
-    "en": "e791c95075db5178",
-    "text": "La LECTURA resuelve member, uniqueMember y memberUid por igual; la ESCRITURA pone un valor nuevo en `member`, ya que un id de miembro SCIM es un DN. Un miembro colgante — un DN en el que no hay nada almacenado — se devuelve como miembro, porque lo que dice el grupo es el hecho, y este directorio no aplica integridad referencial a propósito."
+    "en": "034cddfbb2ebbd4a",
+    "text": "La LECTURA resuelve member, uniqueMember y memberUid por igual; la ESCRITURA pone un valor nuevo en `member`, ya que un id de miembro SCIM es un DN. Un miembro colgante — un DN en el que no hay nada almacenado — se devuelve como miembro, porque lo que dice el grupo es el hecho; el directorio rechaza uno nuevo desde 2026-11-10, así que solo un almacén anterior lo contiene."
   },
   "scimmap.schema.plain": {
     "en": "9eb4e31a2b06f959",

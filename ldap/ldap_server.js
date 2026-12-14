@@ -78,12 +78,16 @@
 //     person (see existingUserEntry()), and a directory that let an `ldapadd`
 //     undo that in one operation would be keeping the rule nowhere.
 //
-// And one that is NOT enforced, stated here rather than discovered: deleting a
-// user does not remove it from the groups that list it as a `member`.
-// Referential integrity is a feature of some directories and not of the
-// protocol; OpenLDAP needs an overlay for it and Active Directory does it in
-// the DSA. Leaving the dangling member is the honest default and is what a
-// `member`-based group search will then show.
+// And REFERENTIAL INTEGRITY ON GROUP MEMBERSHIP, in both directions since
+// 2026-11-10 (#1612, rcbj): deleting an entry takes its DN out of every group
+// that lists it (forgetGroupMemberships()), and a write may not add a member
+// that names nothing (membersNamingNothing()). Until then neither was
+// enforced — it is a feature of some directories and not of the protocol;
+// OpenLDAP needs an overlay for it and Active Directory does it in the DSA —
+// and a group could list a DN nobody was at. A DN-valued attribute of a
+// person (`manager`, `seeAlso`, `secretary`) is still checked for its shape
+// only. `GET /admin/ldap/service` publishes it as `referentialIntegrity`
+// (#1671: it said `false` for a month after it stopped being true).
 //
 // ---------------------------------------------------------------------------
 // AN LDAP OBJECT FOR EVERY USER WHO AUTHENTICATES.
@@ -24847,7 +24851,14 @@ function description(req) {
       : SERVICE_PROSE.bindPolicy,
     refusedPassword: REFUSED_PASSWORD,
     schema: SERVICE_PROSE.schema,
-    referentialIntegrity: false,
+    // TRUE SINCE #1612 (2026-11-10) AND PUBLISHED SO SINCE #1671: a group's
+    // members are kept to entries that exist, on delete and on add (the
+    // header of this file). It said `false` for a month after that stopped
+    // being true, and a client reading it expected a deleted member to stay
+    // listed. It is about group membership; a person's `manager`, `seeAlso`
+    // and `secretary` are DNs checked for their shape only, and the console's
+    // note beside it says so.
+    referentialIntegrity: true,
     // ---------------------------------------------------------------------
     // WHETHER THIS DIRECTORY SURVIVES A RESTART, AND IT DID NOT UNTIL
     // 2026-08-27.
@@ -32653,9 +32664,9 @@ function createGroup(displayName, options) {
     detail: { reason: note,
               members: members.join(', '),
               memberCount: members.length,
-              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. This
-              // directory does no referential integrity, so a member that names
-              // nothing is a state /admin/groups reports and cannot date.
+              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. Until
+              // 2026-11-10 a member could name nothing, a state /admin/groups
+              // reports and cannot date; an older store may still hold one.
               entriesNow: totalEntries() }
   });
   log.debug('Leaving createGroup(). ' + written.dn + ' was created.');
@@ -32883,16 +32894,9 @@ function addGroupMember(group, member, options) {
            present: target.present, attribute: key,
            memberCount: (attributes[key] || []).length,
            entry: written.entry,
-           message: target.dn + ' is now a member of ' + existing.dn + '.' +
-                    (target.present ? ''
-                                    : ' NOTHING IS AT THAT DN — they have ' +
-                                      'not authenticated here and nobody has ' +
-                                      'created them, so the membership ' +
-                                      'DANGLES until one of those happens. ' +
-                                      'It is written rather than refused ' +
-                                      'because this directory does no ' +
-                                      'referential integrity in either ' +
-                                      'direction.') };
+           // A member that names nothing was refused above (STS-LDAP-0212),
+           // so the old sentence for one that DANGLES is gone with it (#1671).
+           message: target.dn + ' is now a member of ' + existing.dn + '.' };
 }
 
 // ---------------------------------------------------------------------------

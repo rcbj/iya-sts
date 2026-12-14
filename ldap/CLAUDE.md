@@ -4518,8 +4518,9 @@ Three things here are this directory's.
   One value or several is each RFC's `SINGLE-VALUE`. `cn` and `sn` are never
   emptied (RFC 4519 3.12's MUST). A country, a date, a language range, an
   http(s) `labeledURI` and a DN are checked for their shape. A DN's shape
-  only: a manager elsewhere is ordinary, and this directory keeps no
-  referential integrity.
+  only: a manager elsewhere is ordinary, and the directory's referential
+  integrity covers group membership, not a person's DN-valued attributes
+  (#1671).
 * **THE WRITE IS `writePersonAttribute()`, IN PLACE, AND NOT `writePerson()`.**
   `writePerson()` REPLACES the entry through `putEntry()`, which runs every
   value through `valuesOf()` and so turns it into a string. An edit of a

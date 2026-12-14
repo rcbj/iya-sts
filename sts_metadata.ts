@@ -5265,9 +5265,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'schacDateOfBirth, authnMethod and every x509 attribute the moment ' +
           'a client updated a phone number, and those are facts SCIM never ' +
           'knew about and cannot restore. PATCH is section 3.5.2 in full, ' +
-          'value-filter paths included. DELETE leaves the member behind in ' +
-          'every group that lists it, because this directory does no ' +
-          'referential integrity on purpose.' },
+          'value-filter paths included. DELETE takes the member out of ' +
+          'every group that lists it, because the directory keeps group ' +
+          'membership to entries that exist.' },
   { path: '/scim/v2/Groups', group: 'SCIM', name: 'Groups: list and create',
     specs: ['rfc7644', 'rfc7643', 'rfc4519'],
     effect: 'POST creates an entry under ou=groups',
@@ -6732,11 +6732,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'existing group and is IDEMPOTENT — somebody already listed ' +
           'answers ok with changed:false rather than an error — and it does ' +
           'not create the group as a side effect, because a typo in a name ' +
-          'would then be a new group. A MEMBER THAT NAMES NOTHING IS WRITTEN ' +
-          'AND NOT REFUSED: this directory does no referential integrity in ' +
-          'either direction, and refusing here would make the dangling state ' +
-          '/admin/groups exists to report impossible to produce from this ' +
-          'door. Nothing is written onto the PERSON: memberOf is maintained ' +
+          'would then be a new group. A MEMBER THAT NAMES NOTHING IS ' +
+          'REFUSED: the directory keeps group membership to entries that ' +
+          'exist, in both directions, so a delete takes a DN out of every ' +
+          'group and a write may not add one that names nothing. Nothing is ' +
+          'written onto the PERSON: memberOf is maintained ' +
           'by nothing here and a value written there is one no other door ' +
           'can take away. REMOVING a member is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
