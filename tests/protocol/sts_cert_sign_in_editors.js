@@ -307,10 +307,9 @@ async function signIn(driver) {
 // What the page shows when a press was never answered: the URL, the flash
 // strip and any error box.
 //
-// The `/s+/g` in the script below is what the browser has always been sent:
-// a template literal drops the backslash of `\s`, so it collapses runs of
-// the letter s rather than whitespace. Written out as sent (#2744) and not
-// corrected there, because that would change what this evidence reads.
+// The script is a template literal, which drops a lone backslash: written
+// `\s` it reached the browser as `/s+/g` and collapsed runs of the letter s,
+// not whitespace (found by the linter, #2744). `\\s` sends `\s`.
 async function evidence(driver) {
   log.debug("Entering evidence().");
   const shown = await driver.executeScript(`
@@ -322,7 +321,7 @@ async function evidence(driver) {
       '[data-structured-for], [data-cert-binding]')).map(function (e) {
         return (e.getAttribute('data-structured-for') ||
                 e.getAttribute('data-cert-binding')) + ': ' +
-               e.textContent.replace(/s+/g, ' ').trim().slice(0, 400);
+               e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 400);
       }).join(' || ');
     return location.href + ' ' + strip.slice(0, 600) + ' EDITORS: ' +
            editors;
