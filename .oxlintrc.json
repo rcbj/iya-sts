@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+//
+// THE LINTER (#2744): oxlint over every JavaScript and TypeScript file this
+// repository owns. `tests/lint.js` runs it and fails `npm test` on any
+// diagnostic, warning or error, so the tree stays at zero. The binary is
+// pinned in `tests/package.json`; `tests/CLAUDE.md` argues why oxlint and not
+// ESLint (TypeScript 7 has no JavaScript API for typescript-eslint).
+//
+// The rule set is oxlint's default `correctness` category. A rule switched
+// off below says why: each was weighed on the first run against this tree,
+// and "it had many hits" is not a reason any of them carries.
+{
+  "$schema": "./tests/node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "env": { "node": true, "browser": true, "es2022": true },
+  "ignorePatterns": [
+    // A submodule changed only in its fork (root CLAUDE.md).
+    "node-ldapjs/**",
+    // Build output, never source.
+    "debugger/embedded/**",
+    // Declarations only; an unused name in one is the point of it.
+    "**/*.d.ts",
+    // Generated, and git-ignored. Named here as well because the tests
+    // image's pristine source copy has no `.gitignore` for oxlint to read
+    // (`.dockerignore` leaves it out), and a checkout that has built them
+    // on the host would otherwise lint esbuild's output.
+    "models/generated/**",
+    "coverage/**",
+    "apidocs/**",
+    "data/**",
+    "tests/report/**",
+    "tests/vectors/**",
+    "**/*.bundle.js",
+    "**/*-spa.js",
+    "common/browser-check.js"
+  ],
+  "rules": {
+    // `const self = this` before a `function () {}` callback is the house
+    // idiom, the parent project's, across some 1,600 sites; rewriting each
+    // callback as an arrow is a change of `this` binding to review one by one
+    // for no defect found.
+    "typescript/no-this-alias": "off",
+    // NOT the same program: `/^x/.test(v)` coerces `undefined` to the string
+    // "undefined" and answers false, where `v.startsWith('x')` throws. Across
+    // 1,500 sites, many on values read from a request, the rewrite would
+    // turn a refusal into a 500.
+    "unicorn/prefer-string-starts-ends-with": "off",
+    // Matching control characters is the purpose of these patterns: input
+    // that must not carry them (header values, LDAP DNs, log lines).
+    "no-control-regex": "off",
+    // `new Array(n)` followed by a fill or an index loop is intended.
+    "unicorn/no-new-array": "off",
+    // JSON Schema's `if`/`then`/`else` are object keys named `then`.
+    "unicorn/no-thenable": "off",
+    // A name starting with `_` is unused on purpose: a parameter kept for
+    // its position or for the function's arity (Express tells an error
+    // handler by its four parameters), or a binding kept for its effect.
+    // A catch parameter has no exemption: the style rules require every
+    // catch to log what it caught (root CLAUDE.md, *No swallowed
+    // exception*), and code that cannot log uses `catch {`.
+    "no-unused-vars": ["error", {
+      "vars": "all",
+      "args": "after-used",
+      "argsIgnorePattern": "^_",
+      "varsIgnorePattern": "^_",
+      "caughtErrors": "all",
+      "ignoreRestSiblings": true
+    }]
+  }
+}
