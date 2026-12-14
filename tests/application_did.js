@@ -103,7 +103,7 @@ function childMain() {
     note(r.status === HttpStatus.NOT_FOUND,
          'A2. no document for an application not ' +
          'declared for did', r.status);
-    let g = act({ action: 'generate-did-key', application: 'ad-plain' });
+    let g = await act({ action: 'generate-did-key', application: 'ad-plain' });
     note(g.ok === false && errorCodes.codeOf(g) === 'STS-ADMIN-0837',
          'A3. generate-did-key is refused for an undeclared application',
          JSON.stringify(g.errors));
@@ -113,13 +113,13 @@ function childMain() {
     note(r.status === HttpStatus.NOT_FOUND,
          'A4. no document for a declared application ' +
          'with no key', r.status);
-    g = act({ action: 'generate-did-key', application: 'ad-app',
+    g = await act({ action: 'generate-did-key', application: 'ad-app',
               algorithm: 'RS256' });
     note(g.ok === false && errorCodes.codeOf(g) === 'STS-ADMIN-0837',
          'A5. an algorithm other than ES256, ES384 or EdDSA is refused');
 
     // --- B. A generated key pair --------------------------------------------
-    g = act({ action: 'generate-did-key', application: 'ad-app' });
+    g = await act({ action: 'generate-did-key', application: 'ad-app' });
     r = await get(port, docPath('ad-app'));
     const doc = r.json || {};
     const vm = (doc.verificationMethod || [])[0] || {};
@@ -149,13 +149,14 @@ function childMain() {
          'verifies');
 
     // --- C. Replace, and add ------------------------------------------------
-    const second = act({ action: 'generate-did-key', application: 'ad-app',
+    const second = await act({ action: 'generate-did-key',
+                               application: 'ad-app',
                          algorithm: 'EdDSA' });
     r = await get(port, docPath('ad-app'));
     note(second.ok && (r.json.verificationMethod || []).length === 2,
          'C1. a second key pair without replace leaves two keys',
          (r.json.verificationMethod || []).length);
-    const third = act({ action: 'generate-did-key', application: 'ad-app',
+    const third = await act({ action: 'generate-did-key', application: 'ad-app',
                         algorithm: 'ES384', replace: 'yes' });
     r = await get(port, docPath('ad-app'));
     note(third.ok && (r.json.verificationMethod || []).length === 1 &&
@@ -235,7 +236,8 @@ function childMain() {
     // --- F. The Domain Linkage Credential ---------------------------------
     // Signed with the kept private half of the ES384 key `third` made (with
     // replace, so it is the only one), for the LinkedDomains origin D1 added.
-    const linkage = act({ action: 'sign-domain-linkage', application: 'ad-app',
+    const linkage = await act({ action: 'sign-domain-linkage',
+                                application: 'ad-app',
                           origin: 'https://app.example.com' });
     const jwt = ((linkage.didConfiguration || {}).linked_dids || [])[0] || '';
     const parts = jwt.split('.');
@@ -265,7 +267,7 @@ function childMain() {
                                           format: 'jwk' }),
         dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url')),
          'F2. it verifies with the key the DID document publishes');
-    const notLinked = act({ action: 'sign-domain-linkage',
+    const notLinked = await act({ action: 'sign-domain-linkage',
                             application: 'ad-app',
                             origin: 'https://other.example.com' });
     note(notLinked.ok === false &&
@@ -275,7 +277,7 @@ function childMain() {
       protocols: ['did'], fields: {
         didPublicKeyJwk: [JSON.stringify(p256)],
         didService: ['LinkedDomains|https://hand.example.com'] } });
-    const noKept = act({ action: 'sign-domain-linkage',
+    const noKept = await act({ action: 'sign-domain-linkage',
                          application: 'ad-handmade',
                          origin: 'https://hand.example.com' });
     note(noKept.ok === false && errorCodes.codeOf(noKept) === 'STS-VC-0115' &&
@@ -286,7 +288,7 @@ function childMain() {
     const odd = 'urn:example:app/1';
     applications.createApplication({ identifier: odd, protocols: ['did'],
                                      fields: {} });
-    const oddKey = act({ action: 'generate-did-key', application: odd });
+    const oddKey = await act({ action: 'generate-did-key', application: odd });
     r = await get(port, docPath(odd));
     note(oddKey.ok && r.status === HttpStatus.OK && /:applications:urn%3Aexample%3Aapp%2F1$/
            .test(r.json && r.json.id || ''),

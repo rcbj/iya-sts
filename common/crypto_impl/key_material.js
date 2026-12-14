@@ -146,7 +146,9 @@ var KEY_ALGS = {
 var POST_QUANTUM_KEY_ALG_ORDER = [];
 
 (function addPostQuantumKeyAlgs() {
-  ['ML-DSA', 'SLH-DSA', 'Composite ML-DSA', 'ML-KEM'].forEach(function (fam) {
+  // Composite ML-KEM last (#2696): an XML Encryption recipient's key.
+  ['ML-DSA', 'SLH-DSA', 'Composite ML-DSA', 'ML-KEM',
+   'Composite ML-KEM'].forEach(function (fam) {
     pqx.algIds().forEach(function (id) {
       var entry = pqx.alg(id);
       if (entry.family !== fam) return;

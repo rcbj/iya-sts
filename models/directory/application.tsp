@@ -3056,7 +3056,7 @@ model Application {
     kind: "single",
     sensitive: true,
     from: "the console's Generate a key pair",
-    what: "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs, SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only."
+    what: "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs (EC or OKP, or AKP with the ML-DSA seed in priv for a post-quantum key, #2714), SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only."
   })
   didPrivateKeys?: string;
   @attr(#{

@@ -1080,6 +1080,45 @@ SHA-512. The content cipher stays AES-GCM
 refusals and their codes are in
 [Post-quantum encryption → XML Encryption with ML-KEM](post-quantum-encryption.md#xml-encryption-with-ml-kem).
 
+#### Composite (hybrid) algorithms
+
+Since #2696, WS-Trust can also use **composite** algorithms, in which each
+signature or key encapsulation combines a post-quantum algorithm with a
+classical one. A composite signature verifies only when both halves verify.
+Composite algorithms are **off by default**. Each XML surface enables them on
+its own; WS-Trust uses only the ones listed in `wstrust.xmlComposites`.
+
+| Leg | How it becomes composite | Algorithm URI (**provisional**) |
+|---|---|---|
+| The response signature, and the issued SAML assertion | `wstrust.signatureAlgorithm` `ml-dsa-65-es384` or `ml-dsa-87-es384`, also listed in `wstrust.xmlComposites` (`ML-DSA-65-ES384`, `ML-DSA-87-ES384`) | `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384`, `#ml-dsa-87-es384` |
+| The request signature | the requester's message-signing certificate is an RFC 10073 composite (`keyAlg` `mldsa65-ecdsa-p384-sha512` or `mldsa87-ecdsa-p384-sha512`), and `wstrust.xmlComposites` lists it | as the response signature |
+| The request's encryption | the application's decryption key is a composite ML-KEM (`keyAlg` `ml-kem-768-x25519`, `ml-kem-768-p256` or `ml-kem-1024-p384`), and `wstrust.xmlComposites` lists it | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-768-x25519`, `#ml-kem-768-p256`, `#ml-kem-1024-p384`, with HKDF as for ML-KEM |
+| The response's encryption | `wstrustEncryptionCertificate` holds a composite ML-KEM key, and `wstrust.xmlComposites` lists it | as the request's encryption |
+
+The signatures are ML-DSA-65 or ML-DSA-87 combined with ECDSA P-384, as RFC
+10073 defines them, over the canonical SignedInfo. Their references use
+SHA-512. The realm signs with a key **derived** from its XML signing key. That
+key is certified under the realm's XML Issuing CA, which itself stays
+classical. The certificate is made the first time a surface asks for it.
+Until it exists, and whenever the surface does not list the composite, the
+surface signs with `saml.signatureAlgorithm` and logs `STS-CORE-0190` once. A
+realm whose XML signing key is held in an HSM has no composite XML key.
+
+The key encapsulations are draft-ietf-lamps-pq-composite-kem-24's
+MLKEM768-X25519, MLKEM768-ECDH-P256 and MLKEM1024-ECDH-P384.
+
+**These URIs are provisional, and will change.** No standard yet names an XML
+identifier for a composite algorithm. The URIs above belong to this service,
+in draft-eastlake-rfc9231bis-xmlsec-uris' namespace. Only this service and the
+debugger understand them. When a standard publishes identifiers, the URIs
+will change to the published ones, and the provisional ones will be kept as a
+legacy mode.
+
+If a surface does not list a composite, it refuses to sign with it, verify
+it, encrypt to it or decrypt with it, with code `STS-KEYS-0296`. Each of the
+other XML surfaces has the same two settings: `saml2.*`, `saml11.*` and
+`wsfed.*`.
+
 An ML-DSA certificate cannot be a response recipient: it can only sign. A
 requester that signs with ML-DSA and wants its answer encrypted gives the
 application an ML-KEM certificate as `wstrustEncryptionCertificate`.

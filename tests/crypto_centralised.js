@@ -38,6 +38,32 @@
 //      graph, where crypto.js cannot load — is required by no module the
 //      service runs (the tests are not walked, and may).
 //
+// And since #2647 (rcbj, 2026-12-11: "Everything passes through the crypto
+// module"), the ticket's rules 2 and 3 and the half of rule 4 a reading of
+// the source can hold:
+//
+//   5. an ENGINE — `common/crypto_impl/*`, `common/pq_jose.js`,
+//      `common/pq_native.js`, `kerberos/krb5_crypto.js`,
+//      `kerberos/krb5_primitives.js` — is required by `common/crypto.js` and
+//      the other engines alone. A feature module that needs an engine's
+//      TABLE reads it through crypto.js too. The one exception is
+//      `crypto_impl/algorithm_registry.js` (see NOT_AN_ENGINE);
+//   6. a LIBRARY THAT COMPUTES CRYPTOGRAPHY — every package the inventory's
+//      `LIBRARIES` classes `algorithm`, `remote` or `hsm` (jsonld, pkcs11js,
+//      the KMS and Key Vault SDKs, node-vault, ...), read from there so the
+//      two cannot drift — is required by the layer alone. pkijs is the one
+//      such package a feature module may still require, to parse and build
+//      structures (claim 7 holds the rest of it);
+//   7. no file outside the layer that requires pkijs calls one of its
+//      CRYPTOGRAPHIC methods — `sign`, `verify`, `getPublicKey`,
+//      `verifySignature`, a digest, the OCSP hashes, or the engine itself.
+//      The receiver tells a pkijs object from `common/crypto.js`: see
+//      `pkijsCryptoCalls()`, and the planted cases the claim is pinned by;
+//   8. the inventory's `OUTSIDE` has no row classed `outside` or `pki-layer`
+//      but a PENDING file's. A file still waiting for its phase is named in
+//      PENDING with the phase, and PENDING may only shrink (claim 3 holds
+//      it for every claim above, not only claim 1).
+//
 // It reads every line that is not a comment, so a comment QUOTING the
 // require — this one, `crypto.js`'s header — is not a use. It walks the file
 // system rather than `git ls-files`, because it runs in the tests image,
@@ -55,6 +81,11 @@ const log = bunyan.createLogger({
 });
 
 const ROOT = path.resolve(__dirname, '..');
+
+// The cryptographic inventory, whose `LIBRARIES` says which packages compute
+// cryptography (claim 6) and whose `OUTSIDE` says where each file outside the
+// layer stands (claim 8).
+const inventory = require('../common/crypto_impl/crypto_inventory');
 
 // Directories never walked: generated, somebody else's, not this service's
 // runtime (the tests, the deployment trees, the documentation, the Rust
@@ -85,9 +116,14 @@ const KERBEROS_COPIES = ['kerberos/krb5_primitives.js',
                          'kerberos/krb5_crypto.js'];
 
 // Files still allowed while a decision about them is open, each with the
-// reason. It may only shrink (claim 3).
-// Empty since #1280: `authn/webauthn.js` was the last entry, kept for the
-// parent project's standalone copy of it until rcbj ended that (#453).
+// reason. It may only shrink (claim 3): an entry whose file offends none of
+// claims 1, 5, 6 and 7 any more fails, so a fixed file cannot leave its
+// permission behind.
+// Empty. #1280 ended the parent-project copies, and #2647 P2-P4 landed on
+// develop before this branch's P1 merge, so the Kerberos codecs, the PKI
+// layer and the key-encryption key already reach `common/crypto.js`. P1
+// moves the small consumers in this branch. The list may only shrink, and
+// an empty list is the floor.
 const PENDING = {};
 
 // Tools that run OUTSIDE the service's module graph and cannot load
@@ -127,7 +163,26 @@ const STANDALONE = {
   // TLS verify as an anchor; it signs and decides nothing. Nothing in the
   // service requires it.
   'common/healthcheck_probe.js': 'the container healthcheck, a process of ' +
-    'its own'
+    'its own',
+  // The secret store's listener certificate (#2647 names it here, where
+  // claim 5 needs it; the X.509 claim below already exempted it by name):
+  // run in OpenBao's own container at a stack's first start, which holds no
+  // service to load crypto.js or pki.js from. It makes its key and
+  // certificate through key_material.js and x509.js. Its compose command
+  // runs it; nothing in the service requires it.
+  'openbao/generate-tls.js': 'the secret store container\'s certificate tool',
+  // The directory loader and the million-session soak (utilities/README.md).
+  // They drive a running service over HTTPS and LDAPS and ship in no image
+  // (.dockerignore drops utilities/ except the two clients above). crypto.js
+  // would load the service's configuration, which these scripts never do.
+  // Nothing in the service requires them.
+  'utilities/load-users.js': 'the directory loader, run against a service',
+  'utilities/sessions-1m/common.js': 'the million-session soak\'s shared ' +
+    'client',
+  'utilities/sessions-1m/sessions.js': 'the million-session soak\'s sign-in ' +
+    'loop',
+  'utilities/sessions-1m/setup.js': 'the million-session soak\'s one-time ' +
+    'setup'
 };
 
 // Node's module, by either spelling, required or imported for a value.
@@ -184,6 +239,222 @@ const BISCUIT_WASM = [
   /(?:require|import)\s*\(\s*['"]@biscuit-auth\/biscuit-wasm(?:\/[^'"]*)?['"]/
 ];
 
+// ---------------------------------------------------------------------------
+// THE ENGINE LAYER (#2647, claims 5 to 8).
+//
+// An engine is a file whose require is a reach past `common/crypto.js`: every
+// file under `common/crypto_impl/`, the post-quantum pair, and Kerberos's
+// RFC 3961 engine with the primitives under it. The layer is those and
+// `common/crypto.js`; a file in it may require any engine.
+// ---------------------------------------------------------------------------
+const ENGINE_DIR = 'common/crypto_impl/';
+const ENGINES = ['common/pq_jose', 'common/pq_native',
+                 'kerberos/krb5_crypto', 'kerberos/krb5_primitives'];
+
+// Under `crypto_impl/` and not an engine, each with the reason.
+const NOT_AN_ENGINE = {
+  // The ticket's one exception. It is pure data — every signature algorithm
+  // once, with the surfaces that sign and accept it (#1368) — and computes
+  // nothing. `common/config.js` reads it to bound the signature settings,
+  // and `common/crypto.js` requires `config.js`, so config.js reaching it
+  // through crypto.js would be a cycle; the policy and the registers beside
+  // it read the same rows the same way.
+  'common/crypto_impl/algorithm_registry': 'pure data, read by config.js',
+  // The inventory itself, a table that computes nothing; the tests read it,
+  // and no service file requires it.
+  'common/crypto_impl/crypto_inventory': 'a table the tests read'
+};
+
+// The libraries claim 6 keeps inside the layer: every package the inventory
+// classes as computing cryptography, itself or by asking a key service or a
+// token. pkijs is left to claim 7: a feature module may parse and build its
+// structures, and only its cryptographic methods are the layer's.
+const CRYPTO_LIBRARY_KINDS = ['algorithm', 'remote', 'hsm'];
+const LIBRARIES_ELSEWHERE = { pkijs: 'structures outside, methods inside ' +
+                              '(claim 7)' };
+
+// The methods of pkijs that perform cryptography: a signature made or
+// checked, a public key imported, a hash (a certificate's key hash, an OCSP
+// CertID's two, a digest), and the engine everything else runs on.
+const PKIJS_CRYPTO_METHODS = ['sign', 'verify', 'getPublicKey',
+  'verifySignature', 'getKeyHash', 'getIssuerNameHash', 'isForCertificate',
+  'createForCertificate', 'getCertificateStatus', 'digest', 'getCrypto',
+  'getEngine', 'setEngine', 'verifyWithPublicKey', 'signWithPrivateKey'];
+
+// The names a file may hold `common/crypto.js` under without requiring it
+// itself: the two its classes' dependencies carry it by. Neither can be
+// node's `crypto` in a file claim 1 passes, so a call on one is crypto.js's.
+const CRYPTO_MODULE_NAMES = ['crypto', 'stsCrypto'];
+
+// A path from the root, without its extension.
+function bare(rel) {
+  log.debug("Entering bare().");
+  const out = rel.replace(/\.(js|ts|cjs|mjs)$/, '');
+  log.debug("Leaving bare().");
+  return out;
+}
+
+// Whether a module (from the root, extension or not) is an engine.
+function isEngine(rel) {
+  log.debug("Entering isEngine().");
+  const b = bare(rel);
+  const answer = ENGINES.indexOf(b) >= 0 ||
+    (b.indexOf(ENGINE_DIR) === 0 &&
+     !Object.prototype.hasOwnProperty.call(NOT_AN_ENGINE, b));
+  log.debug("Leaving isEngine().");
+  return answer;
+}
+
+// Whether a file is in the engine layer, where claims 5 to 7 do not apply.
+function inLayer(rel) {
+  log.debug("Entering inLayer().");
+  const b = bare(rel);
+  const answer = b === 'common/crypto' || b.indexOf(ENGINE_DIR) === 0 ||
+    ENGINES.indexOf(b) >= 0;
+  log.debug("Leaving inLayer().");
+  return answer;
+}
+
+// Every module specifier a text requires or imports, by a require (split
+// over lines or not), an `import x = require()`, an `import ... from` or a
+// dynamic import. A TYPE (`typeof import('...')`, `import type ... from`)
+// loads nothing, as claim 1 already says, and is not one. A module a loader
+// is HANDED by name (`loadSdk('pkcs11js')`) is claim 6's, which matches the
+// name itself.
+function specifiersOf(code) {
+  log.debug("Entering specifiersOf().");
+  const out = [];
+  const res = [/\brequire\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
+               /(?<!\btypeof\s*)\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g,
+               /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+['"]([^'"]+)['"]/gm];
+  res.forEach(function (re) {
+    let m;
+    while ((m = re.exec(code)) !== null) {
+      out.push(m[1]);
+    }
+  });
+  log.debug("Leaving specifiersOf().");
+  return out;
+}
+
+// A specifier as a path from the root without its extension, or the
+// package's own name for a bare one.
+function resolved(rel, spec) {
+  log.debug("Entering resolved().");
+  if (spec.charAt(0) !== '.') {
+    log.debug("Leaving resolved(). A package.");
+    return spec;
+  }
+  const out = bare(path.posix.normalize(
+    path.posix.join(path.posix.dirname(rel), spec)));
+  log.debug("Leaving resolved().");
+  return out;
+}
+
+// The engines a file requires (claim 5).
+function enginesRequiredBy(rel, code) {
+  log.debug("Entering enginesRequiredBy().");
+  const out = specifiersOf(code).map(function (spec) {
+    return resolved(rel, spec);
+  }).filter(function (target) {
+    return target.charAt(0) !== '@' && target.indexOf('/') > 0 &&
+      isEngine(target);
+  });
+  log.debug("Leaving enginesRequiredBy().");
+  return out;
+}
+
+// The packages claim 6 keeps in the layer, read from the inventory.
+function cryptoLibraries() {
+  log.debug("Entering cryptoLibraries().");
+  const out = Object.keys(inventory.LIBRARIES).filter(function (pkg) {
+    return CRYPTO_LIBRARY_KINDS.indexOf(inventory.LIBRARIES[pkg].kind) >= 0 &&
+      !Object.prototype.hasOwnProperty.call(LIBRARIES_ELSEWHERE, pkg);
+  }).sort();
+  log.debug("Leaving cryptoLibraries().");
+  return out;
+}
+
+// The crypto libraries a text requires, imports or hands a loader as the
+// first argument: `require`, `import`, a `load…` function
+// (`loadSdk('node-vault')`) or `LazyModule.of('jsonld', …)`, the loaders
+// this tree has. A package only NAMED — in gnap/token_zcap.ts's list of
+// versions, or `openpgp` as a mail-encryption kind — is not a load.
+function librariesLoadedBy(code, libraries) {
+  log.debug("Entering librariesLoadedBy().");
+  const out = libraries.filter(function (pkg) {
+    const name = pkg.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    const re = new RegExp('(?:(?:\\brequire|\\bimport|\\bload[A-Za-z]*|' +
+      '\\.of)\\s*\\(\\s*[\'"`]|\\bfrom\\s+[\'"])' + name +
+      '(?:\\/[^\'"`]*)?[\'"`]');
+    return re.test(code);
+  });
+  log.debug("Leaving librariesLoadedBy().");
+  return out;
+}
+
+// Whether a text requires pkijs, statically or inside a loader.
+function requiresPkijs(code) {
+  log.debug("Entering requiresPkijs().");
+  const answer = specifiersOf(code).indexOf('pkijs') >= 0;
+  log.debug("Leaving requiresPkijs().");
+  return answer;
+}
+
+// THE pkijs CRYPTOGRAPHIC METHOD CALLS IN A TEXT (claim 7): `x.verify(`,
+// `x.sign(`, `pkijs.getCrypto(` and the rest, in a text that requires pkijs.
+// The question a parse would have to answer — is `x` a pkijs object? —
+// cannot be answered from the text, so it is turned round: a call is
+// `common/crypto.js`'s when its receiver is a name the file holds crypto.js
+// under (a require of it, or `crypto` / `stsCrypto`, which claim 1 leaves
+// meaning nothing else), and every other receiver is suspect. A receiver
+// that is not a bare name (`(await x).verify(`) is suspect too. That errs
+// towards finding: a false finding is a rename of a binding, a missed one is
+// a signature checked outside the layer. Answers `receiver.method` strings.
+function pkijsCryptoCalls(rel, code) {
+  log.debug("Entering pkijsCryptoCalls().");
+  if (!requiresPkijs(code)) {
+    log.debug("Leaving pkijsCryptoCalls(). No pkijs.");
+    return [];
+  }
+  const ours = CRYPTO_MODULE_NAMES.slice(0);
+  const bound = /(?:\b(?:const|let|var)\s+|\bimport\s+)([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  let m;
+  while ((m = bound.exec(code)) !== null) {
+    if (resolved(rel, m[2]) === 'common/crypto') {
+      ours.push(m[1]);
+    }
+  }
+  const call = new RegExp('([A-Za-z_$][\\w$]*|\\))\\s*\\.\\s*(' +
+    PKIJS_CRYPTO_METHODS.join('|') + ')\\s*\\(', 'g');
+  const out = [];
+  while ((m = call.exec(code)) !== null) {
+    if (ours.indexOf(m[1]) < 0) {
+      out.push(m[1] + '.' + m[2]);
+    }
+  }
+  log.debug("Leaving pkijsCryptoCalls(). " + out.length);
+  return out;
+}
+
+// What a text owes the layer under claims 5 to 7, one string per finding;
+// empty when it owes nothing.
+function layerFindings(rel, code) {
+  log.debug("Entering layerFindings().");
+  const out = [];
+  enginesRequiredBy(rel, code).forEach(function (engine) {
+    out.push('requires the engine ' + engine);
+  });
+  librariesLoadedBy(code, cryptoLibraries()).forEach(function (pkg) {
+    out.push('loads the library ' + pkg);
+  });
+  pkijsCryptoCalls(rel, code).forEach(function (one) {
+    out.push('calls pkijs\'s ' + one + '()');
+  });
+  log.debug("Leaving layerFindings().");
+  return out;
+}
+
 // Every .js and .ts under the root, less the skipped directories, and less
 // a compiled x.js beside its x.ts.
 function walk() {
@@ -222,17 +493,32 @@ function walk() {
   return out.sort();
 }
 
-// The lines of a file that are not comments: a line whose first characters
+// The lines of a text that are not comments: a line whose first characters
 // are `//`, `/*` or `*` is prose. A require is never written after code on
 // a comment line in this tree, so this is enough, and it keeps the test from
 // failing on a header that quotes what it forbids.
-function codeLines(rel) {
-  log.debug("Entering codeLines().");
-  const lines = fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
-  const out = lines.filter(function (line) {
+function codeOf(text) {
+  log.debug("Entering codeOf().");
+  const out = String(text).split('\n').filter(function (line) {
     return !/^\s*(\/\/|\/\*|\*)/.test(line);
   });
+  log.debug("Leaving codeOf().");
+  return out;
+}
+
+// The code lines of a file.
+function codeLines(rel) {
+  log.debug("Entering codeLines().");
+  const out = codeOf(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
   log.debug("Leaving codeLines().");
+  return out;
+}
+
+// A file's findings under claims 5 to 7, read from its code lines.
+function fileFindings(rel) {
+  log.debug("Entering fileFindings().");
+  const out = layerFindings(rel, codeLines(rel).join('\n'));
+  log.debug("Leaving fileFindings().");
   return out;
 }
 
@@ -248,11 +534,75 @@ function uses(rel, patterns) {
   return answer;
 }
 
+// THE PLANTED CASES claims 5 to 7 are pinned by: texts that must be found
+// and texts that must not, run through the same functions the walk uses, so
+// a pattern that stops matching fails here rather than passing everything.
+function pinLayerFindings(t) {
+  log.debug("Entering pinLayerFindings().");
+  const found = function (rel, lines) {
+    return layerFindings(rel, codeOf(lines.join('\n')).join('\n'));
+  };
+  t.check(found('admin-ui/x.ts', [
+    "import keys = require('../common/crypto_impl/key_material');"]).length ===
+    1 && found('common/x.js', ["const q = require('./pq_jose');"])
+      .length === 1 && found('kerberos/x.ts', [
+      "    const k = require(", "      './krb5_crypto.js');"]).length === 1,
+    'planted: an engine required, by import, require or a split require, ' +
+    'is found', '');
+  t.check(found('common/x.js', [
+    "const r = require('./crypto_impl/algorithm_registry');",
+    "const c = require('./crypto');",
+    "// const k = require('./crypto_impl/key_material');"]).length === 0,
+    'planted: the algorithm registry, crypto.js and a comment quoting a ' +
+    'require are not', '');
+  t.check(found('oid4vc/x.ts', [
+    "const j = LazyModule.of('jsonld', function () {",
+    "  return require('jsonld');", "});"]).length === 1 &&
+    found('common/x.js', ["const b = loadSdk('pkcs11js');"]).length === 1,
+    'planted: a crypto library required, or handed to a loader, is found',
+    '');
+  t.check(found('gnap/x.ts', [
+    "const named = { libraries: ['jsonld', 'jsonld-signatures'] };",
+    "const p = require('pkijs');",
+    "note('openpgp', e);",
+    "type B = typeof import('../common/crypto_impl/bbs2023.js');"]).length ===
+    0,
+    'planted: a crypto library only NAMED (in a list, as a call\'s ' +
+    'argument), pkijs itself and an engine\'s TYPE are not', '');
+  const pkijsPositive = found('common/x.ts', [
+    "import pkijs = require('pkijs');",
+    "const signed = new pkijs.SignedData({ schema: s });",
+    "const ok = await signed.verify({ signer: 0 });",
+    "await csr.sign(key, 'SHA-256');",
+    "const engine = pkijs.getCrypto(true);",
+    "const k = await (await x).getPublicKey();"]);
+  t.check(pkijsPositive.length === 4,
+    'planted: pkijs\'s verify, sign, getCrypto and getPublicKey are found',
+    pkijsPositive.join('; '));
+  const pkijsNegative = found('common/x.ts', [
+    "import pkijs = require('pkijs');",
+    "import c = require('./crypto');",
+    "const cert = pkijs.Certificate.fromBER(der);",
+    "const h = stsCrypto.digest('sha256', der, 'hex');",
+    "const v = crypto.verify(alg, data, key, sig);",
+    "const w = c.verify(alg, data, key, sig);",
+    "// await signed.verify({ signer: 0 });"]);
+  t.check(pkijsNegative.length === 0,
+    'planted: a pkijs parse, calls on crypto.js by any name it is held ' +
+    'under, and a comment are not', pkijsNegative.join('; '));
+  t.check(found('common/x.ts', [
+    "const ok = await signed.verify({ signer: 0 });"]).length === 0,
+    'planted: a verify in a file that does not require pkijs is not ' +
+    'claim 7\'s', '');
+  log.debug("Leaving pinLayerFindings().");
+}
+
 module.exports = {
   name: 'crypto_centralised',
   describe: 'only common/crypto.js (and its two post-quantum engines and ' +
-    'the crypto engines it rests on) requires node\'s crypto or a ' +
-    'token-format library; every other module asks crypto.js (#453)',
+    'the crypto engines it rests on) requires node\'s crypto, an engine, ' +
+    'a token-format or crypto library, or calls pkijs\'s cryptography; ' +
+    'every other module asks crypto.js (#453, #2647)',
   run: function run(t) {
     const files = walk();
     t.check(files.length > 500, 'the walk found the source files it checks',
@@ -348,10 +698,48 @@ module.exports = {
         'an X509_PENDING entry still calls it (the list may only shrink)', rel);
     });
 
+    // #2647: claims 5 to 7, the engine layer. A file that is neither in it,
+    // standalone nor PENDING owes it nothing.
+    pinLayerFindings(t);
+    t.check(cryptoLibraries().indexOf('jsonld') >= 0 &&
+            cryptoLibraries().indexOf('pkcs11js') >= 0 &&
+            cryptoLibraries().indexOf('node-vault') >= 0,
+      'claim 6 reads the crypto libraries from the inventory (jsonld, ' +
+      'pkcs11js and node-vault among them)', cryptoLibraries().join(', '));
+    const reaching = [];
+    files.forEach(function (rel) {
+      if (inLayer(rel) ||
+          Object.prototype.hasOwnProperty.call(STANDALONE, rel) ||
+          Object.prototype.hasOwnProperty.call(PENDING, rel)) {
+        return;
+      }
+      fileFindings(rel).forEach(function (finding) {
+        reaching.push(rel + ' ' + finding);
+      });
+    });
+    t.check(reaching.length === 0,
+      'no module outside the crypto layer requires an engine or a crypto ' +
+      'library, or calls a pkijs cryptographic method (ask crypto.js; add a ' +
+      'named function there if it has none)', reaching.join('; '));
+
+    // Claim 8: what the inventory records as cryptography outside the
+    // module is a PENDING file's, and only until its phase lands.
+    const unclaimed = Object.keys(inventory.OUTSIDE).filter(function (rel) {
+      const status = inventory.OUTSIDE[rel][0];
+      return (status === 'outside' || status === 'pki-layer') &&
+        !Object.prototype.hasOwnProperty.call(PENDING, rel);
+    });
+    t.check(unclaimed.length === 0,
+      'the inventory\'s OUTSIDE has no `outside` or `pki-layer` row but a ' +
+      'PENDING file\'s', unclaimed.join(', '));
+
     Object.keys(PENDING).forEach(function (rel) {
-      t.check(files.indexOf(rel) >= 0 && uses(rel, NODE_CRYPTO),
-        'a PENDING entry still requires node\'s crypto (the list may only ' +
-        'shrink: delete the entry once the file is moved)', rel);
+      t.check(files.indexOf(rel) >= 0 &&
+              (uses(rel, NODE_CRYPTO) || fileFindings(rel).length > 0),
+        'a PENDING entry still requires node\'s crypto, an engine or a ' +
+        'crypto library, or calls a pkijs cryptographic method (the list ' +
+        'may only shrink: delete the entry once the file is moved)',
+        rel + ' — ' + PENDING[rel]);
     });
 
     Object.keys(STANDALONE).forEach(function (rel) {

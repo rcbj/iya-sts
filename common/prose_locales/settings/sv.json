@@ -6395,6 +6395,70 @@
     "en": "1b2eed0780a5fd9c",
     "text": "SignatureMethod för varje inneslutande XML-signatur som den här tjänsten gör över ett SAML 2.0- eller SAML 1.1-intyg eller -svar, ett SAML-metadatadokument, WS-Federation-metadatan och en signerad federerad AuthnRequest — och SigAlg för HTTP Redirect-bindningens signatur i frågesträngen. Hashfunktionen följer algoritmen. RSA-värdena signerar med den här sfärens RSA-XML-nyckel. Övriga kräver keys.signerModel = hybrid-groups och signerar med XML-signerargruppens egen nyckel: ecdsa-sha256 och ecdsa-sha384 med dess P-256- och P-384-nycklar, och ml-dsa-44/65/87 och slh-dsa-sha2-128s med dess postkvantnycklar, under W3C xmldsig-more-UTKASTETS identifierare — VARNING: ett utkast, som få tjänsteleverantörer verifierar ännu. I en sfär utan den nyckeln (eller innan den är certifierad) signerar sfären i stället med rsa-sha256 och säger det en gång (#68). `rsa-sha1` är TRASIG och erbjuds av samma skäl som rsa-1_5: driftsatta tjänsteleverantörer kräver den fortfarande och ett klientbibliotek har rätt att testas mot dem. VARNING: rsa-sha1 gäller ENDAST I UTVECKLINGSLÄGE — i produktläge ignoreras den där den läses (rsa-sha256 används, loggas en gång, STS-CORE-0106) och att ange den avvisas (STS-CORE-0103)."
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "SignatureMethod för varje XML-signatur som WS-Trust skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wstrust.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "De sammansatta algoritmer som WS-Trust använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Trust och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+  },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "SignatureMethod för varje XML-signatur som SAML 2.0 skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där saml2.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "629852e2e0430066",
+    "text": "De sammansatta algoritmer som SAML 2.0 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 2.0 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "SignatureMethod för varje XML-signatur som SAML 1.1 skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där saml11.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "adc978ce2f0afa49",
+    "text": "De sammansatta algoritmer som SAML 1.1 använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för SAML 1.1 och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+  },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML-signaturalgoritm"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "SignatureMethod för varje XML-signatur som WS-Federation skapar. **Tomt, standardvärdet, betyder saml.signatureAlgorithm**, som signerar varje XML-yta utan egen algoritm. Varje värde som saml.signatureAlgorithm tar, med samma krav, och två som den inte tar: ml-dsa-65-es384 och ml-dsa-87-es384, RFC 10073:s sammansatta ML-DSA + ECDSA P-384 (#2696). VARNING: deras XML-identifierare (http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384, http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384) är PROVISORISKA — tjänstens egna tills en standard namnger en, och de kommer att ändras — så än så länge verifierar bara denna tjänst och felsökaren dem. En sammansatt algoritm signerar bara där wsfed.xmlComposites också listar den, med en nyckel som realmen härleder ur sin XML-signeringsnyckel och certifierar under sin utfärdande XML-CA första gången den efterfrågas; tills det certifikatet finns, eller där den inte är listad, signerar ytan med saml.signatureAlgorithm och säger det en gång (STS-CORE-0190)."
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "Sammansatta XML-algoritmer (provisoriska)"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "De sammansatta algoritmer som WS-Federation använder (#2696), inga som standard: ML-DSA-65-ES384 och ML-DSA-87-ES384 (RFC 10073) för att signera och godta, och ml-kem-768-x25519, ml-kem-768-p256 och ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) för att kryptera till ett mottagarcertifikat med en sådan nyckel och dekryptera med en. Aktiveras här för WS-Federation och ingen annanstans; en yta som inte listar en avvisar den (STS-KEYS-0296). VARNING: varje XML-identifierare de skrivs under är PROVISORISK — tjänstens egen, i draft-eastlake-rfc9231bis-xmlsec-uris namnrymd, tills en standard namnger en — och kommer att ändras. Klassiska och rent postkvantalgoritmer påverkas inte av listan."
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "XML-kanonisering"

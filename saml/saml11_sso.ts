@@ -218,6 +218,7 @@ const { DOMParser } = xmldom;
 import stsCrypto = require('../common/crypto');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 // Read per request rather than captured at require time, so that /admin/config
 // and /admin-api can change what the next response says and how it is signed.
@@ -3634,6 +3635,13 @@ class Saml11Sso {
   registerRoutes(app: RouteApp): void {
     const { baseUrlOf, log, xmlEscape } = this.deps;
     log.debug("Entering Saml11Sso.registerRoutes().");
+    // EVERY /saml11 ROUTE IS THE SAML 1.1 XML SURFACE (#2696): what it signs
+    // and verifies follows saml11.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([BASE_PATH],
+        signaturePolicy.xmlSurfaceMiddleware('saml11'));
+    }
 
     // **THIS IS THE SIXTH SCRIPTED PAGE IN THIS SERVICE AND THE ARGUMENT IS
     // MADE AGAIN RATHER THAN BY ANALOGY**, which is what the root CLAUDE.md

@@ -573,7 +573,6 @@ class MdocAuthority {
     const authority = String(config.value(
       'oid4vci.mdocIssuingAuthority') || 'Iya STS');
     const pki = require('../common/pki');
-    const keyMaterial = require('../common/crypto_impl/key_material');
     const now = Date.now();
     const notBefore = new Date(now - HOUR_MS).toISOString();
     let caPair: any;
@@ -581,7 +580,7 @@ class MdocAuthority {
     let ca: any;
     let ds: any;
     try {
-      caPair = await keyMaterial.generateKeyPair('ec-p256');
+      caPair = await stsCrypto.generateCertificateKeyPair('ec-p256');
       ca = await pki.issueOutsideHierarchy({
         subject: [{ name: 'C', value: country },
                   { name: 'CN', value: authority + ' IACA' }],
@@ -603,7 +602,7 @@ class MdocAuthority {
                                    urls: [issuer + '/oid4vci/mdoc-crl'] }
         }
       });
-      dsPair = await keyMaterial.generateKeyPair('ec-p256');
+      dsPair = await stsCrypto.generateCertificateKeyPair('ec-p256');
       ds = await pki.issueOutsideHierarchy({
         subject: [{ name: 'C', value: country },
                   { name: 'CN', value: authority + ' document signer' }],
@@ -718,12 +717,11 @@ class MdocAuthority {
     const authority = String(config.value(
       'oid4vci.mdocIssuingAuthority') || 'Iya STS');
     const pki = require('../common/pki');
-    const keyMaterial = require('../common/crypto_impl/key_material');
     const now = Date.now();
     let caPair: any;
     let ca: any;
     try {
-      caPair = await keyMaterial.generateKeyPair(PQ_IACA_PKI);
+      caPair = await stsCrypto.generateCertificateKeyPair(PQ_IACA_PKI);
       ca = await pki.issueOutsideHierarchy({
         subject: [{ name: 'C', value: country },
                   { name: 'CN', value: authority + ' IACA (ML-DSA-87)' }],
@@ -769,13 +767,12 @@ class MdocAuthority {
     const authority = String(config.value(
       'oid4vci.mdocIssuingAuthority') || 'Iya STS');
     const pki = require('../common/pki');
-    const keyMaterial = require('../common/crypto_impl/key_material');
     const spelling = String(algorithmRegistry.byId(alg).x509 || '');
     const now = Date.now();
     let dsPair: any;
     let ds: any;
     try {
-      dsPair = await keyMaterial.generateKeyPair(spelling);
+      dsPair = await stsCrypto.generateCertificateKeyPair(spelling);
       ds = await pki.issueOutsideHierarchy({
         subject: [{ name: 'C', value: country },
                   { name: 'CN', value: authority + ' document signer (' +

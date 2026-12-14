@@ -532,6 +532,8 @@ const XML_SIGNATURE_REFUSED = algorithmRegistry.xmlSignaturesRefused();
 // uri -> { hash, label, weak, sha1 }
 const XML_DIGEST_METHODS = algorithmRegistry.xmlDigestMethods();
 const XML_DIGEST_REFUSED = algorithmRegistry.xmlDigestsRefused();
+// The composites' provisional identifiers (#2696): `{ revision, ids, kems }`.
+const XML_COMPOSITE_IDS = algorithmRegistry.provisionalXmlIds();
 
 // A node hash with the three members of a forge message digest `xmldsig.js`
 // calls: `create()`, `update(binaryString)`, `digest().getBytes()`.
@@ -564,11 +566,27 @@ function forgeShapedDigest(hash) {
 }
 
 // THE REGISTRATION — additive, see the section header.
+//
+// A COMPOSITE (#2696) is registered as the engine's post-quantum rows are —
+// `postQuantum`, so both its signer and its verifier are the injected ones,
+// and the JOSE name `pq_jose.js` signs it under as `alg` — at the URI
+// `algorithm_registry.js`'s PROVISIONAL_XML gives it, which is this
+// service's own until a standard names one. Its references are digested
+// with SHA-512, RFC 10073's pre-hash for both.
 Object.keys(XML_SIGNATURE_METHODS).forEach(function (uri) {
   if (xmldsig.SIG_METHODS[uri]) {
     return;
   }
   const row = XML_SIGNATURE_METHODS[uri];
+  if (row.family === 'composite') {
+    xmldsig.SIG_METHODS[uri] = {
+      family: 'composite', alg: row.composite, hash: null, keyKind: 'akp',
+      digestUri: XENC_NS + 'sha512', postQuantum: true, draft: true,
+      provisional: true, label: row.label,
+      registeredBy: 'common/crypto.js'
+    };
+    return;
+  }
   xmldsig.SIG_METHODS[uri] = {
     family: row.family, hash: row.hash, keyKind: row.keyTypes[0],
     digestUri: XENC_NS + 'sha256', label: row.label,
@@ -734,8 +752,110 @@ function warnWeakXmlAdmitted(labels) {
   log.debug("Leaving warnWeakXmlAdmitted().");
 }
 
+/**
+ * The composites' provisional XML identifiers (#2696), as
+ * `algorithm_registry.js`'s PROVISIONAL_XML holds them.
+ *
+ * @returns `{ revision, ids, kems }`, a copy
+ */
+function xmlCompositeIds() {
+  log.debug("Entering xmlCompositeIds().");
+  log.debug("Leaving xmlCompositeIds().");
+  return algorithmRegistry.provisionalXmlIds();
+}
+
+// The key of a certificate node's OpenSSL cannot read because it is a
+// composite (#2696): an ML-DSA-65-ES384 or ML-DSA-87-ES384 signature key, or
+// a composite ML-KEM recipient key; null for every other certificate, which
+// is the one node reads. Read from the SubjectPublicKeyInfo by `pqc_x509`.
+/**
+ * Reads a composite public key out of a certificate node cannot read it from.
+ *
+ * @param cert - node's X509Certificate
+ * @returns {any} the composite key, or null when the certificate's key is
+ *   not one: a pseudo key no node API takes, so typed as any
+ */
+function compositeCertificateKey(cert) {
+  log.debug("Entering compositeCertificateKey().");
+  let spki = null;
+  try {
+    const parsed = asn1js.fromBER(new Uint8Array(cert.raw).buffer);
+    // asn1js types a block's value as any of its kinds; a certificate's
+    // outer SEQUENCE is constructed.
+    const tbs = /** @type {any} */ (parsed.result.valueBlock).value[0];
+    // TBSCertificate: [0] version, serial, signature, issuer, validity,
+    // subject, subjectPublicKeyInfo — the seventh element, or the sixth
+    // where the version is absent.
+    const fields = tbs.valueBlock.value;
+    const offset = fields[0].idBlock.tagClass === 3 ? 1 : 0;
+    spki = Buffer.from(fields[5 + offset].toBER(false));
+  } catch (e) {
+    log.debug("Caught in compositeCertificateKey(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving compositeCertificateKey(). Not a certificate.");
+    return null;
+  }
+  const read = pqcX509.decodeSpki(spki);
+  if (!read) {
+    log.debug("Leaving compositeCertificateKey(). Not post-quantum.");
+    return null;
+  }
+  if (read.entry.family === 'Composite ML-KEM') {
+    log.debug("Leaving compositeCertificateKey(). " + read.alg + ".");
+    return compositeKemPublicKey(read.alg.toLowerCase(), read.pub);
+  }
+  const jose = read.entry.family === 'Composite ML-DSA'
+    ? (algorithmRegistry.bySpelling('x509', read.alg.toLowerCase()) || {}).jose
+    : null;
+  if (!jose || !XML_COMPOSITE_IDS.ids[jose]) {
+    log.debug("Leaving compositeCertificateKey(). Node reads it, or it is " +
+              "no composite XML signs with.");
+    return null;
+  }
+  log.debug("Leaving compositeCertificateKey(). " + jose + ".");
+  return compositePublicKey(jose, read.pub);
+}
+
+/**
+ * A composite ML-KEM public key (#2696) in the shape the rest of this file
+ * reads a public key: its raw octets, the key id as `asymmetricKeyType`, and
+ * an `export()` that answers its SubjectPublicKeyInfo.
+ *
+ * @param id - the key id, `ml-kem-768-x25519`, `ml-kem-768-p256` or
+ *   `ml-kem-1024-p384`
+ * @param raw - the composite public key's octets
+ * @returns {any} the key, a pseudo key no node API takes
+ */
+function compositeKemPublicKey(id, raw) {
+  log.debug("Entering compositeKemPublicKey(). " + id);
+  const bytes = Buffer.from(raw);
+  const x509Id = pqcX509.alg(id).id;
+  const out = Object.freeze({
+    raw: bytes,
+    type: 'public',
+    asymmetricKeyType: String(id),
+    asymmetricKeyDetails: Object.freeze({ parameterSet: String(id) }),
+    export: function (opts) {
+      log.debug('Entering compositeKemPublic.export().');
+      const o = opts || {};
+      log.debug('Leaving compositeKemPublic.export().');
+      return o.format === 'pem' ? pqcX509.publicPem(x509Id, bytes)
+        : Buffer.from(pqcX509.encodeSpki(x509Id, bytes));
+    }
+  });
+  log.debug("Leaving compositeKemPublicKey().");
+  return out;
+}
+
 // A public key to verify with, from a certificate (PEM or base64 DER) or a
 // public key PEM. `{ key, subject }` or `{ problem }`; never throws.
+//
+// A COMPOSITE KEY (#2696) is one node's OpenSSL cannot read: the certificate
+// parses and its `publicKey` throws. So the SubjectPublicKeyInfo is read
+// here instead and the key answered in the shape `compositePublicKey()`
+// gives an HSM's composite — `asymmetricKeyType` `ml-dsa-composite` for
+// ML-DSA-65-ES384 and ML-DSA-87-ES384, or the composite ML-KEM's own key id
+// for an encryption recipient (`compositeKemPublicKey()`).
 function verificationKeyFrom(certPem, publicKeyPem) {
   log.debug("Entering verificationKeyFrom().");
   try {
@@ -746,8 +866,9 @@ function verificationKeyFrom(certPem, publicKeyPem) {
         : new nodeCrypto.X509Certificate(
           Buffer.from(text.replace(/\s+/g, ''), 'base64'));
       const cn = /(?:^|\n)CN=([^\n]*)/.exec(cert.subject || '');
+      const composite = compositeCertificateKey(cert);
       log.debug("Leaving verificationKeyFrom(). A certificate.");
-      return { key: cert.publicKey, subject: cn ? cn[1] : '',
+      return { key: composite || cert.publicKey, subject: cn ? cn[1] : '',
                certificate: cert };
     }
     if (publicKeyPem) {
@@ -1304,7 +1425,13 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   let ok = false;
   try {
-    if (row.family === 'rsa') {
+    if (row.family === 'composite') {
+      // RFC 10073 over the canonical SignedInfo (#2696): both halves, by
+      // `pq_jose.js`, and the key's parameter set must be the method's.
+      const details = key.asymmetricKeyDetails || {};
+      ok = details.parameterSet === row.composite &&
+        pqJose.verify(row.composite, Buffer.from(key.raw), octets, signature);
+    } else if (row.family === 'rsa') {
       ok = nodeCrypto.verify(row.hash, octets, {
         key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING }, signature);
     } else if (row.family === 'rsa-pss') {
@@ -3079,6 +3206,38 @@ const XML_KEMS = {};
   XML_KEMS[name] = { name: name, uri: uri, ctBytes: engine.ctBytes,
                      label: engine.label };
 });
+// THE COMPOSITE ML-KEMS (#2696): draft-ietf-lamps-pq-composite-kem-24's
+// MLKEM768-X25519, MLKEM768-ECDH-P256 and MLKEM1024-ECDH-P384, used where a
+// pure ML-KEM is — the EncryptedKey's EncryptionMethod, the HKDF
+// KeyDerivationMethod, the recipient a certificate — under the identifiers
+// `algorithm_registry.js`'s PROVISIONAL_XML gives them, which are this
+// service's own until a standard names them. Keyed by the key id
+// `compositeKemPublicKey()` answers as the key's type, so the recipient's
+// key chooses one exactly as it chooses a pure ML-KEM. Each is ENABLED PER
+// XML SURFACE (`signature_policy.ts`, `xmlCompositeCause()`): a surface that
+// does not list it neither encrypts to nor decrypts from one. Registered into
+// the engine's KEM table as the signatures are, additively, so its menus and
+// the debugger's copy read the same rows.
+const XML_COMPOSITE_TRAD_PUBLIC = { 'X25519': 32, 'P-256': 65, 'P-384': 97 };
+Object.keys(XML_COMPOSITE_IDS.kems).forEach(function (id) {
+  const uri = XML_COMPOSITE_IDS.ids[id];
+  const spec = XML_COMPOSITE_IDS.kems[id];
+  const pure = xmldsig.kemMethod(xmldsig.XMLDSIG_MORE_2026 +
+                                 spec.mlkem.toLowerCase());
+  const trad = XML_COMPOSITE_TRAD_PUBLIC[spec.trad];
+  const label = spec.pqc + ' (draft-ietf-lamps-pq-composite-kem — ' +
+    'provisional identifier)';
+  XML_KEMS[id] = { name: id, uri: uri, ctBytes: pure.ctBytes + trad,
+                   label: label, composite: true };
+  if (!xmldsig.KEM_METHODS[uri]) {
+    xmldsig.KEM_METHODS[uri] = {
+      family: 'composite-mlkem', alg: spec.pqc,
+      pubBytes: pure.pubBytes + trad, ctBytes: pure.ctBytes + trad,
+      secretBytes: 32, postQuantum: true, draft: true, provisional: true,
+      label: label, registeredBy: 'common/crypto.js'
+    };
+  }
+});
 // The PRFs an HKDFParams may name, by URI, and node's digest for each.
 const XML_HKDF_PRFS = {
   'http://www.w3.org/2000/09/xmldsig#hmac-sha1': 'sha1',
@@ -3317,6 +3476,23 @@ function artifact(opts, what, stage, value) {
   log.debug("Leaving artifact().");
 }
 
+// The key a recipient's certificate holds: node's, or a composite ML-KEM's
+// (#2696), which node cannot read (`compositeCertificateKey()`).
+/**
+ * The public key a certificate holds, a composite's included (#2696).
+ *
+ * @param certPem - the certificate
+ * @returns {any} node's KeyObject, or a composite's pseudo key
+ */
+function recipientPublicKey(certPem) {
+  log.debug("Entering recipientPublicKey().");
+  const cert = new nodeCrypto.X509Certificate(certPem);
+  const composite = compositeCertificateKey(cert);
+  log.debug("Leaving recipientPublicKey(). " +
+            (composite ? 'A composite.' : 'Node reads it.'));
+  return composite || cert.publicKey;
+}
+
 /**
  * Encrypts one XML element to a recipient's certificate, wrapped in the
  * element the caller names.
@@ -3347,7 +3523,7 @@ function encryptElement(xml, certPem, opts) {
   // agreement (#168): an EC certificate has no RSA key to wrap to, and
   // until this date it made this function throw — which the identity
   // provider turned into an assertion sent IN CLEAR (STS-SAML-0012).
-  const recipient = new nodeCrypto.X509Certificate(certPem).publicKey;
+  const recipient = recipientPublicKey(certPem);
   const ec = recipient.asymmetricKeyType === 'ec';
   // AN ML-KEM RECIPIENT (#2601) is encapsulated to, and the content key is
   // DERIVED from the shared secret rather than drawn — see *ML-KEM (FIPS
@@ -3358,13 +3534,28 @@ function encryptElement(xml, certPem, opts) {
   let kemCiphertext = null;
   let key;
   if (kem) {
-    const encapsulated = /** @type {any} */ (nodeCrypto).encapsulate(recipient);
-    kemCiphertext = Buffer.from(encapsulated.ciphertext);
+    let sharedKey;
+    if (kem.composite) {
+      // A COMPOSITE RECIPIENT (#2696) only where this XML surface lists it.
+      const refused = signaturePolicy.xmlCompositeCause(kem.name);
+      if (refused) {
+        log.debug("Leaving encryptElement(). " + refused.message);
+        throw errorCodes.mark(new Error(refused.message), refused.code);
+      }
+      const sealedTo = pqcX509.compositeKemEncapsulate(
+        pqcX509.alg(kem.name).id, recipient.raw);
+      kemCiphertext = Buffer.from(sealedTo.cipherText);
+      sharedKey = Buffer.from(sealedTo.sharedSecret);
+    } else {
+      const encapsulated = /** @type {any} */ (nodeCrypto)
+        .encapsulate(recipient);
+      kemCiphertext = Buffer.from(encapsulated.ciphertext);
+      sharedKey = encapsulated.sharedKey;
+    }
     kemParams = { prf: xmldsig.HMAC_SHA256_URI, salt: '',
                   info: kem.uri + '|' + cipher.uri,
                   length: cipher.keyBytes };
-    key = xmlKemContentKey(encapsulated.sharedKey, kemParams)
-      .toString('binary');
+    key = xmlKemContentKey(sharedKey, kemParams).toString('binary');
   } else {
     // Node's generator in forge's binary-string shape: forge.random was a
     // second DRBG, and fifty times slower (#65, section 13).
@@ -3911,6 +4102,33 @@ function openXmlContent(cipher, key, raw) {
   }
 }
 
+// A composite ML-KEM private key (#2696) out of its PKCS#8 PEM, or null for
+// any other key: `{ id, x509Id, priv }`, the key id the XML table is keyed
+// by, `pqc_x509`'s id, and the seed form it decapsulates from.
+function compositeKemPrivateKey(privateKeyPem) {
+  log.debug("Entering compositeKemPrivateKey().");
+  const text = typeof privateKeyPem === 'string' ? privateKeyPem : '';
+  if (text.indexOf('-----BEGIN PRIVATE KEY-----') < 0) {
+    log.debug("Leaving compositeKemPrivateKey(). Not a PKCS#8 PEM.");
+    return null;
+  }
+  let read = null;
+  try {
+    read = pqcX509.decodePkcs8(Buffer.from(text
+      .replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64'));
+  } catch (e) {
+    log.debug("Caught in compositeKemPrivateKey(): " +
+              ((e && e.message) || e));
+    read = null;
+  }
+  if (!read || read.entry.family !== 'Composite ML-KEM') {
+    log.debug("Leaving compositeKemPrivateKey(). Not a composite KEM.");
+    return null;
+  }
+  log.debug("Leaving compositeKemPrivateKey(). " + read.alg + ".");
+  return { id: read.alg.toLowerCase(), x509Id: read.alg, priv: read.priv };
+}
+
 /**
  * Decrypts one encrypted XML element. It answers rather than throws.
  *
@@ -4160,6 +4378,35 @@ function decryptElement(xml, privateKeyPem, opts) {
                                wrap ? wrap.bytes : cipher.keyBytes);
       key = wrap ? aesKeyUnwrap(agreed, wrappedBytes).toString('binary')
                  : agreed.toString('binary');
+    } else if (kem && kem.composite) {
+      // A COMPOSITE ML-KEM (#2696): only where this XML surface lists it,
+      // and decapsulated from the seed form `pqc_x509` keeps, which node's
+      // OpenSSL cannot read as a key.
+      const refused = signaturePolicy.xmlCompositeCause(kem.name);
+      if (refused) {
+        log.debug("Leaving decryptElement(). " + refused.message);
+        return errorCodes.mark({ ok: false, refused: true,
+                                 algorithm: kem.name, why: refused.message },
+                               refused.code);
+      }
+      const read = compositeKemPrivateKey(privateKeyPem);
+      if (!read || read.id !== kem.name) {
+        log.debug("Leaving decryptElement(). A composite KEM to another " +
+                  "key type.");
+        return errorCodes.mark({ ok: false, why: 'the key is encapsulated ' +
+                 'with ' + kem.name + ' and this recipient\'s key is ' +
+                 (read ? read.id : 'not that composite') }, 'STS-KEYS-0279');
+      }
+      if (wrappedBytes.length !== kem.ctBytes) {
+        log.debug("Leaving decryptElement(). The KEM ciphertext's length.");
+        return errorCodes.mark({ ok: false, why: 'a ' + kem.name +
+                 ' ciphertext is ' + kem.ctBytes + ' octets and this one ' +
+                 'is ' + wrappedBytes.length }, 'STS-KEYS-0277');
+      }
+      const secret = pqcX509.compositeKemDecapsulate(read.x509Id,
+                                                     wrappedBytes, read.priv);
+      key = xmlKemContentKey(Buffer.from(secret), kemParams)
+        .toString('binary');
     } else if (kem) {
       const privateKey = privateKeyObject(privateKeyPem);
       if (privateKey.asymmetricKeyType !== kem.name) {
@@ -10332,16 +10579,18 @@ const SIGNING_JWK_PAIR_ALGS = ['ES256', 'ES384', 'EdDSA'];
 // ---------------------------------------------------------------------------
 // AND THE POST-QUANTUM ONES (#2694), for the callers that sign with the key
 // themselves through this module: a person's realm-generated DID key
-// (`did.personKeyAlgorithm`) and the one-sign-in DPoP keys federation makes
-// for a FAPI or atproto partner. ML-DSA-44, -65 and -87 (RFC 9964) and the
-// seven JOSE composites of draft-ietf-jose-pq-composite-sigs, each an AKP
-// JWK whose `priv` is the ML-DSA seed (and, for a composite, the
-// traditional private key after it, `pq_jose.generate()`'s note). SLH-DSA
-// is NOT here: both callers sign on the request thread, where an SLH-DSA
-// signature costs hundreds of milliseconds. `SIGNING_JWK_PAIR_ALGS` stays
-// the classical three, because an application's DID key is read back by
-// `privateKeyFrom()` to sign its Domain Linkage Credential, which takes no
-// AKP key; a caller that can sign one asks for the longer list.
+// (`did.personKeyAlgorithm`), the one-sign-in DPoP keys federation makes
+// for a FAPI or atproto partner and, since #2714, an application's
+// generated DID key, which signs its Domain Linkage Credentials. ML-DSA-44,
+// -65 and -87 (RFC 9964) and the seven JOSE composites of
+// draft-ietf-jose-pq-composite-sigs, each an AKP JWK whose `priv` is the
+// ML-DSA seed (and, for a composite, the traditional private key after it,
+// `pq_jose.generate()`'s note). SLH-DSA is NOT here: every caller signs on
+// the request thread, where an SLH-DSA signature costs hundreds of
+// milliseconds. `SIGNING_JWK_PAIR_ALGS` stays the classical three, because
+// it is the list a caller offers BY DEFAULT and a default never moves to
+// post-quantum; a caller that offers the longer list asks for it, and asks
+// `postQuantumSigningOn()` first.
 // ---------------------------------------------------------------------------
 /** The post-quantum algorithms `generateSigningJwkPair()` also takes. */
 const PQ_SIGNING_JWK_PAIR_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
@@ -10372,7 +10621,9 @@ function generatePqKeyPair(alg) {
 /**
  * Generates a signing key pair and returns both halves as JWKs, with the
  * private half also as PKCS#8 PEM. A post-quantum pair (#2694) is two AKP
- * JWKs (RFC 9964 section 3), and has no PEM: `privateKeyPem` is null.
+ * JWKs (RFC 9964 section 3); its PEM (#2714) is the seed form, RFC 9881
+ * section 6's `seed` arm for ML-DSA and the composite draft's raw
+ * serialization for a composite, under the key's X.509 algorithm.
  *
  * @param alg - ES256, ES384 or EdDSA, or one of `PQ_SIGNING_JWK_PAIR_ALGS`
  * @returns `{ alg, kid, publicJwk, privateJwk, privateKeyPem }`
@@ -10387,9 +10638,19 @@ function generateSigningJwkPair(alg) {
     const publicPq = Object.assign({ kid: pqKid }, open);
     const privatePq = Object.assign({}, publicPq,
       { priv: Buffer.from(made.priv).toString('base64url') });
+    // THE PEM, IN SEED FORM (#2714). An application's DID key is handed back
+    // once as a JWK AND as PKCS#8, as its classical keys always were, so a
+    // tool that reads only PEM (OpenSSL 3.5, node) can take it. The seed is
+    // what RFC 9881 section 6 RECOMMENDS and the 32 octets the JWK's `priv`
+    // already is, so the two forms hold one secret; a composite's octets are
+    // RFC 10073's private key, the same bytes its X.509 handle reads. The
+    // X.509 name is the registry's `x509` spelling, the id `pqc_x509.js`
+    // encodes under.
+    const pqPem = pqcX509.privatePem(
+      String(algorithmRegistry.spelling(which, 'x509')), made.priv);
     log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
     return { alg: which, kid: pqKid, publicJwk: publicPq,
-             privateJwk: privatePq, privateKeyPem: null };
+             privateJwk: privatePq, privateKeyPem: pqPem };
   }
   if (SIGNING_JWK_PAIR_ALGS.indexOf(which) < 0) {
     log.debug("Leaving generateSigningJwkPair(). Unknown algorithm.");
@@ -10598,8 +10859,8 @@ function wssCertificateHandles(certificate) {
     if (named.serial) {
       out.push(wssIssuerSerialHandle(named.issuer, named.serial));
     }
-    const kemKey = wssKemKeyHandle(new nodeCrypto.X509Certificate(
-      Buffer.from(parsed.raw)).publicKey);
+    const kemKey = wssKemKeyHandle(recipientPublicKey(
+      Buffer.from(parsed.raw)));
     if (kemKey) {
       out.push(kemKey);
     }
@@ -10631,7 +10892,9 @@ function wssKemKeyHandle(publicKey) {
     log.debug("Leaving wssKemKeyHandle(). Not ML-KEM.");
     return '';
   }
-  const raw = /** @type {any} */ (publicKey).export({ format: 'raw-public' });
+  // A composite (#2696) carries its octets; node exports a pure ML-KEM's.
+  const raw = /** @type {any} */ (publicKey).raw ||
+    /** @type {any} */ (publicKey).export({ format: 'raw-public' });
   log.debug("Leaving wssKemKeyHandle().");
   return 'pk:' + nodeCrypto.createHash('sha256').update(raw).digest('hex');
 }
@@ -10655,9 +10918,26 @@ function wssKeyValueHandle(base64) {
     return out;
   } catch (e) {
     log.debug("Caught in wssKeyValueHandle(): " + ((e && e.message) || e));
-    // Not a SubjectPublicKeyInfo: a raw key, the engine's form.
+    // Not a SubjectPublicKeyInfo node reads: a composite ML-KEM's (#2696),
+    // or a raw key, the engine's form.
   }
-  const sized = [800, 1184, 1568].indexOf(bytes.length) >= 0;
+  try {
+    const read = pqcX509.decodeSpki(bytes);
+    if (read && read.entry.family === 'Composite ML-KEM') {
+      log.debug("Leaving wssKeyValueHandle(). A composite ML-KEM.");
+      return wssKemKeyHandle(compositeKemPublicKey(read.alg.toLowerCase(),
+                                                   read.pub));
+    }
+  } catch (e) {
+    // Not a SubjectPublicKeyInfo at all: the raw sizes below decide.
+    log.debug("Caught in wssKeyValueHandle(): " + ((e && e.message) || e));
+  }
+  // A raw ML-KEM key, or a raw composite one (#2696): the debugger's engine
+  // writes a bare composite recipient's DEREncodedKeyValue as the composite
+  // public key itself, MLKEM768-X25519 1216 octets, MLKEM768-P256 1249 and
+  // MLKEM1024-P384 1665.
+  const sized = [800, 1184, 1568, 1216, 1249, 1665]
+    .indexOf(bytes.length) >= 0;
   log.debug("Leaving wssKeyValueHandle(). " + (sized ? 'Raw.' : 'Neither.'));
   return sized ? 'pk:' + nodeCrypto.createHash('sha256').update(bytes)
     .digest('hex') : '';
@@ -10722,6 +11002,50 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
     return refuse('key', 'the private key is encrypted; give it as an ' +
       'unencrypted PEM private key');
   }
+  // A COMPOSITE ML-KEM PAIR (#2696), which node's OpenSSL reads neither
+  // half of: compared by the public half its seed makes.
+  const composite = compositeKemPrivateKey(keyText);
+  if (composite) {
+    const held = compositeCertificateKey(cert);
+    let same = false;
+    try {
+      same = !!held && held.asymmetricKeyType === composite.id &&
+        Buffer.from(pqcX509.publicFromPrivate(composite.x509Id,
+                                              composite.priv))
+          .equals(Buffer.from(held.raw));
+    } catch (e) {
+      log.debug("Caught in decryptionKeyPairProblem(): " +
+                ((e && e.message) || e));
+      same = false;
+    }
+    if (!same) {
+      return refuse('mismatch', 'the private key is not the private half ' +
+        'of the certificate');
+    }
+    let compositeFacts = null;
+    try {
+      compositeFacts = certificateFacts(cert);
+    } catch (e) {
+      log.debug("Caught in decryptionKeyPairProblem(): " +
+                ((e && e.message) || e));
+      return refuse('certificate', 'the certificate does not parse as ' +
+        'X.509');
+    }
+    if (Array.isArray(compositeFacts.keyUsage) &&
+        compositeFacts.keyUsage.indexOf('keyEncipherment') < 0) {
+      return refuse('usage', 'the certificate\'s keyUsage (' +
+        compositeFacts.keyUsage.join(', ') + ') does not include ' +
+        'keyEncipherment, which a key encapsulating a content key needs');
+    }
+    if (!(compositeFacts.notAfter > Date.now())) {
+      return refuse('expired', 'the certificate\'s validity ended at ' +
+        cert.validTo);
+    }
+    log.debug("Leaving decryptionKeyPairProblem(). " + composite.id);
+    return { ok: true, keyType: composite.id,
+             keyDetail: XML_KEMS[composite.id].label,
+             certificatePem: blocks[0] + '\n' };
+  }
   let key;
   try {
     key = privateKeyFrom(keyText);
@@ -10752,8 +11076,8 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
     return refuse('algorithm', 'the key is ' + (type || 'of no known type') +
       (details.namedCurve ? ' on ' + details.namedCurve : '') + ', and ' +
       'XML Encryption here unwraps a content key only with RSA (key ' +
-      'transport), EC on P-256, P-384 or P-521 (ECDH-ES) or ML-KEM-512, ' +
-      '-768 or -1024 (key encapsulation)');
+      'transport), EC on P-256, P-384 or P-521 (ECDH-ES), ML-KEM-512, ' +
+      '-768 or -1024 or a composite ML-KEM (key encapsulation)');
   }
   let matches = false;
   try {
@@ -24001,6 +24325,8 @@ function presentedAnchorProblem(cert, purpose) {
 // in here; the engine requires node, bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P1: the small consumers' door (crypto_impl/door_keys.js's header).
+const doorKeys = require('./crypto_impl/door_keys');
 // #2647 P4: every call on a remote key service or a PKCS#11 token for the
 // key-encryption key (`secrets.js`), and the packages they need. A leaf.
 const kekDoor = require('./crypto_impl/door_kek');
@@ -27351,7 +27677,64 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * may never require `helpers` back.
  * @namespace
  */
+
+/**
+ * Verifies a certificate chain with pkijs's
+ * `CertificateChainValidationEngine`. A composite CMS time-stamp token
+ * cannot ask `SignedData.verify()` for the chain (#2636): the caller
+ * parsed the certificates, and this runs the engine.
+ *
+ * @param options - the engine's options (`trustedCerts`, `certs`,
+ *   `checkDate`)
+ * @returns a promise of the engine's answer
+ */
+function verifyPkijsCertificateChain(options) {
+  log.debug("Entering verifyPkijsCertificateChain().");
+  const pkijs = require('pkijs');
+  const engine = new pkijs.CertificateChainValidationEngine(options);
+  const out = engine.verify();
+  log.debug("Leaving verifyPkijsCertificateChain().");
+  return out;
+}
+
 module.exports = {
+  // #2647 P1: the small consumers. What feature modules took from the
+  // engines themselves until then — certificate key pairs, X.509 and
+  // post-quantum tables, post-quantum JOSE keys, Kerberos's etype tables,
+  // RDF canonicalization and a pkijs SignedData's verify — each the same
+  // engine call (`crypto_impl/door_keys.js`). `X509_DN_ATTRS` and
+  // `X509_EKU_OIDS` are the P3 door's exports of the same tables.
+  certificateKeyAlgorithmIds: doorKeys.certificateKeyAlgorithmIds,
+  certificateKeyAlgorithm: doorKeys.certificateKeyAlgorithm,
+  generateCertificateKeyPair: doorKeys.generateCertificateKeyPair,
+  describePublicKeyPem: doorKeys.describePublicKeyPem,
+  exportCertificateKeyPair: doorKeys.exportCertificateKeyPair,
+  keystoreFormats: doorKeys.keystoreFormats,
+  distinguishedNameText: doorKeys.distinguishedNameText,
+  certificateProfile: doorKeys.certificateProfile,
+  x509SignatureAlgorithmForOid: doorKeys.x509SignatureAlgorithmForOid,
+  describeCertificateFields: doorKeys.describeCertificateFields,
+  extensionValueText: doorKeys.extensionValueText,
+  keyUsagePermits: doorKeys.keyUsagePermits,
+  pqcAlgorithm: doorKeys.pqcAlgorithm,
+  pqcAlgorithmForOid: doorKeys.pqcAlgorithmForOid,
+  pqcAlgorithmLabel: doorKeys.pqcAlgorithmLabel,
+  PQ_JOSE_ALGS: doorKeys.PQ_JOSE_ALGS,
+  PQ_JOSE_COMPOSITES: doorKeys.PQ_JOSE_COMPOSITES,
+  isPqJoseAlg: doorKeys.isPqJoseAlg,
+  generatePqJoseKey: doorKeys.generatePqJoseKey,
+  generatePqJoseKeyAsync: doorKeys.generatePqJoseKeyAsync,
+  generatePqJoseKeyFromSeed: doorKeys.generatePqJoseKeyFromSeed,
+  akpPublicJwk: doorKeys.akpPublicJwk,
+  kerberosEtypeName: doorKeys.kerberosEtypeName,
+  kerberosEtypeSupported: doorKeys.kerberosEtypeSupported,
+  KERBEROS_DEFAULT_ETYPE_PREFERENCE: doorKeys.KERBEROS_DEFAULT_ETYPE_PREFERENCE,
+  jsonldCanonize: doorKeys.jsonldCanonize,
+  jsonldToRdf: doorKeys.jsonldToRdf,
+  jsonldExpand: doorKeys.jsonldExpand,
+  jsonldCompact: doorKeys.jsonldCompact,
+  verifySignedDataObject: doorKeys.verifySignedDataObject,
+  verifyPkijsCertificateChain: verifyPkijsCertificateChain,
   // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).
   setKekSdkLoader: kekDoor.setKekSdkLoader,
   kekSdkPackage: kekDoor.kekSdkPackage,
@@ -27659,6 +28042,8 @@ module.exports = {
   kerberosTokenKeyIdentifier: kerberosTokenKeyIdentifier,
   credentialDigest: credentialDigest,
   hkdf: hkdf,
+  xmlCompositeIds: xmlCompositeIds,
+  recipientPublicKey: recipientPublicKey,
   publicKeyFromJwk: publicKeyFromJwk,
   certificateSpkiDer: certificateSpkiDer,
   verifyCompactJwsWithCertificate: verifyCompactJwsWithCertificate,

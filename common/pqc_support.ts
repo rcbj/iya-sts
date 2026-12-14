@@ -41,12 +41,14 @@
 // holder of the private key can do.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `pkijs`,
-// `asn1js`, `pq_jose.js` and `pqc_x509.js`, none of which requires
-// it back, so it is a LEAF.
+// `asn1js`, the algorithm registry and `common/crypto.js` — through which
+// it reads `pq_jose.js`'s composite table and the post-quantum registry
+// since #2647. That registry is this service's own since #1280. None of
+// them requires it back, so it is a LEAF.
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `PqcSupport` takes the logger, the
-// JOSE composite table and `pqc_x509.js` through its constructor, as
+// JOSE composite table and the post-quantum registry through its constructor,
 // `PqcSupportDeps`. The module still exports `KINDS`, `ofAlgorithm`,
 // `ofCertificate`, `of` and `sentence`, for the unconverted callers. Since
 // #50's R2 the composition root builds the instance
@@ -67,14 +69,14 @@ const log = bunyan.createLogger({
 
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
-// This service's own JOSE reading of the post-quantum algorithms, for the
-// JOSE composite names the X.509 registry does not use.
-import pqJose = require('./pq_jose');
 import algorithmRegistry = require('./crypto_impl/algorithm_registry');
-// `pqc_x509.js`: every post-quantum algorithm by id, name and OID.
-import pqcX509 = require('./crypto_impl/pqc_x509');
-// The JWE key establishment table (#82), for the JOSE KEM names — ML-KEM's
-// key-wrapping forms and the HPKE suites — the X.509 registry does not use.
+// THIS SERVICE'S ONE CRYPTOGRAPHIC MODULE, for three tables (#2647): its own
+// JOSE reading of the post-quantum algorithms (`PQ_JOSE_COMPOSITES`, for the
+// JOSE composite names the X.509 registry does not use); the registry, every
+// post-quantum algorithm by id, name and OID (`pqcAlgorithm()`,
+// `pqcAlgorithmForOid()`), this service's own since #1280; and the JWE key
+// establishment table (#82), for the JOSE KEM names — ML-KEM's key-wrapping
+// forms and the HPKE suites — the X.509 registry does not use.
 import stsCrypto = require('./crypto');
 import InstanceSlot = require('./instance_slot');
 import PqcBadgeView = require('../admin-ui/web_pqc_badge');
@@ -158,7 +160,8 @@ class PqcSupport {
   /**
    * Builds the instance over its dependencies.
    *
-   * @param deps - the logger, the JOSE composite table and `pqc_x509.js`
+   * @param deps - the logger, the JOSE composite table and the registry
+   *   read through `common/crypto.js`
    */
   constructor(private readonly deps: PqcSupportDeps) {
     deps.log.debug("Entering PqcSupport.constructor().");
@@ -170,8 +173,8 @@ class PqcSupport {
   /**
    * Returns the dependencies the composition root builds the instance with.
    *
-   * @returns this module's logger, `pq_jose.COMPOSITES` and
-   *   `pqc_x509.js`
+   * @returns this module's logger, `PQ_JOSE_COMPOSITES` and the
+   *   post-quantum registry, both through `common/crypto.js`
    */
   static defaultDeps(): PqcSupportDeps {
     log.debug("Entering PqcSupport.defaultDeps().");
@@ -181,14 +184,15 @@ class PqcSupport {
     algorithmRegistry.joseNames(function (row: { kind: string }) {
       return row.kind === 'composite';
     }).forEach(function (alg: string) {
-      joseComposites[alg] = pqJose.COMPOSITES[alg];
+      joseComposites[alg] = stsCrypto.PQ_JOSE_COMPOSITES[alg];
     });
     log.debug("Leaving PqcSupport.defaultDeps().");
     return {
       log: log,
       joseComposites: joseComposites,
       joseKem: stsCrypto.describeJweKemAlg,
-      registry: pqcX509
+      registry: { alg: stsCrypto.pqcAlgorithm,
+                  algForOid: stsCrypto.pqcAlgorithmForOid }
     };
   }
 

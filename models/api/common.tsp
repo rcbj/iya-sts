@@ -1899,7 +1899,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithAttributeProblemKeysEtc4 { `attribute`?: string; `problem`?: string; `keys`?: (WithKidKtyAlgEtc5)[]; `certificates`?: (WithSubjectIssuerSerialHexEtc102)[] }
 
-@hoisted model WithDidUrlOkEtc6 { `did`?: NullableString; `url`?: string; `ok`?: boolean; `why`?: string; `methods`?: (WithKidKtyCrvEtc5)[]; `origins`?: (string)[] }
+@hoisted model WithDidUrlOkEtc6 { `did`?: NullableString; `url`?: string; `ok`?: boolean; `why`?: string; `methods`?: (WithKidKtyCrvEtc5)[]; `origins`?: (string)[]; @js(#{`description`:"The algorithms *Generate a key pair* offers now (#2714): ES256, ES384 and EdDSA, and the ML-DSA sets and JOSE composites while keys.postQuantumSigning is on."}) `keyAlgorithms`?: (string)[] }
 
 @hoisted model WithProvidersPagingLinkedEtc5 { `providers`?: (WithIdNameIssuerEtc6)[]; `paging`?: WithPagePagesPerEtc4; `linked`?: integer; `notice`?: string; `problem`?: string; @js(#{`description`:"Whether a new claim-source link may be started: oauth2.claimsAggregation is on and the realm has a provider (#2446). Unlink stays available."}) `enabled`?: boolean }
 

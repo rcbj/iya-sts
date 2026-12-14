@@ -70,8 +70,10 @@ const SURFACE_RULES = {
   x509: { supported: 'RFC 10073' },
   httpsig: { supported: 'RFC 9421 message signatures' },
   cms: { supported: 'RFC 10082 (#2636): PKINIT and passkey evidence' },
-  xml: { exempt: 'no XML Signature identifier exists for a composite; ' +
-                 'common/crypto_impl/xmldsig.js refuses to invent one' },
+  xml: { supported: 'XML Signature on WS-Trust, SAML 2.0, SAML 1.1 and ' +
+                    'WS-Federation under PROVISIONAL identifiers (#2696, ' +
+                    'rcbj 2026-12-12), off by default and enabled per ' +
+                    'surface' },
   di: { exempt: 'the W3C quantum-resistant cryptosuites define no hybrid ' +
                 'suite' },
   tls: { exempt: 'draft-ietf-tls-composite-mldsa is a -00 working-group ' +
@@ -88,7 +90,9 @@ const FILE_EXEMPTIONS = {
     'a hybrid and is not a member kind (rcbj, 2026-12-11)',
   'common/pq_native.js': 'the ML-DSA primitive over node\'s OpenSSL; the ' +
     'composites are built on it in pq_jose.js',
-  'common/crypto_impl/xmldsig.js': 'no XML identifier exists for a composite'
+  'common/crypto_impl/xmldsig.js': 'the engine holds the standard ' +
+    'identifiers; the composites\' provisional ones (#2696) are registered ' +
+    'into it by common/crypto.js from the registry\'s PROVISIONAL_XML'
 };
 
 // The directories whose sources are this service's own code.

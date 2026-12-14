@@ -901,15 +901,30 @@ families and this service advertises a W3C DID for it:
     naming ML-DSA-44, ML-DSA-65 or ML-DSA-87, or one of the seven JOSE
     composites (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384,
     ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519 and
-    ML-DSA-87-Ed448, #2685); a post-quantum key is pasted, not generated.
+    ML-DSA-87-Ed448, #2685); paste one, or generate one (below).
   * `didService`: `<type>|<https URL>`, each a `service` entry.
   * `didAlsoKnownAs`: absolute URIs.
-* **Generate a key pair** on that tab (ES256, ES384 or EdDSA), or call
-  `POST /admin-api/applications/generate-did-key`. The public key is added to
-  the document. The private key is shown once, and kept by this service
-  sealed (like an application's RFC 7523 key pair) so it can sign the
-  application's Domain Linkage Credentials. Tick *replace* to make the new key
-  the only one.
+* **Generate a key pair** on that tab, or call
+  `POST /admin-api/applications/generate-did-key` with an `algorithm`:
+  ES256 (the default), ES384 or EdDSA, or a post-quantum one (#2714) —
+  ML-DSA-44, ML-DSA-65 or ML-DSA-87, or one of the seven JOSE composites
+  above. The public key is added to the document. The private key is shown
+  once, as a JWK and as PKCS#8 PEM, and kept by this service sealed (like an
+  application's RFC 7523 key pair) so it can sign the application's Domain
+  Linkage Credentials. Tick *replace* to make the new key the only one.
+  A post-quantum key is an AKP JWK (RFC 9964): its `kid` is the RFC 7638
+  thumbprint over `alg`, `kty` and `pub`, its private JWK's `priv` is the
+  32-octet ML-DSA seed (a composite's is the seed followed by the classical
+  private key), and its PEM holds the same seed — RFC 9881's `seed` form for
+  ML-DSA, the composite draft's raw private key for a composite. The page
+  offers the post-quantum algorithms only while `keys.postQuantumSigning` is
+  on; while it is off, a request for one is **refused**
+  (`STS-ADMIN-0837`) and nothing changes, rather than made as ES256.
+  Two generations for one application at the same moment, on two workers or
+  two nodes, both keep their keys: the write is checked against the store
+  and, when another one landed first, made again on top of it. If that keeps
+  happening the request is refused (`STS-ADMIN-0837`) and its key is not
+  kept.
 * **Domain linkage.** For each `LinkedDomains` service, *Download
   did-configuration.json* (or `POST
   /admin-api/applications/sign-domain-linkage` with the `origin`) signs a
@@ -917,7 +932,11 @@ families and this service advertises a W3C DID for it:
   `https://<origin>/.well-known/did-configuration.json`: it proves the DID
   and the origin are one party. It is good for
   `oid4vci.domainLinkageLifetimeS` (a year by default). A key pasted in by
-  hand has no private half here and cannot sign one.
+  hand has no private half here and cannot sign one. A post-quantum kept key
+  signs it with its own algorithm (`alg` ML-DSA-65, ML-DSA-65-ES384 and so
+  on). While `keys.postQuantumSigning` is off a post-quantum kept key signs
+  nothing: a classical kept key signs instead, and with none the request is
+  refused (`STS-VC-0115`).
 
 The DID follows the address the service is reached on; pin
 `global.publicBaseUrl` so it does not change with the host name.

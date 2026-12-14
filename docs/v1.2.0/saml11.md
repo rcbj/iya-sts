@@ -207,7 +207,12 @@ one that leaves its Response — over the artifact channel, or by
 `AssertionIDReference` — still carries a signature. **Turning either off is
 development mode's alone** (#181): product signs both whatever the setting or
 the relying party's override says, and refuses to turn either off. The algorithm and canonicalization are the shared
-`saml.signatureAlgorithm` and `saml.canonicalizationAlgorithm`. Lifetime,
+`saml.signatureAlgorithm` and `saml.canonicalizationAlgorithm`, unless
+`saml11.signatureAlgorithm` names one for SAML 1.1 alone. That setting may
+also name a composite, `ml-dsa-65-es384` or `ml-dsa-87-es384`, which is
+used only when `saml11.xmlComposites` lists it too. Composites are off by
+default, and their XML identifiers are provisional
+([WS-Trust → Composite algorithms](ws-trust.md#composite-hybrid-algorithms), #2696). Lifetime,
 signing, NameID format and artifact lifetime are the SAML 1.1 half of the
 [assertion settings every application inherits](saml2-sso.md#the-assertion-settings-every-application-inherits),
 each overridable per relying party (`saml11AssertionLifetimeMin`,

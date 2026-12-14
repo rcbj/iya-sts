@@ -254,6 +254,75 @@ function rowId(row) {
   return row.id;
 }
 
+// A row of the realm-wide XML lists (#2696): never a composite, which each
+// XML surface enables on its own (`<surface>.xmlComposites`).
+function notComposite(row) {
+  log.debug("Entering notComposite().");
+  log.debug("Leaving notComposite().");
+  return row.pqc !== 'composite';
+}
+
+// ---------------------------------------------------------------------------
+// EACH XML SURFACE'S OWN SIGNATURE ALGORITHM AND COMPOSITES (#2696, rcbj's
+// decision 6 of 2026-12-12): WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation.
+// `<surface>.signatureAlgorithm` empty, the default, is
+// `saml.signatureAlgorithm`, so nothing a realm signs changes until a surface
+// is given its own. The two composite signatures are offered ONLY here, and
+// sign only where the same surface's `xmlComposites` lists them too:
+// `signature_policy.ts` argues the ambient surface.
+// ---------------------------------------------------------------------------
+const XML_SURFACE_NAMES = { wstrust: 'WS-Trust', saml2: 'SAML 2.0',
+                            saml11: 'SAML 1.1', wsfed: 'WS-Federation' };
+const XML_SIGNATURE_NAMES = ['rsa-sha256', 'rsa-sha384', 'rsa-sha512',
+  'rsa-sha1', 'ecdsa-sha256', 'ecdsa-sha384', 'ml-dsa-44', 'ml-dsa-65',
+  'ml-dsa-87', 'slh-dsa-sha2-128s'];
+const XML_COMPOSITE_IDS = algorithmRegistry.provisionalXmlIds();
+const XML_COMPOSITE_SIGNATURE_NAMES = Object.keys(XML_COMPOSITE_IDS.ids)
+  .filter(function (name) {
+    return /^ML-DSA-/.test(name);
+  })
+  .map(function (name) {
+    return String(XML_COMPOSITE_IDS.ids[name]).split('#')[1];
+  });
+
+function xmlSurfaceSignatureDescription(surface) {
+  log.debug("Entering xmlSurfaceSignatureDescription(). " + surface);
+  const name = XML_SURFACE_NAMES[surface];
+  log.debug("Leaving xmlSurfaceSignatureDescription().");
+  return 'The SignatureMethod of every XML signature ' + name + ' makes. ' +
+    '**Empty, the default, is saml.signatureAlgorithm**, which signs every ' +
+    'XML surface that has no algorithm of its own. Every value ' +
+    'saml.signatureAlgorithm takes, needing what it needs, and two it does ' +
+    'not: ml-dsa-65-es384 and ml-dsa-87-es384, RFC 10073\'s ML-DSA + ECDSA ' +
+    'P-384 composites (#2696). WARNING: their XML identifiers (' +
+    XML_COMPOSITE_IDS.ids['ML-DSA-65-ES384'] + ', ' +
+    XML_COMPOSITE_IDS.ids['ML-DSA-87-ES384'] + ') are PROVISIONAL — this ' +
+    'service\'s own until a standard names one, and they will change — so ' +
+    'nothing but this service and the debugger verifies them yet. A ' +
+    'composite signs only where ' + surface + '.xmlComposites lists it too, ' +
+    'with a key the realm derives from its XML signing key and certifies ' +
+    'under its XML Issuing CA when first asked; until that certificate ' +
+    'exists, or where the composite is not listed, the surface signs with ' +
+    'saml.signatureAlgorithm and says so once (STS-CORE-0190).';
+}
+
+function xmlSurfaceCompositesDescription(surface) {
+  log.debug("Entering xmlSurfaceCompositesDescription(). " + surface);
+  const name = XML_SURFACE_NAMES[surface];
+  log.debug("Leaving xmlSurfaceCompositesDescription().");
+  return 'The composite algorithms ' + name + ' uses (#2696), none by ' +
+    'default: ML-DSA-65-ES384 and ML-DSA-87-ES384 (RFC 10073) to sign with ' +
+    'and accept, and ml-kem-768-x25519, ml-kem-768-p256 and ' +
+    'ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) to encrypt to a ' +
+    'recipient certificate holding that key and to decrypt with one. ' +
+    'Enabled here for ' + name + ' and nowhere else; a surface that does ' +
+    'not list one refuses it (STS-KEYS-0296). WARNING: every XML identifier ' +
+    'they are written under is PROVISIONAL — this service\'s own, in ' +
+    'draft-eastlake-rfc9231bis-xmlsec-uris\' namespace, until a standard ' +
+    'names one — and will change. Classical and pure post-quantum ' +
+    'algorithms are not affected by this list.';
+}
+
 function digestLabel(uri) {
   log.debug("Entering digestLabel().");
   log.debug("Leaving digestLabel().");
@@ -5384,7 +5453,7 @@ const SETTINGS = [
     label: 'XML algorithms signed with',
     path: 'saml.signatureAlgorithms', env: 'STS_SAML_SIGNATURE_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
-    csvValues: algorithmRegistry.on('xml').map(rowId),
+    csvValues: algorithmRegistry.on('xml').filter(notComposite).map(rowId),
     ordered: true,
     description: 'The XML signature algorithms this realm may sign with, in ' +
                  'order. **Empty, the default, leaves ' +
@@ -5396,7 +5465,7 @@ const SETTINGS = [
     label: 'XML algorithms accepted',
     path: 'saml.acceptedSignatureAlgorithms', env: 'STS_SAML_ACCEPTED_SIGNATURE_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
-    csvValues: algorithmRegistry.on('xml').map(rowId),
+    csvValues: algorithmRegistry.on('xml').filter(notComposite).map(rowId),
     ordered: true,
     description: 'The XML SignatureMethods this realm accepts, on SP requests ' +
                  'and metadata, RFC 7522 assertions, partner assertions and ' +
@@ -13423,6 +13492,35 @@ const SETTINGS = [
                  'where it is read (rsa-sha256 is used, logged once, ' +
                  'STS-CORE-0106) and setting it is refused (STS-CORE-0103).' },
 
+  { key: 'saml2.signatureAlgorithm', group: 'SAML 2.0 assertions',
+    label: 'XML signature algorithm',
+    env: 'STS_SAML2_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('saml2') },
+  { key: 'saml2.xmlComposites', group: 'SAML 2.0 assertions',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'saml2.xmlComposites', env: 'STS_SAML2_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('saml2') },
+  { key: 'saml11.signatureAlgorithm', group: 'SAML 1.1 assertions',
+    label: 'XML signature algorithm',
+    env: 'STS_SAML11_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('saml11') },
+  { key: 'saml11.xmlComposites', group: 'SAML 1.1 assertions',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'saml11.xmlComposites', env: 'STS_SAML11_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('saml11') },
+
   { key: 'saml.canonicalizationAlgorithm', group: 'SAML',
     label: 'XML canonicalization',
     env: 'STS_SAML_CANONICALIZATION_ALGORITHM', type: 'enum',
@@ -14242,6 +14340,20 @@ const SETTINGS = [
 
   // --- WS-Trust ------------------------------------------------------------
 
+  { key: 'wstrust.signatureAlgorithm', group: 'WS-Trust',
+    label: 'XML signature algorithm',
+    env: 'STS_WSTRUST_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('wstrust') },
+  { key: 'wstrust.xmlComposites', group: 'WS-Trust',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'wstrust.xmlComposites', env: 'STS_WSTRUST_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('wstrust') },
   { key: 'wstrust.tokenLifetimeMin', group: 'WS-Trust',
     label: 'Token lifetime (minutes)',
     env: 'STS_WSTRUST_TOKEN_LIFETIME_MIN', type: 'int', dflt: 60, min: 1,
@@ -14533,6 +14645,20 @@ const SETTINGS = [
   // relying party's REGISTERED reply address only. A wsignin1.0 is unsigned,
   // so the relying-party switch closes a door rather than proving who opened
   // it.
+  { key: 'wsfed.signatureAlgorithm', group: 'WS-Federation',
+    label: 'XML signature algorithm',
+    env: 'STS_WSFED_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('wsfed') },
+  { key: 'wsfed.xmlComposites', group: 'WS-Federation',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'wsfed.xmlComposites', env: 'STS_WSFED_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('wsfed') },
   { key: 'wsfed.idpInitiatedSso', group: 'WS-Federation',
     label: 'Identity-provider-initiated sign-in',
     env: 'STS_WSFED_IDP_INITIATED_SSO', type: 'bool', dflt: false,

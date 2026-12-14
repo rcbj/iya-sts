@@ -84,6 +84,26 @@ class DocumentSettings {
   /**
    * The signature algorithm URIs, by the name a setting carries.
    */
+  /**
+   * The composite signatures' names and their provisional URIs (#2696).
+   *
+   * @returns name, as `ml-dsa-65-es384`, to URI
+   */
+  static compositeSignatureAlgorithms(): Record<string, string> {
+    helpers.log.debug("Entering " +
+                      "DocumentSettings.compositeSignatureAlgorithms().");
+    const ids = stsCrypto.xmlCompositeIds().ids;
+    const out: Record<string, string> = {};
+    Object.keys(ids).filter(function (name: string) {
+      return /^ML-DSA-/.test(name);
+    }).forEach(function (name: string) {
+      out[String(ids[name]).split('#')[1]] = String(ids[name]);
+    });
+    helpers.log.debug("Leaving " +
+                      "DocumentSettings.compositeSignatureAlgorithms().");
+    return out;
+  }
+
   static readonly SIGNATURE_ALGORITHMS: Record<string, string> = {
     'rsa-sha256': stsCrypto.SIG_RSA_SHA256,
     'rsa-sha384': XMLDSIG_MORE + 'rsa-sha384',
@@ -97,7 +117,11 @@ class DocumentSettings {
     'ml-dsa-44': XMLDSIG_MORE_2026 + 'ml-dsa-44',
     'ml-dsa-65': XMLDSIG_MORE_2026 + 'ml-dsa-65',
     'ml-dsa-87': XMLDSIG_MORE_2026 + 'ml-dsa-87',
-    'slh-dsa-sha2-128s': XMLDSIG_MORE_2026 + 'slh-dsa-sha2-128s'
+    'slh-dsa-sha2-128s': XMLDSIG_MORE_2026 + 'slh-dsa-sha2-128s',
+    // THE TWO COMPOSITES (#2696), at the identifiers `algorithm_registry.js`'s
+    // PROVISIONAL_XML gives them — this service's own, and provisional. Only
+    // an XML surface's own `<surface>.signatureAlgorithm` names one.
+    ...DocumentSettings.compositeSignatureAlgorithms()
   };
 
   // EXCLUSIVE ONLY, and `saml.canonicalizationAlgorithm`'s description says

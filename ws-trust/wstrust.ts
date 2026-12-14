@@ -99,6 +99,7 @@ import app = require('../common/app');
 // mock relying party), and a second copy of a reader that has to cope with
 // four trust namespaces is a second copy that gets one of them wrong.
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 // The input validator. A LEAF (rule 3): it registers no route and requires only
 // `config`, `error_codes`, bunyan, zod, zlib and @xmldom/xmldom, so it closes
@@ -442,6 +443,14 @@ class WsTrust {
   registerRoutes(app: RouteRegistrar): void {
     const { log } = this.deps;
     log.debug("Entering WsTrust.registerRoutes().");
+    // EVERY /sts ROUTE IS THE WS-TRUST XML SURFACE (#2696): what it signs,
+    // verifies, encrypts and decrypts follows wstrust.* — a SAML assertion
+    // in an RSTR included.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use(['/sts'],
+        signaturePolicy.xmlSurfaceMiddleware('wstrust'));
+    }
     // GET /sts/cert
     app.get('/sts/cert', (req, res) => {
       return this.stsCertEndpoint(req, res);

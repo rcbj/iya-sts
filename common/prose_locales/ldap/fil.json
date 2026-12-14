@@ -1516,8 +1516,8 @@
     "text": "ISANG PUBLIC KEY NA INILALATHALA NG DID DOCUMENT NG APPLICATION, isang JWK bawat value, ang bawat isa ay JsonWebKey2020 verification method na pinapangalanan ng kid nito (ang RFC 7638 thumbprint nito kung wala itong dala) at nakalista sa ilalim ng authentication at assertionMethod. Mga public member lang: tinatanggihan ang value na may dalang d, p, q, dp, dq, qi, oth, k o priv. Gumawa ng key pair sa page ng application at ibinibigay nang isang beses ang private half at hindi iniingatan dito."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "ANG MGA PRIVATE HALF NG MGA DID KEY NA GINAWA NG SERBISYONG ITO, bilang JSON array ng mga private JWK, NAKA-SEAL habang nakatago sa ilalim ng key-encryption key tulad ng RFC 7523 key pair ng isang application. Iniingatan para makapag-sign ang serbisyong ito ng mga Domain Linkage Credential ng application (ang DIF Well-Known DID Configuration) kapag hiniling; ang key na mano-manong in-paste sa didPublicKeyJwk ay walang private half dito at hindi makapag-sign. Isinusulat ng Generate a key pair lang."
+    "en": "22ba739887e79f53",
+    "text": "ANG MGA PRIVATE HALF NG MGA DID KEY NA GINAWA NG SERBISYONG ITO, bilang JSON array ng mga private JWK (EC o OKP, o AKP na may ML-DSA seed sa priv para sa post-quantum key, #2714), NAKA-SEAL habang nakatago sa ilalim ng key-encryption key tulad ng RFC 7523 key pair ng isang application. Iniingatan para makapag-sign ang serbisyong ito ng mga Domain Linkage Credential ng application (ang DIF Well-Known DID Configuration) kapag hiniling; ang key na mano-manong in-paste sa didPublicKeyJwk ay walang private half dito at hindi makapag-sign. Isinusulat ng Generate a key pair lang."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",

@@ -25705,6 +25705,9 @@ applications.setDirectory({
   allApplications: allApplications,
   countApplications: applicationCount,
   deleteApplication: deleteApplicationEntry,
+  // The store's compare-and-swap on an entry under the container (#2714),
+  // for a door that reads, merges and sets one value (`didPrivateKeys`).
+  guardWrite: guardDirectoryWrite,
   // An application's owners (#604) are resolved as a service account's are.
   resolveOwner: resolveServiceAccountOwner,
   // Two facts about the container itself, for the pages that report where these

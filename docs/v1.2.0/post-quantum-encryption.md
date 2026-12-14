@@ -223,6 +223,42 @@ SubjectPublicKeyInfo).
 
 A federation relationship's XML encryption key is still RSA or EC.
 
+### Composite ML-KEM (provisional identifiers)
+
+Since #2696, XML Encryption can also encapsulate to a **composite ML-KEM**
+key, which combines ML-KEM with a classical key agreement. The three
+composites are those of draft-ietf-lamps-pq-composite-kem-24:
+
+| Key type (`keyAlg`) | Composite | URI (**provisional**) |
+|---|---|---|
+| `ml-kem-768-x25519` | MLKEM768-X25519 | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-768-x25519` |
+| `ml-kem-768-p256` | MLKEM768-ECDH-P256 | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-768-p256` |
+| `ml-kem-1024-p384` | MLKEM1024-ECDH-P384 | `http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024-p384` |
+
+They are used where ML-KEM is used: as the EncryptedKey's EncryptionMethod,
+with the same HKDF KeyDerivationMethod and AES-256-GCM. The CipherValue holds
+the composite ciphertext, which is the ML-KEM ciphertext followed by the
+classical one.
+
+The recipient is identified the same way as for ML-KEM: by its certificate,
+by a WS-Security reference to that certificate, or by a
+`dsig11:DEREncodedKeyValue` holding the raw composite public key. An
+application's WS-Trust decryption key and a SAML service provider's
+encryption certificate may each hold a composite key. Such a key is issued
+with `keyAlg` `ml-kem-768-x25519`, `ml-kem-768-p256` or `ml-kem-1024-p384`,
+and its keyUsage is `keyEncipherment`.
+
+**Off by default, and enabled per XML surface.** Each surface lists the
+composites it uses in its own setting: `wstrust.xmlComposites`,
+`saml2.xmlComposites`, `saml11.xmlComposites` or `wsfed.xmlComposites`. A
+surface that does not list a composite neither encrypts to it nor decrypts
+with it, and reports `STS-KEYS-0296`.
+
+**The identifiers are provisional, and will change.** No standard yet names
+an XML identifier for a composite KEM. These URIs belong to this service and
+the debugger, and they will change when a standard publishes identifiers. A
+pure ML-KEM recipient, an RSA recipient and an EC recipient are unaffected.
+
 ## What the service reports about itself
 
 * `/admin/crypto-metadata` → *Key establishment, surface by surface* shows each
