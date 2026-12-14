@@ -338,7 +338,7 @@ with ML-DSA is accepted.
 |---|---|---|
 | `tls.groups` | the three ML-KEM hybrids first | The key-exchange groups |
 | `tls.pqcOnly` | `false` | TLS 1.3 only, 256-bit suites only, and ML-KEM groups only. A client offering none is refused at the handshake. Signatures are not restricted |
-| `tls.certificateAlgorithms` | `rsa` | Add `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. With `rsa,ml-dsa-65` OpenSSL serves the certificate that matches what the client offered, so old and new clients share a port |
+| `tls.certificateAlgorithms` | `rsa` | Add `ml-dsa-44`, `ml-dsa-65` or `ml-dsa-87`. With `rsa,ml-dsa-65` (or `ec-p384,ml-dsa-87`) OpenSSL serves the certificate that matches what the client offered, so old and new clients share a port. ECDSA, EdDSA and fixed RSA sizes are values too; at most one RSA size and one ECDSA curve |
 | `tls.signatureAlgorithms` | ML-DSA, then ECDSA, EdDSA, RSA-PSS, RSA PKCS #1 v1.5 | What the listeners sign with and accept from a client certificate |
 
 **What the ecosystem limits.**

@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Omitido (optional)",
   "listener.clientAuthNote": "none no pide certificado; optional lo pide y acepta un protocolo de enlace sin él; required rechaza un protocolo de enlace sin uno que encadene al almacén de confianza de clientes.",
   "listener.filesNote": "Los dos archivos o ninguno: sin ellos, la autoridad de certificación de este dominio emite el certificado del agente de escucha y lo renueva.",
+  "listener.certificateAlgorithms": "Algoritmos de certificado",
+  "listener.certificateAlgorithmsNote": "Sin archivos de certificado: un certificado emitido por clave, como máximo un tamaño RSA y una curva ECDSA — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Vacío es ec-p256. Cada cliente recibe el que aceptan sus algoritmos de firma.",
   "listener.tlsHeading": "Ajustes TLS propios",
   "listener.tlsNote": "Un ajuste TLS por agente de escucha, con su nombre corto (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) y su valor. Uno omitido hereda el ajuste de todo el servicio.",
   "listener.tlsName": "Ajuste",

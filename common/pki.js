@@ -8859,6 +8859,18 @@ function detachCertificate(scopeId, useCaseId, slot, holder) {
 const TLS_SERVER_KEY_ALGS = ['ec-p256', 'ec-p384', 'ec-p521', 'rsa-2048',
                              'rsa-3072', 'rsa-4096'];
 /**
+ * The key algorithms a CUSTOM LISTENER's certificate (`realm-tls`) may be
+ * issued with (#2681): every TLS server certificate algorithm OpenSSL serves
+ * and this authority certifies — `TLS_SERVER_KEY_ALGS` and Ed25519, Ed448
+ * and ML-DSA-44/65/87 — less the bare `rsa`, whose size the listener names.
+ * A remote PEP's listener (`pep-tls`) keeps the narrower list: its client is
+ * another program's TLS stack, which this service does not choose.
+ */
+const LISTENER_TLS_KEY_ALGS = stsCrypto.tlsCertificateAlgorithmIds()
+  .filter(function (one) {
+    return one !== 'rsa';
+  });
+/**
  * The key algorithm `issueTlsServerKeyPair()` uses when none is named.
  */
 const DEFAULT_TLS_SERVER_KEY_ALG = 'ec-p256';
@@ -8954,14 +8966,22 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
                            'STS-PKI-0166');
   }
   const keyAlgId = String(s.keyAlg || DEFAULT_TLS_SERVER_KEY_ALG);
-  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId);
-  if (!keyDesc || TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) < 0) {
+  // A custom listener's (`realm-tls`) takes every algorithm OpenSSL serves
+  // (#2681); a remote PEP's the RSA and NIST-curve keys alone.
+  const allowedAlgs = uc.id === 'realm-tls' ? LISTENER_TLS_KEY_ALGS
+                                            : TLS_SERVER_KEY_ALGS;
+  const tlsAlg = stsCrypto.tlsCertificateAlgorithm(keyAlgId);
+  if (!tlsAlg || allowedAlgs.indexOf(keyAlgId) < 0) {
     log.debug('Leaving issueTlsServerKeyPair(). Key algorithm refused.');
     return errorCodes.mark({ ok: false,
              errors: ['"' + keyAlgId + '" is not a key algorithm a TLS ' +
                       'listener certificate is issued with here. It may be ' +
-                      TLS_SERVER_KEY_ALGS.join(', ') + '.'] }, 'STS-PKI-0167');
+                      allowedAlgs.join(', ') + '.'] }, 'STS-PKI-0167');
   }
+  // What the log line below calls it: the key-material label where there is
+  // one (Ed448 has none: Web Crypto has no Ed448).
+  const keyDesc = stsCrypto.keyMaterialKeyAlg(keyAlgId) ||
+                  { kind: tlsAlg.family, label: keyAlgId };
 
   // THE BRANCH, AND THE ISSUING CA IN IT. `ensureScope()` builds a branch that
   // is not there and tops up one built before this use case existed, so an
@@ -8978,9 +8998,15 @@ async function issueTlsServerKeyPair(scopeId, useCaseId, spec) {
   // possession its caller verified, so the private half never reaches this
   // process and nothing is handed back. The algorithm named must be the
   // key's; the caller read it off the request.
+  // The RSA and NIST-curve keys come from Web Crypto as they always did; the
+  // EdDSA and ML-DSA ones a custom listener may ask for (#2681) from node's
+  // OpenSSL, which makes Ed448 and writes an ML-DSA key in the PKCS #8 a TLS
+  // context loads.
   const pair = s.publicKeyPem
     ? { publicPem: String(s.publicKeyPem), privatePem: null }
-    : await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId);
+    : TLS_SERVER_KEY_ALGS.indexOf(keyAlgId) >= 0
+      ? await stsCrypto.keyMaterialGenerateKeyPair(keyAlgId)
+      : await stsCrypto.generateTlsServerKeyPair(keyAlgId);
   const was = certificateFor(id, uc.id, slot);
   const names = dnsNames.map(function (one) {
     return { kind: 'dns', value: one };
@@ -18773,6 +18799,7 @@ module.exports = {
   verifierCertificateFor: verifierCertificateFor,
   MAX_VERIFIER_CERTIFICATES: MAX_VERIFIER_CERTIFICATES,
   TLS_SERVER_KEY_ALGS: TLS_SERVER_KEY_ALGS,
+  LISTENER_TLS_KEY_ALGS: LISTENER_TLS_KEY_ALGS,
   DEFAULT_TLS_SERVER_KEY_ALG: DEFAULT_TLS_SERVER_KEY_ALG,
   // Startup. `common/service_state.ts` calls it, for `server.js` and a
   // request worker, after `keystore.start()` and before anything binds.

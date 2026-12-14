@@ -28,8 +28,8 @@
     "text": "المستمعون المخصصون للخدمة"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "مستمعو HTTPS بجانب المنفذ الرئيسي، يُربطون على كل عقدة، ويجيبون كل نطاق ثقة تحت بادئته: مصفوفة JSON من { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }. id أحرف صغيرة وأرقام وشرطات؛ publicBaseUrl أصل https الذي يجيب تحته موزع الحمل، والذي تُبنى عليه عناوين URL كل تطبيق يُعلَن عليه؛ hostnames أسماء DNS التي تحملها الشهادة المُصدَرة (مضيف publicBaseUrl عند تركه)؛ certificateFile وprivateKeyFile شهادة المشغّل (كلاهما أو لا شيء — بدونهما تُصدر سلطة شهادات نطاق الثقة الافتراضي واحدة وتجدّدها)؛ clientAuth هي none أو optional (الافتراضي) أو required، وrequired يرفض المصافحة دون شهادة عميل تتسلسل إلى مخزن الثقة؛ tls إعدادات TLS لكل مستمع بأسمائها القصيرة (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...)، يرث كل منها إعداد الخدمة حيث يُترك. فارغ، وهو الافتراضي، يعني لا شيء: المنفذ الرئيسي يجيب كل شيء. لا يمكن إزالة مستمع يسميه listeners.applications. مثال: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
+    "en": "58489abeaf4f22ee",
+    "text": "مستمعو HTTPS بجانب المنفذ الرئيسي، يُربطون على كل عقدة، ويجيبون كل نطاق ثقة تحت بادئته: مصفوفة JSON من { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }. id أحرف صغيرة وأرقام وشرطات؛ publicBaseUrl أصل https الذي يجيب تحته موزع الحمل، والذي تُبنى عليه عناوين URL كل تطبيق يُعلَن عليه؛ hostnames أسماء DNS التي تحملها الشهادة المُصدَرة (مضيف publicBaseUrl عند تركه)؛ certificateFile وprivateKeyFile شهادة المشغّل (كلاهما أو لا شيء — بدونهما تُصدر سلطة شهادات نطاق الثقة الافتراضي واحدة وتجدّدها)؛ وcertificateAlgorithms هي عندئذ مفاتيح الشهادات التي تُصدرها، أيٌّ من قيم tls.certificateAlgorithms مع حجم RSA واحد ومنحنى ECDSA واحد على الأكثر (ec-p256 عند الإغفال)؛ clientAuth هي none أو optional (الافتراضي) أو required، وrequired يرفض المصافحة دون شهادة عميل تتسلسل إلى مخزن الثقة؛ tls إعدادات TLS لكل مستمع بأسمائها القصيرة (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, ...)، يرث كل منها إعداد الخدمة حيث يُترك. فارغ، وهو الافتراضي، يعني لا شيء: المنفذ الرئيسي يجيب كل شيء. لا يمكن إزالة مستمع يسميه listeners.applications. مثال: [{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]."
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -7036,12 +7036,60 @@
     "text": "خوارزميات شهادة الخادم"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "شهادات الخادم التي يقدّمها المنفذ الرئيسي وLDAPS: \"rsa\" (الافتراضي)، وأي من ml-dsa-44 وml-dsa-65 وml-dsa-87. أكثر من واحدة هو الإعداد المهم — يقدّم OpenSSL 3.5 الشهادة التي تطابق خوارزميات التوقيع التي عرضها العميل، لذا تجيب \"rsa,ml-dsa-65\" عميلًا عاديًا بـ RSA وعميلًا ما بعد كمومي بـ ML-DSA على المنفذ نفسه، وهذا بالضبط كيف تُدار هجرة حقيقية. ليس هذا هو الافتراضي لأن شهادة ML-DSA يرفضها كل ما هو أقدم من OpenSSL 3.5، بما في ذلك ثنائي openssl في هذه الصور."
+    "en": "df47aa1db59585c9",
+    "text": "شهادات الخادم التي يقدّمها المنفذ الرئيسي وLDAPS ومستمع مصحّح الأخطاء، بالترتيب: \"rsa\" (القيمة الافتراضية؛ حجمها tls.selfSignedKeyBits)، وrsa-2048 أو rsa-3072 أو rsa-4096 (بهذا الحجم أيًّا كانت قيمة tls.selfSignedKeyBits)، وec-p256 أو ec-p384 أو ec-p521 (ECDSA)، وed25519 وed448 (EdDSA)، وml-dsa-44 وml-dsa-65 وml-dsa-87 (ما بعد الكم، RFC 9881). تُصدر كلًّا منها سلطة إصدار TLS في هذه الخدمة. أكثر من واحدة هو الإعداد المفيد — يقدّم OpenSSL الشهادة التي تطابق خوارزميات التوقيع التي عرضها العميل، فيجيب \"ec-p384,ml-dsa-87\" العميل العادي بـ ECDSA P-384 والعميل ما بعد الكمّي بـ ML-DSA عبر المنفذ نفسه، وهكذا تُجرى الهجرة. يحتفظ OpenSSL بشهادة واحدة لكل نوع مفتاح، لذا لا تذكر القائمة أكثر من حجم RSA واحد ومنحنى ECDSA واحد؛ واثنان يمنعان الخدمة من البدء (STS-TLS-0103). غير متاح: SLH-DSA (لا يملك OpenSSL 3.5 مخطط توقيع TLS له)، وML-DSA المركّب (لا يستطيع OpenSSL تحميل مفتاح مركّب على مستمع، STS-PKI-0273)، وbrainpool وDSA (مستبعدة بموجب السياسة). تبادل المفاتيح هو النصف الآخر من الاتصال ما بعد الكمّي ويخص tls.groups. ليس ML-DSA القيمة الافتراضية لأن كل ما هو أقدم من OpenSSL 3.5 يرفضه. يُتجاهل ما دام tls.certificateFile مضبوطًا."
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "تُصدر الشهادات عند ربط المستمعين"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA، بطول tls.selfSignedKeyBits بت · كل العملاء · القيمة الافتراضية"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · كل العملاء"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · كل العملاء · الحجم الموافق لأمان 128 بت"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · كل العملاء · مصافحات أبطأ"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · كل العملاء تقريبًا"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · كل العملاء تقريبًا · منحنى CNSA 1.0، كما في ES384"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · عملاء أقل"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · عملاء OpenSSL وGo، وقليل من المتصفحات"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · قليل من العملاء"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · ما بعد الكم · عملاء OpenSSL 3.5، مع TLS 1.3 فقط"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · ما بعد الكم · عملاء OpenSSL 3.5، مع TLS 1.3 فقط"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · ما بعد الكم، مستوى CNSA 2.0 · عملاء OpenSSL 3.5، مع TLS 1.3 فقط"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",

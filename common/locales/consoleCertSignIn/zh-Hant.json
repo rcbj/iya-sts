@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "省略（optional）",
   "listener.clientAuthNote": "none 不請求憑證；optional 請求憑證并接受沒有憑證的握手；required 拒絕沒有鏈接到用戶端信任儲存區的憑證的握手。",
   "listener.filesNote": "兩個檔案都提供或都不提供：沒有它們時，此領域的憑證頒發機構會頒發接聽程式的憑證并續期。",
+  "listener.certificateAlgorithms": "憑證演算法",
+  "listener.certificateAlgorithmsNote": "沒有憑證檔案時：每種金鑰頒發一張憑證，最多一個 RSA 長度和一條 ECDSA 曲線 — rsa、rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521、ed25519、ed448、ml-dsa-44、ml-dsa-65、ml-dsa-87。留空即 ec-p256。每個用戶端取得其簽章演算法接受的那一張。",
   "listener.tlsHeading": "自己的 TLS 設定",
   "listener.tlsNote": "按短名稱（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等）設定的單個接聽程式 TLS 設定及其值。省略的設定繼承服務範圍的設定。",
   "listener.tlsName": "設定",

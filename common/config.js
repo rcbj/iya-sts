@@ -1120,6 +1120,31 @@ const TLS12_CIPHERS = [
     'not in FAPI 2.0\'s list']
 ];
 
+// THE SERVER CERTIFICATE ALGORITHMS THE PICKER OFFERS (#2681, 2026-12-12),
+// each [value, note], for `tls.certificateAlgorithms`: common/crypto.js's
+// TLS_CERTIFICATE_ALGORITHMS in its order (this file cannot require that
+// one; tests/tls_certificate_algorithms.js holds the two equal). The note
+// says who can be served the certificate.
+const TLS_CERTIFICATE_ALGORITHMS = [
+  ['rsa', 'RSA, of tls.selfSignedKeyBits bits · every client · the default'],
+  ['rsa-2048', 'RSA 2048 · every client'],
+  ['rsa-3072', 'RSA 3072 · every client · the 128-bit security size'],
+  ['rsa-4096', 'RSA 4096 · every client · slower handshakes'],
+  ['ec-p256', 'ECDSA P-256 (ecdsa_secp256r1_sha256) · nearly every client'],
+  ['ec-p384', 'ECDSA P-384 (ecdsa_secp384r1_sha384) · nearly every client ' +
+    '· CNSA 1.0\'s curve, as ES384 is'],
+  ['ec-p521', 'ECDSA P-521 (ecdsa_secp521r1_sha512) · fewer clients'],
+  ['ed25519', 'EdDSA Ed25519 (RFC 8410) · OpenSSL and Go clients, few ' +
+    'browsers'],
+  ['ed448', 'EdDSA Ed448 (RFC 8410) · few clients'],
+  ['ml-dsa-44', 'ML-DSA-44 (mldsa44, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-65', 'ML-DSA-65 (mldsa65, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-87', 'ML-DSA-87 (mldsa87, RFC 9881) · post-quantum, the CNSA 2.0 ' +
+    'level · OpenSSL 3.5 clients, TLS 1.3 only']
+];
+
 // THE KEY-EXCHANGE GROUPS THE PICKER OFFERS (#2546, 2026-12-09), each
 // [OpenSSL name, note], for `tls.groups` and every listener's copy: the
 // default's order first, the pure ML-KEM groups after the hybrids, the
@@ -1211,7 +1236,8 @@ const SETTINGS = [
     description: 'HTTPS listeners beside the main port, bound on every node, ' +
                  'that answer every realm under its prefix: a JSON array of ' +
                  '{ "id", "port", "publicBaseUrl", "hostnames", ' +
-                 '"certificateFile", "privateKeyFile", "clientAuth", "tls" }. ' +
+                 '"certificateFile", "privateKeyFile", ' +
+                 '"certificateAlgorithms", "clientAuth", "tls" }. ' +
                  'id is lower-case letters, digits and hyphens; ' +
                  'publicBaseUrl the https origin its load balancer answers ' +
                  'under, which the URLs of every application advertised on ' +
@@ -1220,6 +1246,10 @@ const SETTINGS = [
                  'out); certificateFile and privateKeyFile an operator\'s ' +
                  'certificate (both or neither — without them the default ' +
                  'realm\'s certificate authority issues one and renews it); ' +
+                 'certificateAlgorithms the keys of the certificates it ' +
+                 'issues then, any of tls.certificateAlgorithms\' values ' +
+                 'with at most one RSA size and one ECDSA curve (ec-p256 ' +
+                 'when left out); ' +
                  'clientAuth none, optional (the default) or required, which ' +
                  'refuses a handshake without a client certificate chaining ' +
                  'to the truststore; tls the per-listener TLS settings by ' +
@@ -14698,21 +14728,42 @@ const SETTINGS = [
     label: 'Server certificate algorithms', env: 'STS_TLS_CERT_ALGS',
     type: 'csv', dflt: 'rsa', runtime: false,
     restartReason: 'the certificates are issued when the listeners are bound',
-    // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
-    // reader lower-cases).
-    csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
+    // Mirrors common/crypto.js's TLS_CERTIFICATE_ALGORITHMS (#2681), which
+    // tests/tls_certificate_algorithms.js holds equal to this list; the
+    // reader lower-cases. A CLOSED, ORDERED LIST drawn as the picker, with a
+    // note per value as tls.groups draws its own. tls/tls_server.js's write rule
+    // refuses two of one key type (STS-TLS-0103), and so does its start.
+    csvValues: TLS_CERTIFICATE_ALGORITHMS.map(function (row) {
+      return row[0];
+    }),
     ordered: true,
-    description: 'Which server certificates the main port and LDAPS present: ' +
-                 '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
-                 'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
-                 'OpenSSL 3.5 serves whichever certificate matches the ' +
-                 'signature algorithms the CLIENT offered, so ' +
-                 '"rsa,ml-dsa-65" answers an ordinary client with RSA and a ' +
-                 'post-quantum one with ML-DSA over the same port, which is ' +
-                 'exactly how a real migration is run. It is not the default ' +
-                 'because an ML-DSA certificate is refused by everything ' +
-                 'older than OpenSSL 3.5, including the openssl binary in ' +
-                 'these images.' },
+    csvValueNotes: TLS_CERTIFICATE_ALGORITHMS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
+    description: 'Which server certificates the main port, LDAPS and the ' +
+                 'debugger\'s listener present, in order: "rsa" (the ' +
+                 'default; its size is tls.selfSignedKeyBits), rsa-2048, ' +
+                 'rsa-3072 or rsa-4096 (that size, whatever ' +
+                 'tls.selfSignedKeyBits says), ec-p256, ec-p384 or ec-p521 ' +
+                 '(ECDSA), ed25519 and ed448 (EdDSA), and ml-dsa-44, ' +
+                 'ml-dsa-65 and ml-dsa-87 (post-quantum, RFC 9881). Each is ' +
+                 'issued by this service\'s TLS Issuing CA. MORE THAN ONE IS ' +
+                 'THE INTERESTING SETTING — OpenSSL serves whichever ' +
+                 'certificate matches the signature algorithms the CLIENT ' +
+                 'offered, so "ec-p384,ml-dsa-87" answers an ordinary client ' +
+                 'with ECDSA P-384 and a post-quantum one with ML-DSA over ' +
+                 'the same port, which is how a migration is run. OpenSSL ' +
+                 'holds one certificate per key type, so a list may name at ' +
+                 'most one RSA size and at most one ECDSA curve; two stop ' +
+                 'the service (STS-TLS-0103). Not offered: SLH-DSA (OpenSSL ' +
+                 '3.5 has no TLS signature scheme for it), composite ML-DSA ' +
+                 '(OpenSSL cannot load a composite key on a listener, ' +
+                 'STS-PKI-0273), brainpool and DSA (left out by policy). ' +
+                 'The key exchange is the other half of a post-quantum ' +
+                 'connection and is tls.groups\'. ML-DSA is not the default ' +
+                 'because it is refused by everything older than OpenSSL ' +
+                 '3.5. Ignored while tls.certificateFile is set.' },
 
   { key: 'tls.certificateFile', group: 'TLS',
     label: 'Server certificate file', env: 'STS_TLS_CERT_FILE',
