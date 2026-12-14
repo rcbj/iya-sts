@@ -1847,7 +1847,7 @@ async function everyPageIsDrawn(driver, pages) {
     // from this origin under the same policy.
     check(path + " keeps the policy", function () {
       // By its hash and this response's nonce, never 'self' (#2402).
-      assert.ok(/script-src\s+'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/
+      assert.ok(/script-src\s+'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/
         .test(csp),
         path + " must name the console's script by hash and nonce. Its " +
         "policy is: " + csp);

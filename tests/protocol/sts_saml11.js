@@ -1215,7 +1215,7 @@ async function main() {
   // never by 'self' (common/script_integrity.ts): nothing else may appear —
   // no 'self', no 'unsafe-inline', no host or scheme source.
   check('script-src is the response\'s nonce and sha384 hashes, no wider',
-        /^'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+$/.test(scriptSrc.trim()),
+        /^'nonce-[\w-]+'( 'sha384-[\w+/=]+')+$/.test(scriptSrc.trim()),
         'script-src ' + scriptSrc);
   // RFC 9700 §4.14, and the clause has no fallback from default-src — a page
   // that sets the whole header can lose it with nothing failing.

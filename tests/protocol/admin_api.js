@@ -1149,7 +1149,7 @@ async function theExplorerIsServedUnderAScopedPolicy(consoleClient) {
   assert.ok(/text\/html/.test(page.headers.get("content-type") || ""),
     "and be served as HTML, or a browser shows the source.");
   const policy = page.headers.get("content-security-policy") || "";
-  assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+\/=]+')+/.test(policy),
+  assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(policy),
     "the console names its scripts by hash and nonce; its policy is: " +
     policy);
   assert.ok(!/unsafe-inline|unsafe-eval/.test(

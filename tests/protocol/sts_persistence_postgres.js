@@ -443,7 +443,7 @@ function tlsEnvForThisNode(root) {
     log.debug("Caught in tlsEnvForThisNode(): " + e.message);
   }
   const groups = String(defaults.groups || "X25519:P-256:P-384")
-    .split(/[\s:\/]+/)
+    .split(/[\s:/]+/)
     .filter(function (one) {
       return one && !/mlkem/i.test(one);
     });
