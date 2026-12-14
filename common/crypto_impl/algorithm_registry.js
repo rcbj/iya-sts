@@ -159,18 +159,33 @@ const RAW_SIGNATURE_FAMILIES = ['rsa-pkcs1', 'rsa-pss', 'ecdsa', 'eddsa',
 // provisional row to it.
 //
 // The bytes need no such care: section 4 is RFC 10073's SerializePublicKey
-// (the ML-DSA key, then the uncompressed P-384 point) in an AKP key's `pub`,
+// (the ML-DSA key, then the uncompressed ECDSA point) in an AKP key's `pub`,
 // and SerializeSignatureValue (the ML-DSA signature, then a DER
 // Ecdsa-Sig-Value) as the signature, with an empty context string — what
 // `pq_jose.js` already signs and verifies for the JOSE spelling.
 //
-// Only the two the WebAuthn discussion asks for (w3c/webauthn#2521) are here.
-// The draft also asks for -54 (ML-DSA-44-ES256), -55 (ML-DSA-65-ES256) and -58
-// (ML-DSA-44-Ed25519); each is one entry below and a `cose` on its row.
+// ALL FIVE OF -07's COMPOSITES SINCE #2686 (2026-12-12, rcbj): the two the
+// WebAuthn discussion asks for (w3c/webauthn#2521, #2630) and -54
+// (ML-DSA-44-ES256), -55 (ML-DSA-65-ES256) and -58 (ML-DSA-44-Ed25519),
+// strongest first. An Ed25519 half is written as RFC 10073 and section 4
+// write it, the raw 32-byte key after the ML-DSA key and the raw 64-byte
+// signature after the ML-DSA signature, which is again what `pq_jose.js`
+// signs for the JOSE spelling. The two composites -07 DROPPED
+// (ML-DSA-65-Ed25519, ML-DSA-87-Ed448, from -03) stay JOSE only: -07 asks
+// for no COSE number for either, and one invented here would be a
+// signature nothing else can verify (rcbj's decision on #2683).
+//
+// ADDING A NUMBER HERE WIDENS THE COSE SURFACES AND NOTHING ELSE: the
+// verifier's table, the passkey picker, `vc+cose` and the status-list
+// CWTs. The hybrids carried to X.509, CMS, EST, PKINIT and the HSM are
+// `hybridNames()`'s own list below, which this table no longer is.
 const COMPOSITE_COSE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
 const PROVISIONAL_COSE = Object.freeze({
   'ML-DSA-87-ES384': -57,
-  'ML-DSA-65-ES384': -56
+  'ML-DSA-65-ES384': -56,
+  'ML-DSA-65-ES256': -55,
+  'ML-DSA-44-ES256': -54,
+  'ML-DSA-44-Ed25519': -58
 });
 
 // The rows, in preference order. Generated once from the tables they replaced
@@ -580,6 +595,7 @@ const ROWS = [
   { id: 'ML-DSA-65-ES256', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-65-ES256',
+    cose: PROVISIONAL_COSE['ML-DSA-65-ES256'],
     pki: 'mldsa65-ecdsa-p256-sha512',
     oid: '1.3.6.1.5.5.7.6.45',
     // RFC 10082 section 2: the CMS signatureAlgorithm is RFC 10073's
@@ -600,11 +616,14 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-65-ES256',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-65-ES256', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-Ed25519', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-44-Ed25519',
+    cose: PROVISIONAL_COSE['ML-DSA-44-Ed25519'],
     pki: 'mldsa44-ed25519-sha512',
     oid: '1.3.6.1.5.5.7.6.39',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -615,11 +634,15 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-44-Ed25519',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-44-Ed25519', family: 'pq', hash: null,
+              kty: 'AKP', composite: true,
+              provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-ES256', family: 'pq', kind: 'composite', hash: null,
     keyKind: 'akp', pqc: 'composite',
     jose: 'ML-DSA-44-ES256',
+    cose: PROVISIONAL_COSE['ML-DSA-44-ES256'],
     pki: 'mldsa44-ecdsa-p256-sha256',
     oid: '1.3.6.1.5.5.7.6.40',
     spec: 'draft-ietf-jose-pq-composite-sigs-07; RFC 10073',
@@ -630,7 +653,9 @@ const ROWS = [
         kty: 'AKP',
         alg: 'ML-DSA-44-ES256',
         ownSigner: true
-      }
+      },
+      cose: { name: 'ML-DSA-44-ES256', family: 'pq', hash: null, kty: 'AKP',
+              composite: true, provisional: COMPOSITE_COSE_REVISION }
     } },
   { id: 'ML-DSA-44-RSA2048-PSS-SHA256', family: 'pq', kind: 'composite',
     hash: null, keyKind: 'akp', pqc: 'composite',
@@ -1544,12 +1569,25 @@ const RECORDED = {
          'ML-DSA-44-ES256', 'ML-DSA-65-ES256', 'ML-DSA-65-ES384',
          'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
          'ML-DSA-87-Ed448'],
-  // The two composites last (#2630), read from `PROVISIONAL_COSE` above.
+  // The composites last, read from `PROVISIONAL_COSE` above: the two of
+  // #2630, then the three #2686 added, each in that table's order.
   cose: [-7, -35, -36, -8, -257, -258, -259, -37, -38, -39, -48, -49, -50, -9,
          -51, -52, -47, -19, -53, -65535, PROVISIONAL_COSE['ML-DSA-87-ES384'],
-         PROVISIONAL_COSE['ML-DSA-65-ES384']],
+         PROVISIONAL_COSE['ML-DSA-65-ES384'],
+         PROVISIONAL_COSE['ML-DSA-65-ES256'],
+         PROVISIONAL_COSE['ML-DSA-44-ES256'],
+         PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
+  // A STATUS-LIST CWT IS SIGNED IN THE CREDENTIALS' ALGORITHM (#2686), so
+  // the five composites are here too, last: a realm whose
+  // `oid4vci.credentialSigningAlgorithm` is one signs its CWT with it, as it
+  // signs the JWT form (`vc_status.ts`'s `tslCwt()`).
   'cose.status': [-7, -35, -36, -8, -47, -37, -38, -39, -257, -258, -259, -48,
-                  -49, -50],
+                  -49, -50, PROVISIONAL_COSE['ML-DSA-87-ES384'],
+                  PROVISIONAL_COSE['ML-DSA-65-ES384'],
+                  PROVISIONAL_COSE['ML-DSA-65-ES256'],
+                  PROVISIONAL_COSE['ML-DSA-44-ES256'],
+                  PROVISIONAL_COSE['ML-DSA-44-Ed25519']],
+  // mdoc is untouched by #2686: ISO/IEC 18013-5's list is #2687's question.
   'cose.mdoc': [-7, -9, -35, -51, -36, -52, -8, -19, -53, -48, -49, -50],
   xml: ['http://www.w3.org/2000/09/xmldsig#rsa-sha1',
         'http://www.w3.org/2001/04/xmldsig-more#rsa-sha224',
@@ -1997,8 +2035,16 @@ function provisionalCoseIds() {
 // hardware security module (#2637). A list that names the pure ML-DSA sets
 // reads these from here rather than spelling them, and
 // `tests/hybrid_surfaces.js` holds every surface to them or to a stated
-// exemption. They are the PROVISIONAL_COSE rows because those two were chosen
-// for the same reason: the P-384 halves, at CNSA 1.0's strength.
+// exemption. They were chosen for the P-384 halves, at CNSA 1.0's strength.
+//
+// AN EXPLICIT LIST SINCE #2686, NOT `PROVISIONAL_COSE`'s KEYS. Until then the
+// two sets were the same two names and this read that table; #2686 gave COSE
+// all five of -07's composites, and reading the table would have carried
+// ML-DSA-44-ES256, ML-DSA-65-ES256 and ML-DSA-44-Ed25519 to X.509 key lists,
+// CMS, EST's csrattrs, PKINIT and the HSM without anybody choosing it. A COSE
+// number says what a COSE verifier may read; this list says which hybrids
+// this service MAKES keys of everywhere else, and they are two decisions.
+const CARRIED_HYBRIDS = Object.freeze(['ML-DSA-87-ES384', 'ML-DSA-65-ES384']);
 /**
  * The hybrid (composite ML-DSA) algorithms carried to every post-quantum
  * signature surface, by JOSE name (#2632).
@@ -2007,7 +2053,7 @@ function provisionalCoseIds() {
  */
 function hybridNames() {
   log.debug("Entering hybridNames().");
-  const names = Object.keys(PROVISIONAL_COSE);
+  const names = CARRIED_HYBRIDS.slice();
   log.debug("Leaving hybridNames().");
   return names;
 }

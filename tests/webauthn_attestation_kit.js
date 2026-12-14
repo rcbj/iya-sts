@@ -206,19 +206,40 @@ async function root(name, kind) {
 
 // ----- the credential --------------------------------------------------------
 
-// THE HYBRID (COMPOSITE) PASSKEYS (#2630), written from
-// draft-ietf-jose-pq-composite-sigs-07 sections 4 and 5 and RFC 10073, by
-// name. Their COSE identifiers are provisional and are read from the
-// registry, the one place they are written, so a renumbering touches no test.
-//   pub  = the ML-DSA public key || the uncompressed P-384 point (0x04||x||y)
-//   M'   = "CompositeAlgorithmSignatures2025" || label || 0x00 || SHA-512(m)
-//   sig  = ML-DSA.Sign(M', ctx = label) || a DER Ecdsa-Sig-Value, ECDSA
-//          P-384 with SHA-384 over M'
+// THE HYBRID (COMPOSITE) PASSKEYS (#2630; all five of draft -07 since
+// #2686), written from draft-ietf-jose-pq-composite-sigs-07 sections 4 and 5
+// and RFC 10073, by name. Their COSE identifiers are provisional and are read
+// from the registry, the one place they are written, so a renumbering
+// touches no test.
+//   pub  = the ML-DSA public key || the classical key: the uncompressed
+//          point (0x04||x||y) for ECDSA, the raw 32 bytes for Ed25519
+//   M'   = "CompositeAlgorithmSignatures2025" || label || 0x00 || PH(m)
+//   sig  = ML-DSA.Sign(M', ctx = label) || the classical signature over M':
+//          a DER Ecdsa-Sig-Value (P-384 with SHA-384, P-256 with SHA-256),
+//          or a raw 64-byte Ed25519 signature
+// `ph` is the pre-hash, `curve` node's curve for an ECDSA half and `hash`
+// its digest; an Ed25519 half has `curve` 'ed25519' and no hash.
 const COMPOSITE_PASSKEYS = {
   'ML-DSA-87-ES384': { ml: nobleDsa.ml_dsa87, mlPub: 2592, mlSig: 4627,
-                       label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512' },
+                       label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512',
+                       ph: 'sha512', curve: 'secp384r1', hash: 'sha384',
+                       tradPub: 97 },
   'ML-DSA-65-ES384': { ml: nobleDsa.ml_dsa65, mlPub: 1952, mlSig: 3309,
-                       label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512' }
+                       label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512',
+                       ph: 'sha512', curve: 'secp384r1', hash: 'sha384',
+                       tradPub: 97 },
+  'ML-DSA-65-ES256': { ml: nobleDsa.ml_dsa65, mlPub: 1952, mlSig: 3309,
+                       label: 'COMPSIG-MLDSA65-ECDSA-P256-SHA512',
+                       ph: 'sha512', curve: 'prime256v1', hash: 'sha256',
+                       tradPub: 65 },
+  'ML-DSA-44-ES256': { ml: nobleDsa.ml_dsa44, mlPub: 1312, mlSig: 2420,
+                       label: 'COMPSIG-MLDSA44-ECDSA-P256-SHA256',
+                       ph: 'sha256', curve: 'prime256v1', hash: 'sha256',
+                       tradPub: 65 },
+  'ML-DSA-44-Ed25519': { ml: nobleDsa.ml_dsa44, mlPub: 1312, mlSig: 2420,
+                         label: 'COMPSIG-MLDSA44-Ed25519-SHA512',
+                         ph: 'sha512', curve: 'ed25519', hash: null,
+                         tradPub: 32 }
 };
 
 // The composite's name for a COSE identifier, or undefined.
@@ -232,35 +253,102 @@ function compositeNameOf(alg) {
   return out;
 }
 
+// M' for a composite (draft -07 section 5 and RFC 10073), under `label`,
+// which may be another composite's for a refusal.
+function compositeMessage(cfg, data, label) {
+  log.debug("Entering compositeMessage().");
+  log.debug("Leaving compositeMessage().");
+  return Buffer.concat([
+    Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'),
+    Buffer.from(label || cfg.label, 'ascii'), Buffer.from([0x00]),
+    nodeCrypto.createHash(cfg.ph).update(data).digest()]);
+}
+
+// A composite key pair made independently: noble's ML-DSA, node's ECDSA or
+// Ed25519. `{ ml, trad, pub }`, the classical half as node's KeyObjects.
+function compositeKeyPair(name) {
+  log.debug("Entering compositeKeyPair(). " + name);
+  const cfg = COMPOSITE_PASSKEYS[name];
+  const ml = cfg.ml.keygen(nodeCrypto.randomBytes(32));
+  const trad = cfg.curve === 'ed25519'
+    ? nodeCrypto.generateKeyPairSync('ed25519')
+    : nodeCrypto.generateKeyPairSync('ec', { namedCurve: cfg.curve });
+  const jwk = trad.publicKey.export({ format: 'jwk' });
+  const tradPub = cfg.curve === 'ed25519'
+    ? Buffer.from(jwk.x, 'base64url')
+    : Buffer.concat([Buffer.from([0x04]), Buffer.from(jwk.x, 'base64url'),
+                     Buffer.from(jwk.y, 'base64url')]);
+  log.debug("Leaving compositeKeyPair().");
+  return { ml: ml, trad: trad, ec: trad,
+           pub: Buffer.concat([Buffer.from(ml.publicKey), tradPub]) };
+}
+
+// The independent signature of `pair` over `data`, under `label` when given.
+function compositeSign(name, pair, data, label) {
+  log.debug("Entering compositeSign(). " + name);
+  const cfg = COMPOSITE_PASSKEYS[name];
+  const use = label || cfg.label;
+  const mPrime = compositeMessage(cfg, data, use);
+  const mlSig = Buffer.from(cfg.ml.sign(pair.ml.secretKey, mPrime,
+                                        Buffer.from(use, 'ascii')));
+  const tradSig = cfg.hash
+    ? nodeCrypto.sign(cfg.hash, mPrime, { key: pair.trad.privateKey,
+                                          dsaEncoding: 'der' })
+    : nodeCrypto.sign(null, mPrime, pair.trad.privateKey);
+  log.debug("Leaving compositeSign().");
+  return Buffer.concat([mlSig, tradSig]);
+}
+
+// The independent verifier: both halves over M', or false.
+function compositeVerify(name, pub, data, signature) {
+  log.debug("Entering compositeVerify(). " + name);
+  const cfg = COMPOSITE_PASSKEYS[name];
+  const mlPub = pub.subarray(0, cfg.mlPub);
+  const tradPub = pub.subarray(cfg.mlPub);
+  const mlSig = signature.subarray(0, cfg.mlSig);
+  const tradSig = signature.subarray(cfg.mlSig);
+  const mPrime = compositeMessage(cfg, data);
+  let ok = false;
+  try {
+    let key;
+    if (cfg.curve === 'ed25519') {
+      key = nodeCrypto.createPublicKey({ format: 'jwk', key: {
+        kty: 'OKP', crv: 'Ed25519', x: tradPub.toString('base64url') } });
+    } else {
+      const half = (tradPub.length - 1) / 2;
+      key = nodeCrypto.createPublicKey({ format: 'jwk', key: {
+        kty: 'EC', crv: cfg.curve === 'secp384r1' ? 'P-384' : 'P-256',
+        x: tradPub.subarray(1, 1 + half).toString('base64url'),
+        y: tradPub.subarray(1 + half).toString('base64url') } });
+    }
+    ok = cfg.ml.verify(mlPub, mPrime, mlSig, Buffer.from(cfg.label, 'ascii')) &&
+      (cfg.hash
+        ? nodeCrypto.verify(cfg.hash, mPrime, { key: key, dsaEncoding: 'der' },
+                            tradSig)
+        : nodeCrypto.verify(null, mPrime, key, tradSig));
+  } catch (e) {
+    log.debug("Caught in compositeVerify(): " + ((e && e.message) || e));
+    ok = false;
+  }
+  log.debug("Leaving compositeVerify(). " + ok);
+  return !!ok;
+}
+
 // A composite credential: its key pair, its signer and its AKP COSE key.
 function compositeCredential(name, alg) {
   log.debug("Entering compositeCredential(). " + name);
   const cfg = COMPOSITE_PASSKEYS[name];
-  const ml = cfg.ml.keygen(nodeCrypto.randomBytes(32));
-  const ec = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'secp384r1' });
-  const jwk = ec.publicKey.export({ format: 'jwk' });
-  const point = Buffer.concat([Buffer.from([0x04]),
-                               Buffer.from(jwk.x, 'base64url'),
-                               Buffer.from(jwk.y, 'base64url')]);
-  const label = Buffer.from(cfg.label, 'ascii');
-  const pub = Buffer.concat([Buffer.from(ml.publicKey), point]);
+  const pair = compositeKeyPair(name);
   const out = {
-    pair: { ml: ml, ec: ec, pub: pub },
+    pair: pair,
     composite: { name: name, mlPub: cfg.mlPub, mlSig: cfg.mlSig,
-                 pointBytes: point.length },
+                 pointBytes: cfg.tradPub },
     sign: function (data) {
       log.debug("Entering compositeCredential().sign().");
-      const mPrime = Buffer.concat([
-        Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'), label,
-        Buffer.from([0x00]),
-        nodeCrypto.createHash('sha512').update(data).digest()]);
-      const mlSig = Buffer.from(cfg.ml.sign(ml.secretKey, mPrime, label));
-      const ecSig = nodeCrypto.sign('sha384', mPrime,
-                                    { key: ec.privateKey, dsaEncoding: 'der' });
       log.debug("Leaving compositeCredential().sign().");
-      return Buffer.concat([mlSig, ecSig]);
+      return compositeSign(name, pair, data);
     },
-    cose: new Map([[1, 7], [3, alg], [-1, pub]])
+    cose: new Map([[1, 7], [3, alg], [-1, pair.pub]])
   };
   log.debug("Leaving compositeCredential().");
   return out;
@@ -687,6 +775,11 @@ module.exports = {
   extension: extension,
   credential: credential,
   COMPOSITE_PASSKEYS: COMPOSITE_PASSKEYS,
+  // The independent composite signer and verifier (#2686), for the COSE
+  // tests beside the passkey ones.
+  compositeKeyPair: compositeKeyPair,
+  compositeSign: compositeSign,
+  compositeVerify: compositeVerify,
   ceremony: ceremony,
   packed: packed,
   packedSelf: packedSelf,

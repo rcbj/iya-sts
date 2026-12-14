@@ -1148,10 +1148,17 @@ changes it, under
   and verified under any post-quantum JOSE algorithm
   ([VC API](vc-api.md#post-quantum-support), #2685).
 * **Data Integrity**: `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`.
-* **`vc+cose`**: the hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384; pure ML-DSA
-  is tracked in [#2686](https://github.com/rcbj/iya-sts/issues/2686).
-* **Status lists**: JWT status lists as JOSE; CWT status lists ML-DSA-44,
-  ML-DSA-65 and ML-DSA-87.
+* **`vc+cose`**: ML-DSA-44, ML-DSA-65 and ML-DSA-87, and the five
+  composites with a COSE identifier (ML-DSA-87-ES384, ML-DSA-65-ES384,
+  ML-DSA-65-ES256, ML-DSA-44-ES256, ML-DSA-44-Ed25519, at provisional
+  numbers). They verify while `keys.postQuantumSigning` is on; the VC API
+  signs with one only where `cose.algorithms` names it.
+* **Status lists**: JWT status lists as JOSE. A CWT status list is signed in
+  the credentials' algorithm: ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the
+  five composites. SLH-DSA and the two -03 composites (ML-DSA-65-Ed25519,
+  ML-DSA-87-Ed448) have no COSE identifier, so where the credentials use
+  one the list is published as a JWT only, and a request for the CWT is
+  answered 406 (`STS-VC-0189`).
 * **mdoc**: issued ES256 (ISO/IEC 18013-5 lists no ML-DSA algorithm);
   verified with ML-DSA too. Post-quantum issuance is tracked in
   [#2687](https://github.com/rcbj/iya-sts/issues/2687).

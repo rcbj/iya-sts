@@ -4649,7 +4649,12 @@ function vcApiKeyFor(curve) {
 // ---------------------------------------------------------------------------
 // THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
 // key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
-// where an administrator lists the algorithm in `cose.algorithms`.
+// where an administrator lists the algorithm in `cose.algorithms`. SINCE
+// #2686 A KEY FOR EVERY POST-QUANTUM `vc+cose` ISSUER: the three other
+// composites with a COSE identifier, and RFC 9964's ML-DSA three, made the
+// same way (`pq_jose.js`'s generateFromSeed() reads an ML-DSA key from the
+// first 32 bytes, its seed). The info string names the algorithm, so the
+// two keys made before #2686 are the bytes they were.
 //
 // **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
 // own P-384 private key, with an `info` naming the algorithm and this
@@ -4679,7 +4684,11 @@ function vcApiKeyFor(curve) {
 // cannot be derived (`pq_jose.generateFromSeed()`), and a key made and
 // stored for it would be a member of the key set of its own, which this
 // does not add.
-/** The post-quantum algorithms the VC API has a key of. */
+/**
+ * The post-quantum algorithms the VC API has a key of: every JOSE composite
+ * (a superset of the five with a COSE identifier its `vc+cose` issuers use,
+ * #2686) and each ML-DSA set.
+ */
 const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384']
   .concat(algorithmRegistry.compositeJoseNames().filter(function (alg) {
     return alg !== 'ML-DSA-87-ES384' && alg !== 'ML-DSA-65-ES384';
@@ -4691,7 +4700,7 @@ const vcApiCompositeCache = new WeakMap();
 
 /**
  * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
- * #2685), derived from its VC-API P-384 key.
+ * #2685, #2686), derived from its VC-API P-384 key.
  *
  * @param alg - one of `VC_API_COMPOSITES`: a JOSE composite or an ML-DSA set
  * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
