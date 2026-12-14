@@ -327,7 +327,7 @@ for any later demonstration to use too.
 
 ## The pages carry no script
 
-The service's static-surface rule (root `CLAUDE.md`, *Pages with a script*)
+The service's static-surface rule (`common/CLAUDE.md` 3cl, *The scripted pages, page by page*)
 binds the service, not this. Nothing here needs a script: links, one form, an
 SVG QR code drawn on the server, and a `<meta>` refresh. So the policy is
 `default-src 'none'; style-src 'self'; img-src 'self' data:; frame-ancestors
