@@ -328,7 +328,10 @@ async function test() {
                        stillRedeems.raw.slice(0, 300));
   });
 
-  assert.ok(checks >= 13, "only " + checks + " checks ran; a section has " +
+  // Eleven checks, and a dropped section fails here: the realm's own
+  // server (1), the two refusals (2), both pairings' outer JWE,
+  // introspection and redeem (2 x 3), the JWK Set (1) and the reset (1).
+  assert.ok(checks >= 11, "only " + checks + " checks ran; a section has " +
                           "stopped being called.");
   log.info(checks + " check(s) passed.");
   log.debug("Leaving test().");
